@@ -137,7 +137,9 @@ const MATCHER_QUESTIONS = PROBE_PASS_OVERS;
  * The asked probe a model's answer names: the probe itself, or, when the model wrote only the task ("T1" for "base/T1"), the one asked probe of
  * that task; undefined when it names none, or a task two asked probes share.
  */
-function probeNamed(name: string, asked: ReadonlyMap<string, Asked>): string | undefined {
+function probeNamed(given: string, asked: ReadonlyMap<string, Asked>): string | undefined {
+  // a model may copy the heading's word too ("Probe base/T1"), or pad the id
+  const name = given.trim().replace(/^probe\s+/i, "");
   if (asked.has(name)) return name;
   const of = [...asked.keys()].filter((p) => taskOfProbe(p) === name);
   return of.length === 1 ? of[0] : undefined;

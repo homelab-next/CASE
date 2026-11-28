@@ -438,6 +438,21 @@ test("a model's match that names a finding the output does not have is dropped",
 });
 
 // Found on the owner's dev data (2026-11-28): the local model matched the right finding but wrote the probe as "T1", not "base/T1"
+// Found on the owner's dev data (2026-11-28, a run with repeats): the model copied the heading word too, "Probe base/T1"
+test("a model's match whose probe id carries the heading word Probe is kept", async () => {
+  const r = rig(true);
+  const sc = oneTask(r);
+  const s = improveCase(r, 1);
+  const reply = { matches: [{ probe: "Probe base/T1", expected: 0, produced: "f1" }], texts: [] };
+  const engine = engineFor(r, s, { select: recorded(r, 1, sc) }, providersOf([turn("judge", reply)]));
+  engine.start(human);
+  await engine.advance();
+  const sheet = readScoreSheet(s.blobs.get(s.state.improve.scored!.scores.blob))!;
+  const base = sheet.outputs.find((o) => o.probe === "base/T1")!;
+  expect(base.findings[0]).toMatchObject({ expected: 0, produced: "f1", by: "model", score: 1000 });
+  expect(s.state.improve.scored!.matcher).toBe("code+model");
+});
+
 test("a model's match that names only the task is kept when one asked probe has that task, and the prompt shows the ids to copy", async () => {
   const r = rig(true);
   const sc = oneTask(r);
