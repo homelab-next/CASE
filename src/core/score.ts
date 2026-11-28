@@ -1,6 +1,7 @@
 // Slice 14: a probe's output is scored against a known answer in code. Pure and browser-safe: no session, no deps, no model, no clock.
 // `src/core/verify.ts` recomputes a recorded sheet with `rescore`; a model's part (which produced finding states a claim code left
 // unmatched, and a verdict on an answer's text when it has no expected finding) is an input here, never a number.
+import { combineParts, roundDiv } from "./parts";
 import { probeRepeat } from "./state/improve";
 import type { AnswerCopy, FindingScore, OutputScore, ProbeOutput, ScoreSheet } from "./state/improve";
 import type { ExpectedFinding, Finding, ScoreRow } from "./types";
@@ -141,11 +142,25 @@ function mean(xs: readonly number[]): number | null {
  * One output's score against one known answer. A matched expected finding scores 500 + round(250 * (1 − ld)) + round(250 * (1 − cd));
  * an unmatched one 0; the output the rounded mean of them. The distances are recorded in thousandths, so every number is an integer.
  * An incomplete output scores 0. With no expected finding the output is scored from `text` (1000, 500, 0), or is unscored (null).
- * `text` is kept only where it scored.
+ * `text` is kept only where it scored. With parts (slice 16), that score is the claims component, weighed beside the parts by
+ * combineParts; with none, the OutputScore is exactly slice 14's, with no `claims`, `parts` or `failed`.
  */
 export function scoreOutput(
   probe: { probe: string; candidate: string; task: string }, output: ProbeOutput, answer: AnswerCopy, scale: readonly string[],
   extra: readonly ModelMatch[] = [], text: "agrees" | "partly" | "disagrees" | null = null,
+): OutputScore {
+  if (answer.parts === undefined) return scoreClaims(probe, output, answer, scale, extra, text);
+  // with parts (slice 16): the slice 14 score is the claims component, weighed beside the parts (src/core/parts.ts)
+  const claims = scoreClaims(probe, output, answer, scale, extra, text);
+  const product = output.outcome === "drafted" ? output.product : null;
+  const got = combineParts(answer.parts, answer.claims_weight ?? 0, claims.score, product);
+  return { ...claims, score: got.score, claims: claims.score, parts: got.parts, failed: got.failed };
+}
+
+/** The slice 14 score of an output: its claims and text verdict alone, exactly as before parts. */
+function scoreClaims(
+  probe: { probe: string; candidate: string; task: string }, output: ProbeOutput, answer: AnswerCopy, scale: readonly string[],
+  extra: readonly ModelMatch[], text: "agrees" | "partly" | "disagrees" | null,
 ): OutputScore {
   const head = { probe: probe.probe, candidate: probe.candidate, task: probe.task, outcome: output.outcome };
   if (output.outcome !== "drafted" || output.product === null) {
@@ -186,11 +201,8 @@ export function scoreOutput(
   return { ...head, score: mean(findings.map((f) => f.score)), text: null, findings, left_over };
 }
 
-/** round(num / den), a half rounded up, for whole numbers num ≥ 0 and den ≥ 1: in integers alone, so it is the same on every machine. */
-export function roundDiv(num: number, den: number): number {
-  const twice = 2 * num + den;
-  return (twice - (twice % (2 * den))) / (2 * den);
-}
+/** round(num / den), a half rounded up, in integers alone. It lives in parts.ts, so parts.ts imports nothing from this module. */
+export { roundDiv };
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 /** Task ids in their own order: shorter first, then by their text (T2 before T10). */
 const byTask = (a: string, b: string): number => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);

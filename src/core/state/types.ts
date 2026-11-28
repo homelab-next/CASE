@@ -2,6 +2,7 @@ import type {
   Actor, BlobRef, Card, Cost, Marking, Challenge, CheckFinding, Coverage, Draft, ExpectedFinding, Finding, ModelChoice, NoteKind, Observable, Payloads,
   Place, Plan, ProposedFile, Proposal, Question, QueryPurpose, ReviewConflict, RunHold, ScoreRow, StageDef, StepOutcome, TimeWindow,
 } from "../types";
+import type { AnswerPart } from "../parts";
 
 export type IdKind = "card" | "lane" | "query" | "job" | "proposal" | "challenge" | "request" | "call" | "turn" | "run" | "plan" | "conflict" | "question" | "change" | "probe" | "memory";
 export const ID_PREFIX: Record<IdKind, string> = {
@@ -200,7 +201,11 @@ export interface MemoryState {
 }
 
 /** A person's known answer on one published product of a task case (slice 14), with the entry that set it. */
-export interface KnownAnswerState { product: number; draft_hash: string; text: string; findings: ExpectedFinding[]; marking: Marking; by: string; seq: number; hash: string; ts: string }
+/** `parts` and `claims_weight` (slice 16) only when the answer has parts. */
+export interface KnownAnswerState {
+  product: number; draft_hash: string; text: string; findings: ExpectedFinding[]; marking: Marking; by: string; seq: number; hash: string; ts: string;
+  parts?: AnswerPart[]; claims_weight?: number;
+}
 /** One task Select took: the case, its head then, the product, the answer's entry (its seq and hash only) and the blobs of the improve case. */
 export interface TaskState {
   task: string; case: string; origin: string; head: { seq: number; hash: string }; product: { n: number; draft_hash: string }; answer: { seq: number; hash: string };

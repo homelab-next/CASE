@@ -1,0 +1,351 @@
+// A known answer's parts (slice 16): a label, a set, an interval, a metric, and the one hard fail, forbid. Each reads one field of the
+// product from a closed list and is scored in code alone: pure, browser-safe, integers only, every ratio through roundDiv. No model sees a
+// part. The JSON shape is pivot's TruthPart. An answer without parts is scored by the slice 14 code, unchanged (src/core/score.ts).
+import { ENTITY_ROLES, VERDICTS, kindOf } from "./envelope";
+import type { EntityRole, Interval } from "./envelope";
+import { isObj, isOneOf, isStr } from "./state/guards";
+import type { Product } from "./types";
+
+export type { Interval } from "./envelope";
+
+export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid"] as const;
+export type PartScorer = (typeof PART_SCORERS)[number];
+export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage"] as const;
+export type PartField = (typeof PART_FIELDS)[number];
+/** Fields a later slice defines (slice 18's triage note); refused now, so no old answer holds one. */
+export const RESERVED_PART_FIELDS = ["disposition", "route"] as const;
+export const PARTS_MAX = 8;
+export const SET_TRUTH_MAX = 64;
+export const KEY_MAX = 200;
+export const FORBID_MAX = 16;
+/** The least IoU, in thousandths, at which a produced item pairs a truth item that has an interval. */
+export const IOU_MIN = 500;
+export const PART_WEIGHT_MAX = 100;
+export const CLAIMS_WEIGHT_MAX = 100;
+export const BETA2 = [1, 2, 4] as const;
+const PART_ID = /^[a-z][a-z0-9-]{0,31}$/;
+const SCORE_MAX = 1000;
+
+/** Which scorers may read each field. */
+const FIELD_SCORERS: Record<PartField, readonly PartScorer[]> = {
+  verdict: ["label", "forbid"], entities: ["set", "forbid"], window: ["interval"], items: ["set", "metric", "forbid"], coverage: ["metric"],
+};
+
+export interface SetItem { key: string; interval?: Interval }
+export type AnswerPart =
+  | { id: string; scorer: "label"; field: "verdict"; weight: number; truth: string; credit?: Record<string, number> }
+  | { id: string; scorer: "set"; field: "entities" | "items"; weight: number; truth: SetItem[]; role?: EntityRole; beta2?: 1 | 2 | 4; iou_min?: number }
+  | { id: string; scorer: "interval"; field: "window"; weight: number; truth: Interval; slack_ms?: number }
+  | { id: string; scorer: "metric"; field: "items" | "coverage"; weight: number; truth: number; tolerance: number; select?: string }
+  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items"; values: string[]; role?: EntityRole };
+
+/** A part's row on an output's score: `hit` only for a forbid part the product hit. */
+export interface PartScore { id: string; score: number; hit?: true }
+
+/** What a product states in a field, read the way parts read it; null when it states nothing there (or not in the shape the field needs). */
+export type Produced =
+  | { kind: "label"; value: string }
+  | { kind: "set"; items: { key: string; interval?: Interval; amount?: number }[] }
+  | { kind: "interval"; value: Interval }
+  | { kind: "number"; value: number };
+
+// ---------- integers ----------
+
+/** round(num / den), a half rounded up, for whole numbers num ≥ 0 and den ≥ 1: in integers alone, so it is the same on every machine. */
+export function roundDiv(num: number, den: number): number {
+  const twice = 2 * num + den;
+  return (twice - (twice % (2 * den))) / (2 * den);
+}
+
+/** [from, to) in ms; null when either end is unparsable or to is before from. */
+function msOf(i: unknown): [number, number] | null {
+  if (!isObj(i) || !isStr(i.from) || !isStr(i.to)) return null;
+  const a = Date.parse(i.from), b = Date.parse(i.to);
+  return Number.isFinite(a) && Number.isFinite(b) && a <= b ? [a, b] : null;
+}
+
+function iouMs(t: [number, number], p: [number, number]): number {
+  const overlap = Math.max(0, Math.min(t[1], p[1]) - Math.max(t[0], p[0]));
+  const union = Math.max(t[1], p[1]) - Math.min(t[0], p[0]);
+  if (union === 0) return t[0] === p[0] && t[1] === p[1] ? SCORE_MAX : 0;
+  return roundDiv(SCORE_MAX * overlap, union);
+}
+
+/** The IoU of two intervals in thousandths: overlap over union; a zero union is 1000 when the two are equal, else 0; 0 when either is no interval. */
+export function iou(t: Interval, p: Interval): number {
+  const a = msOf(t), b = msOf(p);
+  return a === null || b === null ? 0 : iouMs(a, b);
+}
+
+// ---------- keys ----------
+
+/** An entity's key: lower(type) ":" lower(trim(value)). */
+export const entityKey = (type: string, value: string): string => `${type.toLowerCase()}:${value.trim().toLowerCase()}`;
+/** A conformance item's key: lower(entity) "|" cause. */
+export const itemKey = (entity: string, cause: string): string => `${entity.toLowerCase()}|${cause}`;
+/** A key as a part's truth or values give it, normalised as the field's keys are, so a truth key compares with a produced one. */
+function normKey(field: PartField, key: string): string {
+  if (field === "entities") { const i = key.indexOf(":"); return i < 0 ? key.trim().toLowerCase() : entityKey(key.slice(0, i), key.slice(i + 1)); }
+  if (field === "items") { const i = key.lastIndexOf("|"); return i < 0 ? key.toLowerCase() : itemKey(key.slice(0, i), key.slice(i + 1)); }
+  return key;
+}
+
+// ---------- shapes ----------
+
+const isInt = (x: unknown, lo: number, hi: number): x is number => Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi;
+const isKey = (x: unknown): x is string => isStr(x) && x.trim() !== "" && x.length <= KEY_MAX;
+const KEYS: Record<PartScorer, readonly string[]> = {
+  label: ["id", "scorer", "field", "weight", "truth", "credit"],
+  set: ["id", "scorer", "field", "weight", "truth", "role", "beta2", "iou_min"],
+  interval: ["id", "scorer", "field", "weight", "truth", "slack_ms"],
+  metric: ["id", "scorer", "field", "weight", "truth", "tolerance", "select"],
+  forbid: ["id", "scorer", "field", "values", "role"],
+};
+
+/** Why one part is not a part, or null. */
+function partProblem(x: unknown, n: number): string | null {
+  const at = `part ${n}`;
+  if (!isObj(x)) return `${at} is not an object`;
+  if (!isStr(x.id) || !PART_ID.test(x.id)) return `${at}'s id is lower-case letters, digits and hyphens, a letter first, at most 32`;
+  const name = `part "${x.id}"`;
+  if (isOneOf(x.field, RESERVED_PART_FIELDS)) return `${name}: the field "${x.field}" is reserved for a later slice`;
+  if (!isOneOf(x.field, PART_FIELDS)) return `${name}'s field is one of ${PART_FIELDS.join(", ")}`;
+  if (!isOneOf(x.scorer, PART_SCORERS)) return `${name}'s scorer is one of ${PART_SCORERS.join(", ")}`;
+  const field: PartField = x.field;
+  if (!FIELD_SCORERS[field].includes(x.scorer)) return `${name}: the scorer "${x.scorer}" does not read the field "${field}" (it takes ${FIELD_SCORERS[field].join(", ")})`;
+  const extra = Object.keys(x).find((k) => !KEYS[x.scorer as PartScorer].includes(k));
+  if (extra !== undefined) return `${name}: a ${x.scorer} part has no "${extra}"`;
+  if (x.scorer !== "forbid" && !isInt(x.weight, 1, PART_WEIGHT_MAX)) return `${name}'s weight is a whole number from 1 to ${PART_WEIGHT_MAX}`;
+  if (Object.hasOwn(x, "role") && (field !== "entities" || !isOneOf(x.role, ENTITY_ROLES))) {
+    return `${name}: a role is for entities, one of ${ENTITY_ROLES.join(", ")}`;
+  }
+  switch (x.scorer) {
+    case "label": {
+      if (!isOneOf(x.truth, VERDICTS)) return `${name}'s truth is one of ${VERDICTS.join(", ")}`;
+      if (Object.hasOwn(x, "credit")) {
+        const c = x.credit;
+        if (!isObj(c)) return `${name}'s credit is an object of labels`;
+        for (const [k, v] of Object.entries(c)) {
+          if (!isOneOf(k, VERDICTS) || k === x.truth) return `${name}'s credit names another label than its truth, one of ${VERDICTS.join(", ")}`;
+          if (!isInt(v, 0, SCORE_MAX)) return `${name}'s credit for "${k}" is a whole number from 0 to ${SCORE_MAX}`;
+        }
+      }
+      return null;
+    }
+    case "set": {
+      if (!Array.isArray(x.truth) || x.truth.length > SET_TRUTH_MAX) return `${name}'s truth is a list of at most ${SET_TRUTH_MAX} items`;
+      for (const [i, t] of x.truth.entries()) {
+        if (!isObj(t) || !isKey(t.key) || Object.keys(t).some((k) => k !== "key" && k !== "interval")) return `${name}'s item ${i + 1} is a key of at most ${KEY_MAX} characters`;
+        if (Object.hasOwn(t, "interval") && msOf(t.interval) === null) return `${name}'s item ${i + 1}'s interval is two times, to not before from`;
+      }
+      if (Object.hasOwn(x, "beta2") && !(BETA2 as readonly unknown[]).includes(x.beta2)) return `${name}'s beta2 is one of ${BETA2.join(", ")}`;
+      if (Object.hasOwn(x, "iou_min") && !isInt(x.iou_min, 0, SCORE_MAX)) return `${name}'s iou_min is a whole number from 0 to ${SCORE_MAX}`;
+      return null;
+    }
+    case "interval":
+      if (msOf(x.truth) === null || Object.keys(x.truth as object).some((k) => k !== "from" && k !== "to")) return `${name}'s truth is two times, to not before from`;
+      if (Object.hasOwn(x, "slack_ms") && !isInt(x.slack_ms, 0, Number.MAX_SAFE_INTEGER)) return `${name}'s slack_ms is a whole number of 0 or more`;
+      return null;
+    case "metric":
+      if (!Number.isSafeInteger(x.truth)) return `${name}'s truth is a whole number`;
+      if (!isInt(x.tolerance, 0, Number.MAX_SAFE_INTEGER)) return `${name}'s tolerance is a whole number of 0 or more`;
+      if (field === "items" && !isKey(x.select)) return `${name}: a metric on items names the item it reads with select`;
+      if (field === "coverage" && Object.hasOwn(x, "select")) return `${name}: a metric on coverage selects nothing`;
+      return null;
+    case "forbid":
+      if (!Array.isArray(x.values) || x.values.length === 0 || x.values.length > FORBID_MAX || !x.values.every(isKey)) {
+        return `${name}'s values are 1 to ${FORBID_MAX} keys of at most ${KEY_MAX} characters`;
+      }
+      if (field === "verdict" && !x.values.every((v) => isOneOf(v, VERDICTS))) return `${name}'s values are labels, of ${VERDICTS.join(", ")}`;
+      return null;
+  }
+}
+
+/**
+ * Why an answer's parts and claims_weight are not ones it may hold, or null: both absent, or a list of 1 to PARTS_MAX parts with unique ids,
+ * each a field and a scorer that go together, and a claims_weight from 0 to 100.
+ */
+export function partsProblem(parts: unknown, claims_weight: unknown): string | null {
+  if (parts === undefined && claims_weight === undefined) return null;
+  if (parts === undefined) return "claims_weight is given only with parts";
+  if (claims_weight === undefined) return "parts are given with a claims_weight";
+  if (!isInt(claims_weight, 0, CLAIMS_WEIGHT_MAX)) return `claims_weight is a whole number from 0 to ${CLAIMS_WEIGHT_MAX}`;
+  if (!Array.isArray(parts) || parts.length === 0) return "parts are a list of at least one part";
+  if (parts.length > PARTS_MAX) return `an answer holds at most ${PARTS_MAX} parts`;
+  const ids = new Set<string>();
+  for (const [i, p] of parts.entries()) {
+    const why = partProblem(p, i + 1);
+    if (why !== null) return why;
+    const id = (p as AnswerPart).id;
+    if (ids.has(id)) return `part id "${id}" is used twice`;
+    ids.add(id);
+  }
+  return null;
+}
+
+export function isAnswerPart(x: unknown): x is AnswerPart {
+  return partProblem(x, 1) === null;
+}
+
+/** A part's own copy, its keys in one order, optional ones only when present. */
+export function copyPart(p: AnswerPart): AnswerPart {
+  const head = { id: p.id, scorer: p.scorer, field: p.field };
+  switch (p.scorer) {
+    case "label": return { ...head, weight: p.weight, truth: p.truth, ...(p.credit === undefined ? {} : { credit: { ...p.credit } }) } as AnswerPart;
+    case "set": return {
+      ...head, weight: p.weight, truth: p.truth.map((t) => (t.interval === undefined ? { key: t.key } : { key: t.key, interval: { from: t.interval.from, to: t.interval.to } })),
+      ...(p.role === undefined ? {} : { role: p.role }), ...(p.beta2 === undefined ? {} : { beta2: p.beta2 }), ...(p.iou_min === undefined ? {} : { iou_min: p.iou_min }),
+    } as AnswerPart;
+    case "interval": return { ...head, weight: p.weight, truth: { from: p.truth.from, to: p.truth.to }, ...(p.slack_ms === undefined ? {} : { slack_ms: p.slack_ms }) } as AnswerPart;
+    case "metric": return { ...head, weight: p.weight, truth: p.truth, tolerance: p.tolerance, ...(p.select === undefined ? {} : { select: p.select }) } as AnswerPart;
+    case "forbid": return { ...head, values: [...p.values], ...(p.role === undefined ? {} : { role: p.role }) } as AnswerPart;
+  }
+}
+
+// ---------- reading a product ----------
+
+/**
+ * What `product` states in `field`, read as parts read it: the assessment's verdict, its entities (of `role`, when given) keyed
+ * lower(type):lower(trim(value)), its window; the conformance report's deviate items keyed lower(entity)|cause, with interval and amount, and
+ * its coverage in permille. A set's identical items are kept once, the first. Null when the product is of the other kind or states nothing there.
+ */
+export function producedOf(field: PartField, product: Product, role?: EntityRole): Produced | null {
+  const kind = kindOf(product);
+  switch (field) {
+    case "verdict":
+      return kind === "assessment" && isOneOf(product.verdict, VERDICTS) ? { kind: "label", value: product.verdict } : null;
+    case "entities": {
+      if (kind !== "assessment" || !Array.isArray(product.entities)) return null;
+      const items = product.entities.filter((e) => role === undefined || e.role === role).map((e) => ({ key: entityKey(e.type, e.value) }));
+      return { kind: "set", items: once(items) };
+    }
+    case "window": {
+      if (kind !== "assessment" || product.window === undefined || msOf(product.window) === null) return null;
+      return { kind: "interval", value: { from: product.window.from, to: product.window.to } };
+    }
+    case "items": {
+      if (kind !== "conformance-report" || !Array.isArray(product.items)) return null;
+      const items = product.items.filter((it) => it.verdict === "deviate").map((it) => ({
+        key: itemKey(it.entity, it.cause),
+        ...(it.interval === null ? {} : { interval: { from: it.interval.from, to: it.interval.to } }),
+        ...(it.amount === null ? {} : { amount: it.amount.value }),
+      }));
+      return { kind: "set", items: once(items) };
+    }
+    case "coverage": {
+      const c = product.coverage;
+      if (kind !== "conformance-report" || c === undefined || !(Number.isSafeInteger(c.checked) && Number.isSafeInteger(c.in_scope) && c.in_scope >= 1 && c.checked >= 0)) return null;
+      return { kind: "number", value: roundDiv(SCORE_MAX * c.checked, c.in_scope) };
+    }
+  }
+}
+
+/** The items with a key and interval not seen before, in order. */
+function once<T extends { key: string; interval?: Interval }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((it) => {
+    const k = JSON.stringify([it.key, it.interval?.from ?? null, it.interval?.to ?? null]);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+// ---------- scorers ----------
+
+/**
+ * F-beta of a set, in thousandths. Pairs (truth i, produced j) of equal keys; when truth i has an interval, j must have one at an IoU of
+ * iou_min or more, and the pair weighs its IoU, else 1000. Greedy: the highest weight first, then the lower i, then the lower j, each used
+ * once. Both sides empty → 1000; else 1000·(1+b)·TP / ((1+b)·TP + b·FN + FP), b = beta2.
+ */
+function scoreSet(part: Extract<AnswerPart, { scorer: "set" }>, produced: { key: string; interval?: Interval }[]): number {
+  const truth = part.truth.map((t) => ({ key: normKey(part.field, t.key), ms: t.interval === undefined ? null : msOf(t.interval) }));
+  if (truth.length === 0 && produced.length === 0) return SCORE_MAX;
+  const min = part.iou_min ?? IOU_MIN;
+  const pairs: { i: number; j: number; w: number }[] = [];
+  truth.forEach((t, i) => produced.forEach((p, j) => {
+    if (t.key !== p.key) return;
+    if (t.ms === null) { pairs.push({ i, j, w: SCORE_MAX }); return; }
+    const pm = p.interval === undefined ? null : msOf(p.interval);
+    if (pm === null) return;
+    const w = iouMs(t.ms, pm);
+    if (w >= min) pairs.push({ i, j, w });
+  }));
+  pairs.sort((a, b) => b.w - a.w || a.i - b.i || a.j - b.j);
+  const ti = new Set<number>(), pj = new Set<number>();
+  for (const { i, j } of pairs) {
+    if (ti.has(i) || pj.has(j)) continue;
+    ti.add(i);
+    pj.add(j);
+  }
+  const tp = ti.size, fn = truth.length - tp, fp = produced.length - tp;
+  const b = part.beta2 ?? 1;
+  return roundDiv(SCORE_MAX * (1 + b) * tp, (1 + b) * tp + b * fn + fp);
+}
+
+/** A product's values a forbid part reads: the label, or every set key (of the part's role). */
+function valuesOf(p: Produced | null): string[] {
+  if (p === null) return [];
+  if (p.kind === "label") return [p.value];
+  if (p.kind === "set") return p.items.map((it) => it.key);
+  return [];
+}
+
+/**
+ * One part's score on a drafted product, 0 to 1000. A product that does not state the part's field scores 0 on it. A forbid part scores 1000
+ * unless the product states one of its values: then 0, with `hit`.
+ */
+export function scorePart(part: AnswerPart, product: Product): PartScore {
+  const role = part.scorer === "set" || part.scorer === "forbid" ? part.role : undefined;
+  const p = producedOf(part.field, product, role);
+  const row = (score: number): PartScore => ({ id: part.id, score });
+  switch (part.scorer) {
+    case "label":
+      if (p === null || p.kind !== "label") return row(0);
+      return row(p.value === part.truth ? SCORE_MAX : (part.credit !== undefined && Object.hasOwn(part.credit, p.value) ? part.credit[p.value]! : 0));
+    case "set":
+      return row(p === null || p.kind !== "set" ? 0 : scoreSet(part, p.items));
+    case "interval": {
+      const t = msOf(part.truth);
+      const v = p === null || p.kind !== "interval" ? null : msOf(p.value);
+      if (t === null || v === null) return row(0);
+      const slack = part.slack_ms ?? 0;
+      const from = Math.abs(v[0] - t[0]) <= slack ? t[0] : v[0];
+      const to = Math.abs(v[1] - t[1]) <= slack ? t[1] : v[1];
+      return row(to < from ? 0 : iouMs(t, [from, to]));
+    }
+    case "metric": {
+      let v: number | undefined;
+      if (p !== null && p.kind === "number") v = p.value;
+      else if (p !== null && p.kind === "set" && part.select !== undefined) {
+        const key = normKey(part.field, part.select);
+        v = p.items.find((it) => it.key === key)?.amount;
+      }
+      return row(v !== undefined && Math.abs(v - part.truth) <= part.tolerance ? SCORE_MAX : 0);
+    }
+    case "forbid": {
+      const banned = new Set(part.values.map((v) => normKey(part.field, v)));
+      return valuesOf(p).some((v) => banned.has(v)) ? { id: part.id, score: 0, hit: true } : row(SCORE_MAX);
+    }
+  }
+}
+
+/**
+ * An output's score from its claims component (the slice 14 number, or null) and its parts. Not drafted: 0, every part row 0, nothing
+ * failed. Drafted: any forbid hit → 0, `failed` the ids that hit, in part order; else roundDiv(Σ w·s, Σ w) over the claims (weight
+ * claims_weight, skipped when null or weighted 0) and the parts that are not forbid; null when nothing counts.
+ */
+export function combineParts(parts: readonly AnswerPart[], claims_weight: number, claims: number | null, product: Product | null): { score: number | null; parts: PartScore[]; failed: string[] } {
+  if (product === null) return { score: 0, parts: parts.map((p) => ({ id: p.id, score: 0 })), failed: [] };
+  const rows = parts.map((p) => scorePart(p, product));
+  const failed = rows.filter((r) => r.hit === true).map((r) => r.id);
+  if (failed.length > 0) return { score: 0, parts: rows, failed };
+  let num = 0, den = 0;
+  if (claims !== null && claims_weight > 0) { num += claims_weight * claims; den += claims_weight; }
+  parts.forEach((p, i) => {
+    if (p.scorer === "forbid") return;
+    num += p.weight * rows[i]!.score;
+    den += p.weight;
+  });
+  return { score: den === 0 ? null : roundDiv(num, den), parts: rows, failed };
+}

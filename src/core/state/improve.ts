@@ -3,6 +3,8 @@
 // and its improve stays initialImprove().
 import { CONFIDENCES, isMarking, strictest } from "../types";
 import type { BlobRef, Entry, ExpectedFinding, Marking, Observable, Payloads, Product, ScoreRow, TimeWindow } from "../types";
+import { copyPart, partsProblem } from "../parts";
+import type { AnswerPart, PartScore } from "../parts";
 import { isProduct, latestDraft } from "./analysis";
 import { has, isNum, isObj, isOneOf, isStr, isStrList, isStrOrNull, malformed, recordSkip } from "./guards";
 import { isBlobRefShape, isCount, isObservable, isTimeWindow } from "./shapes";
@@ -58,8 +60,13 @@ const isExpectedList = (x: unknown): x is ExpectedFinding[] => Array.isArray(x) 
 const copyExpected = (f: ExpectedFinding): ExpectedFinding =>
   (f.asks === true ? { claim: f.claim, likelihood: f.likelihood, confidence: f.confidence, asks: true } : { claim: f.claim, likelihood: f.likelihood, confidence: f.confidence });
 
+/** `parts` and `claims_weight` (slice 16): both or neither, each part a field and a scorer that go together. */
 const isKnown = (x: unknown): x is Payloads["answer.known"] =>
-  isObj(x) && isPositive(x.product) && isId(x.draft_hash) && isTextUpTo(x.text, ANSWER_TEXT_MAX) && isExpectedList(x.findings) && isMarking(x.marking);
+  isObj(x) && isPositive(x.product) && isId(x.draft_hash) && isTextUpTo(x.text, ANSWER_TEXT_MAX) && isExpectedList(x.findings) && isMarking(x.marking)
+  && partsProblem(x.parts, x.claims_weight) === null;
+/** An answer's parts and claims_weight as their own copy, only when it has them: an answer without parts keeps the slice 14 shape. */
+const copyParts = (x: { parts?: AnswerPart[]; claims_weight?: number }): { parts?: AnswerPart[]; claims_weight?: number } =>
+  (x.parts === undefined ? {} : { parts: x.parts.map(copyPart), claims_weight: x.claims_weight! });
 const isWithdrawn = (x: unknown): x is Payloads["answer.withdrawn"] => isObj(x) && isPositive(x.product) && isStr(x.reason);
 const isRequested = (x: unknown): x is Payloads["improve.requested"] =>
   isObj(x) && isId(x.target) && isId(x.case_type) && isPositive(x.tasks) && x.tasks <= TASKS_MAX && isPositive(x.candidates) && x.candidates <= CANDIDATES_MAX
@@ -146,7 +153,7 @@ function applyAnswers(s: CaseState, entry: Entry): CaseState {
       }
       const known: KnownAnswerState = {
         product: p.product, draft_hash: p.draft_hash, text: p.text, findings: p.findings.map(copyExpected), marking: p.marking,
-        by: entry.actor.id, seq: entry.seq, hash: entry.hash, ts: entry.ts,
+        by: entry.actor.id, seq: entry.seq, hash: entry.hash, ts: entry.ts, ...copyParts(p),
       };
       // a computed key defines an own property
       return { ...s, answers: { ...s.answers, [String(p.product)]: known } };
@@ -390,16 +397,20 @@ export interface Contrast {
   task: string; candidate: string; repeat?: number; base: "drafted" | "incomplete"; now: "drafted" | "incomplete"; added: string[]; removed: string[];
   changed: { statement: string; likelihood: [string, string] | null; confidence: [string, string] | null }[]; lookups: [number, number]; tokens: [number, number];
 }
-/** A known answer as the Judge copied it into the improve case. */
-export interface AnswerCopy { task: string; seq: number; hash: string; text: string; findings: ExpectedFinding[]; marking: Marking }
+/** A known answer as the Judge copied it into the improve case. `parts` and `claims_weight` (slice 16) only when the answer has parts. */
+export interface AnswerCopy { task: string; seq: number; hash: string; text: string; findings: ExpectedFinding[]; marking: Marking; parts?: AnswerPart[]; claims_weight?: number }
 /** `asked`: for an expected finding that is the person's to say, the index in the output's `asked` of the question matched to it; present only then. */
 export interface FindingScore {
   expected: number; produced: string | null; by: "code" | "model" | null; similarity: number | null; likelihood_distance: number | null; confidence_distance: number | null; score: number;
   asked?: number;
 }
+/**
+ * `claims` (the slice 14 score, the claims component), `parts` (a row per part, in the answer's order) and `failed` (the forbid parts hit) are
+ * present together, exactly when the answer has parts; an output scored against an answer without parts has none of them.
+ */
 export interface OutputScore {
   probe: string; candidate: string; task: string; outcome: "drafted" | "incomplete"; score: number | null; text: "agrees" | "partly" | "disagrees" | null; findings: FindingScore[];
-  left_over: string[];
+  left_over: string[]; claims?: number | null; parts?: PartScore[]; failed?: string[];
 }
 /** `repeats` only when more than 1: then every summary row has `runs` and `by_task`. */
 export interface ScoreSheet { format: 1; scale: string[]; repeats?: number; outputs: OutputScore[]; summary: ScoreRow[] }
@@ -430,13 +441,21 @@ const isContrast = (x: unknown): x is Contrast =>
   && Array.isArray(x.changed) && x.changed.every((c) => isObj(c) && isStr(c.statement) && (c.likelihood === null || isPair(c.likelihood, isStr)) && (c.confidence === null || isPair(c.confidence, isStr)))
   && isPair(x.lookups, isCount) && isPair(x.tokens, isCount);
 const isAnswerCopy = (x: unknown): x is AnswerCopy =>
-  isObj(x) && isId(x.task) && isCount(x.seq) && isStr(x.hash) && isTextUpTo(x.text, ANSWER_TEXT_MAX) && isExpectedList(x.findings) && isMarking(x.marking);
+  isObj(x) && isId(x.task) && isCount(x.seq) && isStr(x.hash) && isTextUpTo(x.text, ANSWER_TEXT_MAX) && isExpectedList(x.findings) && isMarking(x.marking)
+  && partsProblem(x.parts, x.claims_weight) === null;
 const isFindingScore = (x: unknown): x is FindingScore =>
   isObj(x) && isCount(x.expected) && isStrOrNull(x.produced) && (x.by === null || isOneOf(x.by, BY)) && (x.similarity === null || isScore(x.similarity))
   && isDistance(x.likelihood_distance) && isDistance(x.confidence_distance) && isScore(x.score) && (x.asked === undefined || (isCount(x.asked) && x.produced === null));
+const isPartScore = (x: unknown): x is PartScore => isObj(x) && isId(x.id) && isScore(x.score) && (!has(x, "hit") || (x.hit === true && x.score === 0));
+/** `claims`, `parts` and `failed` all or none. */
+const isPartsOfScore = (x: Record<string, unknown>): boolean =>
+  (has(x, "claims") || has(x, "parts") || has(x, "failed")
+    ? (x.claims === null || isScore(x.claims)) && Array.isArray(x.parts) && x.parts.every(isPartScore) && isStrList(x.failed)
+    : true);
 const isOutputScore = (x: unknown): x is OutputScore =>
   isObj(x) && isId(x.probe) && isId(x.candidate) && isId(x.task) && isOneOf(x.outcome, PROBE_OUTCOMES) && (x.score === null || isScore(x.score))
-  && (x.text === null || isOneOf(x.text, TEXT_VERDICTS)) && Array.isArray(x.findings) && x.findings.every(isFindingScore) && isStrList(x.left_over);
+  && (x.text === null || isOneOf(x.text, TEXT_VERDICTS)) && Array.isArray(x.findings) && x.findings.every(isFindingScore) && isStrList(x.left_over)
+  && isPartsOfScore(x);
 const isScoreSheet = (x: unknown): x is ScoreSheet =>
   isObj(x) && x.format === 1 && isStrList(x.scale) && (!has(x, "repeats") || isRepeats(x.repeats)) && Array.isArray(x.outputs) && x.outputs.every(isOutputScore)
   && Array.isArray(x.summary) && x.summary.every(isScoreRow);

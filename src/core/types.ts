@@ -1,6 +1,7 @@
 import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
 import type { CrCoverage, CrItem, Entity, FactWindow, Verdict } from "./envelope";
+import type { AnswerPart } from "./parts";
 
 // ---------- primitives ----------
 // The vocabulary shared with pivot is pivot's (pivot docs/design.md §4): the same shapes, re-exported so every import here stays.
@@ -362,7 +363,8 @@ export interface Payloads {
   "memory.loaded": { file: string; origin: string; head: { seq: number; hash: string }; before: { seq: number; hash: string } };
   // the improve loop (slice 14)
   /** In a task case's ledger: a person's known answer on one product the case published, marked at least as strictly as the case and the product. */
-  "answer.known": { product: number; draft_hash: string; text: string; findings: ExpectedFinding[]; marking: Marking };
+  /** `parts` and `claims_weight` (slice 16): written together, and only when the answer has a part, so an answer without parts is slice 14's. */
+  "answer.known": { product: number; draft_hash: string; text: string; findings: ExpectedFinding[]; marking: Marking; parts?: AnswerPart[]; claims_weight?: number };
   /** A person took back the known answer on that product. */
   "answer.withdrawn": { product: number; reason: string };
   /**
