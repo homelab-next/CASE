@@ -266,16 +266,16 @@ test("a memory block in the file is read, its folders placed against the file's 
 });
 
 // ---------- slice 14: the improve block ----------
-test("the improve block defaults to 3 tasks, 3 candidates, 3 repeats, 240 lookups, 1200000 and 400000 tokens, floors of 200000 tokens and 5 lookups a child, 160000 prompt characters, and <data_dir>/staged", () => {
+test("the improve block defaults to 3 tasks, 3 candidates, 3 repeats, 240 lookups, 2400000 and 400000 tokens, floors of 200000 tokens and 5 lookups a child, 160000 prompt characters, and <data_dir>/staged", () => {
   const c = loadConfig({ path: undefined, env: {}, home: "/h", repoRoot: "/repo" });
   expect(c.improve).toEqual({
-    max_tasks: 3, max_candidates: 3, max_repeats: 3, probe_lookups: 240, probe_tokens: 1200000, own_tokens: 400000, min_child_tokens: 200000, min_child_lookups: 5, max_prompt_chars: 160000,
+    max_tasks: 3, max_candidates: 3, max_repeats: 3, probe_lookups: 240, probe_tokens: 2400000, own_tokens: 400000, min_child_tokens: 200000, min_child_lookups: 5, max_prompt_chars: 160000,
     staged: "/h/.local/share/research-workbench/staged",
   });
   const dir = tmp();
   const p = file(dir, "conf/c.yaml", "data_dir: /d\nimprove:\n  max_tasks: 8\n  min_child_tokens: 1000\n  min_child_lookups: 1\n  max_prompt_chars: 50000\n  staged: ./cache\n");
   expect(loadConfig({ path: p, env: {}, home: "/h", repoRoot: "/repo" }).improve).toEqual({
-    max_tasks: 8, max_candidates: 3, max_repeats: 3, probe_lookups: 240, probe_tokens: 1200000, own_tokens: 400000, min_child_tokens: 1000, min_child_lookups: 1, max_prompt_chars: 50000,
+    max_tasks: 8, max_candidates: 3, max_repeats: 3, probe_lookups: 240, probe_tokens: 2400000, own_tokens: 400000, min_child_tokens: 1000, min_child_lookups: 1, max_prompt_chars: 50000,
     staged: join(dir, "conf/cache"),
   });
   expect(loadConfig({ path: file(dir, "d.yaml", "data_dir: /d\n"), env: {}, home: "/h", repoRoot: "/repo" }).improve.staged).toBe("/d/staged");

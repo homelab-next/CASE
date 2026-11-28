@@ -21,9 +21,9 @@ afterEach(async () => {
     errors = [];
   }
 });
-const open = async (opts: { improve?: boolean; role?: "analyst" | "requester" | "leader" } = {}): Promise<Served> => {
+const open = async (opts: { improve?: boolean; role?: "analyst" | "requester" | "leader"; probeTokens?: number } = {}): Promise<Served> => {
   // with improve: false, the sample's own improve loop is taken out too
-  const made = await served({ before: opts.improve === false ? (root) => rmSync(join(root, "loops", "improve.yaml")) : withImproveLoop, ...(opts.role === undefined ? {} : { role: opts.role }), onError: (e) => { errors.push(e); } });
+  const made = await served({ before: opts.improve === false ? (root) => rmSync(join(root, "loops", "improve.yaml")) : withImproveLoop, ...(opts.role === undefined ? {} : { role: opts.role }), ...(opts.probeTokens === undefined ? {} : { config: { improve: { probe_tokens: opts.probeTokens } } }), onError: (e) => { errors.push(e); } });
   if (s === undefined) s = made; else extra.push(made);
   return made;
 };
@@ -184,7 +184,7 @@ test("repeats in the body is the request's: 2 is written and in the view, 1 writ
 
 // Code review (2026-11-28): the split was refused only below 1, and nothing weighed what Compose would read
 test("a request whose probe children would each get less than the configured floors is a 409 naming the numbers, and writes nothing", async () => {
-  const t = await open();
+  const t = await open({ probeTokens: 1200000 });
   const before = t.wb.listCases().length;
   const res = await t.post("/api/improve", { ...INPUT, tasks: 3, candidates: 3 });
   expect(res.status).toBe(409);

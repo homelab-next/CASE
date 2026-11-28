@@ -273,7 +273,7 @@ test("probeBudgets divides the two budgets by the children and floors; a share b
   expect(probeBudgets({ ...cfg, probe_lookups: 3, probe_tokens: 1000 }, 4)).toBe("the probe budget of 3 lookups does not cover 4 children");
   expect(probeBudgets({ ...cfg, probe_lookups: 240, probe_tokens: 3 }, 4)).toBe("the probe budget of 3 tokens does not cover 4 children");
   // the defaults, for one candidate and three tasks: eight children, every share whole
-  expect(probeBudgets(cfg, 8)).toEqual({ lookups: 30, tokens: 150000 });
+  expect(probeBudgets(cfg, 8)).toEqual({ lookups: 30, tokens: 300000 });
 });
 
 test("probeLink is the same for the same probe and differs between two probes of one task", async () => {
@@ -450,14 +450,14 @@ test("with one staged candidate and two tasks Probe makes four children, base fi
 test("each child is marked a probe child, as strictly as the improve case, of the task's case type, with its lookup cap and token budget", async () => {
   const { s } = await runImprove();
   const budgets = probeBudgets(config.improve, 4) as { lookups: number; tokens: number };
-  expect(budgets).toEqual({ lookups: 60, tokens: 300000 });
+  expect(budgets).toEqual({ lookups: 60, tokens: 600000 });
   for (const p of ofType(s, "probe.started").map((e) => e.payload)) {
     expect(p.budgets).toEqual(budgets);
     const c = child(p.child);
     const first = c.entries().slice(0, 6);
     expect(first.map((e) => e.type)).toEqual(["case.created", "case.loop_set", "subloop.child", "case.type_set", "probe.child", "budget.set"]);
     expect(c.state.improve.probe_of).toEqual({ improve: s.id, origin: s.entries(0, 1)[0]!.hash, probe: p.probe, candidate: p.candidate, task: p.task, plan_gate: "accept", max_lookups: 60 });
-    expect(first[5]!.type === "budget.set" ? first[5]!.payload : null).toEqual({ tokens: 300000 });
+    expect(first[5]!.type === "budget.set" ? first[5]!.payload : null).toEqual({ tokens: 600000 });
     expect(c.state.meta!.marking).toBe("TLP:AMBER");
     expect(c.state.memory.type).toBe(TYPE);
     // the child's question and values are the task's

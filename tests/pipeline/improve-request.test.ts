@@ -13,10 +13,13 @@ test("a request whose children each get at least the floors, and whose prompts f
 });
 
 test("a split below improve.min_child_tokens is refused, naming the children, the share, the floor and the budget that would cover them", () => {
-  expect(requestProblem(cfg, { tasks: 3, candidates: 3, repeats: 1 })).toBe(
+  // the default budget covers the defaults (12 children at 200000 each); a budget half that does not
+  expect(requestProblem(cfg, { tasks: 3, candidates: 3, repeats: 1 })).toBeNull();
+  const half = { ...cfg, probe_tokens: 1200000 };
+  expect(requestProblem(half, { tasks: 3, candidates: 3, repeats: 1 })).toBe(
     "each of the 12 probe children (4 versions × 3 tasks × 1 repeat) would have 100000 tokens, below improve.min_child_tokens (200000): raise improve.probe_tokens to at least 2400000, or ask for fewer tasks, candidates or repeats",
   );
-  expect(requestProblem({ ...cfg, min_child_tokens: 100000 }, { tasks: 3, candidates: 3, repeats: 1 })).toBeNull();
+  expect(requestProblem({ ...half, min_child_tokens: 100000 }, { tasks: 3, candidates: 3, repeats: 1 })).toBeNull();
 });
 
 test("a split below improve.min_child_lookups is refused the same way", () => {

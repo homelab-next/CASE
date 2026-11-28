@@ -293,9 +293,9 @@ test("each refusal exits 1 and writes nothing", async () => {
   await refused(["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--tasks", "9"], "tasks");
   await refused(["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--candidates", "4"], "candidates");
   await refused(["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--repeats", "4"], "at most 3 repeats");
-  // the configuration's defaults (3 tasks, 3 candidates) split 1200000 tokens 12 ways, below the floor of 200000 a child
-  await refused(["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN"], "would have 100000 tokens, below improve.min_child_tokens (200000): raise improve.probe_tokens to at least 2400000");
-  await refused(["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--tasks", "1", "--candidates", "2", "--repeats", "3"], "each of the 9 probe children (3 versions × 1 task × 3 repeats) would have 133333 tokens");
+  // the configuration's defaults (3 tasks, 3 candidates) split 2400000 tokens 12 ways, exactly the floor of 200000 a child; 3 repeats of them is below it
+  await refused(["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--repeats", "3"], "would have 66666 tokens, below improve.min_child_tokens (200000): raise improve.probe_tokens to at least 7200000");
+  await refused(["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--tasks", "3", "--candidates", "2", "--repeats", "3"], "each of the 27 probe children (3 versions × 3 tasks × 3 repeats) would have 88888 tokens");
   await refused(["start", "improve", "--type", "unknown-device", "--marking", "TLP:GREEN"], "improve loop");
   await refused(["show", "CASE-1"], "is no improve case");
   await refused(["show", "CASE-9"], "CASE-9");

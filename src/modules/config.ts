@@ -277,7 +277,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
       max_candidates: given.improve?.max_candidates ?? 3,
       max_repeats: given.improve?.max_repeats ?? 3,
       probe_lookups: given.improve?.probe_lookups ?? 240,
-      probe_tokens: given.improve?.probe_tokens ?? 1200000,
+      probe_tokens: given.improve?.probe_tokens ?? 2400000,
       own_tokens: given.improve?.own_tokens ?? 400000,
       // measured real probe children of a local model's drafting run used about 220000 to 290000 tokens and 6 to 13 lookups
       min_child_tokens: given.improve?.min_child_tokens ?? 200000,
