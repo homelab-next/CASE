@@ -50,9 +50,16 @@ function scoredThisRun(session: CaseSession): boolean {
 
 const shownPair = (p: [string, string] | null, what: string): string | null => (p === null ? null : `${what} ${p[0]} to ${p[1]}`);
 
-/** One contrast in words: the produced findings a candidate added, removed and changed against the base's, and what each spent. */
-function contrastLines(c: Contrast): string[] {
-  const lines = [`${c.candidate} on ${c.task}${c.repeat === undefined ? "" : ` (run ${c.repeat})`}: the base ${c.base}, ${c.candidate} ${c.now}; lookups ${c.lookups[0]} to ${c.lookups[1]}; tokens ${c.tokens[0]} to ${c.tokens[1]}.`];
+/**
+ * One contrast in words: the produced findings a candidate added, removed and changed against the base's, and what each spent. A contrast of a later
+ * repeat (2 or more) is one line of counts: repeat 1's is in full, so the part grows by a line, not by every statement, per repeat.
+ */
+export function contrastLines(c: Contrast): string[] {
+  const spent = `lookups ${c.lookups[0]} to ${c.lookups[1]}; tokens ${c.tokens[0]} to ${c.tokens[1]}.`;
+  if (c.repeat !== undefined) {
+    return [`${c.candidate} on ${c.task} (run ${c.repeat}): the base ${c.base}, ${c.candidate} ${c.now}; ${c.added.length} added, ${c.removed.length} removed, ${c.changed.length} changed; ${spent}`];
+  }
+  const lines = [`${c.candidate} on ${c.task}: the base ${c.base}, ${c.candidate} ${c.now}; ${spent}`];
   for (const a of c.added) lines.push(`  added: ${a}`);
   for (const r of c.removed) lines.push(`  removed: ${r}`);
   for (const ch of c.changed) {
@@ -62,8 +69,14 @@ function contrastLines(c: Contrast): string[] {
   return lines;
 }
 
-/** The sheet in words: the summary, then each output's score and each expected finding by its number (never its claim). */
-function scoreLines(sheet: ScoreSheet): string[] {
+const LATER_REPEAT = /#[0-9]+$/;
+
+/**
+ * The sheet in words: the summary, then each output's score and each expected finding by its number (never its claim). An output of a later repeat
+ * (its probe id ends in #n) is one line: its score, each expected finding's score and whether it was matched, and how many produced findings matched
+ * none; repeat 1's is in full.
+ */
+export function scoreLines(sheet: ScoreSheet): string[] {
   const lines = [`Likelihood scale, least likely first: ${sheet.scale.join(", ")}.`, "Summary (each score from 0 to 1000):"];
   for (const r of sheet.summary) {
     const drafted = r.runs === undefined ? `${r.drafted} of ${r.tasks} tasks drafted` : `the mean over ${sheet.repeats ?? 1} runs of each task; ${r.drafted} of ${r.runs} runs drafted; ${spreadText(r)}`;
@@ -71,6 +84,11 @@ function scoreLines(sheet: ScoreSheet): string[] {
   }
   for (const o of sheet.outputs) {
     const text = o.text === null ? "" : `; the product ${o.text} with the answer's text`;
+    if (LATER_REPEAT.test(o.probe)) {
+      const each = o.findings.map((f) => `${f.expected + 1} ${f.produced === null && f.asked === undefined ? "not matched" : "matched"} (score ${f.score})`);
+      lines.push(`${o.probe} (${o.outcome}): ${o.score === null ? "unscored" : o.score}${text}${each.length === 0 ? "" : `; expected findings: ${each.join(", ")}`}; ${o.left_over.length} produced matching none`);
+      continue;
+    }
     lines.push(`${o.probe} (${o.outcome}): ${o.score === null ? "unscored" : o.score}${text}`);
     for (const f of o.findings) {
       if (f.produced === null) {

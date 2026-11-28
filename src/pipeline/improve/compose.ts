@@ -105,8 +105,23 @@ function outputText(id: string, o: ProbeOutput, run: { repeat: number; repeats: 
 }
 
 /**
- * What Compose's model is given: per task its question; per probe its output; the contrasts in words. Every part is marked the improve case's
- * marking. Nothing here reads a task case, an answer or a score.
+ * A later repeat's output in brief (repeat 2 or more of a run of repeats): the outcome and reason, the lookups, each finding's statement with its
+ * likelihood and confidence, and the questions it asked the person; never the narrative sections, which repeat 1 shows in full. So Compose's prompt
+ * grows by a digest, not by a whole output, per repeat.
+ */
+function digestText(id: string, o: ProbeOutput, run: { repeat: number; repeats: number }): string {
+  const lines = [`Probe ${id}${id.startsWith(`${BASE}/`) ? " (the unchanged loop)" : ""} (run ${run.repeat} of ${run.repeats}, in brief)`, `Outcome: ${o.outcome}`];
+  if (o.reason !== "") lines.push(`Reason: ${o.reason}`);
+  lines.push(`Lookups: ${o.stats.lookups}`);
+  const found = findingsOf(o);
+  if (o.product !== null) lines.push(found.length === 0 ? "Findings: none" : "Findings:", ...found.map((f) => `- ${f.statement} (likelihood ${f.likelihood}, confidence ${f.confidence})`));
+  if (o.asked !== undefined && o.asked.length > 0) lines.push("Asked the person:", ...o.asked.map((q) => `- ${q}`));
+  return lines.join("\n");
+}
+
+/**
+ * What Compose's model is given: per task its question; per probe its output (with repeats, repeat 1 in full and later repeats in brief); the
+ * contrasts in words. Every part is marked the improve case's marking. Nothing here reads a task case, an answer or a score.
  */
 export function composeParts(session: CaseSession, outputs: Record<string, ProbeOutput>, contrasts: readonly Contrast[]): PackPart[] {
   const state = session.state;
@@ -130,7 +145,10 @@ export function composeParts(session: CaseSession, outputs: Record<string, Probe
   const planned = plannedProbes(state);
   for (const p of planned) {
     const run = repeats === 1 ? null : { repeat: p.repeat, repeats };
-    if (Object.hasOwn(outputs, p.probe)) parts.push(part("probe", p.probe, `Probe ${p.probe}`, outputText(p.probe, outputs[p.probe]!, run)));
+    if (!Object.hasOwn(outputs, p.probe)) continue;
+    // repeat 1 in full; a later repeat in brief
+    const text = run === null || p.repeat === 1 ? outputText(p.probe, outputs[p.probe]!, run) : digestText(p.probe, outputs[p.probe]!, run);
+    parts.push(part("probe", p.probe, `Probe ${p.probe}`, text));
   }
   if (repeats > 1) parts.push(part("repeats", "repeats", "Across the runs", consistencyText(state, outputs, repeats)));
   parts.push(part("contrasts", "contrasts", "Contrasts", contrasts.length === 0 ? "No candidate differs from the base." : contrasts.map((c) => contrastText(c, repeats)).join("\n\n")));

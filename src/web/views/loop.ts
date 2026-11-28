@@ -19,6 +19,8 @@ const improvable = (l: LoopView): boolean => l.usable && l.stage_views.length > 
   && !l.stage_views.some((s) => IMPROVE_ROLES.includes(s.role) || s.runs === "loop" || s.orchestration.subloop !== null);
 /** What an improve request asks for when the person changes nothing: the configuration's maxima, which the server checks. */
 const IMPROVE_DEFAULTS = { tasks: 3, candidates: 3, repeats: 1 };
+/** The fixed maxima of a request, for a reference that does not serve the configuration's. */
+const IMPROVE_MAXIMA = { max_tasks: 8, max_candidates: 4, max_repeats: 5 };
 const modelWords = (m: ModelChoice): string => `${m.provider} ${m.model} · effort ${m.effort ?? "default"}`;
 
 /**
@@ -123,13 +125,15 @@ export function loopView(shell: Shell, id: string): Screen {
     const caseType = h("select", { name: "Case type to improve for" }, types.map((t) => h("option", { value: t.id }, t.title))) as HTMLSelectElement;
     if (l.case_type !== null && types.some((t) => t.id === l.case_type)) caseType.value = l.case_type;
     const count = (name: string, value: number, max: number): HTMLInputElement => {
-      const input = h("input", { type: "number", name, value: String(value) }) as HTMLInputElement;
+      const input = h("input", { type: "number", name, value: String(Math.min(value, max)) }) as HTMLInputElement;
       input.min = "1"; input.max = String(max); input.step = "1";
       return input;
     };
-    const tasks = count("Tasks", IMPROVE_DEFAULTS.tasks, 8);
-    const candidates = count("Candidates", IMPROVE_DEFAULTS.candidates, 4);
-    const repeats = count("Repeats", IMPROVE_DEFAULTS.repeats, 5);
+    // the configuration's maxima, as the reference serves them
+    const max = ui.ref.improve ?? IMPROVE_MAXIMA;
+    const tasks = count("Tasks", IMPROVE_DEFAULTS.tasks, max.max_tasks);
+    const candidates = count("Candidates", IMPROVE_DEFAULTS.candidates, max.max_candidates);
+    const repeats = count("Repeats", IMPROVE_DEFAULTS.repeats, max.max_repeats);
     repeats.title = "How many times each candidate and the unchanged loop is run on each task: more runs tell a change from luck";
     const marking = h("select", { name: "Improve case marking" }, ui.me.markings.map((m) => h("option", { value: m }, m))) as HTMLSelectElement;
     marking.value = ui.me.markings.includes("TLP:AMBER") ? "TLP:AMBER" : (ui.me.markings[0] ?? "");

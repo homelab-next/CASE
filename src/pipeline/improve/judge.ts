@@ -92,13 +92,18 @@ function outputOfProbe(session: CaseSession, probe: string): ProbeOutput | strin
 export function matcherParts(session: CaseSession, answers: readonly AnswerCopy[], outputs: Record<string, ProbeOutput>): PackPart[] {
   const parts: PackPart[] = [];
   const floor: Marking = session.state.meta?.marking ?? strictest(null);
+  // with repeats the parts grow R-fold: each probe's findings and questions are clipped to JUDGE_PART_CHARS, every id kept; one repeat is as it was
+  const capped = repeatsOf(session.state) > 1;
   for (const [probe, output] of Object.entries(outputs)) {
     const task = taskOfProbe(probe);
     const answer = answers.find((a) => a.task === task);
     if (answer === undefined || output.product === null) continue;
     const asked = askedOf(answer, output);
     if (asked === null) continue;
-    const findings = output.product.key_findings.filter((f) => asked.free.includes(f.id)).map((f) => `${f.id}: ${f.statement}`);
+    const free = output.product.key_findings.filter((f) => asked.free.includes(f.id));
+    const questions = asked.questions.map((q) => ({ id: `q${q}`, text: output.asked![q]! }));
+    const each = capped ? Math.max(CLIP_FLOOR, Math.floor(JUDGE_PART_CHARS / Math.max(1, free.length + questions.length))) : Infinity;
+    const findings = free.map((f) => `${f.id}: ${clipTo(f.statement, each)}`);
     const lines = [`Probe ${probe}`];
     if (asked.text) {
       lines.push(`The known answer: ${answer.text}`, "The product's findings:", ...findings, "Does the product agree with the known answer? Say agrees, partly or disagrees.");
@@ -109,7 +114,7 @@ export function matcherParts(session: CaseSession, answers: readonly AnswerCopy[
       if (asked.asks.length > 0) {
         lines.push(
           "Expected findings only the person can say, which no question to the person was matched to:", ...asked.asks.map((e) => `${e}: ${answer.findings[e]!.claim}`),
-          "The probe's questions to the person not yet matched:", ...asked.questions.map((q) => `q${q}: ${output.asked![q]!}`),
+          "The probe's questions to the person not yet matched:", ...questions.map((q) => `${q.id}: ${clipTo(q.text, each)}`),
         );
       }
     }
@@ -117,6 +122,10 @@ export function matcherParts(session: CaseSession, answers: readonly AnswerCopy[
   }
   return parts;
 }
+
+/** The fewest characters of one statement a capped part shows, however many findings share it. */
+const CLIP_FLOOR = 40;
+const clipTo = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
 /** What the stage's output says when its model gave no matching: never the model's own words. */
 export const MODEL_GAVE_NONE = "the stage's model gave no matching; the scores are the code's";
@@ -126,21 +135,30 @@ const QUESTION = [
   "For a probe that lists a known answer, give { probe, verdict } with the verdict agrees, partly or disagrees.",
   "Give no number and no score.",
 ].join("\n");
+/** Added to the task when the run has repeats, so a model copies the suffix that tells the repeats apart. */
+const QUESTION_REPEATS = "A probe's id includes its run suffix when it has one (#2 for run 2): copy it whole, as base/T1#2; base/T1 is run 1.";
 const QUESTION_ASKED = [
   "For each expected finding only the person can say that one of the probe's questions to the person asks about, give { probe, expected, question } in asked: the probe's id, the number of the expected finding and the number of the question (3 for q3).",
   "Mind: a question that does not name the claim's subject (a vague 'anything else?') does not state it.",
 ].join("\n");
 /** The most questions of one probe a model is shown: the most a probe child asks and is passed over (PROBE_PASS_OVERS). */
 const MATCHER_QUESTIONS = PROBE_PASS_OVERS;
+/** With repeats, the most characters of a probe's findings and questions one part of the matcher shows (each statement is clipped to fit; every id is kept). */
+export const JUDGE_PART_CHARS = 4000;
+
+const RUN_SUFFIX = /#[0-9]+$/;
 
 /**
- * The asked probe a model's answer names: the probe itself, or, when the model wrote only the task ("T1" for "base/T1"), the one asked probe of
- * that task; undefined when it names none, or a task two asked probes share.
+ * The asked probe a model's answer names: the probe itself; for a bare `<candidate>/<task>` (no run suffix), the one asked repeat of that pair (a
+ * model may drop the #n, so two asked repeats of the pair make it ambiguous); or, when the model wrote only the task ("T1" for "base/T1"), the one
+ * asked probe of that task. Undefined when it names none, or names something two asked probes share.
  */
 function probeNamed(given: string, asked: ReadonlyMap<string, Asked>): string | undefined {
   // a model may copy the heading's word too ("Probe base/T1"), or pad the id
   const name = given.trim().replace(/^probe\s+/i, "");
-  if (asked.has(name)) return name;
+  if (RUN_SUFFIX.test(name)) return asked.has(name) ? name : undefined;
+  const pair = [...asked.keys()].filter((p) => p.replace(RUN_SUFFIX, "") === name);
+  if (pair.length > 0) return pair.length === 1 ? pair[0] : undefined;
   const of = [...asked.keys()].filter((p) => taskOfProbe(p) === name);
   return of.length === 1 ? of[0] : undefined;
 }
@@ -212,7 +230,9 @@ export const judgeRunner: StageRunner = async (env: StageEnv): Promise<StageEnd>
     } else {
       const parts = matcherParts(session, answers, Object.fromEntries([...asked.keys()].map((k) => [k, outputs[k]!]))).map((part) => ({ ...part, text: scrub(deps.registry, part.text) }));
       // the line about questions only when one is asked, so a run with none is asked as it was
-      const task = [...asked.values()].some((a) => a.asks.length > 0) ? `${QUESTION}\n${QUESTION_ASKED}` : QUESTION;
+      const withAsked = [...asked.values()].some((a) => a.asks.length > 0) ? `${QUESTION}\n${QUESTION_ASKED}` : QUESTION;
+      // the line about run suffixes only with repeats, so a run of one repeat is asked as it was
+      const task = repeatsOf(first) > 1 ? `${withAsked}\n${QUESTION_REPEATS}` : withAsked;
       const end = await stageAgent(env, { actor_id: deps.profile.stages[stage.id]?.agent ?? "judge", task, extras: parts });
       switch (end.kind) {
         case "output": ({ extra, texts } = keep(end.output, asked)); break;

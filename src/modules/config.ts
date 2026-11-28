@@ -84,6 +84,12 @@ export interface Config {
     probe_tokens: number;
     /** The improve case's own run budget, in tokens. */
     own_tokens: number;
+    /** The fewest tokens of probe_tokens each probe child may be given: a request whose split gives less is refused before anything is written. */
+    min_child_tokens: number;
+    /** The fewest lookups of probe_lookups each probe child may be given: a request whose split gives less is refused before anything is written. */
+    min_child_lookups: number;
+    /** The most characters of probe outputs Compose or the Judge may be estimated to read: a request estimated above it is refused before anything is written. */
+    max_prompt_chars: number;
     /** The folder staged candidates are built in; a cache. */
     staged: string;
   };
@@ -160,6 +166,9 @@ const CONFIG_SCHEMA: Schema = {
         probe_lookups: { type: "integer", minimum: 1 },
         probe_tokens: { type: "integer", minimum: 1 },
         own_tokens: { type: "integer", minimum: 1 },
+        min_child_tokens: { type: "integer", minimum: 1 },
+        min_child_lookups: { type: "integer", minimum: 1 },
+        max_prompt_chars: { type: "integer", minimum: 1 },
         staged: { type: "string", minLength: 1 },
       },
     },
@@ -217,7 +226,9 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
     cases?: { store?: string; on_complete?: "keep" | "unload"; max_bytes?: number };
     loops?: { default?: string; max_depth?: number; max_children?: number; store?: string; imports?: string };
     memory?: { store?: string; files?: string; max_lessons?: number; max_notes?: number };
-    improve?: { max_tasks?: number; max_candidates?: number; max_repeats?: number; probe_lookups?: number; probe_tokens?: number; own_tokens?: number; staged?: string };
+    improve?: { max_tasks?: number; max_candidates?: number; max_repeats?: number; probe_lookups?: number; probe_tokens?: number; own_tokens?: number;
+      min_child_tokens?: number; min_child_lookups?: number; max_prompt_chars?: number; staged?: string;
+    };
   };
 
   const base = path === null ? process.cwd() : dirname(path);
@@ -268,6 +279,11 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
       probe_lookups: given.improve?.probe_lookups ?? 240,
       probe_tokens: given.improve?.probe_tokens ?? 1200000,
       own_tokens: given.improve?.own_tokens ?? 400000,
+      // measured real probe children of a local model's drafting run used about 220000 to 290000 tokens and 6 to 13 lookups
+      min_child_tokens: given.improve?.min_child_tokens ?? 200000,
+      min_child_lookups: given.improve?.min_child_lookups ?? 5,
+      // about 40000 tokens at four characters a token: room in a local model's context for the rest of the prompt and the answer
+      max_prompt_chars: given.improve?.max_prompt_chars ?? 160000,
       staged: given.improve?.staged !== undefined ? place(given.improve.staged) : join(data_dir, "staged"),
     },
   };

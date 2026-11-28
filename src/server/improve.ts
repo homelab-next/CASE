@@ -15,6 +15,7 @@ import { CANDIDATES_MAX, TASKS_MAX } from "../core/state";
 import { has } from "../core/state/guards";
 import type { EngineDeps } from "../pipeline/engine";
 import { IMPLICIT_NOTE, isImproveLoop } from "../pipeline/loops";
+import { requestProblem } from "../pipeline/improve/request";
 import { targetProblem } from "../pipeline/improve/select";
 import { builderDecideAll, builderView } from "./builder";
 import type { BuilderContext } from "./builder";
@@ -49,7 +50,8 @@ function improveLoopProblem(deps: EngineDeps): string | null {
 /**
  * A new improve case for the person: of the loop `improve`, of the case type it improves for, with improve.requested in its first commit. It
  * starts nothing (the client sends start). Refused, having written nothing, when there is no usable improve loop, the target may not be improved,
- * the case type is not one, or the numbers are outside 1 to the configuration's maxima.
+ * the case type is not one, the numbers are outside 1 to the configuration's maxima, or the split of the probe budget or the prompts the run would
+ * give Compose and the Judge are outside the configuration's bounds (requestProblem).
  */
 export function createImprove(d: { hub: CaseHub; deps: EngineDeps; wb: Workbench }, input: NewImproveInput, actor: Extract<Actor, { kind: "human" }>): { id: string } {
   const { deps } = d;
@@ -66,6 +68,8 @@ export function createImprove(d: { hub: CaseHub; deps: EngineDeps; wb: Workbench
   const maxRepeats = Math.min(deps.config.improve.max_repeats, REPEATS_MAX);
   const repeats = input.repeats ?? 1;
   if (!within(repeats, maxRepeats)) throw new ImproveRefused(`an improve run takes 1 to ${maxRepeats} repeats`);
+  const split = requestProblem(deps.config.improve, { tasks: input.tasks, candidates: input.candidates, repeats });
+  if (split !== null) throw new ImproveRefused(split);
   const { loop: target, case_type, tasks, candidates, marking } = input;
   try {
     const session = d.wb.createCase(

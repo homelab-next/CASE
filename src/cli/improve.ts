@@ -18,6 +18,7 @@ import { Engine, RunRefused } from "../pipeline/engine";
 import type { EngineDeps, StageRunner } from "../pipeline/engine";
 import { answerScale, setKnownAnswer, withdrawKnownAnswer } from "../pipeline/improve/answers";
 import { targetProblem } from "../pipeline/improve/select";
+import { requestProblem } from "../pipeline/improve/request";
 import { improveHost } from "../pipeline/improve/workbench-host";
 import type { ResolvedLoop } from "../pipeline/loops";
 import { loopCaseType } from "../pipeline/memory";
@@ -317,6 +318,8 @@ export async function improve(argv: string[], io: ImproveIO, hooks: ImproveHooks
     if (candidates > Math.min(max.max_candidates, CANDIDATES_MAX)) throw new Refused(`a request asks for at most ${Math.min(max.max_candidates, CANDIDATES_MAX)} candidates`);
     const repeats = p.one.repeats === undefined ? 1 : Number(p.one.repeats);
     if (repeats > Math.min(max.max_repeats, REPEATS_MAX)) throw new Refused(`a request asks for at most ${Math.min(max.max_repeats, REPEATS_MAX)} repeats`);
+    const split = requestProblem(max, { tasks, candidates, repeats });
+    if (split !== null) throw new Refused(split);
     const session = wb.createCase(
       { title: `Improve ${target}`, asked: `Make ${type} cases of loop ${target} more correct`, why: "improve", starting: [], window: { from: "", to: "" }, objective: null, marking: p.one.marking as Marking },
       human, { loop: "improve", type, improve: { target, case_type: type, tasks, candidates, repeats } },

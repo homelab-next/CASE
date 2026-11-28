@@ -9,6 +9,7 @@ import { pivotWeight } from "../modules/manifests";
 import { fromText, maxLookups, whenText } from "../modules/playbooks";
 import type { EngineDeps } from "../pipeline/engine";
 import { SEND_BACK_CAP } from "../pipeline/next";
+import { CANDIDATES_MAX, REPEATS_MAX, TASKS_MAX } from "../core/state";
 
 /** Text that came from a source, a manifest or an exception, safe to send. */
 export function shown(deps: EngineDeps, text: string): string {
@@ -53,6 +54,10 @@ export function referenceOf(deps: EngineDeps): Reference {
     likelihood: likelihoodTerms(deps),
     stage_tools: [...STAGE_TOOL_NAMES], stage_models: stageModels(deps),
     case_types: [...(deps.case_types ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((t) => ({ id: t.id, title: shown(deps, t.title), about: shown(deps, t.about) })),
+    improve: {
+      max_tasks: Math.min(deps.config.improve.max_tasks, TASKS_MAX), max_candidates: Math.min(deps.config.improve.max_candidates, CANDIDATES_MAX),
+      max_repeats: Math.min(deps.config.improve.max_repeats, REPEATS_MAX),
+    },
   };
 }
 

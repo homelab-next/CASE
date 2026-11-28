@@ -158,19 +158,20 @@ test("both routes are behind the Host and Origin guard", async () => {
 
 test("repeats in the body is the request's: 2 is written and in the view, 1 writes none, 0 or above the configuration's max_repeats is a 409, not whole is a 400", async () => {
   const t = await open();
+  // one task: 2 repeats of 2 versions on 2 tasks would split the probe budget below its floor
   const made = async (repeats: number): Promise<string> => {
-    const res = await t.post("/api/improve", { ...INPUT, repeats });
+    const res = await t.post("/api/improve", { ...INPUT, tasks: 1, repeats });
     expect(res.status).toBe(200);
     return ((await res.json()) as { id: string }).id;
   };
   const requestOf = (id: string) => t.entries(id).find((e) => e.type === "improve.requested")!.payload;
   const viewOf = async (id: string): Promise<ImproveView> => (await (await t.get(`/api/cases/${id}/improve`)).json()) as ImproveView;
   const two = await made(2);
-  expect(requestOf(two)).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 2, candidates: 1, repeats: 2 });
-  expect((await viewOf(two)).request).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 2, candidates: 1, repeats: 2 });
+  expect(requestOf(two)).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 1, candidates: 1, repeats: 2 });
+  expect((await viewOf(two)).request).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 1, candidates: 1, repeats: 2 });
   const one = await made(1);
-  expect(requestOf(one)).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 2, candidates: 1 });
-  expect((await viewOf(one)).request).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 2, candidates: 1 });
+  expect(requestOf(one)).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 1, candidates: 1 });
+  expect((await viewOf(one)).request).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 1, candidates: 1 });
   const before = t.wb.listCases().length;
   for (const repeats of [0, 4]) {
     const res = await t.post("/api/improve", { ...INPUT, repeats });
@@ -179,4 +180,22 @@ test("repeats in the body is the request's: 2 is written and in the view, 1 writ
   }
   for (const repeats of ["2", 1.5, null]) expect((await t.post("/api/improve", { ...INPUT, repeats })).status).toBe(400);
   expect(t.wb.listCases().length).toBe(before);
+});
+
+// Code review (2026-11-28): the split was refused only below 1, and nothing weighed what Compose would read
+test("a request whose probe children would each get less than the configured floors is a 409 naming the numbers, and writes nothing", async () => {
+  const t = await open();
+  const before = t.wb.listCases().length;
+  const res = await t.post("/api/improve", { ...INPUT, tasks: 3, candidates: 3 });
+  expect(res.status).toBe(409);
+  expect(await refusedOf(res)).toEqual([
+    "each of the 12 probe children (4 versions × 3 tasks × 1 repeat) would have 100000 tokens, below improve.min_child_tokens (200000): raise improve.probe_tokens to at least 2400000, or ask for fewer tasks, candidates or repeats",
+  ]);
+  expect(t.wb.listCases().length).toBe(before);
+});
+
+test("the reference serves the configuration's improve maxima, for the form", async () => {
+  const t = await open();
+  const ref = (await (await t.get("/api/reference")).json()) as { improve?: unknown };
+  expect(ref.improve).toEqual({ max_tasks: 3, max_candidates: 3, max_repeats: 3 });
 });

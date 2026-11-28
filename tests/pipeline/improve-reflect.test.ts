@@ -21,7 +21,7 @@ import type { Config } from "../../src/modules/config";
 import { Engine } from "../../src/pipeline/engine";
 import type { EngineDeps, MemoryHost, StageEnv, StageRunner } from "../../src/pipeline/engine";
 import type { ImproveHost } from "../../src/pipeline/improve/host";
-import { reflectParts } from "../../src/pipeline/improve/reflect";
+import { contrastLines, reflectParts, scoreLines } from "../../src/pipeline/improve/reflect";
 import { IMPROVE_ROLES } from "../../src/pipeline/manifests";
 import type { Role } from "../../src/pipeline/manifests";
 import { storeHost } from "../../src/pipeline/memory";
@@ -361,4 +361,30 @@ test("no file under src/pipeline/improve imports src/core/memstore.ts", () => {
     expect(text).not.toMatch(/from\s+["'][^"']*core\/memstore["']/);
     expect(text).not.toContain("memstore");
   }
+});
+
+test("with repeats Reflect reads repeat 1's scores and contrast in full and each later repeat's in one line, with no produced text", () => {
+  const out = (probe: string, candidate: string): ScoreSheet["outputs"][number] => ({
+    probe, candidate, task: "T1", outcome: "drafted", score: 500, text: null, left_over: [`LEFT-${probe}`],
+    findings: [
+      { expected: 0, produced: `PRODUCED-${probe}`, by: "code", similarity: 600, likelihood_distance: 0, confidence_distance: 500, score: 1000 },
+      { expected: 1, produced: null, by: null, similarity: null, likelihood_distance: null, confidence_distance: null, score: 0 },
+    ],
+  });
+  const sheet: ScoreSheet = {
+    format: 1, scale: ["unlikely", "likely"], repeats: 2,
+    outputs: [out("base/T1", "base"), out("base/T1#2", "base")],
+    summary: [{ candidate: "base", score: 500, drafted: 2, tasks: 1, runs: 2, by_task: [{ task: "T1", score: 500, scores: [500, 500] }] }],
+  };
+  const text = scoreLines(sheet).join("\n");
+  expect(text).toContain("PRODUCED-base/T1\"");
+  expect(text).toContain("LEFT-base/T1");
+  expect(text).not.toContain("PRODUCED-base/T1#2");
+  expect(text).not.toContain("LEFT-base/T1#2");
+  expect(text).toContain("base/T1#2 (drafted): 500; expected findings: 1 matched (score 1000), 2 not matched (score 0); 1 produced matching none");
+  const c: Contrast = { ...CONTRASTS[0]!, repeat: 2, added: ["ADDED-LATER"], removed: ["REMOVED-LATER"] };
+  const later = contrastLines(c).join("\n");
+  expect(later).not.toContain("ADDED-LATER");
+  expect(later).toContain("K1 on T1 (run 2): the base drafted, K1 drafted; 1 added, 1 removed, 1 changed; lookups 7 to 4; tokens 9000 to 6100.");
+  expect(contrastLines(CONTRASTS[0]!).join("\n")).toContain("added: The kiosk leases its address each night");
 });

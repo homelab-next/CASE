@@ -465,3 +465,31 @@ test("with one repeat Compose's task and parts are as they were: no word of runs
   expect(text).not.toContain("of 1 runs");
   expect(requests(s)[0]!.payload.pack.some((i) => i.kind === "repeats")).toBe(false);
 });
+
+test("with repeats Compose reads repeat 1 in full and each later repeat as a digest: outcome, lookups, findings with likelihood and confidence, questions", async () => {
+  const later = (summary: string): ProbeOutput => ({
+    ...drafted([finding("It resolves a rare domain", "very likely", "high")], 7, 4321, { summary, assessment: `${summary} assessed`, gaps_and_limits: `${summary} gaps` }),
+    format: 2, asked: ["Is 198.51.100.77 a known proxy?"],
+  });
+  const setup: Setup = {
+    staged: ["K1"], tasks: ["T1"], repeats: 2,
+    outputs: {
+      "base/T1": drafted([finding("The host beacons hourly")], 10, 1000, { summary: "FIRST-SUMMARY-base", assessment: "FIRST-ASSESS-base" }),
+      "base/T1#2": later("LATER-SUMMARY-base"),
+      "K1/T1": drafted([finding("It resolves a rare domain")], 10, 1000, { summary: "FIRST-SUMMARY-K1", assessment: "FIRST-ASSESS-K1" }),
+      "K1/T1#2": later("LATER-SUMMARY-K1"),
+    },
+  };
+  const { s } = await run(setup, [say({ choice: "K1", why: "K1" })]);
+  const text = messagesOf(s, requests(s)[0]!);
+  for (const id of ["base/T1", "K1/T1"]) expect(text).toContain(`Probe ${id}`);
+  expect(text).toContain("FIRST-SUMMARY-base");
+  expect(text).toContain("FIRST-ASSESS-K1");
+  // the later runs: in brief, never their narrative
+  for (const shown of ["LATER-SUMMARY-base", "LATER-SUMMARY-K1", "assessed", "LATER-SUMMARY-K1 gaps"]) expect(text).not.toContain(shown);
+  expect(text).toContain("Probe K1/T1#2 (run 2 of 2, in brief)");
+  expect(text).toContain("- It resolves a rare domain (likelihood very likely, confidence high)");
+  expect(text).toContain("Lookups: 7");
+  expect(text).toContain("- Is 198.51.100.77 a known proxy?");
+  expect(text).toContain("K1 on T1: drafted in 2 of 2 runs");
+});

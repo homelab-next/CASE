@@ -140,6 +140,8 @@ export interface Reference {
   stage_models: ModelChoice[];
   /** The loaded case types, by id. */
   case_types: { id: string; title: string; about: string }[];
+  /** The most tasks, candidates and repeats one improve request may ask for: the configuration's, held to the fixed maxima. */
+  improve?: { max_tasks: number; max_candidates: number; max_repeats: number };
 }
 export interface PlaybookView {
   id: string; title: string; about: string; inputs: { name: string; type: string }[];

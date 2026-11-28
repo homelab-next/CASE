@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { Api } from "../../src/web/api";
-import type { ItemView, LoopFileView, LoopStageView, LoopSummaryView, LoopView, Me, NewCaseInput, NewImproveInput } from "../../src/core/wire";
+import type { ItemView, LoopFileView, LoopStageView, LoopSummaryView, LoopView, Me, NewCaseInput, NewImproveInput, Reference } from "../../src/core/wire";
 import { parseRoute, routeHash, startApp } from "../../src/web/app";
 import { testUi } from "../helpers/dom";
 
@@ -60,7 +60,7 @@ let open: Stub | null = null;
 afterEach(async () => { await open?.close(); open = null; });
 
 /** startApp over a stub Api: every call is recorded; `over` replaces what a method answers. */
-async function stub(opts: { role?: Me["role"]; hash?: string; over?: Partial<Api>; defaultLoop?: string; caseTypes?: { id: string; title: string; about: string }[] } = {}): Promise<Stub> {
+async function stub(opts: { role?: Me["role"]; hash?: string; over?: Partial<Api>; defaultLoop?: string; caseTypes?: { id: string; title: string; about: string }[]; improve?: Reference["improve"] } = {}): Promise<Stub> {
   const win = new Window({ url: `http://127.0.0.1:1/${opts.hash ?? ""}` });
   const doc = win.document as unknown as Document;
   const calls: unknown[][] = [];
@@ -80,6 +80,7 @@ async function stub(opts: { role?: Me["role"]; hash?: string; over?: Partial<Api
   } as unknown as Api;
   const ui = testUi(win, { api, me: { user: "analyst", role: opts.role ?? "analyst", origin: "http://127.0.0.1:1", markings: ["TLP:GREEN"], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: opts.defaultLoop ?? "investigation" } } });
   if (opts.caseTypes !== undefined) ui.ref = { ...ui.ref, case_types: opts.caseTypes };
+  if (opts.improve !== undefined) ui.ref = { ...ui.ref, improve: opts.improve };
   const root = doc.createElement("div");
   doc.body.append(root);
   const app = startApp(ui, root);
@@ -420,6 +421,14 @@ test("Improve this loop offers repeats from 1; 1 sends none, as the request alwa
   const sent = s.calls.filter((c) => c[0] === "createImprove").map((c) => c[1] as NewImproveInput);
   expect(sent.map((x) => x.repeats)).toEqual([undefined, 2]);
   expect(Object.keys(sent[0]!)).not.toContain("repeats");
+});
+
+// Code review (2026-11-28): the form's maxima were 8, 4 and 5 whatever the configuration said
+test("the form's maxima are the configuration's as the reference serves them, and a default above one is brought down to it", async () => {
+  const s = await stub({ hash: "#/loops/investigation", caseTypes: TYPES, improve: { max_tasks: 2, max_candidates: 1, max_repeats: 3 } });
+  await s.settle();
+  const of = (label: string): string[] => { const f = improveField(s, label); return [f.value, f.max]; };
+  expect([of("Tasks"), of("Candidates"), of("Repeats")]).toEqual([["2", "2"], ["1", "1"], ["1", "3"]]);
 });
 
 test("the server's refusal is shown in the form and nothing navigates", async () => {

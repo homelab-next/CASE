@@ -59,7 +59,8 @@ const tmp = (name: string): string => { const d = mkdtempSync(join(tmpdir(), `im
 
 /** A server over a copy of the sample whose data folder (and staging folder) is `data`, outside the server's own folder, so a second server finds it. */
 async function servedOn(data: string, errors: unknown[]): Promise<Served> {
-  const improve = { ...loadConfig({ env: {}, home: data, repoRoot: data }).improve, staged: join(data, "staged") };
+  // the sample's children are scripted and spend little: the floors a real local model's child needs are lowered, so 9 and 18 children are taken
+  const improve = { ...loadConfig({ env: {}, home: data, repoRoot: data }).improve, staged: join(data, "staged"), min_child_tokens: 1, min_child_lookups: 1 };
   return served({ config: { data_dir: data, improve }, onError: (e) => { errors.push(e); } });
 }
 
@@ -128,7 +129,8 @@ let theRunMade: Promise<TheRun> | undefined;
 /** The one improve run the tests read, made once, up to its adopt gate. */
 const theRun = (): Promise<TheRun> => (theRunMade ??= (async () => {
   const errors: unknown[] = [];
-  const s = await served({ onError: (e) => { errors.push(e); } });
+  // scripted children: the floors a real local model's child needs are lowered, so 12 children are taken
+  const s = await served({ onError: (e) => { errors.push(e); }, config: { improve: { min_child_tokens: 1, min_child_lookups: 1 } } });
   closers.push(() => s.close());
   expect(s.problems).toEqual([]);
   const root = s.config.roots[0]!.path;
@@ -594,7 +596,8 @@ let repeatedMade: Promise<{ s: Served; errors: unknown[]; improve: string; child
 /** An improve run of repeats 2 on a server of its own, to its adopt gate: 3 tasks, 3 candidates, 18 probes. */
 const theRepeatedRun = () => (repeatedMade ??= (async () => {
   const errors: unknown[] = [];
-  const s = await served({ onError: (e) => { errors.push(e); } });
+  // scripted children: the floors a real local model's child needs are lowered, so 18 children are taken
+  const s = await served({ onError: (e) => { errors.push(e); }, config: { improve: { min_child_tokens: 1, min_child_lookups: 1 } } });
   closers.push(() => s.close());
   await publishTasks(s);
   const res = await s.post("/api/improve", { loop: "device-check", case_type: "device-check", tasks: 3, candidates: 3, repeats: 2, marking: "TLP:GREEN" });

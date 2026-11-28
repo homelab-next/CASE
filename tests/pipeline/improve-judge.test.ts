@@ -14,8 +14,8 @@ import { canonical } from "../../src/core/canonical";
 import type { Json } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
 import type { CaseSession } from "../../src/core/session";
-import { readAnswers, readScoreSheet } from "../../src/core/state/improve";
-import type { AnswerCopy, ProbeOutput } from "../../src/core/state/improve";
+import { plannedProbes, readAnswers, readScoreSheet } from "../../src/core/state/improve";
+import type { AnswerCopy, OutputScore, ProbeOutput } from "../../src/core/state/improve";
 import { scoreSheet, scoreOutput } from "../../src/core/score";
 import { verifyScores } from "../../src/core/verify";
 import type { Actor, Draft, EntryInput, ExpectedFinding, Finding, Product } from "../../src/core/types";
@@ -26,7 +26,7 @@ import { Engine } from "../../src/pipeline/engine";
 import type { EngineDeps, StageEnv, StageRunner } from "../../src/pipeline/engine";
 import { setKnownAnswer, withdrawKnownAnswer } from "../../src/pipeline/improve/answers";
 import type { ImproveHost, TaskRef, TaskView } from "../../src/pipeline/improve/host";
-import { MODEL_GAVE_NONE, answersOf, judgeRunner, matcherParts } from "../../src/pipeline/improve/judge";
+import { JUDGE_PART_CHARS, MODEL_GAVE_NONE, answersOf, judgeRunner, matcherParts } from "../../src/pipeline/improve/judge";
 import { IMPROVE_ROLES } from "../../src/pipeline/manifests";
 import type { Role } from "../../src/pipeline/manifests";
 import { sampleRoot } from "../helpers/sample-root";
@@ -731,4 +731,99 @@ test("with repeats the model is asked about a repeat by its id and its match is 
   // the model's match on one repeat counts in that repeat alone: base/T1 scores 0 (neither claim matched), base/T1#2 500 (one of two)
   expect(s.state.improve.scored!.summary[0]!.by_task).toEqual([{ task: "T1", score: 250, scores: [0, 500] }]);
   expect(verifyScores(join(r.config.data_dir, "cases", s.id))).toEqual({ ok: true, scored: true, problem: null });
+});
+
+// Code review (2026-11-28): a model that drops the run suffix wrote "base/T1" for base/T1#2, and its match was credited to repeat 1
+test("with repeats a bare probe id is ambiguous when two repeats of that pair were asked: the match is dropped, and the prompt says ids carry the run suffix", async () => {
+  const r = rig(true);
+  const sc = oneTask(r);
+  const outputs = { ...sc.outputs, "base/T1#2": sc.outputs["base/T1"]!, "K1/T1#2": sc.outputs["K1/T1"]! };
+  const s = improveCase(r, 1, 2);
+  const reply = { matches: [{ probe: "base/T1", expected: 0, produced: "f1" }], texts: [] };
+  const engine = engineFor(r, s, { select: recorded(r, 1, { ...sc, outputs, repeats: 2 }) }, providersOf([turn("judge", reply)]));
+  engine.start(human);
+  await engine.advance();
+  const asked = s.blobs.text((requestsOf(s)[0]!.payload as { messages: { blob: string } }).messages.blob);
+  expect(asked).toContain("A probe's id includes its run suffix when it has one (#2 for run 2)");
+  const sheet = readScoreSheet(s.blobs.get(s.state.improve.scored!.scores.blob))!;
+  for (const p of ["base/T1", "base/T1#2"]) expect(sheet.outputs.find((o) => o.probe === p)!.findings[0]).toMatchObject({ produced: null, score: 0 });
+  expect(s.state.improve.scored!.matcher).toBe("code");
+});
+
+test("with repeats a bare probe id names the one repeat of that pair that was asked", async () => {
+  const r = rig(true);
+  const sc = oneTask(r);
+  // base/T1 has nothing left for the model (K1's output); base/T1#2 has
+  const outputs = { "base/T1": sc.outputs["K1/T1"]!, "base/T1#2": sc.outputs["base/T1"]!, "K1/T1": sc.outputs["K1/T1"]!, "K1/T1#2": sc.outputs["K1/T1"]! };
+  const s = improveCase(r, 1, 2);
+  const reply = { matches: [{ probe: "base/T1", expected: 1, produced: "f1" }], texts: [] };
+  const engine = engineFor(r, s, { select: recorded(r, 1, { ...sc, outputs, repeats: 2 }) }, providersOf([turn("judge", reply)]));
+  engine.start(human);
+  await engine.advance();
+  const sheet = readScoreSheet(s.blobs.get(s.state.improve.scored!.scores.blob))!;
+  expect(sheet.outputs.find((o) => o.probe === "base/T1#2")!.findings[1]).toMatchObject({ expected: 1, produced: "f1", by: "model" });
+  expect(sheet.outputs.find((o) => o.probe === "base/T1")!.findings.some((f) => f.by === "model")).toBe(false);
+});
+
+test("with one repeat the Judge's prompt has no word of a run suffix", async () => {
+  const r = rig(true);
+  const sc = oneTask(r);
+  const s = improveCase(r, 1);
+  const engine = engineFor(r, s, { select: recorded(r, 1, sc) }, providersOf([turn("judge", { matches: [], texts: [] })]));
+  engine.start(human);
+  await engine.advance();
+  const asked = s.blobs.text((requestsOf(s)[0]!.payload as { messages: { blob: string } }).messages.blob);
+  expect(asked).not.toContain("run suffix");
+});
+
+test("with repeats each probe's part holds at most JUDGE_PART_CHARS of findings text, and every free finding's id; with one repeat it is whole", async () => {
+  const long = `the host calls out ${"to a rare address on a timer ".repeat(400)}`;
+  const many = Array.from({ length: 30 }, (_, i) => finding(`f${i + 1}`, `${long} ${i}`));
+  const answer: AnswerCopy = { task: "T1", seq: 1, hash: "1".repeat(64), text: "t", findings: [{ claim: CLAIMS[0]!, likelihood: "likely", confidence: "high" }], marking: "TLP:GREEN" };
+  const r = rig(false);
+  const one = improveCase(r, 1);
+  const whole = matcherParts(one, [answer], { "base/T1": outputOf(many) });
+  expect(whole[0]!.text).toContain(long);
+  const two = improveCase(r, 1, 2);
+  const parts = matcherParts(two, [answer], { "base/T1": outputOf(many), "base/T1#2": outputOf(many) });
+  expect(parts.map((p) => p.id)).toEqual(["base/T1", "base/T1#2"]);
+  for (const p of parts) {
+    expect(p.text.length).toBeLessThanOrEqual(JUDGE_PART_CHARS + 600);
+    for (let i = 1; i <= 30; i++) expect(p.text).toContain(`\nf${i}: `);
+    expect(p.text).toContain(CLAIMS[0]!);
+  }
+});
+
+// Code review (2026-11-28): verifyScores took the repeats from the sheet it checks, and checked only the outputs the sheet lists
+/** A Judge that records a sheet of its own making, consistent with itself: what verifyScores must not take on the sheet's word. */
+function shapedJudge(r: Rig, shape: (all: OutputScore[]) => { outputs: OutputScore[]; repeats: number }): StageRunner {
+  return async (env) => {
+    const answers = answersOf(env.session.state, hostOf(r)) as AnswerCopy[];
+    const outs = plannedProbes(env.session.state).map((p) => {
+      const blob = env.session.state.improve.probes[p.probe]!.finished!.output.blob;
+      const output = JSON.parse(new TextDecoder().decode(env.session.blobs.get(blob))) as ProbeOutput;
+      return scoreOutput(p, output, answers.find((a) => a.task === p.task)!, SCALE);
+    });
+    const { outputs, repeats } = shape(outs);
+    const sheet = scoreSheet(outputs, SCALE, ["base", "K1"], repeats);
+    commitIn(env, (s) => [{ type: "judge.scored", actor: ENGINE, payload: { answers: blobOf(s, answers as unknown as Json), scores: blobOf(s, sheet as unknown as Json), matcher: "code", summary: sheet.summary } }]);
+    return { kind: "finished", outcome: "pass", draft_hash: null, output: null, reason: null };
+  };
+}
+
+test("verifyScores breaks a sheet whose repeats are not the request's, or whose outputs are not exactly the planned probes", async () => {
+  for (const [shape, problem] of [
+    [(all: OutputScore[]) => ({ outputs: all, repeats: 1 }), "the sheet records 1 repeat; the request asks for 2"],
+    [(all: OutputScore[]) => ({ outputs: all.filter((o) => !o.probe.includes("#")), repeats: 2 }), "the sheet does not score the planned probes: missing base/T1#2, K1/T1#2"],
+  ] as const) {
+    const r = rig(false);
+    const sc = oneTask(r);
+    const outputs = { ...sc.outputs, "base/T1#2": sc.outputs["base/T1"]!, "K1/T1#2": sc.outputs["K1/T1"]! };
+    const s = improveCase(r, 1, 2);
+    const engine = Engine.open(s, { ...r.composed.deps, improve: hostOf(r) }, { runners: runnersOf({ select: recorded(r, 1, { ...sc, outputs, repeats: 2 }) }, shapedJudge(r, shape)) });
+    engine.start(human);
+    await engine.advance();
+    expect(s.state.improve.scored).not.toBeNull();
+    expect(verifyScores(join(r.config.data_dir, "cases", s.id))).toEqual({ ok: false, scored: true, problem });
+  }
 });

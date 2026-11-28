@@ -12,7 +12,7 @@ import { MEMORY_CHAIN } from "./memstore";
 import { rescore } from "./score";
 import { apply, fold, initial, probeOutputOf } from "./state";
 import { isObj } from "./state/guards";
-import { readAnswers, readProbeOutput, readScoreSheet } from "./state/improve";
+import { plannedProbes, readAnswers, readProbeOutput, readScoreSheet, repeatsOf } from "./state/improve";
 import type { ProbeOutput } from "./state/improve";
 import type { LedgerRow, RowFault } from "./ledger";
 import type { CaseState } from "./state";
@@ -460,7 +460,8 @@ export interface ScoreReport { ok: boolean; scored: boolean; problem: string | n
 
 /**
  * Recomputes the sheet of an improve case's last judge.scored from the case's own blobs (the answers, each probe's recorded output) and the matches the
- * sheet records, and compares it with the one recorded; the entry's summary must be the sheet's. Reads no other case. A case never judged is ok and not scored.
+ * sheet records, and compares it with the one recorded; the entry's summary must be the sheet's, the sheet's repeats the request's, and its outputs
+ * exactly the run's planned probes of the tasks it has answers for. Reads no other case. A case never judged is ok and not scored.
  */
 export function verifyScores(caseDir: string): ScoreReport {
   const rows = rowsOf(join(caseDir, "ledger.sqlite")).rows;
@@ -474,6 +475,24 @@ export function verifyScores(caseDir: string): ScoreReport {
   const sheetBytes = blobOf(caseDir, p.scores);
   const sheet = sheetBytes === null ? null : readScoreSheet(sheetBytes);
   if (sheet === null) return bad("the scores blob is missing or is not a score sheet");
+  // the repeats and the probes are the request's and the run's, as the fold just before judge.scored reads them, never the sheet's own word; a
+  // judge.scored the fold skips is not the case's scores, and is checked against itself alone, as it always was
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  if (fold(entries, judged.seq).improve.scored?.scores.blob === (isObj(p.scores) ? p.scores.blob : undefined)) {
+    const before = fold(entries, judged.seq - 1);
+    const repeats = repeatsOf(before);
+    const was = sheet.repeats ?? 1;
+    if (was !== repeats) return bad(`the sheet records ${was} ${was === 1 ? "repeat" : "repeats"}; the request asks for ${repeats}`);
+    // a task whose answer was withdrawn after Select is not in the answers, and its outputs are unscored
+    const planned = plannedProbes(before).filter((x) => answers.some((a) => a.task === x.task)).map((x) => x.probe);
+    const listed = sheet.outputs.map((o) => o.probe);
+    const missing = planned.filter((x) => !listed.includes(x));
+    const extra = listed.filter((x, i) => !planned.includes(x) || listed.indexOf(x) !== i);
+    if (missing.length > 0 || extra.length > 0) {
+      const said = [missing.length === 0 ? null : `missing ${missing.join(", ")}`, extra.length === 0 ? null : `not planned or twice ${extra.join(", ")}`].filter((x) => x !== null);
+      return bad(`the sheet does not score the planned probes: ${said.join("; ")}`);
+    }
+  }
   const outputs: Record<string, NonNullable<ReturnType<typeof readProbeOutput>>> = {};
   for (const r of rows) {
     if (r.seq >= judged.seq) break;

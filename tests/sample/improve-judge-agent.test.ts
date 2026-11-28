@@ -46,7 +46,8 @@ test("a judge stage that runs an agent with a tool that writes what a later stag
 
 test("a Judge that runs an agent with no tools is the only stage whose requests hold a known answer's text or a claim", async () => {
   const errors: unknown[] = [];
-  s = await served({ onError: (e) => errors.push(e), before: judgeAgent([], MATCHING_TURN) });
+  // the sample's children are scripted and spend little: 12 of them are taken below the floors a real local model's child needs
+  s = await served({ onError: (e) => errors.push(e), before: judgeAgent([], MATCHING_TURN), config: { improve: { min_child_tokens: 1, min_child_lookups: 1 } } });
   const t = s;
   for (const task of TASKS) {
     const id = await t.newCase({ loop: "device-check", title: `Device at ${task.address}`, asked: `Which device held ${task.address}?`, why: "sample", starting: [{ type: "address", value: task.address }], window: SAMPLE_WINDOW, objective: "sample-objective", marking: "TLP:GREEN" });

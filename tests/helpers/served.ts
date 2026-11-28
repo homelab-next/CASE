@@ -39,7 +39,7 @@ export interface Served {
 }
 
 /** The sample as a trusted root, a workbench, compose and an app, all in process; requests go straight to app.handle with the right Host and Origin. */
-export async function served(opts: { role?: Role; listen?: boolean; onError?: (error: unknown) => void; credential?: { name: string; value: string }; before?: (root: string) => void; config?: Partial<Omit<Config, "cases">> & { cases?: Partial<Config["cases"]> } } = {}): Promise<Served> {
+export async function served(opts: { role?: Role; listen?: boolean; onError?: (error: unknown) => void; credential?: { name: string; value: string }; before?: (root: string) => void; config?: Partial<Omit<Config, "cases" | "improve">> & { cases?: Partial<Config["cases"]>; improve?: Partial<Config["improve"]> } } = {}): Promise<Served> {
   const dir = mkdtempSync(join(tmpdir(), "served-"));
   const sample = sampleRoot(dir);
   const cred = opts.credential;
@@ -62,6 +62,8 @@ export async function served(opts: { role?: Role; listen?: boolean; onError?: (e
     cases: { ...loaded.cases, store: join(rest.data_dir ?? join(dir, "wb"), "store"), ...casesGiven },
     // the memory store and its files are in this data folder unless the test names them
     memory: { ...loaded.memory, store: join(dataDir, "memory"), files: join(dataDir, "memory-files"), ...rest.memory },
+    // the improve block is the defaults with what the test names over them
+    improve: { ...loaded.improve, ...rest.improve },
   };
   const wb = Workbench.open(config.data_dir, { onError: () => {}, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store });
   let host = `127.0.0.1:${PRETEND_PORT}`;
