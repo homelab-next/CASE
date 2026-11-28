@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { scrub } from "../agents/tools/kit";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
-import { CANDIDATES_MAX, TASKS_MAX } from "../core/state/improve";
+import { CANDIDATES_MAX, REPEATS_MAX, spreadText, TASKS_MAX } from "../core/state/improve";
 import { MARKINGS, isMarking, strictest } from "../core/types";
 import type { Actor, Card, ExpectedFinding, Marking } from "../core/types";
 import { CaseNotFoundError, Workbench, WorkbenchLockedError } from "../core/workbench";
@@ -37,7 +37,7 @@ const USAGE = [
   "usage:",
   "  bun run improve answer   CASE-N --product N (--text T | --text-file FILE) [--findings FILE.json] [--marking M]",
   "  bun run improve withdraw CASE-N --product N --reason R",
-  "  bun run improve start    LOOP --type CASETYPE --marking M [--tasks N] [--candidates K]",
+  "  bun run improve start    LOOP --type CASETYPE --marking M [--tasks N] [--candidates K] [--repeats R]",
   "  bun run improve show     CASE-N",
   "options for every form: --config <file>",
   "every form needs the server stopped. At the adopt gate the whole candidate is accepted or rejected in the browser: the case's Improve lens.",
@@ -55,7 +55,7 @@ interface Spec { arg: "case" | "loop"; values: string[]; required: string[] }
 const SPECS: Record<Form, Spec> = {
   answer: { arg: "case", values: ["product", "text", "text-file", "findings", "marking"], required: ["product"] },
   withdraw: { arg: "case", values: ["product", "reason"], required: ["product", "reason"] },
-  start: { arg: "loop", values: ["type", "marking", "tasks", "candidates"], required: ["type", "marking"] },
+  start: { arg: "loop", values: ["type", "marking", "tasks", "candidates", "repeats"], required: ["type", "marking"] },
   show: { arg: "case", values: [], required: [] },
 };
 interface Parsed { form: Form; arg: string; config: string | null; one: Record<string, string> }
@@ -102,6 +102,7 @@ function parse(argv: string[]): Parsed {
   if (one.product !== undefined) whole("product", one.product, 1);
   if (one.tasks !== undefined) whole("tasks", one.tasks, 1);
   if (one.candidates !== undefined) whole("candidates", one.candidates, 1);
+  if (one.repeats !== undefined) whole("repeats", one.repeats, 1);
   if (one.marking !== undefined && !isMarking(one.marking)) throw new UsageError(`unknown marking ${one.marking}; one of ${MARKINGS.join(", ")}`);
   return { form, arg, config, one };
 }
@@ -152,7 +153,8 @@ function showLines(session: CaseSession, text: (t: string) => string): string[] 
   const im = state.improve;
   const lines = [statusLine(session)];
   const r = im.request!;
-  lines.push(`improve ${r.target} for ${r.case_type} cases: ${r.tasks} ${r.tasks === 1 ? "task" : "tasks"}, ${r.candidates} ${r.candidates === 1 ? "candidate" : "candidates"}, asked by ${r.by}`);
+  const repeats = r.repeats === undefined ? "" : `${r.repeats} repeats, `;
+  lines.push(`improve ${r.target} for ${r.case_type} cases: ${r.tasks} ${r.tasks === 1 ? "task" : "tasks"}, ${r.candidates} ${r.candidates === 1 ? "candidate" : "candidates"}, ${repeats}asked by ${r.by}`);
   if (im.selected !== null) lines.push(`target ${im.selected.target} version ${im.selected.version} (${hex12(im.selected.loop_hash)})`);
   for (const t of im.task_order) {
     const k = im.tasks[t]!;
@@ -169,7 +171,11 @@ function showLines(session: CaseSession, text: (t: string) => string): string[] 
     lines.push(f === null ? `probe ${p} child ${k.child} running` : `probe ${p} child ${k.child} ${f.outcome}${f.reason === "" ? "" : `: ${text(f.reason)}`} (lookups ${f.lookups}, tokens ${f.tokens})`);
   }
   if (im.chosen !== null) lines.push(`chose ${im.chosen.candidate ?? "none"}: ${text(im.chosen.why)}`);
-  if (im.scored !== null) for (const s of im.scored.summary) lines.push(`score ${s.candidate} ${s.score} (${s.drafted} of ${s.tasks} drafted)`);
+  if (im.scored !== null) {
+    for (const s of im.scored.summary) {
+      lines.push(s.runs === undefined ? `score ${s.candidate} ${s.score} (${s.drafted} of ${s.tasks} drafted)` : `score ${s.candidate} ${s.score} (${s.drafted} of ${s.runs} runs drafted; ${spreadText(s)})`);
+    }
+  }
   if (state.run.waiting === "adopt") lines.push(`waiting at adopt: ${WAITS_AT_ADOPT}`);
   return lines;
 }
@@ -309,9 +315,11 @@ export async function improve(argv: string[], io: ImproveIO, hooks: ImproveHooks
     const candidates = p.one.candidates === undefined ? Math.min(max.max_candidates, CANDIDATES_MAX) : Number(p.one.candidates);
     if (tasks > Math.min(max.max_tasks, TASKS_MAX)) throw new Refused(`a request asks for at most ${Math.min(max.max_tasks, TASKS_MAX)} tasks`);
     if (candidates > Math.min(max.max_candidates, CANDIDATES_MAX)) throw new Refused(`a request asks for at most ${Math.min(max.max_candidates, CANDIDATES_MAX)} candidates`);
+    const repeats = p.one.repeats === undefined ? 1 : Number(p.one.repeats);
+    if (repeats > Math.min(max.max_repeats, REPEATS_MAX)) throw new Refused(`a request asks for at most ${Math.min(max.max_repeats, REPEATS_MAX)} repeats`);
     const session = wb.createCase(
       { title: `Improve ${target}`, asked: `Make ${type} cases of loop ${target} more correct`, why: "improve", starting: [], window: { from: "", to: "" }, objective: null, marking: p.one.marking as Marking },
-      human, { loop: "improve", type, improve: { target, case_type: type, tasks, candidates } },
+      human, { loop: "improve", type, improve: { target, case_type: type, tasks, candidates, repeats } },
     );
     const engine = host.engine(session.id);
     engine.start(human);

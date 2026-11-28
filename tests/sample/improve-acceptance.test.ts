@@ -587,3 +587,95 @@ test("a case made before this slice (the sample's whole-run ledger) folds, verif
   }
   expect(errors).toEqual([]);
 }, 300_000);
+
+// ---------- repeats: the same run with each candidate and the base probed twice on each task ----------
+
+let repeatedMade: Promise<{ s: Served; errors: unknown[]; improve: string; children: string[]; casesDir: string }> | undefined;
+/** An improve run of repeats 2 on a server of its own, to its adopt gate: 3 tasks, 3 candidates, 18 probes. */
+const theRepeatedRun = () => (repeatedMade ??= (async () => {
+  const errors: unknown[] = [];
+  const s = await served({ onError: (e) => { errors.push(e); } });
+  closers.push(() => s.close());
+  await publishTasks(s);
+  const res = await s.post("/api/improve", { loop: "device-check", case_type: "device-check", tasks: 3, candidates: 3, repeats: 2, marking: "TLP:GREEN" });
+  expect(res.status).toBe(200);
+  const improve = ((await res.json()) as { id: string }).id;
+  expect((await s.command(improve, "start_run")).status).toBe(200);
+  await s.app.hub.idle();
+  const st = s.app.hub.read(improve).state;
+  return { s, errors, improve, children: st.improve.probe_order.map((p) => st.improve.probes[p]!.child), casesDir: join(s.config.data_dir, "cases") };
+})());
+
+test("repeats 2: eighteen probes, repeat 1 under its old id and repeat 2 under <candidate>/<task>#2, each its own child, the budgets split over all eighteen", async () => {
+  const t = await theRepeatedRun();
+  const st = t.s.app.hub.read(t.improve).state;
+  expect(st.skipped).toEqual([]);
+  expect(st.run).toMatchObject({ status: "waiting", waiting: "adopt" });
+  expect(st.improve.request).toMatchObject({ tasks: 3, candidates: 3, repeats: 2 });
+  expect(st.improve.probe_order).toEqual(["base", "K1", "K2"].flatMap((k) => ["T1", "T2", "T3"].flatMap((task) => [`${k}/${task}`, `${k}/${task}#2`])));
+  expect(new Set(t.children).size).toBe(18);
+  const cfg = t.s.config.improve;
+  for (const p of st.improve.probe_order) {
+    const probe = st.improve.probes[p]!;
+    expect([p, probe.finished?.outcome, probe.budgets]).toEqual([p, "drafted", { lookups: Math.floor(cfg.probe_lookups / 18), tokens: Math.floor(cfg.probe_tokens / 18) }]);
+    expect(t.s.app.hub.read(probe.child).state.improve.probe_of).toMatchObject({ improve: t.improve, probe: p, candidate: probe.candidate, task: probe.task });
+  }
+  // the scripted model gives each repeat the same output, so each repeat scores the same and the means are the run of one repeat's
+  const summary = st.improve.scored!.summary;
+  expect(summary.map((r) => [r.candidate, r.score, r.drafted, r.tasks, r.runs])).toEqual(SUMMARY.map((r) => [r.candidate, r.score, 6, 3, 6]));
+  for (const r of summary) for (const x of r.by_task!) expect(x.scores).toEqual([x.score, x.score]);
+  // Compose was shown every repeat and told they are repeated runs; it chose before the Judge ran
+  const entries = t.s.app.hub.read(t.improve).entries();
+  const composer = ofType(entries, "model.request").filter((e) => e.stage === "compose");
+  expect(composer.length).toBeGreaterThan(0);
+  const said = textOf(t.s.app.hub.read(t.improve), payloadOf<{ messages: { blob: string } }>(composer[0]!).messages.blob);
+  expect(said).toContain("probe k1/t2#2");
+  expect(said).toContain("prefer a change whose effect holds across the runs");
+  expect(ofType(entries, "compose.chosen")[0]!.seq).toBeLessThan(ofType(entries, "judge.scored")[0]!.seq);
+  expect(t.errors).toEqual([]);
+}, 300_000);
+
+test("repeats 2, blind: no request or tool result but the Judge's, in the improve case or any of its eighteen children, and no blob before judge.scored, holds a canary, an answer's text or a claim", async () => {
+  const t = await theRepeatedRun();
+  for (const id of [t.improve, ...t.children]) {
+    const session = t.s.app.hub.read(id);
+    for (const e of session.entries()) {
+      if (e.stage === "judge") continue;
+      const blob = e.type === "model.request" ? payloadOf<{ messages: { blob: string } }>(e).messages.blob
+        : e.type === "tool.returned" ? payloadOf<{ result: { blob: string } | null }>(e).result?.blob ?? null : null;
+      if (blob === null) continue;
+      expect(`${id} ${e.seq} ${e.type}: ${heldSecrets(textOf(session, blob)).join(", ")}`).toBe(`${id} ${e.seq} ${e.type}: `);
+    }
+  }
+  const session = t.s.app.hub.read(t.improve);
+  const entries = session.entries();
+  const judged = ofType(entries, "judge.scored")[0]!.seq;
+  for (const e of entries.filter((x) => x.seq < judged)) {
+    for (const b of blobsIn(e.payload)) expect(`${e.seq} ${e.type} ${b}: ${heldSecrets(textOf(session, b)).join(", ")}`).toBe(`${e.seq} ${e.type} ${b}: `);
+  }
+}, 300_000);
+
+test("repeats 2: only each child's plan gate is passed by code; the improve case replays alone as it lives; its probes, scores and gates verify", async () => {
+  const t = await theRepeatedRun();
+  let byCode = 0;
+  for (const id of t.children) {
+    for (const e of ofType(t.s.app.hub.read(id).entries(), "gate.passed")) {
+      expect([id, e.actor, payloadOf<{ gate: string }>(e).gate]).toEqual([id, { kind: "system", id: "improve-probe" }, "plan"]);
+      byCode++;
+    }
+  }
+  expect(byCode).toBe(18);
+  const live = t.s.app.hub.read(t.improve);
+  const alone = tmp("repeats");
+  cpSync(join(t.casesDir, t.improve), join(alone, t.improve), { recursive: true });
+  const ledger = Ledger.open(join(alone, t.improve, "ledger.sqlite"), t.improve);
+  const copied = ledger.read();
+  ledger.close();
+  for (let n = 1; n <= copied.length; n++) expect(fold(copied, n)).toEqual(fold([...live.entries()], n));
+  expect(fold(copied, copied.length)).toEqual(live.state);
+  expect(verifyCase(join(alone, t.improve)).ok).toBe(true);
+  expect(verifyScores(join(alone, t.improve))).toEqual({ ok: true, scored: true, problem: null });
+  const probes = verifyProbes(join(t.casesDir, t.improve), t.casesDir);
+  expect([probes.ok, probes.probes.map((p) => p.status)]).toEqual([true, Array(18).fill("matches")]);
+  expect(verifyGates(join(t.casesDir, t.improve))).toEqual({ ok: true, checked: true, problems: [] });
+}, 300_000);

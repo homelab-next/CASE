@@ -239,6 +239,21 @@ test("show before the Judge prints no score", async () => {
   expect(text).not.toContain("lobby printer");
 });
 
+test("start --repeats 2 asks for two repeats, and show says so and lists each repeat's probe", async () => {
+  const e = fresh();
+  expect(await run(e, answerArgs(e))).toBe(0);
+  // Compose stalls, so the run stops after its four probes
+  const code = await run(e, ["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--tasks", "1", "--candidates", "1", "--repeats", "2"],
+    { runners: { compose: async () => ({ kind: "stalled", reason: "compose stopped in the test" }) } });
+  expect(err).toEqual([]);
+  expect(code).toBe(1);
+  expect(rows(e, "CASE-2", "improve.requested")[0]!.payload).toEqual({ target: TARGET, case_type: "unknown-device", tasks: 1, candidates: 1, repeats: 2 });
+  expect(await run(e, ["show", "CASE-2"])).toBe(0);
+  const text = out.join("\n");
+  expect(text).toContain("1 task, 1 candidate, 2 repeats, asked by analyst");
+  for (const p of ["base/T1", "base/T1#2", "K1/T1", "K1/T1#2"]) expect(text).toContain(`probe ${p} child`);
+}, 240_000);
+
 test("investigate resume on an improve case paused mid-probe carries it on", async () => {
   const e = fresh();
   expect(await run(e, answerArgs(e))).toBe(0);
@@ -277,6 +292,7 @@ test("each refusal exits 1 and writes nothing", async () => {
   await refused(["start", "no-such-loop", "--type", "unknown-device", "--marking", "TLP:GREEN"], 'no loop "no-such-loop"');
   await refused(["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--tasks", "9"], "tasks");
   await refused(["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--candidates", "4"], "candidates");
+  await refused(["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--repeats", "4"], "at most 3 repeats");
   await refused(["start", "improve", "--type", "unknown-device", "--marking", "TLP:GREEN"], "improve loop");
   await refused(["show", "CASE-1"], "is no improve case");
   await refused(["show", "CASE-9"], "CASE-9");
@@ -285,7 +301,7 @@ test("each refusal exits 1 and writes nothing", async () => {
 test("a wrong command line is a usage error, exit 2, with the usage on stderr", async () => {
   const e = fresh();
   for (const argv of [[], ["nope"], ["--help"], ["answer", "CASE-1"], ["answer", "CASE-1", "--product", "x", "--text", "t"], ["start", TARGET, "--type", "unknown-device"],
-    ["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--tasks", "0"], ["show"], ["withdraw", "CASE-1", "--product", "1"]]) {
+    ["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--tasks", "0"], ["start", TARGET, "--type", "unknown-device", "--marking", "TLP:GREEN", "--repeats", "0"], ["show"], ["withdraw", "CASE-1", "--product", "1"]]) {
     expect(await run(e, argv), argv.join(" ")).toBe(2);
     expect(err.join("\n")).toContain("usage:");
   }

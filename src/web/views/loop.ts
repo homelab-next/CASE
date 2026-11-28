@@ -18,7 +18,7 @@ const IMPROVE_ROLES: readonly string[] = ["select", "propose", "probe", "compose
 const improvable = (l: LoopView): boolean => l.usable && l.stage_views.length > 0
   && !l.stage_views.some((s) => IMPROVE_ROLES.includes(s.role) || s.runs === "loop" || s.orchestration.subloop !== null);
 /** What an improve request asks for when the person changes nothing: the configuration's maxima, which the server checks. */
-const IMPROVE_DEFAULTS = { tasks: 3, candidates: 3 };
+const IMPROVE_DEFAULTS = { tasks: 3, candidates: 3, repeats: 1 };
 const modelWords = (m: ModelChoice): string => `${m.provider} ${m.model} · effort ${m.effort ?? "default"}`;
 
 /**
@@ -129,23 +129,31 @@ export function loopView(shell: Shell, id: string): Screen {
     };
     const tasks = count("Tasks", IMPROVE_DEFAULTS.tasks, 8);
     const candidates = count("Candidates", IMPROVE_DEFAULTS.candidates, 4);
+    const repeats = count("Repeats", IMPROVE_DEFAULTS.repeats, 5);
+    repeats.title = "How many times each candidate and the unchanged loop is run on each task: more runs tell a change from luck";
     const marking = h("select", { name: "Improve case marking" }, ui.me.markings.map((m) => h("option", { value: m }, m))) as HTMLSelectElement;
     marking.value = ui.me.markings.includes("TLP:AMBER") ? "TLP:AMBER" : (ui.me.markings[0] ?? "");
     const go = h("button", {
       type: "button", class: "primary", data: { action: "improve" }, disabled: improving || types.length === 0,
       title: types.length === 0 ? "There is no case type here to improve for" : "Make an improve case for this loop and start its run",
-      on: { click: () => void doImprove(l, { case_type: caseType.value, tasks: Number(tasks.value), candidates: Number(candidates.value), marking: marking.value as Marking }) },
+      on: {
+        click: () => {
+          // one repeat is sent as none, so the request is what it always was
+          const r = Number(repeats.value);
+          void doImprove(l, { case_type: caseType.value, tasks: Number(tasks.value), candidates: Number(candidates.value), ...(r === 1 ? {} : { repeats: r }), marking: marking.value as Marking });
+        },
+      },
     }, "Improve this loop");
     improveBox.append(
       h("h2", null, "Improve this loop"),
       h("p", { class: "muted" }, "Runs changed versions of this loop against cases of the type that hold a known answer, scores them in code, and offers the best for you to adopt."),
       h("div", { class: "improve-fields" },
-        h("label", null, "Case type ", caseType), h("label", null, "Tasks ", tasks), h("label", null, "Candidates ", candidates), h("label", null, "Marking ", marking)),
+        h("label", null, "Case type ", caseType), h("label", null, "Tasks ", tasks), h("label", null, "Candidates ", candidates), h("label", null, "Repeats ", repeats), h("label", null, "Marking ", marking)),
       h("div", { class: "improve-row" }, go));
     const line = refusalLine(h, improveWhy, `improve:${l.id}`);
     if (line !== null) improveBox.querySelector(".improve-row")!.appendChild(line);
   };
-  const doImprove = async (l: LoopView, input: { case_type: string; tasks: number; candidates: number; marking: Marking }): Promise<void> => {
+  const doImprove = async (l: LoopView, input: { case_type: string; tasks: number; candidates: number; repeats?: number; marking: Marking }): Promise<void> => {
     if (improving) return;
     improving = true; improveWhy = undefined;
     const pressed = improveBox.querySelector("[data-action=improve]") as HTMLButtonElement | null;

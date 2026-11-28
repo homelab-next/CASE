@@ -405,6 +405,23 @@ test("Improve this loop sends the loop, the case type, the two counts and the ma
   expect(s.win.location.hash).toBe("#/case/CASE-9");
 });
 
+test("Improve this loop offers repeats from 1; 1 sends none, as the request always was, and 2 sends repeats 2", async () => {
+  const s = await stub({ hash: "#/loops/investigation", caseTypes: TYPES, over: {
+    createImprove: (input: NewImproveInput) => { s.calls.push(["createImprove", input]); return Promise.resolve({ refused: ["held in the test"] }); },
+  } as Partial<Api> });
+  await s.settle();
+  const repeats = improveField(s, "Repeats");
+  expect([repeats.value, repeats.min, repeats.max]).toEqual(["1", "1", "5"]);
+  s.click(".improve-form [data-action=improve]");
+  await s.settle();
+  s.fill(".improve-form [aria-label='Repeats']", "2");
+  s.click(".improve-form [data-action=improve]");
+  await s.settle();
+  const sent = s.calls.filter((c) => c[0] === "createImprove").map((c) => c[1] as NewImproveInput);
+  expect(sent.map((x) => x.repeats)).toEqual([undefined, 2]);
+  expect(Object.keys(sent[0]!)).not.toContain("repeats");
+});
+
 test("the server's refusal is shown in the form and nothing navigates", async () => {
   const s = await stub({ hash: "#/loops/investigation", caseTypes: TYPES, over: {
     createImprove: () => Promise.resolve({ refused: ["an improve run takes 1 to 3 tasks", "<b>not markup</b>"] }),

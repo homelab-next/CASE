@@ -439,6 +439,16 @@ const isScoreSheet = (x: unknown): x is ScoreSheet =>
   isObj(x) && x.format === 1 && isStrList(x.scale) && (!has(x, "repeats") || isRepeats(x.repeats)) && Array.isArray(x.outputs) && x.outputs.every(isOutputScore)
   && Array.isArray(x.summary) && x.summary.every(isScoreRow);
 
+/**
+ * A summary row's spread over its repeats in words, task by task: "T1 500 (1000, 0); T2 none (none, none)"; "" for a row of one repeat. Every
+ * place a row is shown (the lens, the command line, Reflect's pack) says it so.
+ */
+export function spreadText(row: ScoreRow): string {
+  if (row.by_task === undefined) return "";
+  const n = (v: number | null): string => (v === null ? "none" : String(v));
+  return row.by_task.map((t) => `${t.task} ${n(t.score)} (${t.scores.map(n).join(", ")})`).join("; ");
+}
+
 /** The JSON in `b`, or undefined when the bytes are not UTF-8 JSON. */
 function parsed(b: Uint8Array): unknown {
   try {

@@ -593,6 +593,10 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .lens-improve .probe-table, .lens-improve .score-summary { border-collapse: collapse; width: max-content; max-width: 100%; }
 .lens-improve .probe-table th, .lens-improve .probe-table td, .lens-improve .score-summary th, .lens-improve .score-summary td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
 .lens-improve .probe-table .probe-incomplete { border-color: var(--amber); }
+.lens-improve .probe-table .probe-repeats { margin: 0 0 4px; font-weight: 600; }
+.lens-improve .probe-table .probe-runs { list-style: none; margin: 0; padding: 0; }
+.lens-improve .probe-table .probe-runs > li { padding: 2px 4px; border-left: 3px solid var(--line); margin: 2px 0; }
+.lens-improve .probe-table .probe-runs > li.probe-incomplete { border-left-color: var(--amber); }
 .lens-improve .improve-output { border-top: 1px solid var(--line); padding-top: 4px; }
 .lens-improve .output-score { font-family: var(--mono); }
 .lens-improve .improve-adopt { border: 1px solid var(--amber); border-radius: var(--radius); padding: 8px 10px; }

@@ -7,6 +7,7 @@ import { SAMPLE_START, SAMPLE_WINDOW } from "../../scripts/make-sample-data";
 import { canonical } from "../../src/core/canonical";
 import type { Json } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
+import { scoreSheet } from "../../src/core/score";
 import type { CaseSession } from "../../src/core/session";
 import type { ScoreSheet, TaskInputs } from "../../src/core/state";
 import type { Actor, EntryInput } from "../../src/core/types";
@@ -41,6 +42,17 @@ export interface ImproveRunOptions {
   title?: string; why?: string;
   /** Compose's reason. */
   reason?: string;
+  /** The request's repeats (none written when absent): each probe is recorded that many times; K1's repeats after the first are incomplete. */
+  repeats?: number;
+}
+
+/** IMPROVE_SHEET for `repeats`: base's every repeat as its first, K1's later ones incomplete (0). */
+export function repeatedSheet(repeats: number): ScoreSheet {
+  const outputs = IMPROVE_SHEET.outputs.flatMap((o) => Array.from({ length: repeats }, (_, r) => (r === 0 ? o : {
+    ...o, probe: `${o.probe}#${r + 1}`,
+    ...(o.candidate === "K1" ? { outcome: "incomplete" as const, score: 0, findings: o.findings.map((f) => ({ ...f, produced: null, by: null, similarity: null, likelihood_distance: null, confidence_distance: null, score: 0 })) } : {}),
+  })));
+  return scoreSheet(outputs, IMPROVE_SHEET.scale, ["base", "K1"], repeats);
 }
 
 const blobOf = (x: CaseSession, v: unknown) => x.blobs.put(canonical(v as Json));
@@ -107,29 +119,36 @@ export function improveRunners(t: Served, opts: ImproveRunOptions = {}): Partial
         { type: "improve.candidate", actor: ENGINE_ACTOR, payload: { candidate: "K2", change: "chg-2", status: "dropped", loop_hash: null, lock: null, reason: "it gives the loop's own version" } },
       ]);
     }),
-    probe: passing((env) => inRun(env, (x) => ["base", "K1"].flatMap((candidate, n): EntryInput[] => {
-      const probe = `${candidate}/T1`;
+    probe: passing((env) => inRun(env, (x) => ["base", "K1"].flatMap((candidate, n) => Array.from({ length: opts.repeats ?? 1 }, (_, r): EntryInput[] => {
+      const probe = r === 0 ? `${candidate}/T1` : `${candidate}/T1#${r + 1}`;
+      const stopped = candidate === "K1" && r > 0;
       const loop_hash = candidate === "base" ? x.state.improve.selected!.loop_hash : x.state.improve.candidates.K1!.loop_hash!;
-      const child = `CASE-${80 + n}`;
+      const child = `CASE-${80 + n + 10 * r}`;
       return [
         { type: "probe.started", actor: ENGINE_ACTOR, payload: { probe, candidate, task: "T1", child, origin: "0a".repeat(32), loop_hash, input_hash: "0b".repeat(32), budgets: { lookups: 120, tokens: 600000 } } },
         {
           type: "probe.finished", actor: ENGINE_ACTOR,
-          payload: { probe, child, child_run: "run-1", head: { seq: 40 + n, hash: `${n}c`.repeat(32) }, outcome: "drafted", reason: "", draft_hash: `${n}d`.repeat(32), output_hash: `${n}e`.repeat(32), output: blobOf(x, { probe }), lookups: 3 + n, tokens: 1000 + n },
+          payload: {
+            probe, child, child_run: "run-1", head: { seq: 40 + n, hash: `${n}c`.repeat(32) }, outcome: stopped ? "incomplete" : "drafted", reason: stopped ? "its run was stopped" : "",
+            draft_hash: stopped ? null : `${n}d`.repeat(32), output_hash: `${n}e`.repeat(32), output: blobOf(x, { probe }), lookups: 3 + n + r, tokens: 1000 + n + r,
+          },
         },
       ];
-    }))),
+    }).flat()))),
     compose: passing((env) => inRun(env, (x) => [{ type: "compose.chosen", actor: agent("compose"), payload: { candidate: "K1", why: opts.reason ?? "K1 states why nothing was found", contrasts: blobOf(x, []) } }])),
     judge: opts.judge === false
       ? async () => ({ kind: "stalled", reason: "the test holds the Judge" })
-      : passing((env) => inRun(env, (x) => [{ type: "judge.scored", actor: ENGINE_ACTOR, payload: { answers: blobOf(x, []), scores: blobOf(x, IMPROVE_SHEET), matcher: "code", summary: IMPROVE_SHEET.summary } }])),
+      : passing((env) => inRun(env, (x) => {
+        const sheet = (opts.repeats ?? 1) > 1 ? repeatedSheet(opts.repeats!) : IMPROVE_SHEET;
+        return [{ type: "judge.scored", actor: ENGINE_ACTOR, payload: { answers: blobOf(x, []), scores: blobOf(x, sheet), matcher: "code", summary: sheet.summary } }];
+      })),
     reflect: passing(() => undefined, IMPROVE_LESSONS as unknown as Json),
   };
 }
 
 /** A new improve case, run to its adopt gate (or, with `judge: false`, to the Judge, where it pauses) by an engine with the runners above. */
 export async function improveCase(t: Served, opts: ImproveRunOptions = {}): Promise<string> {
-  const res = await t.post("/api/improve", IMPROVE_INPUT);
+  const res = await t.post("/api/improve", opts.repeats === undefined ? IMPROVE_INPUT : { ...IMPROVE_INPUT, repeats: opts.repeats });
   if (res.status !== 200) throw new Error(`POST /api/improve: ${res.status} ${await res.text()}`);
   const { id } = (await res.json()) as { id: string };
   const e = Engine.open(t.app.hub.read(id), t.app.hub.deps, { runners: improveRunners(t, opts) });

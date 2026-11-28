@@ -155,3 +155,28 @@ test("both routes are behind the Host and Origin guard", async () => {
   expect(t.wb.listCases().map((c) => c.id)).toEqual([made.id]);
   expect((await ask(view, { host, origin: t.origin })).status).toBe(200);
 });
+
+test("repeats in the body is the request's: 2 is written and in the view, 1 writes none, 0 or above the configuration's max_repeats is a 409, not whole is a 400", async () => {
+  const t = await open();
+  const made = async (repeats: number): Promise<string> => {
+    const res = await t.post("/api/improve", { ...INPUT, repeats });
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { id: string }).id;
+  };
+  const requestOf = (id: string) => t.entries(id).find((e) => e.type === "improve.requested")!.payload;
+  const viewOf = async (id: string): Promise<ImproveView> => (await (await t.get(`/api/cases/${id}/improve`)).json()) as ImproveView;
+  const two = await made(2);
+  expect(requestOf(two)).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 2, candidates: 1, repeats: 2 });
+  expect((await viewOf(two)).request).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 2, candidates: 1, repeats: 2 });
+  const one = await made(1);
+  expect(requestOf(one)).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 2, candidates: 1 });
+  expect((await viewOf(one)).request).toEqual({ target: "investigation", case_type: "unknown-device", tasks: 2, candidates: 1 });
+  const before = t.wb.listCases().length;
+  for (const repeats of [0, 4]) {
+    const res = await t.post("/api/improve", { ...INPUT, repeats });
+    expect(res.status).toBe(409);
+    expect(await refusedOf(res)).toEqual(["an improve run takes 1 to 3 repeats"]);
+  }
+  for (const repeats of ["2", 1.5, null]) expect((await t.post("/api/improve", { ...INPUT, repeats })).status).toBe(400);
+  expect(t.wb.listCases().length).toBe(before);
+});

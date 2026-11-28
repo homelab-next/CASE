@@ -268,3 +268,34 @@ test("an expected finding matched to a question the probe asked the person says 
   await lens.done();
   expect(text(lens.el.querySelector("[data-output='base/T1'] [data-expected='1']"))).toBe("expected finding 1: asked the person (question 2), matched by model · similarity 0 · score 1000");
 });
+
+test("with repeats a probe cell says how many of its runs drafted and lists each repeat; after the Judge each repeat's score and each task's spread are shown", async () => {
+  const id = await improvePage({ repeats: 2 });
+  await openLens(id);
+  expect(text(part("request")!.querySelector(".request-counts"))).toBe("1 task, 2 candidates and 2 repeats asked");
+  const table = part("probes")!.querySelector("table")!;
+  expect([...table.querySelectorAll("thead th")].map(text)).toEqual(["", "T1"]);
+  expect([...table.querySelectorAll("tbody th")].map(text)).toEqual(["base", "K1"]);
+  const base = table.querySelector("[data-cell='base/T1']")!;
+  const k1 = table.querySelector("[data-cell='K1/T1']")!;
+  expect(text(base.querySelector(".probe-repeats"))).toBe("2/2 drafted");
+  expect(text(k1.querySelector(".probe-repeats"))).toBe("1/2 drafted");
+  expect([...k1.querySelectorAll("[data-probe]")].map((x) => x.getAttribute("data-probe"))).toEqual(["K1/T1", "K1/T1#2"]);
+  expect(text(k1.querySelector("[data-probe='K1/T1'] button"))).toBe("drafted · 4 lookups · 1001 tokens");
+  expect(text(k1.querySelector("[data-probe='K1/T1#2'] button"))).toBe("incomplete · 5 lookups · 1002 tokens");
+  expect(text(k1.querySelector("[data-probe='K1/T1#2'] .probe-reason"))).toBe("its run was stopped");
+  expect(text(k1.querySelector("[data-probe='K1/T1'] .probe-score"))).toBe("score 875");
+  expect(text(k1.querySelector("[data-probe='K1/T1#2'] .probe-score"))).toBe("score 0");
+  const row = part("scores")!.querySelector(".score-summary [data-candidate=K1]")!;
+  expect([...row.querySelectorAll("td")].map(text)).toEqual(["K1", "438", "1 of 2 runs", "T1 438 (875, 0)"]);
+  expect([...part("scores")!.querySelectorAll(".score-summary thead th")].map(text)).toEqual(["Candidate", "Score", "Drafted", "Each task: mean (each repeat)"]);
+});
+
+test("with one repeat the probe table and the score summary are as they were: no count of runs and no spread", async () => {
+  const id = await improvePage();
+  await openLens(id);
+  expect(text(part("request")!.querySelector(".request-counts"))).toBe("1 task and 2 candidates asked");
+  expect(part("probes")!.querySelector(".probe-repeats")).toBeNull();
+  expect(part("probes")!.querySelector("[data-cell]")).toBeNull();
+  expect([...part("scores")!.querySelectorAll(".score-summary thead th")].map(text)).toEqual(["Candidate", "Score", "Drafted"]);
+});

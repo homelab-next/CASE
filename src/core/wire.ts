@@ -73,11 +73,15 @@ export interface BuilderSummaryView { id: string; title: string; loop: string | 
 export interface BuilderView { id: string; loop: string | null; marking: Marking; model: ModelChoice | null; changes: { id: string; title: string; why: string; files: BuilderFileView[] }[];
   probes: { id: string; kind: "pivot" | "query"; source: string; pivot: string | null; value: Observable | null; text: string | null; why: string; costly: boolean; decided: null | { approved: boolean; outcome: string; detail: string; card: string | null } }[] }
 // ---------- the improve loop (slice 14) ----------
-/** What the person asks of a new improve case (POST /api/improve): the loop to improve, the case type it improves for, how many tasks and candidates, and its marking. */
-export interface NewImproveInput { loop: string; case_type: string; tasks: number; candidates: number; marking: Marking }
+/**
+ * What the person asks of a new improve case (POST /api/improve): the loop to improve, the case type it improves for, how many tasks and candidates,
+ * how many repeats (optional: 1 when absent), and its marking.
+ */
+export interface NewImproveInput { loop: string; case_type: string; tasks: number; candidates: number; repeats?: number; marking: Marking }
 /** An improve case as its lens shows it. It holds no known answer: an expected finding is named by its number, and the scores are code's. */
 export interface ImproveView {
-  request: { target: string; case_type: string; tasks: number; candidates: number } | null;
+  /** `repeats` only when the request asked for more than 1. */
+  request: { target: string; case_type: string; tasks: number; candidates: number; repeats?: number } | null;
   selected: null | { target: string; version: number; loop_hash: string; tasks: { task: string; case: string; marking: Marking }[]; left_out: { case: string; why: string }[] };
   candidates: { candidate: string; change: string; title: string; why: string; status: "staged" | "dropped"; reason: string; files: BuilderFileView[] }[];
   probes: { probe: string; candidate: string; task: string; child: string; head: { seq: number; hash: string } | null; outcome: "drafted" | "incomplete" | null; reason: string; lookups: number | null; tokens: number | null }[];

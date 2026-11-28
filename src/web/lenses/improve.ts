@@ -7,7 +7,7 @@
 // What is drawn is `store.shown` (the fold at the entry Replay shows, or the live one): a section exists only when its entry is folded in, so at
 // an entry before judge.scored there are no scores and before compose.chosen no choice. The server's view adds what the ledger does not hold as
 // text a person may see: the diffs, whether a file changed on disk since, the score sheet's detail, the lessons, and every reason scrubbed.
-import { adoptOffer, BASE, plannedProbes } from "../../core/state";
+import { adoptOffer, BASE, plannedProbes, probeId, repeatsOf, spreadText } from "../../core/state";
 import type { CaseState, OutputScore, ScoreSheet } from "../../core/state";
 import type { ImproveView } from "../../core/wire";
 import type { Open } from "../app";
@@ -84,7 +84,9 @@ export function makeImprove(ui: Ui, open: Open, arg: string | null): View {
     const sel = i.selected;
     return h("section", { class: "improve-part", data: { part: "request" } },
       h("h3", null, `Improve ${r.target} for ${r.case_type}`),
-      h("p", { class: "request-counts muted" }, `${plural(r.tasks, "task", "tasks")} and ${plural(r.candidates, "candidate", "candidates")} asked`),
+      h("p", { class: "request-counts muted" }, r.repeats === undefined
+        ? `${plural(r.tasks, "task", "tasks")} and ${plural(r.candidates, "candidate", "candidates")} asked`
+        : `${plural(r.tasks, "task", "tasks")}, ${plural(r.candidates, "candidate", "candidates")} and ${plural(r.repeats, "repeat", "repeats")} asked`),
       h("p", { class: "no-answer muted" }, "No known answer is shown here: only the Judge reads one, after Compose has chosen."),
       sel === null ? h("p", { class: "empty" }, "Select has not run yet.") : present(
         h("p", { class: "selected" }, `Version ${sel.version} of ${sel.target} · ${sel.loop_hash.slice(0, 12)}`),
@@ -139,15 +141,28 @@ export function makeImprove(ui: Ui, open: Open, arg: string | null): View {
     if (planned.length === 0) return null;
     const rows = [...new Set(planned.map((x) => x.candidate))];
     const tasks = i.task_order;
-    const cell = (probe: string): HTMLElement => {
+    const repeats = repeatsOf(s);
+    /** One probe, as a table cell (one repeat) or a list item of its cell (repeats), with its score once the Judge has run when it is a repeat. */
+    const probeBlock = (tag: "td" | "li", probe: string, score: number | null | undefined): HTMLElement => {
       const x = Object.hasOwn(i.probes, probe) ? i.probes[probe]! : null;
-      if (x === null) return h("td", { data: { probe } }, h("span", { class: "muted" }, "not run"));
+      if (x === null) return h(tag, { data: { probe } }, h("span", { class: "muted" }, "not run"));
       const f = x.finished;
-      if (f === null) return h("td", { data: { probe } }, caseLink(x.child, `running · ${x.child}`));
+      if (f === null) return h(tag, { data: { probe } }, caseLink(x.child, `running · ${x.child}`));
       const reason = view?.probes.find((v) => v.probe === probe && v.child === x.child)?.reason ?? f.reason;
-      return h("td", { data: { probe }, class: f.outcome === "drafted" ? "probe-drafted" : "probe-incomplete" },
+      return h(tag, { data: { probe }, class: f.outcome === "drafted" ? "probe-drafted" : "probe-incomplete" },
         caseLink(x.child, `${f.outcome} · ${plural(f.lookups, "lookup", "lookups")} · ${plural(f.tokens, "token", "tokens")}`, f.head.seq),
+        score === undefined ? null : [" ", h("span", { class: "probe-score muted" }, `score ${score === null ? "none" : score}`)],
         f.outcome === "incomplete" && reason !== "" ? h("p", { class: "probe-reason attention" }, reason) : null);
+    };
+    const cell = (candidate: string, task: string): HTMLElement => {
+      if (repeats === 1) return probeBlock("td", probeId(candidate, task), undefined);
+      const ids = Array.from({ length: repeats }, (_, r) => probeId(candidate, task, r + 1));
+      const drafted = ids.filter((id) => i.probes[id]?.finished?.outcome === "drafted").length;
+      // each repeat's score, from the summary the ledger holds, once the Judge has run
+      const scores = i.scored?.summary.find((r) => r.candidate === candidate)?.by_task?.find((t) => t.task === task)?.scores;
+      return h("td", { data: { cell: `${candidate}/${task}` } },
+        h("p", { class: "probe-repeats" }, `${drafted}/${repeats} drafted`),
+        h("ul", { class: "probe-runs", role: "list" }, ids.map((id, r) => probeBlock("li", id, scores === undefined ? undefined : scores[r] ?? null))));
     };
     return h("section", { class: "improve-part", data: { part: "probes" } },
       h("h3", null, "Probes"),
@@ -155,8 +170,10 @@ export function makeImprove(ui: Ui, open: Open, arg: string | null): View {
         h("thead", null, h("tr", null, h("th", null, ""), tasks.map((t) => h("th", null, t)))),
         h("tbody", null, rows.map((candidate) => h("tr", { data: { candidate } },
           h("th", { title: candidate === BASE ? "the unchanged loop" : `candidate ${candidate}` }, candidate),
-          tasks.map((t) => cell(`${candidate}/${t}`)))))),
-      h("p", { class: "muted" }, "Each cell opens the probe's child case at the entry Probe read its output from."));
+          tasks.map((t) => cell(candidate, t)))))),
+      h("p", { class: "muted" }, repeats === 1
+        ? "Each cell opens the probe's child case at the entry Probe read its output from."
+        : `Each candidate ran ${repeats} times on each task; each run opens its child case at the entry Probe read its output from.`));
   };
 
   // ---------- Compose's choice ----------
@@ -197,12 +214,17 @@ export function makeImprove(ui: Ui, open: Open, arg: string | null): View {
     if (scored === null) return null;
     // the sheet's detail is the server's, read for the live run: it is shown when the entry on screen scored that same sheet
     const sheet: ScoreSheet | null = view !== null && store.live.improve.scored?.scores.blob === scored.scores.blob ? view.scores : null;
+    // with repeats, each task's mean and each repeat's score, so the spread is there to see
+    const spread = scored.summary.some((r) => r.by_task !== undefined);
     return h("section", { class: "improve-part", data: { part: "scores" } },
       h("h3", null, "Scores"),
       h("p", { class: "muted" }, `Each score is from 0 to 1000, computed in code (${scored.matcher === "code" ? "claims matched by code" : "claims matched by code, then a model for the ones code left"}).`),
       h("table", { class: "score-summary" },
-        h("thead", null, h("tr", null, h("th", null, "Candidate"), h("th", null, "Score"), h("th", null, "Drafted"))),
-        h("tbody", null, scored.summary.map((r) => h("tr", { data: { candidate: r.candidate } }, h("td", null, r.candidate), h("td", null, String(r.score)), h("td", null, `${r.drafted} of ${r.tasks}`))))),
+        h("thead", null, h("tr", null, h("th", null, "Candidate"), h("th", null, "Score"), h("th", null, "Drafted"), spread ? h("th", null, "Each task: mean (each repeat)") : null)),
+        h("tbody", null, scored.summary.map((r) => h("tr", { data: { candidate: r.candidate } },
+          h("td", null, r.candidate), h("td", null, String(r.score)),
+          h("td", null, r.runs === undefined ? `${r.drafted} of ${r.tasks}` : `${r.drafted} of ${r.runs} runs`),
+          spread ? h("td", { class: "score-spread" }, spreadText(r)) : null)))),
       sheet === null
         ? h("p", { class: failed ? "load-error say" : "muted" }, failed ? "The score sheet could not be read" : view === null ? "Loading the score sheet…" : "The score sheet of this run is not the one the case holds now")
         : sheet.outputs.map(outputBlock));

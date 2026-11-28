@@ -76,6 +76,8 @@ export interface Config {
     max_tasks: number;
     /** The most candidates one improve run composes. */
     max_candidates: number;
+    /** The most repeats one improve run asks for: how many times each candidate and the base is probed on each task. */
+    max_repeats: number;
     /** The lookups shared among the probe children, divided evenly. */
     probe_lookups: number;
     /** The tokens shared among the probe children, divided evenly. */
@@ -154,6 +156,7 @@ const CONFIG_SCHEMA: Schema = {
       properties: {
         max_tasks: { type: "integer", minimum: 1, maximum: 8 },
         max_candidates: { type: "integer", minimum: 1, maximum: 4 },
+        max_repeats: { type: "integer", minimum: 1, maximum: 5 },
         probe_lookups: { type: "integer", minimum: 1 },
         probe_tokens: { type: "integer", minimum: 1 },
         own_tokens: { type: "integer", minimum: 1 },
@@ -214,7 +217,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
     cases?: { store?: string; on_complete?: "keep" | "unload"; max_bytes?: number };
     loops?: { default?: string; max_depth?: number; max_children?: number; store?: string; imports?: string };
     memory?: { store?: string; files?: string; max_lessons?: number; max_notes?: number };
-    improve?: { max_tasks?: number; max_candidates?: number; probe_lookups?: number; probe_tokens?: number; own_tokens?: number; staged?: string };
+    improve?: { max_tasks?: number; max_candidates?: number; max_repeats?: number; probe_lookups?: number; probe_tokens?: number; own_tokens?: number; staged?: string };
   };
 
   const base = path === null ? process.cwd() : dirname(path);
@@ -261,6 +264,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
     improve: {
       max_tasks: given.improve?.max_tasks ?? 3,
       max_candidates: given.improve?.max_candidates ?? 3,
+      max_repeats: given.improve?.max_repeats ?? 3,
       probe_lookups: given.improve?.probe_lookups ?? 240,
       probe_tokens: given.improve?.probe_tokens ?? 1200000,
       own_tokens: given.improve?.own_tokens ?? 400000,

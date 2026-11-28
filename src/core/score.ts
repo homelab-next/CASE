@@ -218,16 +218,6 @@ function repeatedRow(candidate: string, mine: readonly OutputScore[]): ScoreRow 
 }
 
 /**
- * A summary row's spread over its repeats in words, task by task: "T1 500 (1000, 0); T2 none (none, none)"; "" for a row of one repeat. Every
- * place a row is shown (the lens, the command line, Reflect's pack) says it so.
- */
-export function spreadText(row: ScoreRow): string {
-  if (row.by_task === undefined) return "";
-  const n = (v: number | null): string => (v === null ? "none" : String(v));
-  return row.by_task.map((t) => `${t.task} ${n(t.score)} (${t.scores.map(n).join(", ")})`).join("; ");
-}
-
-/**
  * The sheet of a run: the outputs as given, and a summary row per candidate of `order` (base, then the candidates); a candidate with no scored
  * output scores 0. With one repeat (the default) a row is the rounded mean of the candidate's scored outputs, as it always was, and the sheet has no
  * `repeats`; with more, the sheet records them and each row is repeatedRow's.

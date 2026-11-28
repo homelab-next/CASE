@@ -6,7 +6,7 @@
 import { redactSecrets } from "../core/redact";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
-import { adoptOffer, readScoreSheet } from "../core/state";
+import { adoptOffer, copyScoreRow, readScoreSheet, REPEATS_MAX } from "../core/state";
 import type { CaseState, ScoreSheet } from "../core/state";
 import type { Actor, BlobRef, EntryInput } from "../core/types";
 import type { Workbench } from "../core/workbench";
@@ -63,6 +63,9 @@ export function createImprove(d: { hub: CaseHub; deps: EngineDeps; wb: Workbench
   const within = (n: number, max: number): boolean => Number.isInteger(n) && n >= 1 && n <= max;
   if (!within(input.tasks, maxTasks)) throw new ImproveRefused(`an improve run takes 1 to ${maxTasks} tasks`);
   if (!within(input.candidates, maxCandidates)) throw new ImproveRefused(`an improve run takes 1 to ${maxCandidates} candidates`);
+  const maxRepeats = Math.min(deps.config.improve.max_repeats, REPEATS_MAX);
+  const repeats = input.repeats ?? 1;
+  if (!within(repeats, maxRepeats)) throw new ImproveRefused(`an improve run takes 1 to ${maxRepeats} repeats`);
   const { loop: target, case_type, tasks, candidates, marking } = input;
   try {
     const session = d.wb.createCase(
@@ -70,7 +73,8 @@ export function createImprove(d: { hub: CaseHub; deps: EngineDeps; wb: Workbench
         title: `Improve ${target} for ${case_type}`, asked: `Which change to loop ${target} makes ${case_type} cases more correct?`, why: "an improve run the person asked for",
         starting: [], window: { from: null, to: null }, objective: null, marking,
       },
-      actor, { loop: IMPROVE_LOOP, type: case_type, improve: { target, case_type, tasks, candidates } },
+      // one repeat is written as none, so the request is the entry it always was
+      actor, { loop: IMPROVE_LOOP, type: case_type, improve: { target, case_type, tasks, candidates, ...(repeats === 1 ? {} : { repeats }) } },
     );
     return { id: session.id };
   } catch (err) {
@@ -117,7 +121,7 @@ function sheetOf(session: CaseSession, ref: BlobRef, said: (t: string) => string
   }
   if (sheet === null) return null;
   return {
-    format: sheet.format, scale: sheet.scale.map(said), summary: sheet.summary.map((r) => ({ candidate: r.candidate, score: r.score, drafted: r.drafted, tasks: r.tasks })),
+    format: sheet.format, scale: sheet.scale.map(said), ...(sheet.repeats === undefined ? {} : { repeats: sheet.repeats }), summary: sheet.summary.map(copyScoreRow),
     outputs: sheet.outputs.map((o) => ({
       probe: o.probe, candidate: o.candidate, task: o.task, outcome: o.outcome, score: o.score, text: o.text,
       findings: o.findings.map((f) => ({
@@ -142,7 +146,9 @@ export async function improveView(session: CaseSession, deps: EngineDeps, opts: 
   const builder = i.candidate_order.length === 0 ? null : await builderView(session, deps, { secrets: opts.secrets });
   const offer = adoptOffer(state);
   return {
-    request: i.request === null ? null : { target: i.request.target, case_type: i.request.case_type, tasks: i.request.tasks, candidates: i.request.candidates },
+    request: i.request === null ? null : {
+      target: i.request.target, case_type: i.request.case_type, tasks: i.request.tasks, candidates: i.request.candidates, ...(i.request.repeats === undefined ? {} : { repeats: i.request.repeats }),
+    },
     selected: i.selected === null ? null : {
       target: i.selected.target, version: i.selected.version, loop_hash: i.selected.loop_hash,
       tasks: i.task_order.filter((t) => has(i.tasks, t)).map((t) => ({ task: t, case: i.tasks[t]!.case, marking: i.tasks[t]!.marking })),

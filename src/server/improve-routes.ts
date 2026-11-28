@@ -33,7 +33,7 @@ export interface ImproveRoute {
 
 const json = (status: number, body: unknown): Response => Response.json(body, { status });
 const refused = (status: number, ...reasons: string[]): Response => json(status, { ok: false, refused: reasons });
-const FIELDS = ["loop", "case_type", "tasks", "candidates", "marking"];
+const FIELDS = ["loop", "case_type", "tasks", "candidates", "repeats", "marking"];
 
 /** A new improve request from a body that is a NewImproveInput and nothing else, or why it is refused. */
 function improveInputOf(body: unknown): NewImproveInput | string {
@@ -41,13 +41,14 @@ function improveInputOf(body: unknown): NewImproveInput | string {
   if (Object.hasOwn(body, "actor")) return "the server names the actor";
   const extra = Object.keys(body).find((k) => !FIELDS.includes(k));
   if (extra !== undefined) return `the body has a field it should not have: ${extra.slice(0, 40)}`;
-  const { loop, case_type, tasks, candidates, marking } = body;
+  const { loop, case_type, tasks, candidates, repeats, marking } = body;
   if (typeof loop !== "string") return "loop must be a loop's id";
   if (typeof case_type !== "string") return "case_type must be a case type's id";
   if (typeof tasks !== "number" || !Number.isInteger(tasks)) return "tasks must be a whole number";
   if (typeof candidates !== "number" || !Number.isInteger(candidates)) return "candidates must be a whole number";
+  if (Object.hasOwn(body, "repeats") && (typeof repeats !== "number" || !Number.isInteger(repeats))) return "repeats must be a whole number";
   if (!isMarking(marking)) return `unknown marking ${JSON.stringify(typeof marking === "string" ? marking.slice(0, 40) : null)}`;
-  return { loop, case_type, tasks, candidates, marking };
+  return { loop, case_type, tasks, candidates, ...(Object.hasOwn(body, "repeats") ? { repeats: repeats as number } : {}), marking };
 }
 
 /** The routes of the improve loop, for app.ts's table. */
