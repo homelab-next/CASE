@@ -338,15 +338,17 @@ export function stagedCandidates(state: Readonly<CaseState>): CandidateState[] {
 }
 
 /**
- * The probes a run needs: base and each staged candidate, for each task, each repeat the request asks for; base first, then candidate order, tasks
- * in order, repeats in order. With one repeat it is one probe per candidate and task, with the ids it always had.
+ * The probes a run needs: base and each staged candidate, for each task, each repeat the request asks for. Repeat-major: every probe of repeat 1,
+ * then every probe of repeat 2, and so on; within a repeat base first, then candidate order, tasks in order. So a drift over the run's time (the
+ * sources, a model warming up) falls on every candidate alike, not on the one probed last. With one repeat it is one probe per candidate and task,
+ * in the order and with the ids it always had.
  */
 export function plannedProbes(state: Readonly<CaseState>): { probe: string; candidate: string; task: string; repeat: number }[] {
   const out: { probe: string; candidate: string; task: string; repeat: number }[] = [];
   const repeats = repeatsOf(state);
-  for (const candidate of [BASE, ...stagedCandidates(state).map((c) => c.candidate)]) {
-    for (const task of state.improve.task_order) {
-      for (let repeat = 1; repeat <= repeats; repeat++) out.push({ probe: probeId(candidate, task, repeat), candidate, task, repeat });
+  for (let repeat = 1; repeat <= repeats; repeat++) {
+    for (const candidate of [BASE, ...stagedCandidates(state).map((c) => c.candidate)]) {
+      for (const task of state.improve.task_order) out.push({ probe: probeId(candidate, task, repeat), candidate, task, repeat });
     }
   }
   return out;

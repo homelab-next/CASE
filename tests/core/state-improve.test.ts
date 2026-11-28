@@ -761,10 +761,10 @@ test("improve.requested with repeats 2 to 5 is the request with its repeats; rep
   }
 });
 
-test("with repeats 2 plannedProbes is each candidate, each task, each repeat; repeat 1 keeps its id and repeat 2 is <candidate>/<task>#2", () => {
+test("with repeats 2 plannedProbes is repeat-major (all of repeat 1, base first, then repeat 2), so drift over time does not line up with a candidate; repeat 2 is <candidate>/<task>#2", () => {
   const s = fold(repeatedRun(2).entries);
-  expect(plannedProbes(s).map((p) => p.probe)).toEqual(["base/T1", "base/T1#2", "base/T2", "base/T2#2", "K1/T1", "K1/T1#2", "K1/T2", "K1/T2#2"]);
-  expect(plannedProbes(s)[5]).toEqual({ probe: "K1/T1#2", candidate: "K1", task: "T1", repeat: 2 });
+  expect(plannedProbes(s).map((p) => p.probe)).toEqual(["base/T1", "base/T2", "K1/T1", "K1/T2", "base/T1#2", "base/T2#2", "K1/T1#2", "K1/T2#2"]);
+  expect(plannedProbes(s)[6]).toEqual({ probe: "K1/T1#2", candidate: "K1", task: "T1", repeat: 2 });
   // a request with no repeats plans repeat 1 only, with the ids it always had
   expect(plannedProbes(fold(improveRun().entries))[2]).toEqual({ probe: "K1/T1", candidate: "K1", task: "T1", repeat: 1 });
 });

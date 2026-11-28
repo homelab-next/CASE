@@ -612,7 +612,8 @@ test("repeats 2: eighteen probes, repeat 1 under its old id and repeat 2 under <
   expect(st.skipped).toEqual([]);
   expect(st.run).toMatchObject({ status: "waiting", waiting: "adopt" });
   expect(st.improve.request).toMatchObject({ tasks: 3, candidates: 3, repeats: 2 });
-  expect(st.improve.probe_order).toEqual(["base", "K1", "K2"].flatMap((k) => ["T1", "T2", "T3"].flatMap((task) => [`${k}/${task}`, `${k}/${task}#2`])));
+  // repeat-major: all nine of repeat 1, then all nine of repeat 2
+  expect(st.improve.probe_order).toEqual(["", "#2"].flatMap((r) => ["base", "K1", "K2"].flatMap((k) => ["T1", "T2", "T3"].map((task) => `${k}/${task}${r}`))));
   expect(new Set(t.children).size).toBe(18);
   const cfg = t.s.config.improve;
   for (const p of st.improve.probe_order) {

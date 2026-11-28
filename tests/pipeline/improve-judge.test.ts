@@ -694,7 +694,7 @@ test("with repeats the Judge scores every repeat; each row is the mean over the 
   ]);
   const sheet = readScoreSheet(s.blobs.get(scored.scores.blob))!;
   expect(sheet.repeats).toBe(2);
-  expect(sheet.outputs.map((o) => o.probe)).toEqual(["base/T1", "base/T1#2", "base/T2", "base/T2#2", "K1/T1", "K1/T1#2", "K1/T2", "K1/T2#2"]);
+  expect(sheet.outputs.map((o) => o.probe)).toEqual(["base/T1", "base/T2", "K1/T1", "K1/T2", "base/T1#2", "base/T2#2", "K1/T1#2", "K1/T2#2"]);
   expect(sheet.outputs.every((o) => o.task === o.probe.split("/")[1]!.split("#")[0])).toBe(true);
   expect(verifyScores(join(r.config.data_dir, "cases", s.id))).toEqual({ ok: true, scored: true, problem: null });
 });

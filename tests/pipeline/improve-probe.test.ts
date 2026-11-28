@@ -709,7 +709,8 @@ test("with repeats 2, one task and one staged candidate Probe makes four childre
   await e.advance();
   expect(s.state.run.pause_reason).toBe(STOP_AFTER_PROBE);
   const started = ofType(s, "probe.started").map((x) => x.payload);
-  expect(started.map((p) => p.probe)).toEqual(["base/T1", "base/T1#2", "K1/T1", "K1/T1#2"]);
+  // repeat-major: every version once, then every version again
+  expect(started.map((p) => p.probe)).toEqual(["base/T1", "K1/T1", "base/T1#2", "K1/T1#2"]);
   expect(new Set(started.map((p) => p.child)).size).toBe(4);
   expect(new Set(started.map((p) => p.input_hash)).size).toBe(4);
   const budgets = probeBudgets(config.improve, 4);
