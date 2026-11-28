@@ -1,0 +1,262 @@
+// compare (slice 16): profile results and declared quality notes in, conformance items out. Pure and deterministic: no model, no clock,
+// no I/O beyond the `rowsOf` callback, which reads a stored result blob (the full rows, never a card's preview). verify runs the same code
+// over the same recorded blobs, so a replay, a live run and a recomputation give the same items.
+//
+// Rule kinds:
+// - gap: over the window's buckets (aligned to bucket_ms from the window start), each maximal run of buckets whose count is under `min` (a
+//   missing bucket counts 0) is a deviate item; with no run, one conform item.
+// - coverage: each value of the expected result's key with no observed row is a deviate item; with none, one conform item.
+// - duplicate: the rows whose count is over 1 are one deviate item over their times; with none, one conform item.
+// Declared notes with a kind are declared deviate items. A rule whose result did not finish gives an unknown item with cause other.
+import type { Json } from "./canonical";
+import { CAUSES } from "./envelope";
+import type { Cause, CrCoverage, CrItem, Interval } from "./envelope";
+import { roundDiv } from "./score";
+import { isObj, isStr } from "./state/guards";
+
+const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
+
+export type CompareRule =
+  | { rule: "gap"; pivot: string; entity: string; bucket: string; count: string; bucket_ms: number; min: number }
+  | { rule: "coverage"; pivot: string; entity: string; key: string; count: string; expected_pivot: string; expected_key: string }
+  | { rule: "duplicate"; pivot: string; entity: string; at: string; count: string };
+export const RULE_KINDS = ["gap", "coverage", "duplicate"] as const;
+
+/** A source's quality note as compare reads it: pivot's QualityNote (v0.4.0), whose kind, amount and unit are present only when stated. */
+export interface QualityNoteLike { id: string; text: string; from: string | null; to: string | null; kind?: string; amount?: number; unit?: string }
+export interface CompareResult { card: string; step: string; pivot: string; blob: string }
+/** What compare read, recorded in one blob the compare card names. */
+export interface CompareInputs {
+  format: 1; rules: CompareRule[]; declared: { source: string; note: QualityNoteLike }[]; window: { from: string; to: string };
+  results: CompareResult[];
+}
+export type RowsOf = (blob: string) => { columns: string[]; rows: Json[][] } | null;
+
+const RULE_KEYS: Record<CompareRule["rule"], readonly string[]> = {
+  gap: ["pivot", "entity", "bucket", "count", "bucket_ms", "min"],
+  coverage: ["pivot", "entity", "key", "count", "expected_pivot", "expected_key"],
+  duplicate: ["pivot", "entity", "at", "count"],
+};
+const INTEGER_KEYS = new Set(["bucket_ms", "min"]);
+
+/** Why `x` is not a list of compare rules, or null. */
+export function compareRulesProblem(x: unknown): string | null {
+  if (!Array.isArray(x)) return "compare rules are a list";
+  for (const [i, r] of x.entries()) {
+    const at = `rule ${i + 1}`;
+    if (!isObj(r)) return `${at} is not an object`;
+    if (!(RULE_KINDS as readonly unknown[]).includes(r.rule)) return `${at}'s kind is not one of ${RULE_KINDS.join(", ")}`;
+    const keys = RULE_KEYS[r.rule as CompareRule["rule"]];
+    for (const key of Object.keys(r)) if (key !== "rule" && !keys.includes(key)) return `${at} has an unknown key "${key}"`;
+    for (const key of keys) {
+      if (!Object.hasOwn(r, key)) return `${at} needs ${key}`;
+      if (!INTEGER_KEYS.has(key) && !(isStr(r[key]) && r[key] !== "")) return `${at}'s ${key} is a name`;
+    }
+    if (r.rule === "gap") {
+      const ms = r.bucket_ms;
+      if (!(Number.isSafeInteger(ms) && (ms as number) > 0 && (HOUR_MS % (ms as number) === 0 || (ms as number) % HOUR_MS === 0))) {
+        return `${at}'s bucket_ms is a positive whole number of ms that divides an hour or is a whole number of hours`;
+      }
+      if (!(Number.isSafeInteger(r.min) && (r.min as number) >= 1)) return `${at}'s min is a whole number of at least 1`;
+    }
+  }
+  return null;
+}
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * A cell as a time in ms, or null. A bucket label without a zone is UTC, and a short one is the start of its hour, day or minute
+ * ("2026-01-05T13" is 13:00Z), since profile pivots bucket with substr over ISO UTC times.
+ */
+function timeOf(v: Json): number | null {
+  if (!isStr(v)) return null;
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2})(?::(\d{2})(?::(\d{2}(?:\.\d+)?))?)?)?(Z|[+-]\d{2}:?\d{2})?$/.exec(v);
+  if (m === null) return null;
+  const text = `${m[1]}T${m[2] ?? "00"}:${m[3] ?? "00"}:${m[4] ?? "00"}${m[5] ?? "Z"}`;
+  const t = Date.parse(text);
+  return Number.isFinite(t) ? t : null;
+}
+
+/** A cell as a count (a whole number ≥ 0, or its digits), or null. */
+function countOf(v: Json): number | null {
+  if (typeof v === "number") return Number.isSafeInteger(v) && v >= 0 ? v : null;
+  if (isStr(v) && /^\d{1,15}$/.test(v)) return Number(v);
+  return null;
+}
+
+const keyOf = (v: Json): string | null => (isStr(v) ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : null);
+
+/** A length of time in the unit it is whole in: hours when it is a whole number of them, else minutes (rounded). */
+function amountOf(ms: number): { value: number; unit: string } {
+  return ms % HOUR_MS === 0 ? { value: ms / HOUR_MS, unit: "hours" } : { value: roundDiv(ms, MINUTE_MS), unit: "minutes" };
+}
+const span = (ms: number): string => {
+  const a = amountOf(ms);
+  return `${a.value} ${a.value === 1 ? a.unit.slice(0, -1) : a.unit}`;
+};
+
+interface Read { result: CompareResult; columns: string[]; rows: Json[][] }
+
+function checkOf(rule: CompareRule): string {
+  return rule.rule === "coverage" ? `coverage on ${rule.pivot} against ${rule.expected_pivot}` : `${rule.rule} on ${rule.pivot}`;
+}
+
+function expectedOf(rule: CompareRule, window: Interval): string {
+  switch (rule.rule) {
+    case "gap": return `at least ${rule.min} rows in each ${span(rule.bucket_ms)} from ${window.from} to ${window.to}`;
+    case "coverage": return `a row for each ${rule.expected_key} of ${rule.expected_pivot}`;
+    case "duplicate": return "no row more than once";
+  }
+}
+
+function item(rule: CompareRule, window: Interval, over: Pick<CrItem, "observed" | "verdict" | "interval" | "amount" | "cites"> & { cause?: Cause }): CrItem {
+  return {
+    entity: rule.entity, cause: over.cause ?? rule.rule, check: checkOf(rule), expected: expectedOf(rule, window), observed: over.observed,
+    verdict: over.verdict, basis: "measured", interval: over.interval, amount: over.amount, cites: over.cites,
+  };
+}
+
+const unknown = (rule: CompareRule, window: Interval, observed: string, cites: string[]): CrItem =>
+  item(rule, window, { cause: "other", observed, verdict: "unknown", interval: null, amount: null, cites });
+
+function gapItems(rule: Extract<CompareRule, { rule: "gap" }>, read: Read, w0: number, w1: number, window: Interval): CrItem[] {
+  const cites = [read.result.card];
+  const b = read.columns.indexOf(rule.bucket), c = read.columns.indexOf(rule.count);
+  const n = Math.ceil((w1 - w0) / rule.bucket_ms);
+  const counts = new Array<number>(n).fill(0);
+  for (const row of read.rows) {
+    const t = timeOf(row[b] ?? null), k = countOf(row[c] ?? null);
+    if (t === null) return [unknown(rule, window, `the result's ${rule.bucket} holds a value that is not a time`, cites)];
+    if (k === null) return [unknown(rule, window, `the result's ${rule.count} holds a value that is not a count`, cites)];
+    const at = Math.floor((t - w0) / rule.bucket_ms);
+    if (at >= 0 && at < n) counts[at]! += k;
+  }
+  const out: CrItem[] = [];
+  for (let i = 0; i < n; ) {
+    if (counts[i]! >= rule.min) { i++; continue; }
+    let j = i;
+    while (j < n && counts[j]! < rule.min) j++;
+    const from = w0 + i * rule.bucket_ms, to = Math.min(w0 + j * rule.bucket_ms, w1);
+    out.push(item(rule, window, {
+      observed: `fewer than ${rule.min} rows in each ${span(rule.bucket_ms)} from ${iso(from)} to ${iso(to)}`,
+      verdict: "deviate", interval: { from: iso(from), to: iso(to) }, amount: amountOf(to - from), cites,
+    }));
+    i = j;
+  }
+  if (out.length === 0) out.push(item(rule, window, { observed: `at least ${rule.min} rows in every bucket`, verdict: "conform", interval: null, amount: null, cites }));
+  return out;
+}
+
+function coverageItems(rule: Extract<CompareRule, { rule: "coverage" }>, read: Read, expected: Read, window: Interval): CrItem[] {
+  const cites = [...new Set([read.result.card, expected.result.card])].sort(lt);
+  const k = read.columns.indexOf(rule.key), c = read.columns.indexOf(rule.count), e = expected.columns.indexOf(rule.expected_key);
+  const seen = new Set<string>();
+  for (const row of read.rows) {
+    const key = keyOf(row[k] ?? null), n = countOf(row[c] ?? null);
+    if (n === null) return [unknown(rule, window, `the result's ${rule.count} holds a value that is not a count`, cites)];
+    if (key !== null && n > 0) seen.add(key);
+  }
+  const want = new Set<string>();
+  for (const row of expected.rows) { const key = keyOf(row[e] ?? null); if (key !== null) want.add(key); }
+  const missing = [...want].filter((key) => !seen.has(key)).sort(lt);
+  if (missing.length === 0) return [item(rule, window, { observed: `a row for every ${rule.expected_key} (${want.size})`, verdict: "conform", interval: null, amount: null, cites })];
+  return missing.map((key) => item(rule, window, { observed: `no row for ${rule.expected_key} ${key}`, verdict: "deviate", interval: null, amount: null, cites }));
+}
+
+function duplicateItems(rule: Extract<CompareRule, { rule: "duplicate" }>, read: Read, window: Interval): CrItem[] {
+  const cites = [read.result.card];
+  const a = read.columns.indexOf(rule.at), c = read.columns.indexOf(rule.count);
+  let rows = 0, extra = 0, lo: number | null = null, hi: number | null = null;
+  for (const row of read.rows) {
+    const n = countOf(row[c] ?? null);
+    if (n === null) return [unknown(rule, window, `the result's ${rule.count} holds a value that is not a count`, cites)];
+    if (n <= 1) continue;
+    rows++;
+    extra += n - 1;
+    const t = timeOf(row[a] ?? null);
+    if (t !== null) { lo = lo === null || t < lo ? t : lo; hi = hi === null || t > hi ? t : hi; }
+  }
+  if (rows === 0) return [item(rule, window, { observed: "no row more than once", verdict: "conform", interval: null, amount: null, cites })];
+  const interval = lo === null || hi === null ? null : { from: iso(lo), to: iso(hi + 1000) };
+  return [item(rule, window, { observed: `${rows} rows written more than once (${extra} extra copies)`, verdict: "deviate", interval, amount: null, cites })];
+}
+
+function declaredItem(source: string, note: QualityNoteLike, cites: string[]): CrItem {
+  const cause: Cause = (CAUSES as readonly string[]).includes(note.kind!) ? (note.kind as Cause) : "other";
+  const from = note.from === null ? NaN : Date.parse(note.from), to = note.to === null ? NaN : Date.parse(note.to);
+  const interval = Number.isFinite(from) && Number.isFinite(to) && from < to ? { from: note.from!, to: note.to! } : null;
+  const amount = Number.isSafeInteger(note.amount) && isStr(note.unit) ? { value: note.amount!, unit: note.unit } : null;
+  return {
+    entity: source, cause, check: `declared note ${note.id}`, expected: `no ${note.kind} declared`,
+    observed: `the source declares a ${note.kind}${amount === null ? "" : ` of ${amount.value} ${amount.unit}`}`,
+    verdict: "deviate", basis: "declared", interval, amount, cites,
+  };
+}
+
+const startOf = (i: CrItem): number => (i.interval === null ? -Infinity : Date.parse(i.interval.from));
+function byItem(a: CrItem, b: CrItem): number {
+  return lt(a.entity, b.entity) || lt(a.cause, b.cause) || (startOf(a) < startOf(b) ? -1 : startOf(a) > startOf(b) ? 1 : 0)
+    || lt(a.basis, b.basis) || lt(a.check, b.check) || lt(a.observed, b.observed);
+}
+
+/**
+ * The conformance items of `inputs` and their coverage: checked is the entities with a measured item that is not unknown, in scope the
+ * entities the rules name. Throws when the rules or the window are not ones compare can read (the stage checks them before it runs).
+ */
+export function compareRows(inputs: CompareInputs, rowsOf: RowsOf): { items: CrItem[]; coverage: CrCoverage } {
+  const problem = compareRulesProblem(inputs.rules);
+  if (problem !== null) throw new Error(`compare: ${problem}`);
+  const w0 = Date.parse(inputs.window.from), w1 = Date.parse(inputs.window.to);
+  if (!(Number.isFinite(w0) && Number.isFinite(w1) && w0 < w1)) throw new Error("compare: the window is two times with from before to");
+  const window = { from: inputs.window.from, to: inputs.window.to };
+
+  const reads = new Map<string, Read | null>();
+  const readOf = (pivot: string): Read | null => {
+    if (!reads.has(pivot)) {
+      let found: Read | null = null;
+      for (const result of inputs.results) {
+        if (result.pivot !== pivot) continue;
+        const got = rowsOf(result.blob);
+        if (got !== null) { found = { result, columns: got.columns, rows: got.rows }; break; }
+      }
+      reads.set(pivot, found);
+    }
+    return reads.get(pivot)!;
+  };
+  const columnsOf = (rule: CompareRule): string[] =>
+    rule.rule === "gap" ? [rule.bucket, rule.count] : rule.rule === "coverage" ? [rule.key, rule.count] : [rule.at, rule.count];
+
+  const items: CrItem[] = [];
+  const citesBy = new Map<string, Set<string>>();
+  for (const rule of inputs.rules) {
+    const read = readOf(rule.pivot);
+    const expected = rule.rule === "coverage" ? readOf(rule.expected_pivot) : null;
+    if (read === null || (rule.rule === "coverage" && expected === null)) { items.push(unknown(rule, window, "not measured", [])); continue; }
+    const cites = citesBy.get(rule.entity) ?? new Set<string>();
+    citesBy.set(rule.entity, cites);
+    cites.add(read.result.card);
+    if (expected !== null) cites.add(expected.result.card);
+    const lacking = columnsOf(rule).find((col) => !read.columns.includes(col))
+      ?? (rule.rule === "coverage" && !expected!.columns.includes(rule.expected_key) ? rule.expected_key : undefined);
+    if (lacking !== undefined) {
+      const lackingCites = rule.rule === "coverage" ? [...new Set([read.result.card, expected!.result.card])].sort(lt) : [read.result.card];
+      items.push(unknown(rule, window, `the result has no column ${lacking}`, lackingCites));
+      continue;
+    }
+    if (rule.rule === "gap") items.push(...gapItems(rule, read, w0, w1, window));
+    else if (rule.rule === "coverage") items.push(...coverageItems(rule, read, expected!, window));
+    else items.push(...duplicateItems(rule, read, window));
+  }
+  for (const { source, note } of inputs.declared) {
+    if (note.kind === undefined) continue;
+    items.push(declaredItem(source, note, [...(citesBy.get(source) ?? [])].sort(lt)));
+  }
+  items.sort(byItem);
+
+  const inScope = new Set(inputs.rules.map((r) => r.entity));
+  const checked = new Set(items.filter((i) => i.basis === "measured" && i.verdict !== "unknown").map((i) => i.entity));
+  return { items, coverage: { checked: checked.size, in_scope: inScope.size } };
+}

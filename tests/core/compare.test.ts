@@ -1,0 +1,206 @@
+import { expect, test } from "bun:test";
+import { canonical } from "../../src/core/canonical";
+import type { Json } from "../../src/core/canonical";
+import { compareRows, compareRulesProblem } from "../../src/core/compare";
+import type { CompareInputs, CompareRule } from "../../src/core/compare";
+import { envelopeProblem } from "../../src/core/envelope";
+import type { Product } from "../../src/core/types";
+
+// compare is pure: the rows are built here, the blobs are a map, and no lake is needed.
+const DAY = { from: "2026-01-05T00:00:00.000Z", to: "2026-01-06T00:00:00.000Z" };
+const HOUR = 3_600_000;
+const hourLabel = (h: number, day = "2026-01-05") => `${day}T${String(h).padStart(2, "0")}`;
+
+type Rows = { columns: string[]; rows: Json[][] };
+const hourly = (skip: (h: number) => boolean, hours = 24): Rows => ({
+  columns: ["hour", "row_count"],
+  rows: Array.from({ length: hours }, (_, h) => h).filter((h) => !skip(h)).map((h) => [hourLabel(h), 100 + h]),
+});
+const gapRule = (over: Partial<Extract<CompareRule, { rule: "gap" }>> = {}): CompareRule =>
+  ({ rule: "gap", pivot: "proxy_profile_hourly", entity: "proxy", bucket: "hour", count: "row_count", bucket_ms: HOUR, min: 1, ...over });
+const inputs = (rules: CompareRule[], results: CompareInputs["results"], over: Partial<CompareInputs> = {}): CompareInputs =>
+  ({ format: 1, rules, declared: [], window: DAY, results, ...over });
+const reader = (blobs: Record<string, Rows>) => (blob: string): Rows | null => blobs[blob] ?? null;
+const proxyResult = { card: "c-proxy", step: "s1", pivot: "proxy_profile_hourly", blob: "b-proxy" };
+
+test("a 6-hour hole in hourly rows is one gap item with its interval and 6 hours", () => {
+  const out = compareRows(inputs([gapRule()], [proxyResult]), reader({ "b-proxy": hourly((h) => h >= 8 && h < 14) }));
+  expect(out.items).toHaveLength(1);
+  const [item] = out.items;
+  expect(item).toMatchObject({
+    entity: "proxy", cause: "gap", verdict: "deviate", basis: "measured", cites: ["c-proxy"],
+    interval: { from: "2026-01-05T08:00:00.000Z", to: "2026-01-05T14:00:00.000Z" }, amount: { value: 6, unit: "hours" },
+  });
+  expect(item!.check).toContain("gap");
+  expect(item!.check).toContain("proxy_profile_hourly");
+  expect(out.coverage).toEqual({ checked: 1, in_scope: 1 });
+});
+
+test("two holes give two items, sorted by their start", () => {
+  const out = compareRows(inputs([gapRule()], [proxyResult]), reader({ "b-proxy": hourly((h) => h === 3 || h === 4 || h === 20) }));
+  expect(out.items.map((i) => [i.interval?.from, i.interval?.to, i.amount?.value])).toEqual([
+    ["2026-01-05T03:00:00.000Z", "2026-01-05T05:00:00.000Z", 2],
+    ["2026-01-05T20:00:00.000Z", "2026-01-05T21:00:00.000Z", 1],
+  ]);
+});
+
+test("a hole at either edge of the window is a gap that starts or ends there", () => {
+  const out = compareRows(inputs([gapRule()], [proxyResult]), reader({ "b-proxy": hourly((h) => h < 2 || h >= 22) }));
+  expect(out.items.map((i) => [i.interval?.from, i.interval?.to, i.amount?.value])).toEqual([
+    ["2026-01-05T00:00:00.000Z", "2026-01-05T02:00:00.000Z", 2],
+    ["2026-01-05T22:00:00.000Z", "2026-01-06T00:00:00.000Z", 2],
+  ]);
+});
+
+test("a bucket under min counts as a hole, and an empty result is one gap over the whole window", () => {
+  const thin: Rows = { columns: ["hour", "row_count"], rows: hourly(() => false).rows.map((r) => (r[0] === hourLabel(5) ? [r[0], 2] : r)) };
+  const a = compareRows(inputs([gapRule({ min: 3 })], [proxyResult]), reader({ "b-proxy": thin }));
+  expect(a.items.map((i) => i.interval)).toEqual([{ from: "2026-01-05T05:00:00.000Z", to: "2026-01-05T06:00:00.000Z" }]);
+  const b = compareRows(inputs([gapRule()], [proxyResult]), reader({ "b-proxy": { columns: ["hour", "row_count"], rows: [] } }));
+  expect(b.items.map((i) => [i.interval, i.amount])).toEqual([[DAY, { value: 24, unit: "hours" }]]);
+});
+
+test("no hole is one conform item", () => {
+  const out = compareRows(inputs([gapRule()], [proxyResult]), reader({ "b-proxy": hourly(() => false) }));
+  expect(out.items).toHaveLength(1);
+  expect(out.items[0]).toMatchObject({ entity: "proxy", cause: "gap", verdict: "conform", basis: "measured", interval: null, amount: null, cites: ["c-proxy"] });
+});
+
+test("a window not on the hour has buckets aligned to bucket_ms from its start", () => {
+  const window = { from: "2026-01-05T00:30:00.000Z", to: "2026-01-05T06:30:00.000Z" };
+  // hours 01..06 start inside the window's six buckets; hour 03 is missing, so the bucket [02:30, 03:30) is empty
+  const rows: Rows = { columns: ["hour", "row_count"], rows: [1, 2, 4, 5, 6].map((h) => [hourLabel(h), 10]) };
+  const out = compareRows(inputs([gapRule()], [proxyResult], { window }), reader({ "b-proxy": rows }));
+  expect(out.items.map((i) => [i.verdict, i.interval, i.amount])).toEqual([
+    ["deviate", { from: "2026-01-05T02:30:00.000Z", to: "2026-01-05T03:30:00.000Z" }, { value: 1, unit: "hours" }],
+  ]);
+});
+
+test("a site missing from flows is a coverage deviate citing both cards", () => {
+  const rule: CompareRule = { rule: "coverage", pivot: "flows_site_daily", entity: "flows", key: "site", count: "row_count", expected_pivot: "assets_sites", expected_key: "site" };
+  const out = compareRows(
+    inputs([rule], [
+      { card: "c-flows", step: "s2", pivot: "flows_site_daily", blob: "b-flows" },
+      { card: "c-assets", step: "s3", pivot: "assets_sites", blob: "b-assets" },
+    ]),
+    reader({
+      "b-flows": { columns: ["dt", "site", "row_count"], rows: [["2026-01-05", "hq", 50], ["2026-01-05", "lab", 9]] },
+      "b-assets": { columns: ["site", "hosts"], rows: [["hq", 40], ["lab", 3], ["depot", 7]] },
+    }),
+  );
+  expect(out.items).toHaveLength(1);
+  expect(out.items[0]).toMatchObject({ entity: "flows", cause: "coverage", verdict: "deviate", basis: "measured", interval: null, cites: ["c-assets", "c-flows"] });
+  expect(out.items[0]!.observed).toContain("depot");
+  const all = compareRows(
+    inputs([rule], [
+      { card: "c-flows", step: "s2", pivot: "flows_site_daily", blob: "b-flows" },
+      { card: "c-assets", step: "s3", pivot: "assets_sites", blob: "b-assets" },
+    ]),
+    reader({
+      "b-flows": { columns: ["dt", "site", "row_count"], rows: [["2026-01-05", "hq", 50]] },
+      "b-assets": { columns: ["site", "hosts"], rows: [["hq", 40]] },
+    }),
+  );
+  expect(all.items.map((i) => i.verdict)).toEqual(["conform"]);
+});
+
+test("duplicate rows are one item over their times", () => {
+  const rule: CompareRule = { rule: "duplicate", pivot: "dns_duplicate_keys", entity: "dns", at: "ts", count: "copies" };
+  const rows: Rows = { columns: ["ts", "query", "copies"], rows: [["2026-01-05T10:00:05Z", "a.example", 2], ["2026-01-05T09:00:00Z", "b.example", 3], ["2026-01-05T11:00:00Z", "c.example", 1]] };
+  const out = compareRows(inputs([rule], [{ card: "c-dns", step: "s4", pivot: "dns_duplicate_keys", blob: "b-dns" }]), reader({ "b-dns": rows }));
+  expect(out.items).toHaveLength(1);
+  expect(out.items[0]).toMatchObject({
+    entity: "dns", cause: "duplicate", verdict: "deviate", basis: "measured", cites: ["c-dns"],
+    interval: { from: "2026-01-05T09:00:00.000Z", to: "2026-01-05T10:00:06.000Z" },
+  });
+  const none = compareRows(inputs([rule], [{ card: "c-dns", step: "s4", pivot: "dns_duplicate_keys", blob: "b-dns" }]), reader({ "b-dns": { columns: rows.columns, rows: [] } }));
+  expect(none.items.map((i) => [i.verdict, i.interval])).toEqual([["conform", null]]);
+});
+
+test("a declared note with a kind is a declared deviate item; one without a kind is none", () => {
+  const out = compareRows(
+    inputs([gapRule()], [proxyResult], {
+      declared: [
+        { source: "wifi", note: { id: "n1", text: "Controller clock runs late.", from: "2026-01-05T00:00:00Z", to: "2026-01-06T00:00:00Z", kind: "skew", amount: 7, unit: "minutes" } },
+        { source: "proxy", note: { id: "n2", text: "Collector restarted.", from: null, to: null } },
+      ],
+    }),
+    reader({ "b-proxy": hourly(() => false) }),
+  );
+  const declared = out.items.filter((i) => i.basis === "declared");
+  expect(declared).toHaveLength(1);
+  expect(declared[0]).toMatchObject({
+    entity: "wifi", cause: "skew", verdict: "deviate", interval: { from: "2026-01-05T00:00:00Z", to: "2026-01-06T00:00:00Z" }, amount: { value: 7, unit: "minutes" },
+  });
+  expect(declared[0]!.check).toContain("n1");
+  // a declared item measures nothing: coverage counts only the rules' entities
+  expect(out.coverage).toEqual({ checked: 1, in_scope: 1 });
+});
+
+test("a rule whose result is missing is unknown/other, not measured", () => {
+  const out = compareRows(inputs([gapRule(), gapRule({ pivot: "wifi_profile_hourly", entity: "wifi" })], [proxyResult]), reader({ "b-proxy": hourly(() => false) }));
+  const wifi = out.items.find((i) => i.entity === "wifi")!;
+  expect(wifi).toMatchObject({ cause: "other", verdict: "unknown", basis: "measured", observed: "not measured", interval: null, amount: null, cites: [] });
+  expect(out.coverage).toEqual({ checked: 1, in_scope: 2 });
+  // listed but its blob does not read: the same
+  const gone = compareRows(inputs([gapRule()], [proxyResult]), reader({}));
+  expect(gone.items.map((i) => [i.verdict, i.cause, i.observed])).toEqual([["unknown", "other", "not measured"]]);
+  expect(gone.coverage).toEqual({ checked: 0, in_scope: 1 });
+});
+
+test("a result without the named column is unknown/other and says which column", () => {
+  const out = compareRows(inputs([gapRule()], [proxyResult]), reader({ "b-proxy": { columns: ["hour", "n"], rows: [[hourLabel(0), 1]] } }));
+  expect(out.items.map((i) => [i.verdict, i.cause, i.observed, i.cites])).toEqual([["unknown", "other", "the result has no column row_count", ["c-proxy"]]]);
+});
+
+test("items sort by entity, then cause, then interval start, with <", () => {
+  const out = compareRows(
+    inputs([gapRule({ pivot: "wifi_profile_hourly", entity: "wifi" }), gapRule(), gapRule({ pivot: "Zed_hourly", entity: "Zed" })], [
+      proxyResult, { card: "c-wifi", step: "s5", pivot: "wifi_profile_hourly", blob: "b-wifi" }, { card: "c-z", step: "s6", pivot: "Zed_hourly", blob: "b-z" },
+    ], { declared: [{ source: "proxy", note: { id: "n3", text: "t", from: "2026-01-05T01:00:00Z", to: "2026-01-05T02:00:00Z", kind: "duplicate" } }] }),
+    reader({ "b-proxy": hourly((h) => h === 12 || h === 2), "b-wifi": hourly(() => false), "b-z": hourly(() => false) }),
+  );
+  // "Zed" sorts before "proxy" by code unit (localeCompare would not)
+  expect(out.items.map((i) => `${i.entity}|${i.cause}|${i.interval?.from ?? "-"}`)).toEqual([
+    "Zed|gap|-",
+    "proxy|duplicate|2026-01-05T01:00:00Z",
+    "proxy|gap|2026-01-05T02:00:00.000Z",
+    "proxy|gap|2026-01-05T12:00:00.000Z",
+    "wifi|gap|-",
+  ]);
+});
+
+test("the same inputs give canonical-equal output, and the items fit a conformance report", () => {
+  const make = () => compareRows(
+    inputs([gapRule(), gapRule({ pivot: "wifi_profile_hourly", entity: "wifi" })], [proxyResult], {
+      declared: [{ source: "wifi", note: { id: "n1", text: "late", from: null, to: null, kind: "skew", amount: 7, unit: "minutes" } }],
+    }),
+    reader({ "b-proxy": hourly((h) => h >= 8 && h < 14) }),
+  );
+  const a = make(), b = make();
+  expect(canonical(a as unknown as Json)).toBe(canonical(b as unknown as Json));
+  const measured = a.items.filter((i) => i.cites.length > 0);
+  const report = { objective: "o", question: "q", marking: "TLP:CLEAR", summary: "s", key_findings: [], gaps_and_limits: "", alternatives: "", assessment: "", sources: [], assumptions: [], change: "",
+    kind: "conformance-report", variant: "coverage", items: measured, coverage: a.coverage, method: "profile and compare" } as unknown as Product;
+  expect(envelopeProblem(report)).toBeNull();
+});
+
+test("gap amounts under an hour are whole minutes", () => {
+  const rows: Rows = { columns: ["slot", "row_count"], rows: [0, 15, 45].map((m) => [`2026-01-05T00:${String(m).padStart(2, "0")}:00Z`, 4]) };
+  const window = { from: "2026-01-05T00:00:00.000Z", to: "2026-01-05T01:00:00.000Z" };
+  const out = compareRows(inputs([gapRule({ bucket: "slot", bucket_ms: 15 * 60_000 })], [proxyResult], { window }), reader({ "b-proxy": rows }));
+  expect(out.items.map((i) => [i.interval, i.amount])).toEqual([[{ from: "2026-01-05T00:30:00.000Z", to: "2026-01-05T00:45:00.000Z" }, { value: 15, unit: "minutes" }]]);
+});
+
+test("compareRulesProblem names what is wrong with a rule", () => {
+  expect(compareRulesProblem([gapRule()])).toBeNull();
+  expect(compareRulesProblem([gapRule({ bucket_ms: 2 * HOUR }), gapRule({ bucket_ms: 15 * 60_000 })])).toBeNull();
+  expect(compareRulesProblem({})).toBe("compare rules are a list");
+  expect(compareRulesProblem([{ ...gapRule(), rule: "median" }])).toBe("rule 1's kind is not one of gap, coverage, duplicate");
+  expect(compareRulesProblem([gapRule({ bucket_ms: 7 * 60_000 })])).toBe("rule 1's bucket_ms is a positive whole number of ms that divides an hour or is a whole number of hours");
+  expect(compareRulesProblem([gapRule({ bucket_ms: 90 * 60_000 })])).toContain("bucket_ms");
+  expect(compareRulesProblem([gapRule({ bucket_ms: 0 })])).toContain("bucket_ms");
+  expect(compareRulesProblem([gapRule({ min: 0 })])).toBe("rule 1's min is a whole number of at least 1");
+  expect(compareRulesProblem([gapRule(), { rule: "duplicate", pivot: "p", entity: "dns", at: "ts" }])).toBe("rule 2 needs count");
+  expect(compareRulesProblem([{ ...gapRule(), extra: 1 }])).toBe(`rule 1 has an unknown key "extra"`);
+});
