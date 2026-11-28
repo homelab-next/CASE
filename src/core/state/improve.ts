@@ -2,7 +2,7 @@
 // child's mark. Browser-safe: no runtime imports but the shared shape checks. An old ledger holds none of these entries: its answers stay {}
 // and its improve stays initialImprove().
 import { CONFIDENCES, isMarking, strictest } from "../types";
-import type { BlobRef, Entry, ExpectedFinding, Marking, Observable, Payloads, Product, TimeWindow } from "../types";
+import type { BlobRef, Entry, ExpectedFinding, Marking, Observable, Payloads, Product, ScoreRow, TimeWindow } from "../types";
 import { isProduct, latestDraft } from "./analysis";
 import { has, isNum, isObj, isOneOf, isStr, isStrList, isStrOrNull, malformed, recordSkip } from "./guards";
 import { isBlobRefShape, isCount, isObservable, isTimeWindow } from "./shapes";
@@ -18,8 +18,27 @@ export const ANSWER_FINDINGS_MAX = 12;
 export const CLAIM_MAX = 300;
 export const TASKS_MAX = 8;
 export const CANDIDATES_MAX = 4;
+/** The most times one improve run probes each candidate (and the base) on each task. */
+export const REPEATS_MAX = 5;
 
-export const probeId = (candidate: string, task: string): string => `${candidate}/${task}`;
+/**
+ * A probe's id: `<candidate>/<task>` for its first repeat, as every probe was before repeats, and `<candidate>/<task>#<n>` for repeat n of 2 or
+ * more, so a run of one repeat names its probes exactly as it always did.
+ */
+export const probeId = (candidate: string, task: string, repeat = 1): string => (repeat === 1 ? `${candidate}/${task}` : `${candidate}/${task}#${repeat}`);
+/** The repeat `probe` is of this candidate on this task (1 for `<candidate>/<task>`), or null when it is no probe id of them. */
+export function probeRepeat(probe: string, candidate: string, task: string): number | null {
+  const stem = `${candidate}/${task}`;
+  if (probe === stem) return 1;
+  if (!probe.startsWith(`${stem}#`)) return null;
+  const n = probe.slice(stem.length + 1);
+  return /^[1-9][0-9]{0,2}$/.test(n) && Number(n) >= 2 ? Number(n) : null;
+}
+/** The task a probe id names: what is after its first "/", less any "#<n>". */
+export const taskOfProbe = (probe: string): string => probe.slice(probe.indexOf("/") + 1).replace(/#[0-9]+$/, "");
+/** How many times the improve case's request probes each candidate on each task: 1 when it names none. */
+export const repeatsOf = (state: Readonly<CaseState>): number => state.improve.request?.repeats ?? 1;
+const isRepeats = (x: unknown): x is number => isCount(x) && x >= 2 && x <= REPEATS_MAX;
 
 export function initialImprove(): ImproveState {
   return {
@@ -43,7 +62,8 @@ const isKnown = (x: unknown): x is Payloads["answer.known"] =>
   isObj(x) && isPositive(x.product) && isId(x.draft_hash) && isTextUpTo(x.text, ANSWER_TEXT_MAX) && isExpectedList(x.findings) && isMarking(x.marking);
 const isWithdrawn = (x: unknown): x is Payloads["answer.withdrawn"] => isObj(x) && isPositive(x.product) && isStr(x.reason);
 const isRequested = (x: unknown): x is Payloads["improve.requested"] =>
-  isObj(x) && isId(x.target) && isId(x.case_type) && isPositive(x.tasks) && x.tasks <= TASKS_MAX && isPositive(x.candidates) && x.candidates <= CANDIDATES_MAX;
+  isObj(x) && isId(x.target) && isId(x.case_type) && isPositive(x.tasks) && x.tasks <= TASKS_MAX && isPositive(x.candidates) && x.candidates <= CANDIDATES_MAX
+  && (!has(x, "repeats") || isRepeats(x.repeats));
 
 const SCORE_MAX = 1000;
 const isHash = (x: unknown): x is string => isStr(x) && /^[0-9a-f]{64}$/.test(x);
@@ -67,22 +87,34 @@ const isCandidate = (x: unknown): x is Payloads["improve.candidate"] =>
   && (x.status === "staged" ? isHash(x.loop_hash) && isBlobRefShape(x.lock) : x.loop_hash === null && x.lock === null);
 const isBudgets = (x: unknown): x is { lookups: number; tokens: number } => isObj(x) && isCount(x.lookups) && isCount(x.tokens);
 const isProbeStarted = (x: unknown): x is Payloads["probe.started"] =>
-  isObj(x) && isId(x.probe) && isId(x.candidate) && isId(x.task) && x.probe === probeId(x.candidate, x.task) && isId(x.child) && isStr(x.origin)
+  isObj(x) && isId(x.probe) && isId(x.candidate) && isId(x.task) && probeRepeat(x.probe, x.candidate, x.task) !== null && isId(x.child) && isStr(x.origin)
   && isHash(x.loop_hash) && isStr(x.input_hash) && isBudgets(x.budgets);
 /** Drafted exactly when it names the draft. */
 const isProbeFinished = (x: unknown): x is Payloads["probe.finished"] =>
   isObj(x) && isId(x.probe) && isId(x.child) && isStrOrNull(x.child_run) && isHead(x.head) && isOneOf(x.outcome, PROBE_OUTCOMES) && isStr(x.reason)
   && (x.outcome === "drafted" ? isId(x.draft_hash) : x.draft_hash === null) && isStr(x.output_hash) && isBlobRefShape(x.output) && isCount(x.lookups) && isCount(x.tokens);
 const isChosen = (x: unknown): x is Payloads["compose.chosen"] => isObj(x) && (x.candidate === null || isId(x.candidate)) && isStr(x.why) && isBlobRefShape(x.contrasts);
+/** A summary row: with `runs` and `by_task` both or neither. */
+const isScoreRow = (r: unknown): r is ScoreRow =>
+  isObj(r) && isId(r.candidate) && isScore(r.score) && isCount(r.drafted) && isCount(r.tasks)
+  && (has(r, "runs") || has(r, "by_task")
+    ? isCount(r.runs) && Array.isArray(r.by_task)
+      && r.by_task.every((t) => isObj(t) && isId(t.task) && (t.score === null || isScore(t.score)) && Array.isArray(t.scores) && t.scores.length > 0 && t.scores.every((v) => v === null || isScore(v)))
+    : true);
+/** A row as the fold keeps it: its own copy, `runs` and `by_task` only when it has them. */
+export const copyScoreRow = (r: ScoreRow): ScoreRow => {
+  const row: ScoreRow = { candidate: r.candidate, score: r.score, drafted: r.drafted, tasks: r.tasks };
+  if (r.runs !== undefined && r.by_task !== undefined) return { ...row, runs: r.runs, by_task: r.by_task.map((t) => ({ task: t.task, score: t.score, scores: [...t.scores] })) };
+  return row;
+};
 const isScored = (x: unknown): x is Payloads["judge.scored"] =>
-  isObj(x) && isBlobRefShape(x.answers) && isBlobRefShape(x.scores) && isOneOf(x.matcher, MATCHERS)
-  && Array.isArray(x.summary) && x.summary.every((r) => isObj(r) && isId(r.candidate) && isScore(r.score) && isCount(r.drafted) && isCount(r.tasks));
+  isObj(x) && isBlobRefShape(x.answers) && isBlobRefShape(x.scores) && isOneOf(x.matcher, MATCHERS) && Array.isArray(x.summary) && x.summary.every(isScoreRow);
 
 const copyRef = (r: BlobRef): BlobRef => (r.media === undefined ? { blob: r.blob, bytes: r.bytes } : { blob: r.blob, bytes: r.bytes, media: r.media });
 const copyHead = (h: { seq: number; hash: string }): { seq: number; hash: string } => ({ seq: h.seq, hash: h.hash });
 
 const isMark = (x: unknown): x is Payloads["probe.child"] =>
-  isObj(x) && isId(x.improve) && isStr(x.origin) && isId(x.probe) && isId(x.candidate) && isId(x.task) && x.probe === probeId(x.candidate, x.task)
+  isObj(x) && isId(x.improve) && isStr(x.origin) && isId(x.probe) && isId(x.candidate) && isId(x.task) && probeRepeat(x.probe, x.candidate, x.task) !== null
   && x.plan_gate === "accept" && isPositive(x.max_lookups);
 
 const withImprove = (s: CaseState, i: Partial<ImproveState>): CaseState => ({ ...s, improve: { ...s.improve, ...i } });
@@ -229,7 +261,7 @@ function applyRunRecord(s: CaseState, entry: Entry): CaseState {
       if (thisRun(s) === null) return recordSkip(s, entry, AFTER_SELECTION);
       if (i.scored !== null) return recordSkip(s, entry, "the judge scores once in a run");
       if (i.chosen === null) return recordSkip(s, entry, "the judge runs after Compose has chosen");
-      const summary = p.summary.map((r) => ({ candidate: r.candidate, score: r.score, drafted: r.drafted, tasks: r.tasks }));
+      const summary = p.summary.map(copyScoreRow);
       return withImprove(s, { scored: { answers: copyRef(p.answers), scores: copyRef(p.scores), matcher: p.matcher, summary, seq: entry.seq } });
     }
     default:
@@ -251,7 +283,8 @@ export function applyImprove(s: CaseState, entry: Entry): CaseState {
       const p = entry.payload as unknown;
       if (!isRequested(p)) return malformed(s, entry);
       if (entry.actor.kind !== "human" || entry.seq > 3 || s.meta === null || s.run.status !== "none" || s.improve.request !== null) return recordSkip(s, entry, REQUESTED);
-      return withImprove(s, { request: { target: p.target, case_type: p.case_type, tasks: p.tasks, candidates: p.candidates, by: entry.actor.id } });
+      const repeats = p.repeats === undefined ? {} : { repeats: p.repeats };
+      return withImprove(s, { request: { target: p.target, case_type: p.case_type, tasks: p.tasks, candidates: p.candidates, ...repeats, by: entry.actor.id } });
     }
     case "improve.selected":
     case "improve.task":
@@ -304,11 +337,17 @@ export function stagedCandidates(state: Readonly<CaseState>): CandidateState[] {
   return i.candidate_order.filter((k) => has(i.candidates, k)).map((k) => i.candidates[k]!).filter((c) => c.status === "staged");
 }
 
-/** The probes a run needs: base and each staged candidate, for each task, base first, then candidate order, tasks in order. */
-export function plannedProbes(state: Readonly<CaseState>): { probe: string; candidate: string; task: string }[] {
-  const out: { probe: string; candidate: string; task: string }[] = [];
+/**
+ * The probes a run needs: base and each staged candidate, for each task, each repeat the request asks for; base first, then candidate order, tasks
+ * in order, repeats in order. With one repeat it is one probe per candidate and task, with the ids it always had.
+ */
+export function plannedProbes(state: Readonly<CaseState>): { probe: string; candidate: string; task: string; repeat: number }[] {
+  const out: { probe: string; candidate: string; task: string; repeat: number }[] = [];
+  const repeats = repeatsOf(state);
   for (const candidate of [BASE, ...stagedCandidates(state).map((c) => c.candidate)]) {
-    for (const task of state.improve.task_order) out.push({ probe: probeId(candidate, task), candidate, task });
+    for (const task of state.improve.task_order) {
+      for (let repeat = 1; repeat <= repeats; repeat++) out.push({ probe: probeId(candidate, task, repeat), candidate, task, repeat });
+    }
   }
   return out;
 }
@@ -344,8 +383,9 @@ export interface ProbeOutput {
   asked?: string[];
 }
 /** How a candidate's output on a task differs from the base's. */
+/** `repeat` only for a repeat of 2 or more: the contrast of that repeat of the candidate with that repeat of the base. */
 export interface Contrast {
-  task: string; candidate: string; base: "drafted" | "incomplete"; now: "drafted" | "incomplete"; added: string[]; removed: string[];
+  task: string; candidate: string; repeat?: number; base: "drafted" | "incomplete"; now: "drafted" | "incomplete"; added: string[]; removed: string[];
   changed: { statement: string; likelihood: [string, string] | null; confidence: [string, string] | null }[]; lookups: [number, number]; tokens: [number, number];
 }
 /** A known answer as the Judge copied it into the improve case. */
@@ -359,12 +399,14 @@ export interface OutputScore {
   probe: string; candidate: string; task: string; outcome: "drafted" | "incomplete"; score: number | null; text: "agrees" | "partly" | "disagrees" | null; findings: FindingScore[];
   left_over: string[];
 }
-export interface ScoreSheet { format: 1; scale: string[]; outputs: OutputScore[]; summary: { candidate: string; score: number; drafted: number; tasks: number }[] }
+/** `repeats` only when more than 1: then every summary row has `runs` and `by_task`. */
+export interface ScoreSheet { format: 1; scale: string[]; repeats?: number; outputs: OutputScore[]; summary: ScoreRow[] }
 
 const TEXT_VERDICTS = ["agrees", "partly", "disagrees"] as const;
 const BY = ["code", "model"] as const;
 const isPair = (x: unknown, item: (y: unknown) => boolean): boolean => Array.isArray(x) && x.length === 2 && x.every(item);
 const isDistance = (x: unknown): x is number | null => x === null || (isNum(x) && x >= 0);
+const isRepeatNumber = (x: unknown): boolean => isCount(x) && x >= 2;
 const isCountOrNull = (x: unknown): x is number | null => x === null || isCount(x);
 
 const isTaskInputs = (x: unknown): x is TaskInputs =>
@@ -382,7 +424,7 @@ const isProbeOutput = (x: unknown): x is ProbeOutput =>
   && Array.isArray(x.stats.stages) && x.stats.stages.every((st) => isObj(st) && isStr(st.id) && isStr(st.status) && isCount(st.attempts))
   && (x.format === PROBE_OUTPUT_FORMAT ? x.asked === undefined : isStrList(x.asked) && x.asked.length > 0);
 const isContrast = (x: unknown): x is Contrast =>
-  isObj(x) && isId(x.task) && isId(x.candidate) && isOneOf(x.base, PROBE_OUTCOMES) && isOneOf(x.now, PROBE_OUTCOMES) && isStrList(x.added) && isStrList(x.removed)
+  isObj(x) && isId(x.task) && isId(x.candidate) && (!has(x, "repeat") || isRepeatNumber(x.repeat)) && isOneOf(x.base, PROBE_OUTCOMES) && isOneOf(x.now, PROBE_OUTCOMES) && isStrList(x.added) && isStrList(x.removed)
   && Array.isArray(x.changed) && x.changed.every((c) => isObj(c) && isStr(c.statement) && (c.likelihood === null || isPair(c.likelihood, isStr)) && (c.confidence === null || isPair(c.confidence, isStr)))
   && isPair(x.lookups, isCount) && isPair(x.tokens, isCount);
 const isAnswerCopy = (x: unknown): x is AnswerCopy =>
@@ -394,8 +436,8 @@ const isOutputScore = (x: unknown): x is OutputScore =>
   isObj(x) && isId(x.probe) && isId(x.candidate) && isId(x.task) && isOneOf(x.outcome, PROBE_OUTCOMES) && (x.score === null || isScore(x.score))
   && (x.text === null || isOneOf(x.text, TEXT_VERDICTS)) && Array.isArray(x.findings) && x.findings.every(isFindingScore) && isStrList(x.left_over);
 const isScoreSheet = (x: unknown): x is ScoreSheet =>
-  isObj(x) && x.format === 1 && isStrList(x.scale) && Array.isArray(x.outputs) && x.outputs.every(isOutputScore)
-  && Array.isArray(x.summary) && x.summary.every((r) => isObj(r) && isId(r.candidate) && isScore(r.score) && isCount(r.drafted) && isCount(r.tasks));
+  isObj(x) && x.format === 1 && isStrList(x.scale) && (!has(x, "repeats") || isRepeats(x.repeats)) && Array.isArray(x.outputs) && x.outputs.every(isOutputScore)
+  && Array.isArray(x.summary) && x.summary.every(isScoreRow);
 
 /** The JSON in `b`, or undefined when the bytes are not UTF-8 JSON. */
 function parsed(b: Uint8Array): unknown {

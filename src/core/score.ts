@@ -1,8 +1,9 @@
 // Slice 14: a probe's output is scored against a known answer in code. Pure and browser-safe: no session, no deps, no model, no clock.
 // `src/core/verify.ts` recomputes a recorded sheet with `rescore`; a model's part (which produced finding states a claim code left
 // unmatched, and a verdict on an answer's text when it has no expected finding) is an input here, never a number.
+import { probeRepeat } from "./state/improve";
 import type { AnswerCopy, FindingScore, OutputScore, ProbeOutput, ScoreSheet } from "./state/improve";
-import type { ExpectedFinding, Finding } from "./types";
+import type { ExpectedFinding, Finding, ScoreRow } from "./types";
 
 /** The least similarity, in thousandths, at which code matches a claim to a produced finding. */
 export const CLAIM_MATCH = 500;
@@ -185,8 +186,57 @@ export function scoreOutput(
   return { ...head, score: mean(findings.map((f) => f.score)), text: null, findings, left_over };
 }
 
-/** The sheet of a run: the outputs as given, and a summary row per candidate of `order` (base, then the candidates); a candidate with no scored output scores 0. */
-export function scoreSheet(outputs: readonly OutputScore[], scale: readonly string[], order: readonly string[]): ScoreSheet {
+/** round(num / den), a half rounded up, for whole numbers num ≥ 0 and den ≥ 1: in integers alone, so it is the same on every machine. */
+export function roundDiv(num: number, den: number): number {
+  const twice = 2 * num + den;
+  return (twice - (twice % (2 * den))) / (2 * den);
+}
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+/** Task ids in their own order: shorter first, then by their text (T2 before T10). */
+const byTask = (a: string, b: string): number => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * A candidate's row in a run of more than one repeat. Per task: each repeat's score, in repeat order, and their mean over the scored ones. The
+ * candidate's score is the mean over its tasks with a scored repeat of those per-task means, computed exactly in integers (each task's sum over a
+ * common denominator) and rounded once; a candidate with none scores 0. drafted counts its drafted outputs across every repeat; runs, its outputs.
+ */
+function repeatedRow(candidate: string, mine: readonly OutputScore[]): ScoreRow {
+  const tasks = [...new Set(mine.map((o) => o.task))].sort(byTask);
+  const repeatOf = (o: OutputScore): number => probeRepeat(o.probe, o.candidate, o.task) ?? 1;
+  const by_task = tasks.map((task) => {
+    const scores = mine.filter((o) => o.task === task).sort((a, b) => repeatOf(a) - repeatOf(b)).map((o) => o.score);
+    const scored = scores.filter((v): v is number => v !== null);
+    return { task, scores, sum: scored.reduce((a, v) => a + v, 0), n: scored.length };
+  });
+  const counted = by_task.filter((t) => t.n > 0);
+  const common = counted.reduce((l, t) => (l * t.n) / gcd(l, t.n), 1);
+  const score = counted.length === 0 ? 0 : roundDiv(counted.reduce((a, t) => a + t.sum * (common / t.n), 0), common * counted.length);
+  return {
+    candidate, score, drafted: mine.filter((o) => o.outcome === "drafted").length, tasks: tasks.length, runs: mine.length,
+    by_task: by_task.map((t) => ({ task: t.task, score: t.n === 0 ? null : roundDiv(t.sum, t.n), scores: t.scores })),
+  };
+}
+
+/**
+ * A summary row's spread over its repeats in words, task by task: "T1 500 (1000, 0); T2 none (none, none)"; "" for a row of one repeat. Every
+ * place a row is shown (the lens, the command line, Reflect's pack) says it so.
+ */
+export function spreadText(row: ScoreRow): string {
+  if (row.by_task === undefined) return "";
+  const n = (v: number | null): string => (v === null ? "none" : String(v));
+  return row.by_task.map((t) => `${t.task} ${n(t.score)} (${t.scores.map(n).join(", ")})`).join("; ");
+}
+
+/**
+ * The sheet of a run: the outputs as given, and a summary row per candidate of `order` (base, then the candidates); a candidate with no scored
+ * output scores 0. With one repeat (the default) a row is the rounded mean of the candidate's scored outputs, as it always was, and the sheet has no
+ * `repeats`; with more, the sheet records them and each row is repeatedRow's.
+ */
+export function scoreSheet(outputs: readonly OutputScore[], scale: readonly string[], order: readonly string[], repeats = 1): ScoreSheet {
+  if (repeats > 1) {
+    const summary = order.map((candidate) => repeatedRow(candidate, outputs.filter((o) => o.candidate === candidate)));
+    return { format: 1, scale: [...scale], repeats, outputs: [...outputs], summary };
+  }
   const summary = order.map((candidate) => {
     const mine = outputs.filter((o) => o.candidate === candidate);
     const scored = mine.flatMap((o) => (o.score === null ? [] : [o.score]));
@@ -207,5 +257,5 @@ export function rescore(recorded: ScoreSheet, outputs: Record<string, ProbeOutpu
     const extra = o.findings.filter((f) => f.by === "model").map((f): ModelMatch => (f.asked === undefined ? { expected: f.expected, produced: f.produced } : { expected: f.expected, produced: null, asked: f.asked }));
     return [scoreOutput({ probe: o.probe, candidate: o.candidate, task: o.task }, output, answer, recorded.scale, extra, o.text)];
   });
-  return scoreSheet(again, recorded.scale, recorded.summary.map((r) => r.candidate));
+  return scoreSheet(again, recorded.scale, recorded.summary.map((r) => r.candidate), recorded.repeats ?? 1);
 }

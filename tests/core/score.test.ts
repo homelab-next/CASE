@@ -1,6 +1,7 @@
 // Slice 14, Task 4: a probe's output is scored against a known answer in code.
 import { expect, test } from "bun:test";
 import { CLAIM_MATCH, claimSimilarity, matchClaims, rescore, scoreOutput, scoreSheet, unmatched } from "../../src/core/score";
+import { readScoreSheet } from "../../src/core/state/improve";
 import type { AnswerCopy, OutputScore, ProbeOutput, ScoreSheet } from "../../src/core/state/improve";
 import type { ExpectedFinding, Finding, Marking, Product } from "../../src/core/types";
 
@@ -355,4 +356,54 @@ test("when a stated finding and a question both match a claim that is the person
     const sheet = scoreSheet([o], SEVEN, ["base"]);
     expect(rescore(sheet, outputs, [a])).toEqual(sheet);
   }
+});
+
+// ---------- repeats: each (candidate, task) probed more than once ----------
+
+const repeatScore = (candidate: string, task: string, repeat: number, score: number | null, outcome: OutputScore["outcome"] = "drafted"): OutputScore => ({
+  ...outputScore(candidate, task, score, outcome), probe: repeat === 1 ? `${candidate}/${task}` : `${candidate}/${task}#${repeat}`,
+});
+
+test("with repeats a candidate's per-task score is the mean of its repeats and its score the mean over tasks, rounded once; every repeat's score is kept", () => {
+  const outs = [
+    // base: T1 999 and 1000 (999.5), T2 0 and 1 (0.5): rounded once (999.5 + 0.5) / 2 = 500; rounded per task first it would be (1000 + 1) / 2 = 501
+    repeatScore("base", "T1", 1, 999), repeatScore("base", "T1", 2, 1000), repeatScore("base", "T2", 1, 0, "incomplete"), repeatScore("base", "T2", 2, 1),
+    // K1: T1 drafted once of two; T2 unscored in one repeat: its mean is over the scored repeat alone
+    repeatScore("K1", "T1", 1, 900), repeatScore("K1", "T1", 2, 0, "incomplete"), repeatScore("K1", "T2", 1, null), repeatScore("K1", "T2", 2, 700),
+  ];
+  const sheet = scoreSheet(outs, SEVEN, ["base", "K1"], 2);
+  expect(sheet.repeats).toBe(2);
+  expect(sheet.summary).toEqual([
+    {
+      candidate: "base", score: 500, drafted: 3, tasks: 2, runs: 4,
+      by_task: [{ task: "T1", score: 1000, scores: [999, 1000] }, { task: "T2", score: 1, scores: [0, 1] }],
+    },
+    {
+      // (450 + 700) / 2 = 575
+      candidate: "K1", score: 575, drafted: 3, tasks: 2, runs: 4,
+      by_task: [{ task: "T1", score: 450, scores: [900, 0] }, { task: "T2", score: 700, scores: [null, 700] }],
+    },
+  ]);
+  // the same outputs in another order give the same summary
+  expect(scoreSheet([...outs].reverse(), SEVEN, ["base", "K1"], 2).summary).toEqual(sheet.summary);
+  // a sheet of one repeat is as it was: no repeats key, no runs, no by_task
+  const one = scoreSheet([outputScore("base", "T1", 600)], SEVEN, ["base"], 1);
+  expect(one).toEqual({ format: 1, scale: SEVEN, outputs: [outputScore("base", "T1", 600)], summary: [{ candidate: "base", score: 600, drafted: 1, tasks: 1 }] });
+});
+
+test("rescore of a repeated sheet recomputes it exactly, and readScoreSheet reads it", () => {
+  const { outputs, answers } = wholeRun();
+  const twice: Record<string, ProbeOutput> = {};
+  for (const [p, o] of Object.entries(outputs)) { twice[p] = o; twice[`${p}#2`] = p === "K1/T1" ? incomplete : o; }
+  const scored = Object.keys(twice).map((p) => {
+    const [candidate, rest] = p.split("/") as [string, string];
+    const task = rest.split("#")[0]!;
+    return scoreOutput({ probe: p, candidate, task }, twice[p]!, answers.find((a) => a.task === task)!, SEVEN);
+  });
+  const sheet = scoreSheet(scored, SEVEN, ["base", "K1", "K2"], 2);
+  expect(sheet.summary.find((r) => r.candidate === "K1")!.by_task![0]).toEqual({ task: "T1", score: 250, scores: [500, 0] });
+  expect(rescore(sheet, twice, answers)).toEqual(sheet);
+  expect(readScoreSheet(new TextEncoder().encode(JSON.stringify(sheet)))).toEqual(sheet);
+  // a changed repeat is seen
+  expect(rescore(sheet, { ...twice, "K1/T1#2": twice["K1/T1"]! }, answers)).not.toEqual(sheet);
 });

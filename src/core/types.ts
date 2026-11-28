@@ -352,8 +352,11 @@ export interface Payloads {
   "answer.known": { product: number; draft_hash: string; text: string; findings: ExpectedFinding[]; marking: Marking };
   /** A person took back the known answer on that product. */
   "answer.withdrawn": { product: number; reason: string };
-  /** In an improve case's first commit, by the person: the loop to improve, the case type, and how many tasks and candidates to try. */
-  "improve.requested": { target: string; case_type: string; tasks: number; candidates: number };
+  /**
+   * In an improve case's first commit, by the person: the loop to improve, the case type, and how many tasks and candidates to try. `repeats`: how
+   * many times each candidate (and the base) is probed on each task; written only when more than 1, so a request of one repeat is as it always was.
+   */
+  "improve.requested": { target: string; case_type: string; tasks: number; candidates: number; repeats?: number };
   /** Select: the target's version and lock, the likelihood scale of its standard (least likely first), and the cases it left out. */
   "improve.selected": { target: string; version: number; loop_hash: string; lock: BlobRef; case_type: string; scale: string[]; left_out: { case: string; why: "marking" | "cap" }[] };
   /** Select: one task, a published case with a known answer, by the seq and hash of the answer's entry only; its inputs and its record are blobs of the improve case. */
@@ -375,8 +378,17 @@ export interface Payloads {
   /** Compose: the candidate it chose (null for none), why, and the contrasts it was shown. */
   "compose.chosen": { candidate: string | null; why: string; contrasts: BlobRef };
   /** Judge: the answers it read and the scores code gave, both blobs of the improve case. */
-  "judge.scored": { answers: BlobRef; scores: BlobRef; matcher: "code" | "code+model"; summary: { candidate: string; score: number; drafted: number; tasks: number }[] };
+  "judge.scored": { answers: BlobRef; scores: BlobRef; matcher: "code" | "code+model"; summary: ScoreRow[] };
 }
+/**
+ * A candidate's row of a score sheet's summary: its score, how many of its outputs drafted, and how many tasks it was probed on. In a run of more
+ * than one repeat it also has `runs` (its outputs, every repeat of every task) and `by_task`: per task, the mean over its repeats and each repeat's
+ * score in order (null for one unscored); `drafted` then counts across the repeats. A run of one repeat has neither.
+ */
+export type ScoreRow = {
+  candidate: string; score: number; drafted: number; tasks: number;
+  runs?: number; by_task?: { task: string; score: number | null; scores: (number | null)[] }[];
+};
 /** What a note of the notebook is: a fact, a decision, or a pointer to where something is. */
 export type NoteKind = "fact" | "decision" | "pointer";
 /** When a lesson applies: an observable type the case holds, a source it used, or text a finding of its latest draft contains. */

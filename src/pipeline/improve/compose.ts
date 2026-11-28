@@ -3,7 +3,7 @@ import { canonical } from "../../core/canonical";
 import type { Schema } from "../../core/schema";
 import type { CaseSession } from "../../core/session";
 import type { CaseState } from "../../core/state";
-import { plannedProbes, readProbeOutput, readTaskInputs, stagedCandidates } from "../../core/state/improve";
+import { plannedProbes, probeId, readProbeOutput, readTaskInputs, repeatsOf, stagedCandidates } from "../../core/state/improve";
 import type { Contrast, ProbeOutput } from "../../core/state/improve";
 import type { Actor, Finding } from "../../core/types";
 import { ContextError, packPart } from "../../agents/context";
@@ -25,38 +25,42 @@ const keyOf = (statement: string): string => statement.trim().toLowerCase();
 const findingsOf = (o: ProbeOutput): Finding[] => o.product?.key_findings ?? [];
 
 /**
- * For each task and each staged candidate, what its output has that the base's has not: pure, from the outputs alone (keyed by probe id).
- * Tasks are taken in the state's order and candidates in theirs, so the result does not depend on the order of the outputs. A pair with an
- * output missing has no contrast.
+ * For each task, each staged candidate and each repeat, what its output has that the same repeat of the base's has not: pure, from the outputs
+ * alone (keyed by probe id). Tasks are taken in the state's order, candidates in theirs and repeats in theirs, so the result does not depend on the
+ * order of the outputs. A pair with an output missing has no contrast. A contrast of repeat 2 or more names its repeat; one of repeat 1 does not.
  */
 export function contrastsOf(state: Readonly<CaseState>, outputs: Record<string, ProbeOutput>): Contrast[] {
   const out: Contrast[] = [];
+  const of = (id: string): ProbeOutput | null => (Object.hasOwn(outputs, id) ? outputs[id]! : null);
+  const repeats = repeatsOf(state);
   for (const task of state.improve.task_order) {
-    const base = Object.hasOwn(outputs, `${BASE}/${task}`) ? outputs[`${BASE}/${task}`]! : null;
-    if (base === null) continue;
-    const before = new Map<string, Finding>();
-    for (const f of findingsOf(base)) if (!before.has(keyOf(f.statement))) before.set(keyOf(f.statement), f);
     for (const { candidate } of stagedCandidates(state)) {
-      const now = Object.hasOwn(outputs, `${candidate}/${task}`) ? outputs[`${candidate}/${task}`]! : null;
-      if (now === null) continue;
-      const after = new Map<string, Finding>();
-      for (const f of findingsOf(now)) if (!after.has(keyOf(f.statement))) after.set(keyOf(f.statement), f);
-      const added = [...after].filter(([k]) => !before.has(k)).map(([, f]) => f.statement.trim());
-      const removed = [...before].filter(([k]) => !after.has(k)).map(([, f]) => f.statement.trim());
-      const changed: Contrast["changed"] = [];
-      for (const [k, f] of after) {
-        const was = before.get(k);
-        if (was === undefined || (was.likelihood === f.likelihood && was.confidence === f.confidence)) continue;
-        changed.push({
-          statement: f.statement.trim(),
-          likelihood: was.likelihood === f.likelihood ? null : [was.likelihood, f.likelihood],
-          confidence: was.confidence === f.confidence ? null : [was.confidence, f.confidence],
+      for (let repeat = 1; repeat <= repeats; repeat++) {
+        const base = of(probeId(BASE, task, repeat));
+        if (base === null) continue;
+        const before = new Map<string, Finding>();
+        for (const f of findingsOf(base)) if (!before.has(keyOf(f.statement))) before.set(keyOf(f.statement), f);
+        const now = of(probeId(candidate, task, repeat));
+        if (now === null) continue;
+        const after = new Map<string, Finding>();
+        for (const f of findingsOf(now)) if (!after.has(keyOf(f.statement))) after.set(keyOf(f.statement), f);
+        const added = [...after].filter(([k]) => !before.has(k)).map(([, f]) => f.statement.trim());
+        const removed = [...before].filter(([k]) => !after.has(k)).map(([, f]) => f.statement.trim());
+        const changed: Contrast["changed"] = [];
+        for (const [k, f] of after) {
+          const was = before.get(k);
+          if (was === undefined || (was.likelihood === f.likelihood && was.confidence === f.confidence)) continue;
+          changed.push({
+            statement: f.statement.trim(),
+            likelihood: was.likelihood === f.likelihood ? null : [was.likelihood, f.likelihood],
+            confidence: was.confidence === f.confidence ? null : [was.confidence, f.confidence],
+          });
+        }
+        out.push({
+          task, candidate, ...(repeat === 1 ? {} : { repeat }), base: base.outcome, now: now.outcome, added, removed, changed,
+          lookups: [base.stats.lookups, now.stats.lookups], tokens: [base.stats.tokens, now.stats.tokens],
         });
       }
-      out.push({
-        task, candidate, base: base.outcome, now: now.outcome, added, removed, changed,
-        lookups: [base.stats.lookups, now.stats.lookups], tokens: [base.stats.tokens, now.stats.tokens],
-      });
     }
   }
   return out;
@@ -65,9 +69,10 @@ export function contrastsOf(state: Readonly<CaseState>, outputs: Record<string, 
 const quoted = (list: readonly string[]): string => list.map((s) => `"${s}"`).join("; ");
 
 /** A contrast in words. */
-function contrastText(c: Contrast): string {
+function contrastText(c: Contrast, repeats: number): string {
+  const run = repeats === 1 ? "" : ` (run ${c.repeat ?? 1} of ${repeats})`;
   const lines = [
-    `Task ${c.task}, ${c.candidate} against base: base ${c.base === "drafted" ? "gave a draft" : "gave no draft"}; ${c.candidate} ${c.now === "drafted" ? "gave a draft" : "gave no draft"}.`,
+    `Task ${c.task}${run}, ${c.candidate} against base: base ${c.base === "drafted" ? "gave a draft" : "gave no draft"}; ${c.candidate} ${c.now === "drafted" ? "gave a draft" : "gave no draft"}.`,
     c.added.length === 0 ? `${c.candidate} added no finding.` : `${c.candidate} added: ${quoted(c.added)}.`,
     c.removed.length === 0 ? `${c.candidate} dropped no finding.` : `${c.candidate} dropped: ${quoted(c.removed)}.`,
   ];
@@ -82,9 +87,10 @@ function contrastText(c: Contrast): string {
   return lines.join("\n");
 }
 
-/** What a probe's output holds, in words: the outcome and reason, each finding, the narrative sections and the stats. */
-function outputText(id: string, o: ProbeOutput): string {
-  const lines = [`Probe ${id}${id.startsWith(`${BASE}/`) ? " (the unchanged loop)" : ""}`, `Outcome: ${o.outcome}`];
+/** What a probe's output holds, in words: the outcome and reason, each finding, the narrative sections and the stats; with repeats, which run it is. */
+function outputText(id: string, o: ProbeOutput, run: { repeat: number; repeats: number } | null = null): string {
+  const which = run === null ? "" : ` (run ${run.repeat} of ${run.repeats})`;
+  const lines = [`Probe ${id}${id.startsWith(`${BASE}/`) ? " (the unchanged loop)" : ""}${which}`, `Outcome: ${o.outcome}`];
   if (o.reason !== "") lines.push(`Reason: ${o.reason}`);
   const p = o.product;
   if (p !== null) {
@@ -120,14 +126,50 @@ export function composeParts(session: CaseSession, outputs: Record<string, Probe
     if (inputs === null) throw new ContextError(`the question of task ${task} cannot be read`);
     parts.push(part("task", `task-${task}`, `Task ${task}`, `Task ${task}: ${inputs.title}\nQuestion: ${inputs.question}`));
   }
-  for (const p of plannedProbes(state)) {
-    if (Object.hasOwn(outputs, p.probe)) parts.push(part("probe", p.probe, `Probe ${p.probe}`, outputText(p.probe, outputs[p.probe]!)));
+  const repeats = repeatsOf(state);
+  const planned = plannedProbes(state);
+  for (const p of planned) {
+    const run = repeats === 1 ? null : { repeat: p.repeat, repeats };
+    if (Object.hasOwn(outputs, p.probe)) parts.push(part("probe", p.probe, `Probe ${p.probe}`, outputText(p.probe, outputs[p.probe]!, run)));
   }
-  parts.push(part("contrasts", "contrasts", "Contrasts", contrasts.length === 0 ? "No candidate differs from the base." : contrasts.map(contrastText).join("\n\n")));
+  if (repeats > 1) parts.push(part("repeats", "repeats", "Across the runs", consistencyText(state, outputs, repeats)));
+  parts.push(part("contrasts", "contrasts", "Contrasts", contrasts.length === 0 ? "No candidate differs from the base." : contrasts.map((c) => contrastText(c, repeats)).join("\n\n")));
   return parts;
 }
 
+/**
+ * Per candidate (base first) and task, across its repeats: how many drafted, the findings every drafted run stated, and those only some did. From
+ * the outputs alone; a finding is the same in two runs when its statement is, lower-cased and trimmed.
+ */
+function consistencyText(state: Readonly<CaseState>, outputs: Record<string, ProbeOutput>, repeats: number): string {
+  const lines: string[] = [];
+  for (const candidate of [BASE, ...stagedCandidates(state).map((c) => c.candidate)]) {
+    for (const task of state.improve.task_order) {
+      const runs = Array.from({ length: repeats }, (_, r) => probeId(candidate, task, r + 1)).filter((id) => Object.hasOwn(outputs, id)).map((id) => outputs[id]!);
+      const drafted = runs.filter((o) => o.outcome === "drafted");
+      const said = new Map<string, { text: string; n: number }>();
+      for (const o of drafted) {
+        for (const k of new Set(findingsOf(o).map((f) => keyOf(f.statement)))) {
+          const f = findingsOf(o).find((x) => keyOf(x.statement) === k)!;
+          said.set(k, { text: said.get(k)?.text ?? f.statement.trim(), n: (said.get(k)?.n ?? 0) + 1 });
+        }
+      }
+      const every = [...said.values()].filter((x) => drafted.length > 0 && x.n === drafted.length).map((x) => x.text);
+      const some = [...said.values()].filter((x) => x.n < drafted.length).map((x) => `${x.text} (${x.n} of ${drafted.length})`);
+      lines.push(
+        `${candidate} on ${task}: drafted in ${drafted.length} of ${runs.length} runs`
+        + (every.length === 0 ? "; no finding in every run" : `; in every run: ${quoted(every)}`)
+        + (some.length === 0 ? "." : `; in some runs only: ${quoted(some)}.`),
+      );
+    }
+  }
+  return lines.join("\n");
+}
+
 const TASK = "For each task you are given what the unchanged loop produced and what each candidate produced. Pick the one candidate the differences support across the tasks, or none. Say why from the differences. You are not told which answer is right.";
+/** Added to the task when each candidate was probed more than once on each task. */
+const TASK_REPEATS = (repeats: number): string =>
+  `The base and each candidate were run ${repeats} times on each task: the outputs of one of them on one task are repeated runs of the same loop, and a difference seen in one run only may be chance. Prefer a change whose effect holds across the runs.`;
 
 /** The output schema with `choice` held to the staged candidates' ids and none; a schema without `choice` is unchanged. */
 function narrowChoice(schema: Schema, ids: readonly string[]): Schema {
@@ -190,7 +232,7 @@ export const composeRunner: StageRunner = async (env: StageEnv): Promise<StageEn
   }
   const actorId = deps.profile.stages[stage.id]?.agent ?? "composer";
   const end = await stageAgent(env, {
-    actor_id: actorId, task: TASK, extras, narrow: (s) => narrowChoice(s, staged),
+    actor_id: actorId, task: repeatsOf(state) === 1 ? TASK : `${TASK}\n${TASK_REPEATS(repeatsOf(state))}`, extras, narrow: (s) => narrowChoice(s, staged),
     explain: () => [`choice must be one of ${[...staged, NONE].join(", ")}`],
   });
   if (end.kind !== "output") return end;

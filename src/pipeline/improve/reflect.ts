@@ -9,6 +9,7 @@ import { draftProblem } from "../../core/lessons";
 import type { LessonDraft } from "../../core/lessons";
 import { Refused } from "../../core/refused";
 import type { CaseSession } from "../../core/session";
+import { spreadText } from "../../core/score";
 import { BASE, readContrasts, readScoreSheet } from "../../core/state";
 import type { Contrast, ScoreSheet } from "../../core/state";
 import type { Entry, LessonOrigin, Marking } from "../../core/types";
@@ -52,7 +53,7 @@ const shownPair = (p: [string, string] | null, what: string): string | null => (
 
 /** One contrast in words: the produced findings a candidate added, removed and changed against the base's, and what each spent. */
 function contrastLines(c: Contrast): string[] {
-  const lines = [`${c.candidate} on ${c.task}: the base ${c.base}, ${c.candidate} ${c.now}; lookups ${c.lookups[0]} to ${c.lookups[1]}; tokens ${c.tokens[0]} to ${c.tokens[1]}.`];
+  const lines = [`${c.candidate} on ${c.task}${c.repeat === undefined ? "" : ` (run ${c.repeat})`}: the base ${c.base}, ${c.candidate} ${c.now}; lookups ${c.lookups[0]} to ${c.lookups[1]}; tokens ${c.tokens[0]} to ${c.tokens[1]}.`];
   for (const a of c.added) lines.push(`  added: ${a}`);
   for (const r of c.removed) lines.push(`  removed: ${r}`);
   for (const ch of c.changed) {
@@ -65,7 +66,10 @@ function contrastLines(c: Contrast): string[] {
 /** The sheet in words: the summary, then each output's score and each expected finding by its number (never its claim). */
 function scoreLines(sheet: ScoreSheet): string[] {
   const lines = [`Likelihood scale, least likely first: ${sheet.scale.join(", ")}.`, "Summary (each score from 0 to 1000):"];
-  for (const r of sheet.summary) lines.push(`  ${r.candidate}: ${r.score} (${r.drafted} of ${r.tasks} tasks drafted)${r.candidate === BASE ? ", the unchanged loop" : ""}`);
+  for (const r of sheet.summary) {
+    const drafted = r.runs === undefined ? `${r.drafted} of ${r.tasks} tasks drafted` : `the mean over ${sheet.repeats ?? 1} runs of each task; ${r.drafted} of ${r.runs} runs drafted; ${spreadText(r)}`;
+    lines.push(`  ${r.candidate}: ${r.score} (${drafted})${r.candidate === BASE ? ", the unchanged loop" : ""}`);
+  }
   for (const o of sheet.outputs) {
     const text = o.text === null ? "" : `; the product ${o.text} with the answer's text`;
     lines.push(`${o.probe} (${o.outcome}): ${o.score === null ? "unscored" : o.score}${text}`);

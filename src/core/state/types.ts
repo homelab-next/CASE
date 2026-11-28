@@ -1,6 +1,6 @@
 import type {
   Actor, BlobRef, Card, Cost, Marking, Challenge, CheckFinding, Coverage, Draft, ExpectedFinding, Finding, ModelChoice, NoteKind, Observable, Payloads,
-  Place, Plan, ProposedFile, Proposal, Question, QueryPurpose, ReviewConflict, RunHold, StageDef, StepOutcome, TimeWindow,
+  Place, Plan, ProposedFile, Proposal, Question, QueryPurpose, ReviewConflict, RunHold, ScoreRow, StageDef, StepOutcome, TimeWindow,
 } from "../types";
 
 export type IdKind = "card" | "lane" | "query" | "job" | "proposal" | "challenge" | "request" | "call" | "turn" | "run" | "plan" | "conflict" | "question" | "change" | "probe" | "memory";
@@ -219,7 +219,8 @@ export interface ProbeState {
 /** An improve case's request and the record of its run (slice 14), and, on a probe child, the probe it is. */
 export interface ImproveState {
   /** What the person asked for when the improve case was made; null in every other case. */
-  request: { target: string; case_type: string; tasks: number; candidates: number; by: string } | null;
+  /** `repeats` only when more than 1: how many times each candidate and the base is probed on each task. */
+  request: { target: string; case_type: string; tasks: number; candidates: number; repeats?: number; by: string } | null;
   /** Of the run in progress or the last one: cleared by the next improve.selected. */
   selected: {
     target: string; version: number; loop_hash: string; lock: BlobRef; case_type: string; scale: string[]; left_out: { case: string; why: "marking" | "cap" }[];
@@ -229,7 +230,7 @@ export interface ImproveState {
   candidates: Record<string, CandidateState>; candidate_order: string[];
   probes: Record<string, ProbeState>; probe_order: string[];
   chosen: { candidate: string | null; why: string; contrasts: BlobRef; by: string; seq: number } | null;
-  scored: { answers: BlobRef; scores: BlobRef; matcher: "code" | "code+model"; summary: { candidate: string; score: number; drafted: number; tasks: number }[]; seq: number } | null;
+  scored: { answers: BlobRef; scores: BlobRef; matcher: "code" | "code+model"; summary: ScoreRow[]; seq: number } | null;
   /** Set on a probe child. */
   probe_of: { improve: string; origin: string; probe: string; candidate: string; task: string; plan_gate: "accept"; max_lookups: number } | null;
 }

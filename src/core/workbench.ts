@@ -17,7 +17,7 @@ import type { MemoryFileManifest } from "./memfile";
 import { MemoryRefused, MemoryStore } from "./memstore";
 import { Refused } from "./refused";
 import { CaseSession } from "./session";
-import { builderMarking, builderOpen, CANDIDATES_MAX, CASE_TYPE_ID, caseFields, fold, isCard, isCaseCreated, PROBE_ACTOR_ID, probeId, TASKS_MAX, unloadDue } from "./state";
+import { builderMarking, builderOpen, CANDIDATES_MAX, CASE_TYPE_ID, caseFields, fold, isCard, isCaseCreated, PROBE_ACTOR_ID, probeRepeat, REPEATS_MAX, TASKS_MAX, unloadDue } from "./state";
 import type { CaseState, RunState } from "./state";
 import { CaseStoreFolder } from "./store";
 import type { StoreListing } from "./store";
@@ -79,7 +79,8 @@ export interface ChildLink { parent: string; run: string; stage: string; attempt
 /** A probe child's mark (slice 14): probe.child's payload, and the token budget recorded as budget.set in the same commit. */
 export interface ProbeMark { improve: string; origin: string; probe: string; candidate: string; task: string; plan_gate: "accept"; max_lookups: number; max_tokens: number }
 /** What the person asks of an improve case: improve.requested's payload. */
-export interface ImproveRequest { target: string; case_type: string; tasks: number; candidates: number }
+/** `repeats` (1 to REPEATS_MAX) is written only when more than 1, so a request of one repeat is the entry it always was. */
+export interface ImproveRequest { target: string; case_type: string; tasks: number; candidates: number; repeats?: number }
 export type ErrorHandler = (error: unknown, entry?: Entry) => void;
 
 export type UnloadResult = { ok: true; file: string; path: string; head: { seq: number; hash: string } } | { ok: false; reason: string };
@@ -432,7 +433,7 @@ export class Workbench {
       if (probe !== undefined || link !== undefined) throw new TypeError("an improve case is no child and no probe");
       if (actor?.kind !== "human") throw new TypeError("an improve case is asked for by a person");
       if (loop === undefined) throw new TypeError("an improve case names the improve loop it runs");
-      if (!isImproveRequest(improve)) throw new TypeError(`an improve request names a target loop and a case type, 1 to ${TASKS_MAX} tasks and 1 to ${CANDIDATES_MAX} candidates`);
+      if (!isImproveRequest(improve)) throw new TypeError(`an improve request names a target loop and a case type, 1 to ${TASKS_MAX} tasks, 1 to ${CANDIDATES_MAX} candidates and 1 to ${REPEATS_MAX} repeats`);
       if (type !== improve.case_type) throw new TypeError(`an improve case is of the case type it improves for ("${improve.case_type}")`);
     }
     for (const c of cards) {
@@ -468,8 +469,8 @@ export class Workbench {
           entries.push({ type: "subloop.child", payload: { parent, run, stage, attempt, loop: link.loop, input_hash, depth, floor }, actor: ENGINE });
         }
         if (improve !== undefined) {
-          const { target, case_type, tasks, candidates } = improve;
-          entries.push({ type: "improve.requested", payload: { target, case_type, tasks, candidates }, actor });
+          const { target, case_type, tasks, candidates, repeats } = improve;
+          entries.push({ type: "improve.requested", payload: { target, case_type, tasks, candidates, ...(repeats === undefined || repeats === 1 ? {} : { repeats }) }, actor });
         }
         if (type !== undefined) entries.push({ type: "case.type_set", payload: { type }, actor: type_by ?? (link === undefined ? actor : ENGINE) });
         if (probe !== undefined) {
@@ -501,7 +502,7 @@ export class Workbench {
   private checkProbe(marking: Marking, link: ChildLink | undefined, probe: ProbeMark): void {
     if (link === undefined) throw new TypeError("a probe child is a child case: it needs its link");
     if (!isProbeMark(probe)) {
-      throw new TypeError("a probe's mark names its improve case, origin, probe (<candidate>/<task>), candidate and task, the plan gate accept, and lookups and tokens of 1 or more");
+      throw new TypeError("a probe's mark names its improve case, origin, probe (<candidate>/<task>, or <candidate>/<task>#<n> for a repeat), candidate and task, the plan gate accept, and lookups and tokens of 1 or more");
     }
     if (probe.improve !== link.parent) throw new TypeError(`a probe child is of the improve case its link names ("${link.parent}"), not "${probe.improve}"`);
     const parent = this.linkedState(link.parent);
@@ -1307,14 +1308,15 @@ const isCap = (x: unknown): x is number => Number.isSafeInteger(x) && (x as numb
 function isProbeMark(x: unknown): x is ProbeMark {
   if (typeof x !== "object" || x === null || Array.isArray(x)) return false;
   const m = x as Record<string, unknown>;
-  return isLinkText(m.improve) && typeof m.origin === "string" && isLinkText(m.candidate) && isLinkText(m.task) && m.probe === probeId(m.candidate, m.task)
+  return isLinkText(m.improve) && typeof m.origin === "string" && isLinkText(m.candidate) && isLinkText(m.task) && typeof m.probe === "string" && probeRepeat(m.probe, m.candidate as string, m.task as string) !== null
     && m.plan_gate === "accept" && isCap(m.max_lookups) && isCap(m.max_tokens);
 }
 /** The shape the fold reads improve.requested by. */
 function isImproveRequest(x: unknown): x is ImproveRequest {
   if (typeof x !== "object" || x === null || Array.isArray(x)) return false;
   const r = x as Record<string, unknown>;
-  return isLinkText(r.target) && isLinkText(r.case_type) && isCap(r.tasks) && (r.tasks as number) <= TASKS_MAX && isCap(r.candidates) && (r.candidates as number) <= CANDIDATES_MAX;
+  return isLinkText(r.target) && isLinkText(r.case_type) && isCap(r.tasks) && (r.tasks as number) <= TASKS_MAX && isCap(r.candidates) && (r.candidates as number) <= CANDIDATES_MAX
+    && (r.repeats === undefined || (isCap(r.repeats) && (r.repeats as number) <= REPEATS_MAX));
 }
 /** The shape the fold reads subloop.child by. */
 function isChildLink(x: unknown): x is ChildLink {

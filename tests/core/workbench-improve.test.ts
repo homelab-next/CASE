@@ -155,3 +155,26 @@ test("findChild finds a probe child by its link; two probes of one stage attempt
   expect(c2.state.improve.probe_of?.probe).toBe("K1/T1");
   expect([c1.state.skipped, c2.state.skipped]).toEqual([[], []]);
 });
+
+test("an improve request with repeats 2 writes them; repeats 1 writes none, as a request without them; 0 or 6 is a TypeError that writes nothing", () => {
+  const twice = wb.createCase(words("TLP:AMBER"), person, { loop: "improve", type: "beaconing", improve: { ...REQUEST, repeats: 2 } });
+  expect(twice.entries()[2]!.payload).toEqual({ ...REQUEST, repeats: 2 });
+  expect(twice.state.improve.request).toEqual({ ...REQUEST, repeats: 2, by: "analyst" });
+  const once = wb.createCase(words("TLP:AMBER"), person, { loop: "improve", type: "beaconing", improve: { ...REQUEST, repeats: 1 } });
+  expect(Object.keys(once.entries()[2]!.payload).sort()).toEqual(["candidates", "case_type", "target", "tasks"]);
+  for (const repeats of [0, 6]) {
+    const before = nextId();
+    expect(() => wb.createCase(words("TLP:AMBER"), person, { loop: "improve", type: "beaconing", improve: { ...REQUEST, repeats } })).toThrow(TypeError);
+    expect(Number(nextId().slice(5))).toBe(Number(before.slice(5)) + 1);
+  }
+});
+
+test("a probe child of a repeat is marked with the repeat's id; an id that is not <candidate>/<task> or <candidate>/<task>#n (n of 2 or more) is a TypeError", () => {
+  const parent = wb.createCase(words("TLP:AMBER"), person, { loop: "improve", type: "beaconing", improve: { ...REQUEST, repeats: 2 } });
+  const child = wb.createCase(task, engine, { loop: "investigation", link: linkOf(parent.id), type: "beaconing", probe: markOf(parent, "K1", "T1", { probe: "K1/T1#2" }) });
+  expect(child.state.skipped).toEqual([]);
+  expect(child.state.improve.probe_of?.probe).toBe("K1/T1#2");
+  for (const probe of ["K1/T1#1", "K1/T1#", "K1/T2#2"]) {
+    expect(() => wb.createCase(task, engine, { loop: "investigation", link: linkOf(parent.id, "9".repeat(64)), type: "beaconing", probe: markOf(parent, "K1", "T1", { probe }) })).toThrow(TypeError);
+  }
+});

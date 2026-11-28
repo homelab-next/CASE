@@ -698,3 +698,28 @@ test("Probe stalls without the host, without this run's selection, at the depth 
   expect(deep.state.run.pause_reason).toBe("sub-loop depth cap of 0 reached");
   expect(host.created).toHaveLength(0);
 });
+
+// ---- repeats
+
+test("with repeats 2, one task and one staged candidate Probe makes four children, each repeat its own child with its own link, the budgets split over all four", async () => {
+  const s = wb.createCase(input, human, { loop: "improve", improve: { target: TARGET, case_type: TYPE, tasks: 1, candidates: 1, repeats: 2 }, type: TYPE });
+  sessions.push(s);
+  const e = Engine.open(s, improveDeps(), { runners: improveRunners(1, "staged") });
+  e.start(human);
+  await e.advance();
+  expect(s.state.run.pause_reason).toBe(STOP_AFTER_PROBE);
+  const started = ofType(s, "probe.started").map((x) => x.payload);
+  expect(started.map((p) => p.probe)).toEqual(["base/T1", "base/T1#2", "K1/T1", "K1/T1#2"]);
+  expect(new Set(started.map((p) => p.child)).size).toBe(4);
+  expect(new Set(started.map((p) => p.input_hash)).size).toBe(4);
+  const budgets = probeBudgets(config.improve, 4);
+  for (const p of started) {
+    expect(p.budgets).toEqual(budgets as { lookups: number; tokens: number });
+    expect(p.task).toBe("T1");
+    const c = child(p.child);
+    expect(c.state.improve.probe_of).toMatchObject({ probe: p.probe, candidate: p.candidate, task: "T1" });
+    expect(boundHash(c)).toBe(p.loop_hash);
+  }
+  expect(ofType(s, "probe.finished").map((x) => x.payload.probe)).toEqual(started.map((p) => p.probe));
+  expect(s.state.skipped).toEqual([]);
+});

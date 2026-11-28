@@ -17,6 +17,7 @@ import type { CaseSession } from "../../src/core/session";
 import { readAnswers, readScoreSheet } from "../../src/core/state/improve";
 import type { AnswerCopy, ProbeOutput } from "../../src/core/state/improve";
 import { scoreSheet, scoreOutput } from "../../src/core/score";
+import { verifyScores } from "../../src/core/verify";
 import type { Actor, Draft, EntryInput, ExpectedFinding, Finding, Product } from "../../src/core/types";
 import { Workbench } from "../../src/core/workbench";
 import { loadConfig } from "../../src/modules/config";
@@ -150,7 +151,9 @@ const commitIn = (env: StageEnv, entries: (s: CaseSession, next: (kind: "change"
   env.session.commit((st, ids) => entries(env.session, (kind) => ids.next(kind)).map((e) => ({ ...e, run: st.run.id, stage: env.stage.id })));
 };
 
-interface Record14 { outputs: Record<string, ProbeOutput>; chosen: boolean; candidate: boolean }
+/** `repeats`: how many probes of each candidate on each task the record holds (the request's; 1 when absent). */
+interface Record14 { outputs: Record<string, ProbeOutput>; chosen: boolean; candidate: boolean; repeats?: number }
+const idsOf = (c: string, task: string, repeats = 1): string[] => Array.from({ length: repeats }, (_, r) => (r === 0 ? `${c}/${task}` : `${c}/${task}#${r + 1}`));
 /** The record Select, Propose, Probe and Compose leave: n tasks, base and (when `candidate`) K1, each probe's output a blob, and the choice. */
 function recorded(r: Rig, n: number, rec: Record14): Action {
   return (env) => commitIn(env, (s, next) => {
@@ -181,20 +184,18 @@ function recorded(r: Rig, n: number, rec: Record14): Action {
       );
     }
     const candidates = rec.candidate ? ["base", "K1"] : ["base"];
-    for (const c of candidates) for (let i = 0; i < n; i++) {
-      const probe = `${c}/T${i + 1}`;
+    for (const c of candidates) for (let i = 0; i < n; i++) for (const probe of idsOf(c, `T${i + 1}`, rec.repeats)) {
       out.push({
         type: "probe.started", actor: ENGINE,
-        payload: { probe, candidate: c, task: `T${i + 1}`, child: `CASE-${c}-${i}`, origin: "0a".repeat(32), loop_hash: "e".repeat(64), input_hash: "0b".repeat(32), budgets: { lookups: 60, tokens: 300000 } },
+        payload: { probe, candidate: c, task: `T${i + 1}`, child: `CASE-${probe}`, origin: "0a".repeat(32), loop_hash: "e".repeat(64), input_hash: "0b".repeat(32), budgets: { lookups: 60, tokens: 300000 } },
       });
     }
-    for (const c of candidates) for (let i = 0; i < n; i++) {
-      const probe = `${c}/T${i + 1}`;
+    for (const c of candidates) for (let i = 0; i < n; i++) for (const probe of idsOf(c, `T${i + 1}`, rec.repeats)) {
       const o = rec.outputs[probe]!;
       out.push({
         type: "probe.finished", actor: ENGINE,
         payload: {
-          probe, child: `CASE-${c}-${i}`, child_run: null, head: { seq: 5, hash: "5".repeat(64) }, outcome: o.outcome, reason: o.reason, draft_hash: o.draft_hash,
+          probe, child: `CASE-${probe}`, child_run: null, head: { seq: 5, hash: "5".repeat(64) }, outcome: o.outcome, reason: o.reason, draft_hash: o.draft_hash,
           output_hash: sha256Hex(canonical(o as unknown as Json)), output: blobOf(s, o as unknown as Json), lookups: 1, tokens: 10,
         },
       });
@@ -215,10 +216,10 @@ function runnersOf(actions: Partial<Record<string, Action>>, judge: StageRunner 
   return out;
 }
 
-function improveCase(r: Rig, n: number): CaseSession {
+function improveCase(r: Rig, n: number, repeats = 1): CaseSession {
   const s = r.wb.createCase(input, human, { loop: "improve" });
   r.sessions.push(s);
-  s.commit(() => [{ type: "improve.requested", actor: human, payload: { target: "investigation", case_type: "unknown-device", tasks: n, candidates: 1 } }]);
+  s.commit(() => [{ type: "improve.requested", actor: human, payload: { target: "investigation", case_type: "unknown-device", tasks: n, candidates: 1, ...(repeats === 1 ? {} : { repeats }) } }]);
   return s;
 }
 const turn = (actor: string, content: Json, when?: string[]): ScriptTurn => ({ actor, reply: { content: JSON.stringify(content) }, ...(when === undefined ? {} : { when }) });
@@ -668,4 +669,51 @@ test("the model is offered at most 8 questions of a probe, all of which still di
   expect(sent).toContain("a question that does not name the claim's subject (a vague 'anything else?') does not state it");
   const sheet = readScoreSheet(s.blobs.get(s.state.improve.scored!.scores.blob))!;
   expect(sheet.outputs.find((o) => o.probe === "base/T1")!.findings[0]).toMatchObject({ asked: 3, by: "model", score: 200 });
+});
+
+// ---- repeats
+
+test("with repeats the Judge scores every repeat; each row is the mean over the repeats, with its runs, drafted across them and each repeat's score, and the sheet verifies", async () => {
+  const r = rig(false);
+  for (let i = 0; i < 2; i++) taskCase(r, i);
+  const s = improveCase(r, 2, 2);
+  const outputs: Record<string, ProbeOutput> = {
+    // base: T1 matched in one run of two, T2 never; K1: T1 in both, T2 in one, the other incomplete
+    "base/T1": outputOf([finding("f1", STATEMENTS[0]!)]), "base/T1#2": outputOf([finding("f1", UNRELATED)]),
+    "base/T2": outputOf([finding("f1", UNRELATED)]), "base/T2#2": outputOf([finding("f1", UNRELATED)]),
+    "K1/T1": outputOf([finding("f1", STATEMENTS[0]!)]), "K1/T1#2": outputOf([finding("f1", STATEMENTS[0]!)]),
+    "K1/T2": outputOf([finding("f1", STATEMENTS[1]!)]), "K1/T2#2": outputOf(null),
+  };
+  const engine = engineFor(r, s, { select: recorded(r, 2, { outputs, chosen: true, candidate: true, repeats: 2 }) });
+  engine.start(human);
+  await engine.advance();
+  const scored = s.state.improve.scored!;
+  expect(scored.summary).toEqual([
+    { candidate: "base", score: 250, drafted: 4, tasks: 2, runs: 4, by_task: [{ task: "T1", score: 500, scores: [1000, 0] }, { task: "T2", score: 0, scores: [0, 0] }] },
+    { candidate: "K1", score: 750, drafted: 3, tasks: 2, runs: 4, by_task: [{ task: "T1", score: 1000, scores: [1000, 1000] }, { task: "T2", score: 500, scores: [1000, 0] }] },
+  ]);
+  const sheet = readScoreSheet(s.blobs.get(scored.scores.blob))!;
+  expect(sheet.repeats).toBe(2);
+  expect(sheet.outputs.map((o) => o.probe)).toEqual(["base/T1", "base/T1#2", "base/T2", "base/T2#2", "K1/T1", "K1/T1#2", "K1/T2", "K1/T2#2"]);
+  expect(sheet.outputs.every((o) => o.task === o.probe.split("/")[1]!.split("#")[0])).toBe(true);
+  expect(verifyScores(join(r.config.data_dir, "cases", s.id))).toEqual({ ok: true, scored: true, problem: null });
+});
+
+test("with repeats the model is asked about a repeat by its id and its match is scored against that task's answer", async () => {
+  const r = rig(true);
+  const sc = oneTask(r);
+  const outputs = { ...sc.outputs, "base/T1#2": sc.outputs["base/T1"]!, "K1/T1#2": sc.outputs["K1/T1"]! };
+  const s = improveCase(r, 1, 2);
+  const reply = { matches: [{ probe: "base/T1#2", expected: 0, produced: "f1" }], texts: [] };
+  const engine = engineFor(r, s, { select: recorded(r, 1, { ...sc, outputs, repeats: 2 }) }, providersOf([turn("judge", reply)]));
+  engine.start(human);
+  await engine.advance();
+  const asked = s.blobs.text((requestsOf(s)[0]!.payload as { messages: { blob: string } }).messages.blob);
+  expect(asked).toContain("Probe base/T1#2");
+  const sheet = readScoreSheet(s.blobs.get(s.state.improve.scored!.scores.blob))!;
+  expect(sheet.outputs.find((o) => o.probe === "base/T1#2")!.findings[0]).toMatchObject({ expected: 0, produced: "f1", by: "model", score: 1000 });
+  expect(sheet.outputs.find((o) => o.probe === "base/T1")!.findings[0]).toMatchObject({ expected: 0, produced: null, score: 0 });
+  // the model's match on one repeat counts in that repeat alone: base/T1 scores 0 (neither claim matched), base/T1#2 500 (one of two)
+  expect(s.state.improve.scored!.summary[0]!.by_task).toEqual([{ task: "T1", score: 250, scores: [0, 500] }]);
+  expect(verifyScores(join(r.config.data_dir, "cases", s.id))).toEqual({ ok: true, scored: true, problem: null });
 });

@@ -7,7 +7,7 @@ import type { Json } from "../../core/canonical";
 import { canonical, isPlainObject } from "../../core/canonical";
 import type { CaseSession } from "../../core/session";
 import type { CaseState } from "../../core/state";
-import { BASE, plannedProbes, readProbeOutput, stagedCandidates } from "../../core/state/improve";
+import { BASE, plannedProbes, readProbeOutput, repeatsOf, stagedCandidates, taskOfProbe } from "../../core/state/improve";
 import type { AnswerCopy, OutputScore, ProbeOutput } from "../../core/state/improve";
 import { matchAll, scoreOutput, scoreSheet } from "../../core/score";
 import type { ModelMatch } from "../../core/score";
@@ -93,7 +93,7 @@ export function matcherParts(session: CaseSession, answers: readonly AnswerCopy[
   const parts: PackPart[] = [];
   const floor: Marking = session.state.meta?.marking ?? strictest(null);
   for (const [probe, output] of Object.entries(outputs)) {
-    const task = probe.slice(probe.indexOf("/") + 1);
+    const task = taskOfProbe(probe);
     const answer = answers.find((a) => a.task === task);
     if (answer === undefined || output.product === null) continue;
     const asked = askedOf(answer, output);
@@ -139,7 +139,7 @@ const MATCHER_QUESTIONS = PROBE_PASS_OVERS;
  */
 function probeNamed(name: string, asked: ReadonlyMap<string, Asked>): string | undefined {
   if (asked.has(name)) return name;
-  const of = [...asked.keys()].filter((p) => p.slice(p.indexOf("/") + 1) === name);
+  const of = [...asked.keys()].filter((p) => taskOfProbe(p) === name);
   return of.length === 1 ? of[0] : undefined;
 }
 
@@ -226,7 +226,7 @@ export const judgeRunner: StageRunner = async (env: StageEnv): Promise<StageEnd>
     const a = answerOf(p.task);
     return a === undefined ? [] : [scoreOutput(p, outputs[p.probe]!, a, scale, extra.get(p.probe) ?? [], texts.get(p.probe) ?? null)];
   });
-  const sheet = scoreSheet(scored, scale, [BASE, ...stagedCandidates(first).map((c) => c.candidate)]);
+  const sheet = scoreSheet(scored, scale, [BASE, ...stagedCandidates(first).map((c) => c.candidate)], repeatsOf(first));
   const matcher: "code" | "code+model" = scored.some((o) => o.text !== null || o.findings.some((f) => f.by === "model")) ? "code+model" : "code";
   const answersBlob = session.blobs.put(canonical(answers as unknown as Json));
   const sheetBlob = session.blobs.put(canonical(sheet as unknown as Json));

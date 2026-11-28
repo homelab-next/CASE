@@ -176,6 +176,8 @@ const put = (s: CaseSession, x: Json) => s.blobs.put(canonical(x));
 interface Setup {
   /** staged candidates by id; a name in `dropped` is a candidate that was dropped */
   staged: string[]; dropped?: string[]; tasks: string[]; outputs: Record<string, ProbeOutput>; unfinished?: string[];
+  /** the request's repeats; none written when absent */
+  repeats?: number;
 }
 /** The record Select, Propose and Probe leave in the improve case, written in the run's own commits. */
 function recordOf(setup: Setup, env: StageEnv, stageId: string): void {
@@ -214,9 +216,10 @@ function recordOf(setup: Setup, env: StageEnv, stageId: string): void {
       return out;
     });
   } else if (stageId === "probe") {
-    const ids = ["base", ...setup.staged].flatMap((k) => setup.tasks.map((t) => `${k}/${t}`));
+    const ids = ["base", ...setup.staged].flatMap((k) => setup.tasks.flatMap((t) => Array.from({ length: setup.repeats ?? 1 }, (_, r) => (r === 0 ? `${k}/${t}` : `${k}/${t}#${r + 1}`))));
     s.commit(() => ids.flatMap((id) => {
-      const [candidate, task] = id.split("/") as [string, string];
+      const [candidate, rest] = id.split("/") as [string, string];
+      const task = rest.split("#")[0]!;
       const out: EntryInput[] = [entry({
         type: "probe.started", actor: ENGINE,
         payload: { probe: id, candidate, task, child: `CASE-7${id.length}`, origin: "0a".repeat(32), loop_hash: "e".repeat(64), input_hash: "0b".repeat(32), budgets: { lookups: 60, tokens: 300000 } },
@@ -240,7 +243,7 @@ function recordOf(setup: Setup, env: StageEnv, stageId: string): void {
 async function run(setup: Setup, scripts: ReplyScript, opts: { secrets?: string[] } = {}) {
   const s = wb.createCase(input, human, { loop: "improve" });
   sessions.push(s);
-  s.commit(() => [{ type: "improve.requested", actor: human, payload: { target: "investigation", case_type: "unknown-device", tasks: setup.tasks.length, candidates: Math.max(1, setup.staged.length) } }]);
+  s.commit(() => [{ type: "improve.requested", actor: human, payload: { target: "investigation", case_type: "unknown-device", tasks: setup.tasks.length, candidates: Math.max(1, setup.staged.length), ...(setup.repeats === undefined ? {} : { repeats: setup.repeats }) } }]);
   const calls: string[] = [];
   const atJudge: { chosen: string | null | undefined } = { chosen: undefined };
   const runners: Partial<Record<Role, StageRunner>> = {};
@@ -412,3 +415,53 @@ async function runComposeAgain(s: CaseSession): Promise<StageEnd> {
   const env: StageEnv = { session: s, deps: { ...composed.deps, pipeline: loop.pipeline, profile: loop.profile }, stage, attempt: 2, onNeedsBudget: async () => null };
   return composeRunner(env);
 }
+
+// ---------- repeats
+
+test("with repeats contrastsOf pairs each repeat of a candidate with the same repeat of the base, repeat 2 on marked", () => {
+  const state = stateOf(["T1"], ["K1"]);
+  (state.improve as { request: unknown }).request = { target: "investigation", case_type: "unknown-device", tasks: 1, candidates: 1, repeats: 2, by: "analyst" };
+  const got = contrastsOf(state, {
+    "base/T1": drafted([finding("A")]), "base/T1#2": incomplete("its run was stopped"),
+    "K1/T1": drafted([finding("A"), finding("B")]), "K1/T1#2": drafted([finding("B")]),
+  });
+  expect(got.map((c) => [c.candidate, c.task, c.repeat ?? 1, c.base, c.now, c.added])).toEqual([
+    ["K1", "T1", 1, "drafted", "drafted", ["B"]],
+    ["K1", "T1", 2, "incomplete", "drafted", ["B"]],
+  ]);
+  expect(Object.keys(got[0]!)).not.toContain("repeat");
+  expect(got[1]!.repeat).toBe(2);
+});
+
+const REPEATED: Setup = {
+  staged: ["K1"], tasks: ["T1"], repeats: 2,
+  outputs: {
+    "base/T1": drafted([finding("The host beacons hourly")]), "base/T1#2": incomplete("it waits for a person at its plan gate"),
+    "K1/T1": drafted([finding("The host beacons hourly"), finding("It resolves a rare domain")]), "K1/T1#2": drafted([finding("It resolves a rare domain")]),
+  },
+};
+
+test("with repeats Compose is shown every repeat's output, how often each drafted and which findings held in every run, and told to prefer a change that holds across them", async () => {
+  const { s } = await run(REPEATED, [say({ choice: "K1", why: "K1 found the rare domain in both runs" })]);
+  const [req] = requests(s);
+  const text = messagesOf(s, req!);
+  for (const id of ["base/T1", "base/T1#2", "K1/T1", "K1/T1#2"]) expect(text).toContain(`Probe ${id}`);
+  expect(text).toContain("it waits for a person at its plan gate");
+  expect(text).toContain("base on T1: drafted in 1 of 2 runs");
+  expect(text).toContain("K1 on T1: drafted in 2 of 2 runs");
+  expect(text).toContain('in every run: "It resolves a rare domain"');
+  expect(text).toContain("repeated runs");
+  expect(text).toContain("Prefer a change whose effect holds across the runs");
+  expect(req!.payload.pack.filter((i) => i.kind === "probe")).toHaveLength(4);
+  const c = s.entries().find((e) => e.type === "compose.chosen") as Extract<Entry, { type: "compose.chosen" }>;
+  expect(readContrasts(s.blobs.get(c.payload.contrasts.blob))!.map((x) => x.repeat ?? 1)).toEqual([1, 2]);
+  expect(s.state.improve.chosen?.candidate).toBe("K1");
+});
+
+test("with one repeat Compose's task and parts are as they were: no word of runs", async () => {
+  const { s } = await run(TWO_TASKS, [say({ choice: "K1", why: "K1" })]);
+  const text = messagesOf(s, requests(s)[0]!);
+  expect(text).not.toContain("repeated runs");
+  expect(text).not.toContain("of 1 runs");
+  expect(requests(s)[0]!.payload.pack.some((i) => i.kind === "repeats")).toBe(false);
+});

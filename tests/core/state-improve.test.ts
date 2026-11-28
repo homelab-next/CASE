@@ -288,7 +288,7 @@ test("improve.selected and its tasks, then candidates, then probes, fold in orde
 test("plannedProbes is base and each staged candidate for each task; a dropped candidate has none", () => {
   const s = fold(improveRun().entries);
   expect(plannedProbes(s).map((p) => p.probe)).toEqual(["base/T1", "base/T2", "K1/T1", "K1/T2"]);
-  expect(plannedProbes(s)[2]).toEqual({ probe: "K1/T1", candidate: "K1", task: "T1" });
+  expect(plannedProbes(s)[2]).toEqual({ probe: "K1/T1", candidate: "K1", task: "T1", repeat: 1 });
   expect(plannedProbes(fold(improveCase().entries))).toEqual([]);
 });
 
@@ -727,4 +727,83 @@ test("an expected finding with asks: true folds with it; asks of any other value
   const bad = investigated();
   bad.b.add("answer.known", answer(bad.draft.hash, { findings: [{ ...findings[0]!, asks: false } as unknown as ExpectedFinding] }), { actor: human });
   expect(reasons(fold(bad.b.entries))).toEqual(["malformed answer.known"]);
+});
+
+// ---------- repeats: each (candidate, task) probed more than once ----------
+
+/** An improve case asking for `repeats` probes of each candidate on each task, run up to its probes (two tasks, K1 staged, K2 dropped). */
+function repeatedRun(repeats: number): EntryBuilder {
+  const b = new EntryBuilder("CASE-7");
+  b.add("case.created", { ...created("CASE-7", "TLP:AMBER"), starting: [], loop: "improve" }, { actor: human });
+  b.add("improve.requested", { target: "investigation", case_type: "beaconing", tasks: 2, candidates: 2, repeats }, { actor: human });
+  b.add("run.started", { run: "run-1", pipeline: "improve", pipeline_hash: "a".repeat(64), stages: improveStages }, { actor: engine });
+  b.add("improve.selected", selected(), { actor: engine });
+  b.add("improve.task", task("T1", "CASE-4"), { actor: engine });
+  b.add("improve.task", task("T2", "CASE-5"), { actor: engine });
+  b.add("builder.proposed", proposed("chg-1"), { actor: proposer });
+  b.add("builder.proposed", proposed("chg-2"), { actor: proposer });
+  b.add("improve.candidate", staged("K1", "chg-1"), { actor: engine });
+  b.add("improve.candidate", dropped("K2", "chg-2"), { actor: engine });
+  return b;
+}
+
+test("improve.requested with repeats 2 to 5 is the request with its repeats; repeats of 1, 0, 6 or not whole is malformed (one is written as none)", () => {
+  const s = fold(repeatedRun(3).entries);
+  expect(s.skipped).toEqual([]);
+  expect(s.improve.request).toEqual({ target: "investigation", case_type: "beaconing", tasks: 2, candidates: 2, repeats: 3, by: "analyst" });
+  // a request with none is as it was: no repeats key at all
+  expect(Object.keys(fold(improveCase().entries).improve.request!)).not.toContain("repeats");
+  for (const repeats of [1, 0, 6, 2.5, "2"]) {
+    const m = new EntryBuilder("CASE-9");
+    m.add("case.created", created("CASE-9", "TLP:AMBER"), { actor: human });
+    m.add("improve.requested", { target: "investigation", case_type: "beaconing", tasks: 1, candidates: 1, repeats } as never, { actor: human });
+    expect(reasons(fold(m.entries))).toEqual(["malformed improve.requested"]);
+  }
+});
+
+test("with repeats 2 plannedProbes is each candidate, each task, each repeat; repeat 1 keeps its id and repeat 2 is <candidate>/<task>#2", () => {
+  const s = fold(repeatedRun(2).entries);
+  expect(plannedProbes(s).map((p) => p.probe)).toEqual(["base/T1", "base/T1#2", "base/T2", "base/T2#2", "K1/T1", "K1/T1#2", "K1/T2", "K1/T2#2"]);
+  expect(plannedProbes(s)[5]).toEqual({ probe: "K1/T1#2", candidate: "K1", task: "T1", repeat: 2 });
+  // a request with no repeats plans repeat 1 only, with the ids it always had
+  expect(plannedProbes(fold(improveRun().entries))[2]).toEqual({ probe: "K1/T1", candidate: "K1", task: "T1", repeat: 1 });
+});
+
+test("probe.started and probe.finished of a repeat fold; a repeat past the request's, or #1, is not a planned probe", () => {
+  const b = repeatedRun(2);
+  b.add("probe.started", { ...started("K1", "T2", "CASE-20"), probe: "K1/T2#2" }, { actor: engine });
+  b.add("probe.finished", finished("K1/T2#2", "CASE-20"), { actor: engine });
+  b.add("probe.started", { ...started("K1", "T2", "CASE-21"), probe: "K1/T2#3" }, { actor: engine });
+  b.add("probe.started", { ...started("K1", "T2", "CASE-22"), probe: "K1/T2#1" }, { actor: engine });
+  b.add("probe.started", { ...started("K1", "T2", "CASE-23"), probe: "K1/T1#2" }, { actor: engine });
+  const s = fold(b.entries);
+  expect(s.improve.probe_order).toEqual(["K1/T2#2"]);
+  expect(s.improve.probes["K1/T2#2"]).toMatchObject({ candidate: "K1", task: "T2", child: "CASE-20", finished: { outcome: "drafted" } });
+  expect(reasons(s)).toEqual(["a probe starts once, for a planned probe of the run", "malformed probe.started", "malformed probe.started"]);
+});
+
+test("probe.child marks a repeat's child with its repeat id", () => {
+  const s = fold(probeChild({ probe: "K1/T2#3" }).entries);
+  expect(s.skipped).toEqual([]);
+  expect(s.improve.probe_of?.probe).toBe("K1/T2#3");
+  expect(reasons(fold(probeChild({ probe: "K1/T2#0" }).entries))).toEqual(["malformed probe.child"]);
+});
+
+test("judge.scored of a repeated run keeps each summary row's runs and per-task scores", () => {
+  const b = repeatedRun(2);
+  let n = 30;
+  for (const p of plannedProbes(fold(b.entries))) {
+    const child = `CASE-${n++}`;
+    b.add("probe.started", { ...started(p.candidate, p.task, child), probe: p.probe }, { actor: engine });
+    b.add("probe.finished", finished(p.probe, child), { actor: engine });
+  }
+  b.add("compose.chosen", chosen("K1"), { actor: composer });
+  const row = (candidate: string, score: number) => ({
+    candidate, score, drafted: 4, tasks: 2, runs: 4,
+    by_task: [{ task: "T1", score, scores: [score, score] }, { task: "T2", score: null, scores: [null, null] }],
+  });
+  b.add("judge.scored", { ...scored(), summary: [row("base", 400), row("K1", 900)] }, { actor: engine });
+  const s = fold(b.entries);
+  expect(s.skipped).toEqual([]);
+  expect(s.improve.scored!.summary).toEqual([row("base", 400), row("K1", 900)]);
 });
