@@ -1,5 +1,6 @@
 import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
+import type { CrCoverage, CrItem, Entity, FactWindow, Verdict } from "./envelope";
 
 // ---------- primitives ----------
 // The vocabulary shared with pivot is pivot's (pivot docs/design.md §4): the same shapes, re-exported so every import here stays.
@@ -49,7 +50,11 @@ export interface Card {
   extracted?: ExtractedValue[];
   /** Only on a card that crossed a case boundary (slice 12): a note the workbench made from what another case's loop gave back. */
   from?: CardOrigin;
+  /** Only on a card code derived from other cards' recorded results (slice 16: the compare card): what made it, the blob of its inputs, and the cards it read. */
+  derived?: CardDerived;
 }
+/** How a derived card was made: by `compare`, from the inputs blob it names (rules, declared notes, result blobs) and the cards it read. */
+export interface CardDerived { by: "compare"; inputs: BlobRef; from: string[] }
 /** Where a card that crossed a case boundary came from: the other case, the loop and run that made it, its card there (null for one made from a finding or a section), and that case's head hash then. */
 export interface CardOrigin { case: string; loop: string; run: string; card: string | null; head: string }
 /** A value an extract rule pulled out of a result cell: by code, never by a model; its rule, its column and the first row (from 0) it was in. */
@@ -105,6 +110,14 @@ export interface Product {
   objective: string; question: string; marking: Marking;
   summary: string; key_findings: Finding[]; gaps_and_limits: string; alternatives: string; assessment: string;
   sources: { source: string; quality: string }[]; assumptions: string[]; change: string;
+  /**
+   * The envelope (slice 16, src/core/envelope.ts): absent `kind` is an assessment, and `kind: "assessment"` is never written. Each field is
+   * written only when it holds something, so a product of today keeps its hash. An assessment may state `verdict`, `entities` and `window`;
+   * a conformance report must carry `items`, `coverage` and `method`.
+   */
+  kind?: "conformance-report"; variant?: string;
+  verdict?: Verdict; entities?: Entity[]; window?: FactWindow;
+  items?: CrItem[]; coverage?: CrCoverage; method?: string;
 }
 /** `hash` is sha256Hex(canonical(product)). */
 /**

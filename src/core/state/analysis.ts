@@ -1,6 +1,7 @@
 import { ANSWER_ACTIONS, CONFIDENCES, FEEDBACK_KINDS, isMarking, SEVERITIES } from "../types";
 import type { Challenge, CheckFinding, Draft, Entry, Marking, Payloads, Product } from "../types";
 import { canonical } from "../canonical";
+import { envelopeProblem } from "../envelope";
 import type { Json } from "../canonical";
 import { has, isBool, isNum, isObj, isOneOf, isStr, isStrList, malformed, recordSkip } from "./guards";
 import { applyConflicts } from "./conflicts";
@@ -14,13 +15,13 @@ const isFindings = (x: unknown): x is CheckFinding[] => Array.isArray(x) && x.ev
 const isFindingRecord = (x: unknown): boolean =>
   isObj(x) && isStr(x.id) && isStr(x.statement) && isStr(x.likelihood) && isOneOf(x.confidence, CONFIDENCES)
   && isStr(x.confidence_basis) && isStrList(x.cites) && isStrList(x.assumptions) && isStr(x.reasoning);
-/** The shape of a product, as a draft carries it. */
+/** The shape of a product, as a draft carries it, with its envelope (src/core/envelope.ts). */
 export const isProduct = (x: unknown): x is Product =>
   isObj(x) && isStr(x.objective) && isStr(x.question) && isMarking(x.marking) && isStr(x.summary)
   && Array.isArray(x.key_findings) && x.key_findings.every(isFindingRecord)
   && isStr(x.gaps_and_limits) && isStr(x.alternatives) && isStr(x.assessment)
   && Array.isArray(x.sources) && x.sources.every((v) => isObj(v) && isStr(v.source) && isStr(v.quality))
-  && isStrList(x.assumptions) && isStr(x.change);
+  && isStrList(x.assumptions) && isStr(x.change) && envelopeProblem(x as unknown as Product) === null;
 const isDraft = (x: unknown): x is Draft =>
   isObj(x) && isNum(x.n) && isStr(x.hash) && isObj(x.author) && isProduct(x.product) && isStr(x.reason) && (x.cited === undefined || isStrList(x.cited));
 
