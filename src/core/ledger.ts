@@ -261,7 +261,16 @@ export class Ledger {
    * and before COMMIT every inserted row is read back and must pass the verifier's row check.
    * Anything else throws InvalidEntryError (or CanonicalError, PayloadTooLargeError) and writes nothing.
    */
-  appendMany(inputs: EntryInput[]): Entry[] {
+  /** The time the next commit would carry, read from this ledger's clock (one read). */
+  clock(): string {
+    return this.now();
+  }
+
+  /**
+   * `at`, when given, is the commit's time, read from this ledger's clock by `clock()` before the entries were built: a sign-off is judged at
+   * that instant, and its entry must carry the same one (slice 17).
+   */
+  appendMany(inputs: EntryInput[], at?: string): Entry[] {
     // Check and canonicalise everything first so a bad input throws before anything is written.
     const prepared: Prepared[] = inputs.map((input) => {
       checkInput(input);
@@ -283,7 +292,7 @@ export class Ledger {
       let { seq, hash: prev } = start;
       // One commit is one instant: the clock is read once, so every entry of it carries the same time (read per entry, a millisecond
       // that turns between two of them would stamp one commit with two times).
-      const ts = this.now();
+      const ts = at ?? this.now();
       if (typeof ts !== "string" || !isWellFormed(ts)) throw new InvalidEntryError("clock must return a well-formed string");
       for (const p of prepared) {
         seq += 1;

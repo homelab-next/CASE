@@ -13,6 +13,10 @@ import { Refused } from "../../src/core/refused";
 import type { LessonDraft, MemoryLock } from "../../src/core/lessons";
 import type { CaseSession } from "../../src/core/session";
 import { fold } from "../../src/core/state";
+import { canonical } from "../../src/core/canonical";
+import type { Json } from "../../src/core/canonical";
+import { sha256Hex } from "../../src/core/hash";
+import { orgOf } from "../../src/core/org";
 import type { Actor, Entry, Marking } from "../../src/core/types";
 import { Workbench } from "../../src/core/workbench";
 import { memoryParts } from "../../src/agents/memory";
@@ -206,6 +210,24 @@ test("starting a run of a loop that reads shared memory writes loop.bound, memor
   expect(types.slice(types.indexOf("loop.bound"))).toEqual(["loop.bound", "memory.bound", "run.started"]);
   expect(s.state.memory.bound).not.toBeNull();
   expect(s.state.memory.pending).toBeNull();
+});
+
+test("a run with an org writes org.bound after memory.bound and before run.started, in the one start commit (slice 17)", () => {
+  share();
+  const org = orgOf({
+    id: "acme-real", title: "Acme", version: 1, teams: [{ id: "soc", title: "SOC" }],
+    seats: [{ id: "soc", team: "soc", title: "SOC", work_roles: ["PD-WRL-001"], acts_as: ["soc-analyst"], views: ["analyst"] }],
+    persons: [{ id: "analyst", holds: [{ seat: "soc" }] }],
+  });
+  const bytes = canonical(org as unknown as Json);
+  const s = newCase({ type: "unknown-device" });
+  const engine = Engine.open(s, { ...composed.deps, org: { org, bytes, hash: sha256Hex(bytes) } });
+  const calls = commitsOf(s);
+  engine.start(human);
+  expect(calls).toEqual([["loop.bound", "memory.bound", "org.bound", "run.started"]]);
+  const bound = s.entries().find((e) => e.type === "org.bound")!;
+  expect(bound.payload).toMatchObject({ org: "acme-real", version: 1, hash: sha256Hex(bytes) });
+  expect(Object.keys(bound.payload)).not.toContain("synthetic");
 });
 
 test("the lock blob is in the case's blobs, reads as a MemoryLock, and names the store's origin and head then", () => {

@@ -19,6 +19,7 @@ import type { EngineDeps, StageEnd, StageRunner } from "../../src/pipeline/engin
 import { loadPipeline } from "../../src/pipeline/manifests";
 import type { Role } from "../../src/pipeline/manifests";
 import { approve, draftProblem, previewBundle, PublishRefused } from "../../src/pipeline/publish";
+import type { Approved } from "../../src/pipeline/publish";
 import { lastOutput } from "../../src/pipeline/stages/agent";
 import { publishRunner } from "../../src/pipeline/stages/publish";
 import { feedbackRunner } from "../../src/pipeline/stages/feedback";
@@ -76,6 +77,12 @@ function cards(subgoals: [string | null, string | null] = [null, null]): void {
     ];
   });
 }
+
+/** The publication an approve at a gate with no rule always is (slice 17's approve may also return a sign-off short of its quorum). */
+const published = (x: Approved): Extract<Approved, { n: number }> => {
+  if (!("n" in x)) throw new Error("the approval did not publish");
+  return x;
+};
 
 interface Rig { engine: Engine; deps: EngineDeps; log: string[] }
 function rig(over: Partial<Record<Role, StageRunner>> = {}, s: CaseSession = f.s): Rig {
@@ -138,7 +145,7 @@ test("the publisher's title and a preview of the bundle are the Publish stage's 
 
 test("approving writes the bundle and records it", async () => {
   const r = await gated();
-  const res = r.engine.approve({ actor: human });
+  const res = published(r.engine.approve({ actor: human }));
   const dirPath = join(f.s.dir, res.dir);
   expect(res.n).toBe(1);
   expect(readdirSync(dirPath).sort()).toEqual(["manifest.json", "product.json", "product.md", "provenance.json", "provenance.md"]);
@@ -161,7 +168,7 @@ test("approving writes the bundle and records it", async () => {
 
 test("the product carries its marking on its first and last lines", async () => {
   const r = await gated();
-  const res = r.engine.approve({ actor: human });
+  const res = published(r.engine.approve({ actor: human }));
   for (const name of ["product.md", "provenance.md"]) {
     const lines = read(res.dir, name).replace(/\n$/, "").split("\n");
     expect(lines[0]).toBe("TLP:AMBER");
@@ -178,7 +185,7 @@ test("the product carries its marking on its first and last lines", async () => 
 
 test("the provenance appendix gives each cited card's source, exact query, why, who, when, marking and hashes", async () => {
   const r = await gated();
-  const res = r.engine.approve({ actor: human });
+  const res = published(r.engine.approve({ actor: human }));
   const issued = ofType("query.issued")[0]!;
   const result = ofType("query.result")[0]!;
   const prov = JSON.parse(read(res.dir, "provenance.json")) as Record<string, unknown>[];
@@ -197,7 +204,7 @@ test("the provenance appendix gives each cited card's source, exact query, why, 
 
 test("the bundle records the chain head at the moment of publishing", async () => {
   const r = await gated();
-  const res = r.engine.approve({ actor: human });
+  const res = published(r.engine.approve({ actor: human }));
   const entries = f.s.entries();
   const i = entries.findIndex((e) => e.type === "gate.passed" && e.payload.gate === "publish");
   const manifest = JSON.parse(read(res.dir, "manifest.json")) as { head: { seq: number; hash: string } };
@@ -248,7 +255,7 @@ test("an edit goes back through Checks, Evaluate and Challenge before it can be 
   expect(() => r.engine.approve({ actor: human })).toThrow(PublishRefused);
   await r.engine.advance();
   expect(r.log.slice(before)).toEqual(["checks", "evaluate", "challenge"]);
-  const res = r.engine.approve({ actor: human });
+  const res = published(r.engine.approve({ actor: human }));
   expect(res.draft_hash).toBe(edited.hash);
   expect(JSON.parse(read(res.dir, "product.json")).summary).toBe("edited");
   expect(lastOutput(f.s, "publish")).toMatchObject({ title: "Title 2" });
@@ -302,7 +309,7 @@ test("rejecting sends the run back to Assemble with the reason, and the draft mu
   expect(sum).toMatchObject({ status: "waiting", waiting: "publish" });
   expect(f.s.state.drafts).toHaveLength(2);
   expect(r.log.slice(-4)).toEqual(["assemble", "checks", "evaluate", "challenge"]);
-  expect(r.engine.approve({ actor: human }).draft_hash).toBe(latestDraft(f.s.state)!.hash);
+  expect(published(r.engine.approve({ actor: human })).draft_hash).toBe(latestDraft(f.s.state)!.hash);
 });
 
 test("rejecting with stop finishes the run as stopped", async () => {
@@ -327,10 +334,10 @@ test("publishing is anchored on the workbench chain, once", async () => {
 
 test("a second product in the same case is numbered 2", async () => {
   const r = await gated();
-  expect(r.engine.approve({ actor: human }).n).toBe(1);
+  expect(published(r.engine.approve({ actor: human })).n).toBe(1);
   await r.engine.advance();
   await toGate(r);
-  const second = r.engine.approve({ actor: human });
+  const second = published(r.engine.approve({ actor: human }));
   expect(second).toMatchObject({ n: 2, dir: "published/2" });
   expect(readdirSync(join(f.s.dir, "published")).sort()).toEqual(["1", "2"]);
   expect(f.s.state.published.map((p) => p.n)).toEqual([1, 2]);
@@ -379,7 +386,7 @@ test("a card cited only in the narrative appears in the provenance", async () =>
   redCard();
   const r = rig({ assemble: narrative("TLP:RED") });
   await toGate(r);
-  const res = r.engine.approve({ actor: human });
+  const res = published(r.engine.approve({ actor: human }));
   const prov = JSON.parse(read(res.dir, "provenance.json")) as { card: string; marking: string }[];
   expect(prov.map((p) => p.card)).toEqual(["c1", "c2", "c3"]);
   expect(prov[2]!.marking).toBe("TLP:RED");
@@ -474,7 +481,7 @@ test("a measure set is recorded, and the missing objective reported, when the ob
 test("an anchor that fails after the commit does not undo or hide the publication", async () => {
   const r = await gated();
   const deps = { ...r.deps, anchor: () => { throw new Error("chain unreachable"); } };
-  const res = approve(f.s, deps, { actor: human });
+  const res = published(approve(f.s, deps, { actor: human }));
   expect(res.n).toBe(1);
   expect(f.s.state.published).toHaveLength(1);
   expect(errors).toHaveLength(1);
@@ -504,7 +511,7 @@ function interfere(times: number): { count: () => number } {
 test("an entry that arrives while the bundle is built makes approval start again", async () => {
   const r = await gated();
   const i = interfere(1);
-  const res = r.engine.approve({ actor: human });
+  const res = published(r.engine.approve({ actor: human }));
   expect(i.count()).toBe(1);
   expect(readdirSync(join(f.s.dir, "published"))).toEqual(["1"]);
   const manifest = JSON.parse(read(res.dir, "manifest.json")) as { head: { seq: number } };

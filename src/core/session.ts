@@ -65,12 +65,18 @@ export class CaseSession {
     return this.current;
   }
 
+  /** The time a commit made now carries: one read of the ledger's clock. Pass it to commit as `at` to stamp that commit with it. */
+  now(): string {
+    return this.ledger.clock();
+  }
+
   /**
    * Builds entries from the current state, appends them in one transaction, then advances state.
    * State always equals the fold of the ledger: entries another writer appended are applied (and told
    * to subscribers) before the builder runs, and again if one slips in between the build and the append.
+   * `at`: the commit's time, from now(); without it the ledger reads its clock.
    */
-  commit(build: (state: Readonly<CaseState>, ids: IdAllocator) => EntryInput[]): Entry[] {
+  commit(build: (state: Readonly<CaseState>, ids: IdAllocator) => EntryInput[], opts: { at?: string } = {}): Entry[] {
     if (this.building) throw new Error("commit called from inside a commit builder");
     this.catchUp();
     let inputs: EntryInput[];
@@ -87,7 +93,7 @@ export class CaseSession {
         throw new InvalidEntryError(`draft ${String(input.payload?.draft?.n)}: hash is not the hash of its product`);
       }
     }
-    const entries = this.ledger.appendMany(inputs);
+    const entries = this.ledger.appendMany(inputs, opts.at);
     if (entries.length > 0 && !isNext(this.current, entries[0]!)) {
       // Another writer appended between catching up and appending: read everything since, ours included.
       this.catchUp();

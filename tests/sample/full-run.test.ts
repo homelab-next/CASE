@@ -244,7 +244,10 @@ const filesUnder = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
 
 test("approving publishes exactly the reviewed revision and finishes the run", async () => {
   const s = shared.s;
-  approved = shared.engine.approve({ actor: human });
+  const res = shared.engine.approve({ actor: human });
+  // the sample's gates name no seats: an approve publishes
+  if (!("n" in res)) throw new Error("the approval did not publish");
+  approved = res;
   expect(approved.draft_hash).toBe(s.state.drafts[1]!.hash);
   expect((await shared.engine.advance()).outcome).toBe("published");
   expect(s.state.feedback.map((f) => f.measure)).toEqual([...MOP_IDS]);

@@ -174,6 +174,17 @@ test("a query writes issued, then result and card, and stores the raw bytes", as
   expect(s.state.queries.q1).toMatchObject({ status: "done", card: "c1" });
 });
 
+test("a persona's query is refused before query.issued is written, and no source is contacted (slice 17: a persona only signs)", async () => {
+  const seen: QueryRequest[] = [];
+  const d = stubDeps({ rows: [["x"]] }, seen);
+  const before = s.state.seq;
+  const r = await runQuery(s, d, { ...base, actor: { kind: "persona", id: "persona-l1", seat: "soc-l1" } });
+  expect(r).toEqual({ status: "refused", reasons: ["a persona signs a seat's gate; it runs no query"] });
+  expect(seen).toEqual([]);
+  expect(s.state.seq).toBe(before);
+  expect(types().filter((t) => t.startsWith("query."))).toEqual([]);
+});
+
 test("issued is written before the source is contacted", async () => {
   let status: string | undefined;
   const d = stubDeps(async () => {

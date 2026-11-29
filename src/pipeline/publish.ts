@@ -14,6 +14,10 @@ import { logToStderr } from "../core/deliver";
 import { citedOf } from "../agents/draft";
 import type { EngineDeps } from "./engine";
 import type { Pipeline } from "./manifests";
+import type { Decision, EffectiveRule } from "../core/org";
+import type { SignOffState } from "../core/state";
+import { checkSignoff, NO_SEATS, orgAt, quorumAfter, ruleAtGate, signedPayload, signOffOf, signsAnything } from "./signoff";
+import type { SignInput } from "./signoff";
 
 export class PublishRefused extends Refused {
   constructor(reasons: string[]) {
@@ -25,7 +29,14 @@ export class PublishRefused extends Refused {
 export interface BundleManifest {
   case: string; n: number; draft: number; draft_hash: string; head: { seq: number; hash: string }; marking: Marking; title: string; note: string;
   files: { name: string; sha256: string; bytes: number }[];
+  /** Slice 17: a persona's sign-off counted toward the gate; written only then. */
+  simulated?: true;
 }
+/**
+ * What a gate with a rule adds to its bundle (slice 17): every sign-off that counted toward it, and at a decision gate the decision code
+ * computed from them. Absent for a gate with no rule, so its bundle is as before.
+ */
+export interface Seal { rule: EffectiveRule; signoffs: SignOffState[]; decision: Decision | null }
 export interface Bundle { manifest: BundleManifest; files: Record<string, string> }
 
 const HUMAN_ONLY = "only a person may publish or send back a product";
@@ -107,7 +118,24 @@ function heldOverrules(state: Readonly<CaseState>, draft: Draft): OverruleState[
 const setBy = (o: Overrule | undefined): string[] => (o === undefined || o.stays === false ? [] : [`Set by the person (${overruleSays(o)}): ${o.note.trim()}`]);
 
 /** `statements`: the cited cards that are the person's statements, with how the person knows each; `overrules`: the person's, by finding. */
-function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<string, PersonBasis>, overrules: ReadonlyMap<string, Overrule> = new Map()): string {
+/** The "Decision" section of a decision record's product.md: the option code recorded, its conditions, its expiry and who signed. */
+function decisionMarkdown(seal: Seal): string[] {
+  const d = seal.decision;
+  if (d === null) return [];
+  const option = seal.rule.options?.find((o) => o.id === d.option);
+  const by = d.signed_by.map((x) => {
+    const who = "person" in x.signer ? x.signer.person : `${x.signer.persona} (a persona: simulated, not counted)`;
+    return `- ${plain(who)} as seat ${x.seat} (seq ${x.seq})${x.by_policy === undefined ? "" : `, by the single-signer policy (${x.by_policy.join(", ")})`}`;
+  });
+  return [
+    "## Decision", "",
+    `Decided: ${plain(option?.title ?? d.option)} (${d.option}).`,
+    `Conditions: ${d.conditions.length === 0 ? "none." : ""}`, ...d.conditions.map((c) => `- ${plain(c)}`),
+    `Expiry: ${d.expiry ?? "none"}.`, `Authority: ${seal.rule.seats.join(", ")}.`, "", "Signed by:", "", ...by, "",
+  ];
+}
+
+function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<string, PersonBasis>, overrules: ReadonlyMap<string, Overrule> = new Map(), seal: Seal | null = null): string {
   const p = draft.product;
   const cites = (ids: string[]): string => (ids.length === 0 ? "none" : ids.map((c) => `[${c}]`).join(" "));
   const list = (items: string[]): string => (items.length === 0 ? "None." : items.map((x) => `- ${x}`).join("\n"));
@@ -127,6 +155,7 @@ function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<st
     "## Sources and their quality", "", list(p.sources.map((s) => `${s.source}: ${s.quality}`)), "",
     "## Assumptions", "", list(p.assumptions), "",
     "## Change from earlier judgments", "", p.change, "",
+    ...(seal === null ? [] : decisionMarkdown(seal)),
     p.marking, "",
   ].join("\n");
 }
@@ -151,19 +180,37 @@ function provenanceMarkdown(rows: Provenance[], marking: Marking, overrules: rea
 }
 
 /** The files of a bundle, and the manifest that lists them. Nothing here reads a clock. */
-export function buildBundle(session: CaseSession, draft: Draft, cover: { title: string; note: string }, head: { seq: number; hash: string }, n: number): Bundle {
+/** A counted sign-off as signoffs.json lists it: each optional field only when the sign-off has it. */
+const signoffRecord = (x: SignOffState): Record<string, unknown> => ({
+  seq: x.seq, ts: x.ts, seat: x.seat, signer: x.signer,
+  ...(x.option !== undefined ? { option: x.option } : {}), ...(x.conditions !== undefined ? { conditions: x.conditions } : {}),
+  ...(x.expiry !== undefined && x.expiry !== null ? { expiry: x.expiry } : {}), ...(x.note !== undefined ? { note: x.note } : {}),
+  ...(x.simulated === true ? { simulated: true } : {}), ...(x.played_by !== undefined ? { played_by: x.played_by } : {}),
+  ...(x.by_policy !== undefined ? { by_policy: x.by_policy } : {}),
+});
+
+export function buildBundle(session: CaseSession, draft: Draft, cover: { title: string; note: string }, head: { seq: number; hash: string }, n: number, seal: Seal | null = null): Bundle {
   const prov = provenanceOf(session, draft);
   // the values the person set: the product says so under each finding, and the provenance lists them (final review I4)
   const held = heldOverrules(session.state, draft);
   const files: Record<string, string> = {
     "product.json": canonical(draft.product as unknown as Json),
-    "product.md": productMarkdown(draft, cover.title, new Map(prov.flatMap((r) => (r.person === undefined ? [] : [[r.card, r.person.basis] as const]))), new Map(held.map((o) => [o.finding, o]))),
+    "product.md": productMarkdown(draft, cover.title, new Map(prov.flatMap((r) => (r.person === undefined ? [] : [[r.card, r.person.basis] as const]))), new Map(held.map((o) => [o.finding, o])), seal),
     "provenance.json": canonical(prov as unknown as Json),
     "provenance.md": provenanceMarkdown(prov, draft.product.marking, held),
   };
+  if (seal !== null) {
+    files["signoffs.json"] = canonical(seal.signoffs.map(signoffRecord) as unknown as Json);
+    if (seal.decision !== null) {
+      const { option, conditions, expiry, signed_by } = seal.decision;
+      files["decision-record.json"] = canonical({ ...draft.product, decision: { option, conditions, expiry }, signed_by } as unknown as Json);
+    }
+  }
+  const simulated = seal !== null && seal.signoffs.some((x) => x.simulated === true);
   const manifest: BundleManifest = {
     case: session.id, n, draft: draft.n, draft_hash: draft.hash, head: { seq: head.seq, hash: head.hash }, marking: draft.product.marking, title: cover.title, note: cover.note,
     files: Object.entries(files).map(([name, text]) => ({ name, sha256: sha256Hex(bytesOf(text)), bytes: bytesOf(text).byteLength })),
+    ...(simulated ? { simulated: true as const } : {}),
   };
   return { manifest, files };
 }
@@ -197,8 +244,9 @@ function coverOf(session: CaseSession, stage: string, hash: string): { title: st
 const PROBE_NEVER_PUBLISHES = "a probe child never publishes: its draft is what the improve case reads";
 const publishStage = (pipeline: Pipeline): string | null => pipeline.stages.find((s) => s.gate === "publish")?.id ?? null;
 
-function atGate(session: CaseSession, actor: Actor): void {
-  if (actor.kind !== "human") throw new PublishRefused([HUMAN_ONLY]);
+/** `persona`: a persona the person made sign (simulateSign), which may only approve. */
+function atGate(session: CaseSession, actor: Actor, persona = false): void {
+  if (actor.kind !== "human" && !(persona && actor.kind === "persona")) throw new PublishRefused([HUMAN_ONLY]);
   const { run } = session.state;
   if (run.status === "none" || run.status === "finished" || run.waiting !== "publish") throw new PublishRefused(["the run is not waiting at the publish gate"]);
 }
@@ -223,7 +271,7 @@ export function removeTempBundles(session: CaseSession, onError: (error: unknown
  * marked below a card it cites, or no Publish stage output naming this draft. It writes nothing and reads no gate or person; `approve` builds its bundle
  * through this function after checking both, so what is previewed and what is written cannot differ.
  */
-export function previewBundle(session: CaseSession, deps: EngineDeps): Bundle | { reasons: string[] } {
+export function previewBundle(session: CaseSession, deps: EngineDeps, seal: Seal | null = null): Bundle | { reasons: string[] } {
   const state = session.state;
   const d = latestDraft(state);
   if (d === null) return { reasons: ["there is no draft to publish"] };
@@ -237,23 +285,70 @@ export function previewBundle(session: CaseSession, deps: EngineDeps): Bundle | 
   const cover = stage === null ? null : coverOf(session, stage, d.hash);
   if (cover === null) return { reasons: ["the Publish stage has not named this draft"] };
   if (typeof cover === "string") return { reasons: [cover] };
-  return buildBundle(session, d, cover, session.head(), state.published.length + 1);
+  return buildBundle(session, d, cover, session.head(), state.published.length + 1, seal);
 }
+
+/** What approve returns: the publication, or (at a gate with a rule whose quorum the sign-off did not complete) the sign-off alone. */
+export type Approved = { n: number; dir: string; draft_hash: string } | { signed: true; complete: false; draft_hash: string };
+export interface ApproveInput extends SignInput { actor: Actor; unload_after?: boolean }
 
 /**
  * A person approves the draft the run waits on. Everything is checked again at this moment, from the ledger: the person, the gate, the hash against
  * the product, the product's marking against the cards it cites, and the publish rule. The bundle is written to a temporary folder and stored as a blob;
  * one commit records it, and only then is the folder moved to `published/<n>`, so a folder there always has its entry. `unload_after` is the person's
  * "Unload after publishing": it is recorded on gate.passed only when true, and nothing here unloads (the host does, once the run has finished).
+ *
+ * At a gate with a rule (slice 17) the approval is a sign-off as a seat, judged at the commit's time: one that leaves the quorum short is a commit
+ * of gate.signed alone and the run keeps waiting; the one that completes it writes gate.signed, gate.passed in the completing signer's name,
+ * decision.recorded at a decision gate, then the publish entries, with `simulated` when a persona's sign-off counted. `played_by` is set only
+ * by simulateSign, for a persona the person made sign. At a gate with none, a seat, an option or a note is refused and nothing changes.
  */
-export function approve(session: CaseSession, deps: EngineDeps, input: { actor: Actor; unload_after?: boolean }): { n: number; dir: string; draft_hash: string } {
+export function approve(session: CaseSession, deps: EngineDeps, input: ApproveInput, played_by?: string): Approved {
   // a probe child (slice 14) ends at its publish gate: the improve case reads its draft, and nothing of it is ever published
   if (session.state.improve.probe_of !== null) throw new PublishRefused([PROBE_NEVER_PUBLISHES]);
   const { actor } = input;
+  const sign: SignInput = {
+    ...(input.seat === undefined ? {} : { seat: input.seat }), ...(input.option === undefined ? {} : { option: input.option }),
+    ...(input.conditions === undefined ? {} : { conditions: input.conditions }), ...(input.expiry === undefined ? {} : { expiry: input.expiry }),
+    ...(input.note === undefined ? {} : { note: input.note }),
+  };
   const passed: Payloads["gate.passed"] = input.unload_after === true ? { gate: "publish", unload_after: true } : { gate: "publish" };
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-    atGate(session, actor);
-    const made = previewBundle(session, deps);
+    // a person's approval; a persona's only when simulateSign made it sign (played_by), which approve() never does by itself
+    if (played_by === undefined) atGate(session, actor);
+    else atGate(session, actor, true);
+    const rule = ruleAtGate(session.state);
+    if (rule === null && signsAnything(sign)) throw new PublishRefused([NO_SEATS]);
+    // a sign-off: checked, then counted with the wait's others; its entry will be the next one
+    let at: string | undefined;
+    let seal: Seal | null = null;
+    let signed: EntryInput | null = null;
+    if (rule !== null) {
+      at = session.now();
+      const checked = checkSignoff(session, orgAt(session, actor.id), actor, sign, at);
+      const d0 = latestDraft(session.state);
+      if (d0 === null) throw new PublishRefused(["there is no draft to publish"]);
+      const payload = signedPayload(checked, sign, { draft_hash: d0.hash, plan: null }, played_by);
+      signed = { type: "gate.signed", actor, run: session.state.run.id, payload };
+      const q = quorumAfter(session.state, rule, signOffOf(session.state.seq + 1, checked.signer, payload, at));
+      if (!q.complete) {
+        const made = previewBundle(session, deps);
+        if ("reasons" in made) throw new PublishRefused(made.reasons);
+        const head = session.state.seq;
+        try {
+          session.commit((s) => {
+            if (s.seq !== head) throw new Stale();
+            return [signed!];
+          }, { at });
+        } catch (err) {
+          if (err instanceof Stale) continue;
+          throw err;
+        }
+        return { signed: true, complete: false, draft_hash: d0.hash };
+      }
+      seal = { rule, signoffs: q.counted, decision: q.decision };
+    }
+    const made = previewBundle(session, deps, seal);
     if ("reasons" in made) throw new PublishRefused(made.reasons);
     const bundle = made;
     const { n, head } = { n: bundle.manifest.n, head: bundle.manifest.head };
@@ -268,7 +363,13 @@ export function approve(session: CaseSession, deps: EngineDeps, input: { actor: 
       session.commit((s, ids) => {
         if (s.seq !== head.seq) throw new Stale();
         const link = { run: s.run.id };
-        const entries: EntryInput[] = [{ type: "gate.passed", actor, ...link, payload: passed }];
+        const entries: EntryInput[] = [];
+        if (signed !== null) entries.push(signed);
+        entries.push({ type: "gate.passed", actor, ...link, payload: passed });
+        if (seal !== null && seal.decision !== null) {
+          const { option, conditions, expiry, signed_by } = seal.decision;
+          entries.push({ type: "decision.recorded", actor, ...link, payload: { stage: seal.rule.stage, draft_hash: d.hash, option, conditions, expiry, authority: [...seal.rule.seats], signed_by } });
+        }
         const loose = citedOf(d).filter((id) => Object.hasOwn(s.cards, id) && s.cards[id]!.place === "incoming");
         let lanes = s.lanes.map((l) => ({ id: l.id, subgoal: l.subgoal }));
         if (loose.length > 0 && lanes.length === 0) {
@@ -281,9 +382,10 @@ export function approve(session: CaseSession, deps: EngineDeps, input: { actor: 
           const lane = (sub === null ? undefined : lanes.find((l) => l.subgoal === sub)) ?? lanes[0]!;
           entries.push({ type: "card.kept", actor, ...link, payload: { card: id, lane: lane.id, index: null } });
         }
-        entries.push({ type: "product.published", actor, ...link, payload: { n, draft_hash: d.hash, head_hash: head.hash, dir: rel, bundle: blob } });
+        const simulated = bundle.manifest.simulated === true ? { simulated: true as const } : {};
+        entries.push({ type: "product.published", actor, ...link, payload: { n, draft_hash: d.hash, head_hash: head.hash, dir: rel, bundle: blob, ...simulated } });
         return entries;
-      });
+      }, at === undefined ? {} : { at });
     } catch (err) {
       rmSync(tmp, { recursive: true, force: true });
       if (err instanceof Stale) continue;

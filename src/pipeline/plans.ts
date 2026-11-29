@@ -10,6 +10,7 @@ import type { RunnerDeps, RunQueryResult } from "../modules/runner";
 import type { Hop, SeekLimits } from "../modules/seeker";
 import type { EngineDeps } from "./engine";
 import type { ProfileSpec } from "./manifests";
+import { checkSignoff, NO_SEATS, orgAt, ruleAtGate, signedPayload, signsAnything } from "./signoff";
 import { pivotWeight } from "../modules/manifests";
 import type { PivotManifest } from "../modules/manifests";
 
@@ -219,7 +220,11 @@ function onlyAPerson(actor: Actor, what = "decide on a plan"): void {
 }
 const link = (session: CaseSession): { run?: string } => (session.state.run.id === null ? {} : { run: session.state.run.id });
 
-export function acceptPlan(session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor }): void {
+/**
+ * A person accepts the proposed plan. At a plan gate with a rule (slice 17) the person signs it as a seat, judged at the commit's time, and the
+ * sign-off is written in the acceptance's commit; at a gate with none, a seat or a note is refused and nothing changes from before.
+ */
+export function acceptPlan(session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string }): void {
   onlyAPerson(input.actor);
   const plan = proposedPlan(session);
   const known = new Set(plan.steps.map((s) => s.id));
@@ -235,14 +240,26 @@ export function acceptPlan(session: CaseSession, input: { steps?: string[]; budg
     if (typeof budget !== "number" || !Number.isFinite(budget) || budget <= 0) throw new PlanRefused(`the budget for ${step} must be a number above zero`);
     budgets[step] = budget;
   }
-  writeAcceptance(session, plan, steps, budgets, input.actor);
+  const sign = { ...(input.seat === undefined ? {} : { seat: input.seat }), ...(input.note === undefined ? {} : { note: input.note }) };
+  if (ruleAtGate(session.state) === null) {
+    if (signsAnything(sign)) throw new PlanRefused(NO_SEATS);
+    writeAcceptance(session, plan, steps, budgets, input.actor);
+    return;
+  }
+  const at = session.now();
+  const checked = checkSignoff(session, orgAt(session, input.actor.id), input.actor, sign, at);
+  const signed: EntryInput = { type: "gate.signed", actor: input.actor, ...link(session), payload: signedPayload(checked, sign, { draft_hash: null, plan: plan.id }) };
+  writeAcceptance(session, plan, steps, budgets, input.actor, { signed, at });
 }
 
-/** plan.accepted for `steps` (in the plan's order), a lane for each sub-goal that has one and no lane yet, and the plan gate passed: one commit. */
-function writeAcceptance(session: CaseSession, plan: Plan, steps: string[], budgets: Record<string, number>, actor: Actor): void {
+/**
+ * plan.accepted for `steps` (in the plan's order), a lane for each sub-goal that has one and no lane yet, and the plan gate passed: one commit.
+ * A sign-off, when the gate has a rule, comes first in it, and the commit carries the time it was judged at.
+ */
+function writeAcceptance(session: CaseSession, plan: Plan, steps: string[], budgets: Record<string, number>, actor: Actor, sign?: { signed: EntryInput; at: string }): void {
   const ordered = plan.steps.map((s) => s.id).filter((s) => steps.includes(s));
   session.commit((_state, ids) => {
-    const out: EntryInput[] = [{ type: "plan.accepted", actor, ...link(session), payload: { plan: plan.id, steps: ordered, budgets } }];
+    const out: EntryInput[] = [...(sign === undefined ? [] : [sign.signed]), { type: "plan.accepted", actor, ...link(session), payload: { plan: plan.id, steps: ordered, budgets } }];
     for (const g of plan.subgoals) {
       if (!g.steps.some((s) => steps.includes(s))) continue;
       if (session.state.lanes.some((l) => l.subgoal === g.id)) continue;
@@ -250,7 +267,7 @@ function writeAcceptance(session: CaseSession, plan: Plan, steps: string[], budg
     }
     out.push({ type: "gate.passed", actor, ...link(session), payload: { gate: "plan" } });
     return out;
-  });
+  }, sign === undefined ? {} : { at: sign.at });
 }
 
 /** The improve loop's Probe stage (slice 14), the one actor besides a person whose plan acceptance the fold reads, and only in a probe child. */

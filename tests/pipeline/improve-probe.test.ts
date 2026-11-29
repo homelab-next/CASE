@@ -14,6 +14,7 @@ import { fold, probeOutputOf, readProbeOutput } from "../../src/core/state";
 import type { TaskInputs } from "../../src/core/state";
 import type { Actor, Entry, EntryInput, Marking } from "../../src/core/types";
 import { Workbench } from "../../src/core/workbench";
+import { verifyCase } from "../../src/core/verify";
 import type { ChildLink, NewCase, ProbeMark } from "../../src/core/workbench";
 import { loadConfig } from "../../src/modules/config";
 import type { Config } from "../../src/modules/config";
@@ -301,6 +302,24 @@ test("driveProbe starts the child on the loop given, accepts its plan as improve
   expect(accepted[0]!.actor).toEqual(PROBE);
   expect(ofType(c, "gate.passed").map((e) => [e.payload.gate, e.actor])).toEqual([["plan", PROBE]]);
   expect(probeOutputOf(c.state).outcome).toBe("drafted");
+});
+
+test("Review Focus 9: a probe child of a loop whose plan gate names signers records the rule, is accepted by improve-probe for its free steps, and writes no gate.signed", async () => {
+  const plan = join(sample.root, "stages", "plan.yaml");
+  const text = readFileSync(plan, "utf8");
+  if (!text.includes("gate: plan\n")) throw new Error("the sample's plan stage changed");
+  writeFileSync(plan, text.replace("gate: plan\n", "gate: plan\nsigners: { seats: [soc-analyst] }\n"));
+  composed.close();
+  composed = compose(config, wb);
+  const parent = await parentAtProbe();
+  const c = probeChildOf(parent);
+  expect(await driveProbe(engineOf(c), c, live())).toMatchObject({ status: "waiting", waiting: "publish" });
+  const waiting = ofType(c, "gate.waiting").find((e) => e.payload.gate === "plan")!;
+  expect(waiting.payload.signers).toEqual({ gate: "plan", stage: "plan", seats: ["soc-analyst"], quorum: 1, sod: [], options: null, from: { stage: true, org: [] } });
+  expect(probeAccepts(c)).toBe(1);
+  expect(ofType(c, "gate.signed")).toEqual([]);
+  expect(ofType(c, "gate.passed").find((e) => e.payload.gate === "plan")!.actor).toEqual(PROBE);
+  expect(verifyCase(c.dir).ok).toBe(true);
 });
 
 test("driveProbe passes no publish gate and writes nothing by a person", async () => {

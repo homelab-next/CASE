@@ -38,6 +38,9 @@ import { researchRunner } from "./stages/research";
 import { recoverSession } from "./recover";
 import { logToStderr } from "../core/deliver";
 import { approve, reject, removeTempBundles } from "./publish";
+import type { Approved, ApproveInput } from "./publish";
+import { boundOrg, NO_SEATS, ruleAtGate, ruleOfStage, rulesProblem, SignRefused } from "./signoff";
+import type { SignInput } from "./signoff";
 import { recordFeedback } from "./feedback";
 import { feedbackRunner } from "./stages/feedback";
 import { publishRunner } from "./stages/publish";
@@ -274,23 +277,57 @@ export class Engine {
       const stagesOf = (pipeline: Pipeline) => pipeline.stages.map(({ id, title, phase, runs, gate, reviews, model }) => ({ id, title, phase, runs, gate, reviews, model }));
       if (loops === undefined) {
         const { pipeline } = this.deps;
-        return [{ type: "run.started", actor, payload: { run: ids.next("run"), pipeline: pipeline.id, pipeline_hash: pipeline.hash, stages: stagesOf(pipeline) } }];
+        const org = this.orgBinding(pipeline, pipeline.id, actor);
+        return [...org, { type: "run.started", actor, payload: { run: ids.next("run"), pipeline: pipeline.id, pipeline_hash: pipeline.hash, stages: stagesOf(pipeline) } }];
       }
       const id = loopOf(state, this.deps.config.loops.default);
       if (opts.loop !== undefined && opts.loop.lock.loop !== id) throw new RunRefused(`this case is for loop "${id}", not "${opts.loop.lock.loop}"`);
       const loop = opts.loop ?? loops.current(id);
       if (loop === null) throw new RunRefused(firstProblem(loops, id));
       const { pipeline } = loop;
+      // every gated stage's rule under the org the run will bind is usable, or the run does not start
+      const org = this.orgBinding(pipeline, id, actor);
       const lock = this.session.blobs.put(canonical(loop.lock as unknown as Json));
       // what the run is given from the shared store, chosen in code and locked into the case: read once, here
       const memory = bindEntry(this.session, state, loop, this.deps, actor);
       return [
         { type: "loop.bound", actor, payload: { loop: id, version: loop.manifest.version, hash: pipeline.hash, lock } },
         ...(memory === null ? [] : [memory]),
+        ...org,
         { type: "run.started", actor, payload: { run: ids.next("run"), pipeline: id, pipeline_hash: pipeline.hash, stages: stagesOf(pipeline) } },
       ];
     });
     this.bind();
+  }
+
+  /**
+   * The org.bound a run of `pipeline` (loop `loop`) starts with: none with no org configured. Throws RunRefused, before anything is put in the
+   * case, when a gated stage's rule under that org (or the small-org default) cannot be used: an unknown seat kind, an org rule that would lower
+   * a quorum or widen the seats, a plan gate with a quorum above 1, signers on the adopt gate.
+   */
+  private orgBinding(pipeline: Pipeline, loop: string, actor: Actor): EntryInput[] {
+    const loaded = this.deps.org ?? null;
+    const problem = rulesProblem(pipeline, loaded?.org ?? null, loop);
+    if (problem !== null) throw new RunRefused(problem);
+    if (loaded === null) return [];
+    const blob = this.session.blobs.put(loaded.bytes);
+    const { id, version, synthetic } = loaded.org;
+    return [{ type: "org.bound", actor, payload: { org: id, version, hash: loaded.hash, blob, ...(synthetic ? { synthetic: true as const } : {}) } }];
+  }
+
+  /**
+   * The run reaches a gate: gate.waiting, with the gate's effective rule when it has one, from the org the run bound (never the configuration's
+   * now, so a replay and a probe child read the same rule). A rule that cannot be used pauses the run with its sentence.
+   */
+  private gateWaiting(gate: "plan" | "publish" | "adopt", d: EngineDeps): void {
+    const s0 = this.session.state;
+    const loop = this.deps.loops === undefined ? d.pipeline.id : loopOf(s0, this.deps.config.loops.default);
+    const rule = s0.run.current === null ? null : ruleOfStage(this.session, d.pipeline, loop, s0.run.current);
+    if (rule !== null && "problem" in rule) {
+      this.session.commit(() => [this.paused(ENGINE, rule.problem)]);
+      return;
+    }
+    this.session.commit((s) => [{ type: "gate.waiting", actor: ENGINE, payload: rule === null || gate === "adopt" ? { gate } : { gate, signers: rule }, run: s.run.id }]);
   }
 
   /**
@@ -478,8 +515,11 @@ export class Engine {
     }
   }
 
-  /** A person accepts the proposed plan, whole or in part, with budgets for its costly steps. Throws PlanRefused; advances nothing. */
-  acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor }): void {
+  /**
+   * A person accepts the proposed plan, whole or in part, with budgets for its costly steps; at a plan gate with a rule, signing it as `seat`
+   * (slice 17). Throws PlanRefused or SignRefused; advances nothing.
+   */
+  acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string }): void {
     acceptPlan(this.session, input);
   }
 
@@ -556,8 +596,29 @@ export class Engine {
    * A person approves the draft at the publish gate. Throws PublishRefused and writes nothing when it may not be published. Advances nothing; the anchor is
    * made here. `unload_after` is recorded, not acted on: the engine holds a session, not the workbench, so the host unloads once `unloadDue(state)`.
    */
-  approve(input: { actor: Actor; unload_after?: boolean }): { n: number; dir: string; draft_hash: string } {
+  approve(input: ApproveInput): Approved {
     return approve(this.session, this.bound, input);
+  }
+
+  /**
+   * In a synthetic setup, the person makes a persona of the bound org sign the publish gate the run waits at (slice 17): the persona is the
+   * actor, the sign-off is `simulated` and `played_by` the person, and a publication it completes is marked simulated. Refused unless the
+   * gate has a rule, the configuration is a synthetic setup's, the org the run bound is synthetic and lists the persona, and its seat qualifies
+   * and passes separation of duties (never by policy). Throws SignRefused or PublishRefused; advances nothing.
+   */
+  simulateSign(input: SignInput & { actor: Actor; persona: string }): Approved {
+    const { actor, persona, ...sign } = input;
+    if (actor.kind !== "human") throw new SignRefused("only a person makes a persona sign");
+    const s = this.session.state;
+    if (s.run.status !== "waiting" || s.run.waiting === null) throw new SignRefused("the run is not waiting at a gate");
+    if (s.run.waiting !== "publish") throw new SignRefused("a persona signs only a publish gate");
+    if (ruleAtGate(s) === null) throw new SignRefused(NO_SEATS);
+    if (this.deps.synthetic !== true) throw new SignRefused("a persona signs only in a synthetic setup; this configuration is not one");
+    const org = boundOrg(this.session);
+    if (org === null || !org.synthetic || s.org.bound === null || !s.org.bound.synthetic) throw new SignRefused("the org this run bound is not synthetic; a persona signs only in a synthetic org");
+    const p = org.personas.find((x) => x.id === persona);
+    if (p === undefined) throw new SignRefused(`org ${org.id} lists no persona ${String(persona).slice(0, 64)}`);
+    return approve(this.session, this.bound, { ...sign, actor: { kind: "persona", id: p.id, seat: p.seat }, seat: sign.seat ?? p.seat }, actor.id);
   }
 
   /** A person sends the draft back to the stage the pipeline names, or stops the run. Throws PublishRefused. */
@@ -634,7 +695,7 @@ export class Engine {
         case "idle": return this.summary();
         case "start": this.begin(step, d); break;
         case "exec": if (!(await this.exec(step.stage, d))) return this.summary(); break;
-        case "gate": this.session.commit((s) => [{ type: "gate.waiting", actor: ENGINE, payload: { gate: step.gate }, run: s.run.id }]); break;
+        case "gate": this.gateWaiting(step.gate, d); break;
         case "pause": this.pauseFor(step); break;
         case "finish": this.finish(step.outcome, d); return this.summary();
       }
