@@ -6,7 +6,9 @@ import type { CardState } from "../../src/core/state/types";
 import type { Actor, Finding, Product } from "../../src/core/types";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildProduct, CARD_REF, cardRefs, citedBy, composeChange, composeStatement, DraftWork, draftOf, likelihoodTermsIn, termsOf, withFormExceptions } from "../../src/agents/draft";
+import { buildProduct, CARD_REF, cardRefs, citedBy, composeChange, composeStatement, DraftWork, draftOf, likelihoodTermsIn, reportBasis, termsOf, withFormExceptions } from "../../src/agents/draft";
+import { envelopeProblem, ITEMS_MAX } from "../../src/core/envelope";
+import type { CrItem } from "../../src/core/envelope";
 import { ToolError } from "../../src/agents/tools";
 import type { SourceManifest } from "../../src/modules/manifests";
 
@@ -349,4 +351,81 @@ test("a new finding is numbered after the reserved ids too: every id a draft of 
   expect(w.setFinding(f("a"), null)).toBe("f8");
   // a reserved id is not one this revision may replace: only the previous revision's and its own are
   expect(() => w.setFinding(f("b"), "f2")).toThrow(ToolError);
+});
+
+// ---------- slice 16: products of both kinds ----------
+
+const live = (id: string, source: string | null, marking: string, notes: string[] = []): CardState => ({ ...card(id, source, marking, notes), place: "kept" } as unknown as CardState);
+const COLUMNS = ["entity", "cause", "check", "expected", "observed", "verdict", "basis", "from", "to", "amount", "unit", "cites"];
+const ROWS: Json[][] = [
+  ["dns", "duplicate", "dup on d", "one row per event", "12 rows twice", "deviate", "declared", "2026-11-18T00:00:00.000Z", "2026-11-18T01:00:00.000Z", null, null, ""],
+  ["proxy", "gap", "gap on p", "rows each hour", "no row for 6 hours", "deviate", "measured", "2026-11-19T06:00:00.000Z", "2026-11-19T12:00:00.000Z", 6, "hours", "c2"],
+  ["wifi", "other", "gap on w", "rows each hour", "not measured", "unknown", "measured", "2026-11-17T00:00:00.000Z", "2026-11-20T00:00:00.000Z", null, null, ""],
+];
+const RULES = [{ rule: "gap", pivot: "p", entity: "proxy" }, { rule: "gap", pivot: "w", entity: "wifi" }, { rule: "duplicate", pivot: "d", entity: "dns" }] as never;
+const REPORT_CARDS = { c1: live("c1", null, "TLP:AMBER"), c2: live("c2", "dns", "TLP:GREEN") };
+
+test("an assessment draft that proposes no facts hashes as it did before slice 16", () => {
+  const w = new DraftWork(null);
+  w.setFinding(f("a"), null);
+  w.setSection("summary", "sum", ["c2"]);
+  const p = buildProduct(w, facts({ c1: live("c1", "dns", "TLP:GREEN", ["n1"]), c2: live("c2", "assets", "TLP:AMBER") }));
+  // computed on a6bc622-era code (Task 7's head) before this change
+  expect(draftOf(p, 1, { kind: "human", id: "analyst" }, "first draft").hash).toBe("2cd2da10e1d6b62533c314a04172779ac40073ecf325a03c0df6ddb708f68aa7");
+  expect(Object.keys(p).sort()).toEqual(["alternatives", "assessment", "assumptions", "change", "gaps_and_limits", "key_findings", "marking", "objective", "question", "sources", "summary"]);
+});
+
+test("an assessment's facts are in the product only when proposed, each from its latest proposal, and their cards count", () => {
+  const w = new DraftWork(null);
+  w.setFinding(f("a"), null);
+  w.setFacts({ verdict: "hostile" }, ["c1"]);
+  w.setFacts({ verdict: "benign", window: { from: "2026-11-17T01:00:00.000Z", to: "2026-11-17T02:00:00.000Z", cites: ["c2"] } }, ["c1"]);
+  const p = buildProduct(w, facts({ c1: live("c1", "dns", "TLP:GREEN"), c2: live("c2", "assets", "TLP:AMBER") }));
+  expect(p.verdict).toBe("benign");
+  expect(p.window).toEqual({ from: "2026-11-17T01:00:00.000Z", to: "2026-11-17T02:00:00.000Z", cites: ["c2"] });
+  expect(Object.hasOwn(p, "entities")).toBe(false);
+  expect(p.marking).toBe("TLP:AMBER");
+  expect(draftOf(p, 1, analyst, "r").cited).toEqual(["c1", "c2"]);
+  // a revision keeps the facts it does not set again, as it keeps its sections
+  const next = new DraftWork(p);
+  expect(next.facts).toEqual({ verdict: "benign", window: { from: "2026-11-17T01:00:00.000Z", to: "2026-11-17T02:00:00.000Z", cites: ["c2"] } });
+});
+
+test("a conformance report copies the compare card's items verbatim, cited by the card, then the stated ones, sorted as compare sorts", () => {
+  const basis = reportBasis({ id: "c1", columns: COLUMNS, rows: ROWS }, { rules: RULES }, "health");
+  expect(basis.coverage).toEqual({ checked: 1, in_scope: 3 });
+  expect(basis.method).toBe("compare: gap, duplicate");
+  const w = new DraftWork(null, null, [], basis);
+  expect(w.kind).toBe("conformance-report");
+  w.setFinding(f("a", ["c1"]), null);
+  w.addItem({ entity: "dhcp", cause: "random-mac", check: "one MAC per device", expected: "", observed: "a new MAC each day", verdict: "deviate", basis: "stated", interval: null, amount: null, cites: ["c2"] });
+  const p = buildProduct(w, facts(REPORT_CARDS));
+  expect(p).toMatchObject({ kind: "conformance-report", variant: "health", coverage: { checked: 1, in_scope: 3 }, method: "compare: gap, duplicate" });
+  expect(p.items!.map((i) => `${i.entity}|${i.cause}|${i.basis}`)).toEqual(["dhcp|random-mac|stated", "dns|duplicate|declared", "proxy|gap|measured", "wifi|other|measured"]);
+  expect(p.items![2]).toEqual({
+    entity: "proxy", cause: "gap", check: "gap on p", expected: "rows each hour", observed: "no row for 6 hours", verdict: "deviate", basis: "measured",
+    interval: { from: "2026-11-19T06:00:00.000Z", to: "2026-11-19T12:00:00.000Z" }, amount: { value: 6, unit: "hours" }, cites: ["c2", "c1"],
+  });
+  // an item compare made with no citation cites the compare card itself
+  expect(p.items![1]!.cites).toEqual(["c1"]);
+  expect(p.items![3]!.cites).toEqual(["c1"]);
+  expect(envelopeProblem(p)).toBeNull();
+  // the compare card's marking is a floor
+  expect(p.marking).toBe("TLP:AMBER");
+  expect(draftOf(p, 1, analyst, "r").cited).toEqual(["c1", "c2"]);
+  // the code's items are the card's, whatever is stated: the basis holds copies a caller cannot reach into
+  basis.items[0]!.observed = "edited";
+  expect(buildProduct(w, facts(REPORT_CARDS)).items![1]!.observed).toBe("12 rows twice");
+});
+
+test("a report's variant defaults to coverage, and a stated item is refused on a measured key with another verdict or past ITEMS_MAX", () => {
+  const w = new DraftWork(null, null, [], reportBasis({ id: "c1", columns: COLUMNS, rows: ROWS }, { rules: RULES }));
+  expect(w.report!.variant).toBe("coverage");
+  const stated = (entity: string, cause: CrItem["cause"], verdict: CrItem["verdict"] = "deviate"): CrItem =>
+    ({ entity, cause, check: "c", expected: "", observed: "o", verdict, basis: "stated", interval: null, amount: null, cites: ["c2"] });
+  expect(() => w.addItem(stated("Wifi", "other", "deviate"))).toThrow("a measured item holds wifi|other with the verdict unknown");
+  expect(() => w.addItem(stated("proxy", "gap", "unknown"))).toThrow(ToolError);
+  w.addItem(stated("proxy", "gap", "deviate"));
+  for (let i = w.stated.length + ROWS.length; i < ITEMS_MAX; i++) w.addItem(stated(`host-${i}`, "partial"));
+  expect(() => w.addItem(stated("one-more", "partial"))).toThrow(`a conformance report holds at most ${ITEMS_MAX} items`);
 });

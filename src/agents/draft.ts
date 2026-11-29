@@ -2,6 +2,10 @@ import type { Json } from "../core/canonical";
 import type { Schema } from "../core/schema";
 import { canonical } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
+import { byItem } from "../core/compare";
+import type { CompareInputs } from "../core/compare";
+import { ITEMS_MAX } from "../core/envelope";
+import type { CrCoverage, CrItem, Entity, FactWindow, ProductKind, Verdict } from "../core/envelope";
 import { CARD_REF, cardRefs } from "../core/state/cites";
 import { BASIS_TEXT, PERSON_SOURCE } from "../core/state/person";
 import type { CardState } from "../core/state/types";
@@ -126,6 +130,46 @@ export function composeChange(kind: string, detail: string, first: string): stri
   return `${head} ${d === "" ? "the earlier judgment" : d}.`;
 }
 
+/** The facts an assessment may state (slice 16), each set by propose_facts, the latest proposal winning per field. */
+export interface AssessmentFacts { verdict?: Verdict; entities?: Entity[]; window?: FactWindow }
+
+/**
+ * What a conformance report is built from in code: the compare card it copies, the report's variant, the card's items as items (each also
+ * citing the card), and the coverage and method from the card's recorded inputs. No model writes any of it.
+ */
+export interface ReportBasis { card: string; variant: string; items: CrItem[]; coverage: CrCoverage; method: string }
+
+/** The variant a conformance report takes when the compare stage names none. */
+export const DEFAULT_VARIANT = "coverage";
+/** An item's key, as a part reads it: lower(entity) "|" cause. */
+export const itemKey = (i: Pick<CrItem, "entity" | "cause">): string => `${i.entity.trim().toLowerCase()}|${i.cause}`;
+const copyItem = (i: CrItem): CrItem => ({ ...i, interval: i.interval === null ? null : { ...i.interval }, amount: i.amount === null ? null : { ...i.amount }, cites: [...i.cites] });
+const sameInterval = (a: CrItem["interval"], b: CrItem["interval"]): boolean => (a === null || b === null ? a === b : a.from === b.from && a.to === b.to);
+
+/**
+ * The basis of a conformance report from the compare card (its columns and rows, as compare wrote them with itemRow) and the rules its inputs
+ * blob records. Each item cites the compare card too, so one compare made with no citation still cites a card. Coverage: checked is the
+ * entities with a measured item that is not unknown, in scope the entities the rules name, as compare counts them.
+ */
+export function reportBasis(card: { id: string; columns: readonly string[]; rows: readonly (readonly Json[])[] }, inputs: Pick<CompareInputs, "rules">, variant: string = DEFAULT_VARIANT): ReportBasis {
+  const at = (row: readonly Json[], c: string): Json => row[card.columns.indexOf(c)] ?? null;
+  const text = (row: readonly Json[], c: string): string => { const v = at(row, c); return typeof v === "string" ? v : ""; };
+  const items = card.rows.map((row): CrItem => {
+    const from = at(row, "from"), to = at(row, "to"), value = at(row, "amount"), unit = at(row, "unit");
+    const cites = text(row, "cites").split(",").map((x) => x.trim()).filter((x) => x !== "");
+    return {
+      entity: text(row, "entity"), cause: text(row, "cause") as CrItem["cause"], check: text(row, "check"), expected: text(row, "expected"), observed: text(row, "observed"),
+      verdict: text(row, "verdict") as CrItem["verdict"], basis: text(row, "basis") as CrItem["basis"],
+      interval: typeof from === "string" && typeof to === "string" ? { from, to } : null,
+      amount: typeof value === "number" && typeof unit === "string" ? { value, unit } : null,
+      cites: cites.includes(card.id) ? cites : [...cites, card.id],
+    };
+  });
+  const checked = new Set(items.filter((i) => i.basis === "measured" && i.verdict !== "unknown").map((i) => i.entity));
+  const kinds = [...new Set(inputs.rules.map((r) => r.rule))];
+  return { card: card.id, variant, items, coverage: { checked: checked.size, in_scope: new Set(inputs.rules.map((r) => r.entity)).size }, method: `compare: ${kinds.join(", ")}` };
+}
+
 /** The draft an analyst is assembling. Nothing here is a revision until the engine builds one from it. */
 export class DraftWork {
   readonly findings: Finding[];
@@ -146,11 +190,26 @@ export class DraftWork {
    * names. A dropped finding's id is never given to a new claim, which the person's overrule would then be applied to.
    */
   readonly reserved: readonly string[];
+  /** Set when the stage makes a conformance report: what code copies into it. Null for an assessment. */
+  readonly report: ReportBasis | null;
+  /** An assessment's stated facts: carried from the revision before, as its sections are, each replaced by a later proposal. */
+  readonly facts: AssessmentFacts;
+  /** The cards the analyst gave for its facts as a whole (the verdict's support). */
+  factCites: string[] = [];
+  /** A conformance report's stated items, proposed in this pass (as findings are, they are not carried). */
+  readonly stated: CrItem[] = [];
 
-  constructor(previous: Product | null, terms: StandardTerms | null = null, reserved: readonly string[] = []) {
+  constructor(previous: Product | null, terms: StandardTerms | null = null, reserved: readonly string[] = [], report: ReportBasis | null = null) {
     this.previous = previous;
     this.terms = terms;
     this.reserved = [...reserved];
+    this.report = report === null ? null : { ...report, items: report.items.map(copyItem), coverage: { ...report.coverage } };
+    this.facts = {};
+    if (report === null && previous !== null) {
+      if (previous.verdict !== undefined) this.facts.verdict = previous.verdict;
+      if (previous.entities !== undefined) this.facts.entities = previous.entities.map((e) => ({ ...e, cites: [...e.cites] }));
+      if (previous.window !== undefined) this.facts.window = { ...previous.window, cites: [...previous.window.cites] };
+    }
     this.findings = [];
     this.sections = previous === null
       ? { summary: "", gaps_and_limits: "", alternatives: "", assessment: "" }
@@ -180,6 +239,36 @@ export class DraftWork {
   setSection(section: TextSection, text: string, cites: string[] = []): void {
     this.sections[section] = text;
     this.narrativeCites[section] = [...cites];
+  }
+
+  /** The kind of product this draft is: a conformance report when the stage makes one, else an assessment. */
+  get kind(): ProductKind {
+    return this.report === null ? "assessment" : "conformance-report";
+  }
+
+  /** Sets the facts given, each replacing what the field held; the others are kept. `cites` are the cards the facts rest on. */
+  setFacts(f: AssessmentFacts, cites: readonly string[]): void {
+    if (this.report !== null) throw new ToolError("this draft is a conformance report: state its items with propose_item, not facts");
+    if (f.verdict !== undefined) this.facts.verdict = f.verdict;
+    if (f.entities !== undefined) this.facts.entities = f.entities.map((e) => ({ ...e, cites: [...e.cites] }));
+    if (f.window !== undefined) this.facts.window = { ...f.window, cites: [...f.window.cites] };
+    this.factCites = [...new Set([...this.factCites, ...cites])];
+  }
+
+  /**
+   * Adds a stated item, or replaces the stated one with the same key and interval; returns the item count of the report. Refused for a key a
+   * measured item holds with another verdict (code measured it; the analyst may not overturn it), and past ITEMS_MAX with the code's items.
+   */
+  addItem(item: CrItem): number {
+    if (this.report === null) throw new ToolError("this draft is an assessment: state its facts with propose_facts, not items");
+    const key = itemKey(item);
+    const clash = this.report.items.find((i) => i.basis === "measured" && itemKey(i) === key && i.verdict !== item.verdict);
+    if (clash !== undefined) throw new ToolError(`a measured item holds ${key} with the verdict ${clash.verdict}: a stated item may not give it another`);
+    const same = this.stated.findIndex((i) => itemKey(i) === key && sameInterval(i.interval, item.interval));
+    if (same >= 0) { this.stated[same] = copyItem(item); return this.report.items.length + this.stated.length; }
+    if (this.report.items.length + this.stated.length >= ITEMS_MAX) throw new ToolError(`a conformance report holds at most ${ITEMS_MAX} items, with the measured and declared ones`);
+    this.stated.push(copyItem(item));
+    return this.report.items.length + this.stated.length;
   }
 }
 
@@ -222,6 +311,16 @@ export function buildProduct(work: DraftWork, facts: {
   const found = new Map<string, CardState>();
   for (const f of work.findings) for (const id of f.cites) { const c = live(id, `finding ${f.id}`); if (c !== null) found.set(id, c); }
   for (const [section, ids] of Object.entries(work.narrativeCites)) for (const id of ids) { const c = live(id, `section ${section}`); if (c !== null) found.set(id, c); }
+  // slice 16: what the facts, the stated items and the compare card cite count as the narrative's do; none when there are none
+  const cite = (ids: readonly string[], what: string): void => { for (const id of ids) { const c = live(id, what); if (c !== null) found.set(id, c); } };
+  if (work.report === null) {
+    cite(work.factCites, "the facts");
+    for (const e of work.facts.entities ?? []) cite(e.cites, `entity ${e.type}:${e.value}`);
+    if (work.facts.window !== undefined) cite(work.facts.window.cites, "the window");
+  } else {
+    cite([work.report.card], "the report");
+    for (const i of work.stated) cite(i.cites, `item ${itemKey(i)}`);
+  }
   const cited = [...found.values()];
   const sources: Product["sources"] = [];
   for (const id of [...new Set(cited.flatMap((c) => (c.source === null ? [] : [c.source])))].sort()) {
@@ -245,6 +344,19 @@ export function buildProduct(work: DraftWork, facts: {
     summary: work.sections.summary, key_findings: work.findings.map((f) => ({ ...f })), gaps_and_limits: work.sections.gaps_and_limits,
     alternatives: work.sections.alternatives, assessment: work.sections.assessment, sources: allSources, assumptions: [...facts.assumptions], change: facts.change,
   };
+  // an assessment holds a fact only when one was stated, so a draft that stated none hashes as before slice 16
+  if (work.report === null) {
+    if (work.facts.verdict !== undefined) product.verdict = work.facts.verdict;
+    if (work.facts.entities !== undefined) product.entities = work.facts.entities.map((e) => ({ ...e, cites: [...e.cites] }));
+    if (work.facts.window !== undefined) product.window = { ...work.facts.window, cites: [...work.facts.window.cites] };
+  } else {
+    const r = work.report;
+    product.kind = "conformance-report";
+    product.variant = r.variant;
+    product.items = [...r.items, ...work.stated].map(copyItem).sort(byItem);
+    product.coverage = { ...r.coverage };
+    product.method = r.method;
+  }
   builtCites.set(product, cited.map((c) => c.id));
   return product;
 }

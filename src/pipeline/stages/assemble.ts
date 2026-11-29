@@ -6,7 +6,10 @@ import type { Schema } from "../../core/schema";
 import type { CaseSession } from "../../core/session";
 import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
-import { buildProduct, forcedProposal, lackingOf, carriedCites, composeChange, DraftWork, draftOf, termsOf } from "../../agents/draft";
+import { buildProduct, forcedProposal, lackingOf, carriedCites, composeChange, DEFAULT_VARIANT, DraftWork, draftOf, reportBasis, termsOf } from "../../agents/draft";
+import type { ReportBasis } from "../../agents/draft";
+import type { CompareInputs } from "../../core/compare";
+import { envelopeProblem } from "../../core/envelope";
 import { ToolError } from "../../agents/tools/kit";
 import type { StageEnd, StageEnv } from "../engine";
 import { overruledFindings } from "../overrule";
@@ -62,6 +65,41 @@ export function firstJudgmentOnly(schema: Schema, first: string): Schema {
   return { ...schema, properties: { ...schema.properties, change_kind: { ...kind, enum: [first] } } };
 }
 
+/**
+ * What a conformance report is built from: the latest compare card of the case that is not discarded, the rules its recorded inputs hold, and
+ * the variant the compare stage names (DEFAULT_VARIANT when none). A sentence when there is no such card or its inputs cannot be read.
+ */
+function reportOf(env: StageEnv): ReportBasis | string {
+  const { session, deps } = env;
+  const card = Object.values(session.state.cards)
+    .filter((c) => c.derived?.by === "compare" && c.place !== "discarded")
+    .sort((a, b) => b.created_seq - a.created_seq)[0];
+  if (card === undefined) return "there is no compare card to report on: a conformance report is made from one";
+  let inputs: CompareInputs;
+  try {
+    inputs = JSON.parse(session.blobs.text(card.derived!.inputs.blob)) as CompareInputs;
+  } catch {
+    return `the inputs of compare card ${card.id} cannot be read`;
+  }
+  if (!Array.isArray(inputs.rules)) return `the inputs of compare card ${card.id} hold no rules`;
+  const variant = deps.pipeline.stages.find((x) => x.role === "compare")?.compare?.variant ?? DEFAULT_VARIANT;
+  return reportBasis(card, inputs, variant);
+}
+
+/** What the analyst is told it may state, only in a stage that makes a conformance report or lists propose_facts (so a sample run's task is as before). */
+function statesLines(env: StageEnv, report: ReportBasis | null): string[] {
+  if (report !== null) {
+    return [
+      `This draft is a conformance report (${report.variant}). Code copies the items of compare card ${report.card} into it, measured and declared, as they are: you do not set or change them.`,
+      "With propose_item you may add a stated item that code did not measure: an entity, its cause, the check, what was observed and the verdict, deviate or unknown, citing the cards that show it. An item whose entity and cause a measured item holds with another verdict is refused.",
+    ];
+  }
+  if ((env.stage.tools ?? []).includes("propose_facts")) {
+    return ["With propose_facts you may state the assessment's verdict (hostile, benign or undetermined), the entities it names with their roles (actor, affected, infrastructure or context) and the window of the activity, each citing cards. A fact you do not set again is kept from the draft before."];
+  }
+  return [];
+}
+
 /** The reason for the draft: why this revision exists. */
 function reasonFor(env: StageEnv): string {
   const { session, stage } = env;
@@ -92,7 +130,14 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   const terms = termsOf(standard?.body ?? null);
   // a new finding takes an id no draft of the case has held and no overrule names: a dropped finding's id is never a new claim's (final review I1)
   const reserved = [...new Set([...state.drafts.flatMap((d) => d.product.key_findings.map((f) => f.id)), ...Object.keys(state.overrules)])];
-  const work = new DraftWork(latest?.product ?? null, terms, reserved);
+  // a conformance report is built from the latest compare card, copied in code (slice 16); an assessment has none
+  let report: ReportBasis | null = null;
+  if (stage.product === "conformance-report") {
+    const made = reportOf(env);
+    if (typeof made === "string") return { kind: "stalled", reason: `${titleOf(env)}: ${made}` };
+    report = made;
+  }
+  const work = new DraftWork(latest?.product ?? null, terms, reserved, report);
 
   const extras: PackPart[] = [];
   let fixes: PackPart | null;
@@ -127,6 +172,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     latest === null ? "There is no draft yet." : `Start from draft ${latest.n}; change only what needs changing. Its sections are kept unless you set them again. Its findings are not kept: this draft holds only the findings you propose now, so propose again each one you keep (name it in replaces to keep its id).`,
     "Propose one finding at a time, set each section, answer each open challenge, then reply with the output.",
     "A finding's claim is the plain assertion; its likelihood is one of the standard's terms; the statement is worded from them by code. The change from earlier judgments is a change_kind and a change_detail.",
+    ...statesLines(env, report),
   ].join("\n");
   const actorId = deps.profile.stages[stage.id]?.agent ?? "analyst";
   // the change follows the record: with nothing published in this case, the only change is a first judgment
@@ -183,6 +229,9 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     if (err instanceof ToolError) return { kind: "stalled", reason: `${titleOf(env)}: ${err.message}` };
     throw err;
   }
+  // the product's kind has its own shape; one that does not hold to it is not written (the fold would not take it)
+  const shape = envelopeProblem(product);
+  if (shape !== null) return { kind: "stalled", reason: `${titleOf(env)}: ${shape}` };
   const actor = agentActor(session, actorId);
   const reason = reasonFor(env);
   // a section carried over from the draft before keeps the cards it cited by tool only

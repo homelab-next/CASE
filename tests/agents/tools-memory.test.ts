@@ -60,8 +60,8 @@ test("a stage manifest may list note_memory; a stage that does not list it may n
   expect(TOOLS.note_memory.description).toBe("Write a short note into this case's notebook for the stages and runs that come after you: a fact learned, a decision made, or a pointer to a card. A note is not evidence; cite cards, not notes.");
 });
 
-test("STAGE_TOOL_NAMES has seventeen names and note_memory is the last", () => {
-  expect(STAGE_TOOL_NAMES.length).toBe(17);
+test("STAGE_TOOL_NAMES has nineteen names and note_memory is the last", () => {
+  expect(STAGE_TOOL_NAMES.length).toBe(19);
   expect(STAGE_TOOL_NAMES.at(-1)).toBe("note_memory");
   expect([...TOOL_NAMES]).toEqual([...STAGE_TOOL_NAMES, ...BUILDER_TOOL_NAMES]);
 });

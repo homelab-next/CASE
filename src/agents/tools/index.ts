@@ -20,13 +20,13 @@ import { SOURCE_TOOLS } from "./sources";
 export { TOOL_VIEW_CHARS, ToolError, VIEW_ROWS };
 
 const STAGE_TOOLS = ["list_sources", "describe_source", "find_routes", "list_playbooks", "run_step", "run_pivot", "run_query", "list_cards", "read_card", "verify_card",
-  "propose_assessment", "propose_narrative", "request_research", "raise_challenge", "answer_challenge", "ask_person", "note_memory"] as const;
+  "propose_assessment", "propose_narrative", "request_research", "raise_challenge", "answer_challenge", "propose_facts", "propose_item", "ask_person", "note_memory"] as const;
 /** The loop builder's tools (slice 12, part B). In the fixed list so the agent loop runs them unchanged; a stage manifest may not list one. */
 export const BUILDER_TOOL_NAMES = ["loop_catalogue", "adapter_catalogue", "list_connectors", "list_roots", "validate_manifest", "propose_change", "request_probe"] as const;
 /** Every tool the agent loop knows: a stage's, then the builder's. */
 export const TOOL_NAMES = [...STAGE_TOOLS, ...BUILDER_TOOL_NAMES] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
-/** The seventeen tools a stage manifest may list. */
+/** The nineteen tools a stage manifest may list. */
 export const STAGE_TOOL_NAMES: readonly ToolName[] = STAGE_TOOLS;
 
 /** A file the builder proposes: `path` relative to the write root, `/` separated. The shape of loop-write's ManifestFile, which src/agents may not import. */

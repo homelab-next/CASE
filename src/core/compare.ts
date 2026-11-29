@@ -197,7 +197,8 @@ function declaredItem(source: string, note: QualityNoteLike, cites: string[]): C
 }
 
 const startOf = (i: CrItem): number => (i.interval === null ? -Infinity : Date.parse(i.interval.from));
-function byItem(a: CrItem, b: CrItem): number {
+/** The order compare gives its items: entity, cause, interval start, then basis, check and observed, each with `<`. */
+export function byItem(a: CrItem, b: CrItem): number {
   return lt(a.entity, b.entity) || lt(a.cause, b.cause) || (startOf(a) < startOf(b) ? -1 : startOf(a) > startOf(b) ? 1 : 0)
     || lt(a.basis, b.basis) || lt(a.check, b.check) || lt(a.observed, b.observed);
 }

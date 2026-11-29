@@ -1,9 +1,12 @@
 import type { Json } from "../../core/canonical";
+import { isPlainObject } from "../../core/canonical";
 import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverrule, ruledFindings, rulingText } from "../../core/state";
 import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/types";
 import type { Schema } from "../../core/schema";
 import { composeStatement, likelihoodMatches } from "../draft";
 import type { DraftWork, TextSection } from "../draft";
+import { CAUSES, ENTITIES_MAX, ENTITY_ROLES, VERDICTS } from "../../core/envelope";
+import type { CrItem, Entity, EntityRole, FactWindow, Verdict } from "../../core/envelope";
 import { escapeRe } from "../../modules/sqlguard";
 import type { ToolContext, ToolDef, ToolResult } from "./index";
 import { idArg, MAX_TEXT, params, str, ToolError } from "./kit";
@@ -87,6 +90,57 @@ async function proposeNarrative(ctx: ToolContext, a: Record<string, Json>): Prom
   return done(`section ${section}`, { section });
 }
 
+/** Whether two times are an interval with from before to. */
+const ordered = (from: string, to: string): boolean => {
+  const a = Date.parse(from), b = Date.parse(to);
+  return Number.isFinite(a) && Number.isFinite(b) && a < b;
+};
+
+async function proposeFacts(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
+  const work = drafting(ctx);
+  if (work.kind !== "assessment") throw new ToolError("this draft is a conformance report: state its items with propose_item, not facts");
+  const facts: { verdict?: Verdict; entities?: Entity[]; window?: FactWindow } = {};
+  if (typeof a.verdict === "string") facts.verdict = a.verdict as Verdict;
+  if (Array.isArray(a.entities)) {
+    facts.entities = (a.entities as Record<string, Json>[]).map((e) => ({ role: str(e.role) as EntityRole, type: str(e.type), value: str(e.value), cites: strings(e.cites) }));
+  }
+  if (isPlainObject(a.window)) {
+    const w = a.window as Record<string, Json>;
+    if (!ordered(str(w.from), str(w.to))) throw new ToolError("the window is two times with from before to");
+    facts.window = { from: str(w.from), to: str(w.to), cites: strings(w.cites) };
+  }
+  if (Object.keys(facts).length === 0) throw new ToolError("state a verdict, entities or a window");
+  const cites = strings(a.cites);
+  for (const ids of [cites, ...(facts.entities ?? []).map((e) => e.cites), facts.window?.cites ?? []]) {
+    cardsExist(ctx, ids);
+    for (const c of ids) if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): a fact may not rest on it`);
+  }
+  work.setFacts(facts, cites);
+  return done(`facts ${Object.keys(facts).join(", ")}`, { facts: Object.keys(facts) });
+}
+
+async function proposeItem(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
+  const work = drafting(ctx);
+  if (work.kind !== "conformance-report") throw new ToolError("this draft is an assessment: state its facts with propose_facts, not items");
+  const cites = strings(a.cites);
+  cardsExist(ctx, cites);
+  let interval: CrItem["interval"] = null;
+  if (isPlainObject(a.interval)) {
+    const w = a.interval as Record<string, Json>;
+    if (!ordered(str(w.from), str(w.to))) throw new ToolError("the interval is two times with from before to");
+    interval = { from: str(w.from), to: str(w.to) };
+  }
+  const amount = isPlainObject(a.amount) ? { value: (a.amount as Record<string, Json>).value as number, unit: str((a.amount as Record<string, Json>).unit) } : null;
+  if (amount !== null && !Number.isSafeInteger(amount.value)) throw new ToolError("the amount is a safe integer in its unit");
+  const item: CrItem = {
+    entity: str(a.entity).trim(), cause: str(a.cause) as CrItem["cause"], check: str(a.check), expected: str(a.expected), observed: str(a.observed),
+    verdict: str(a.verdict) as CrItem["verdict"], basis: "stated", interval, amount, cites,
+  };
+  const items = work.addItem(item);
+  const key = `${item.entity.toLowerCase()}|${item.cause}`;
+  return done(`item ${key}`, { item: key, items });
+}
+
 async function requestResearch(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
   const work = drafting(ctx);
   const question = str(a.question);
@@ -150,6 +204,8 @@ const text = { type: "string", minLength: 1, maxLength: MAX_TEXT, pattern: "\\S"
 const card = idArg;
 const cites = { type: "array", items: card, description: "ids of cards" } as const;
 const citesOne = { ...cites, minItems: 1 } as const;
+const time = { type: "string", minLength: 1, maxLength: 64, description: "an ISO UTC time" } as const;
+const entity: Schema = { type: "object", additionalProperties: false, required: ["role", "type", "value", "cites"], properties: { role: { type: "string", enum: [...ENTITY_ROLES] }, type: idArg, value: idArg, cites: citesOne } };
 
 /** propose_assessment's parameters. While a draft is assembled the likelihood is an enum of the profile standard's terms, read from the standard. */
 function assessmentParameters(likelihood: readonly string[] | null): Schema {
@@ -172,6 +228,26 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
     name: "propose_narrative", description: "Write one section of the draft: summary, gaps_and_limits, alternatives or assessment. A card with no rows that is not a proven negative with full coverage is a gap: name it only in gaps_and_limits.",
     parameters: params({ section: { type: "string", enum: SECTIONS.filter((s) => s !== "key_findings") }, text, cites }, ["section", "text", "cites"]),
     call: proposeNarrative, refused: refusedProposal,
+  },
+  {
+    name: "propose_facts",
+    description: "State the assessment's facts: its verdict (hostile, benign or undetermined), the entities it names with each one's role (actor, affected, infrastructure or context), and the window the activity took place in. Each entity and the window cite the cards they rest on, and cites names the cards behind the facts as a whole. Give only the fields you set: each replaces what that field held, and the others are kept.",
+    parameters: params({
+      verdict: { type: "string", enum: [...VERDICTS] }, entities: { type: "array", items: entity, minItems: 1, maxItems: ENTITIES_MAX },
+      window: { type: "object", additionalProperties: false, required: ["from", "to", "cites"], properties: { from: time, to: time, cites: citesOne } }, cites: citesOne,
+    }, ["cites"]),
+    call: proposeFacts, refused: refusedProposal,
+  },
+  {
+    name: "propose_item",
+    description: "State one item of the conformance report that code did not measure: an entity (a source), its cause, the check, what was observed, and the verdict, deviate or unknown, citing the cards that show it. Code copies the measured and declared items in; an item whose entity and cause a measured item holds with another verdict is refused. The same entity, cause and interval again replaces the item you stated.",
+    parameters: params({
+      entity: idArg, cause: { type: "string", enum: [...CAUSES] }, check: text, expected: text, observed: text, verdict: { type: "string", enum: ["deviate", "unknown"] },
+      interval: { type: "object", additionalProperties: false, required: ["from", "to"], properties: { from: time, to: time } },
+      amount: { type: "object", additionalProperties: false, required: ["value", "unit"], properties: { value: { type: "integer" }, unit: { type: "string", enum: ["hours", "minutes", "permille"] } } },
+      cites: citesOne,
+    }, ["entity", "cause", "check", "observed", "verdict", "cites"]),
+    call: proposeItem, refused: refusedProposal,
   },
   { name: "request_research", description: "Ask for more research on a question the draft cannot answer yet.", parameters: params({ question: text }, ["question"]), call: requestResearch },
   {

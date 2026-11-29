@@ -2,8 +2,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Json } from "../../src/core/canonical";
 import { canonical } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
-import { buildProduct, DraftWork, draftOf, termsOf } from "../../src/agents/draft";
-import { toolSpecs } from "../../src/agents/tools";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { buildProduct, DraftWork, draftOf, reportBasis, termsOf } from "../../src/agents/draft";
+import { ITEMS_MAX } from "../../src/core/envelope";
+import { STAGE_TOOL_NAMES, toolSpecs } from "../../src/agents/tools";
 import { agent, person } from "../helpers/tools-fixture";
 import { fixture } from "../helpers/tools-fixture";
 import type { Fixture } from "../helpers/tools-fixture";
@@ -417,4 +420,87 @@ test("raise_challenge refuses a challenge that would move an overruled finding b
   expect(Object.keys(f.s.state.challenges)).toEqual([]);
   // another point on f1 (its cards) is taken
   expect((await f.call("raise_challenge", { why: "w", severity: "consider", text: "f1 cites only c1; c2 would say more", cites: ["c1"] })).ok).toBe(true);
+});
+
+// ---------- slice 16: propose_facts and propose_item ----------
+
+/** A conformance report's work copy, over a compare card c1 that measured a proxy gap and a conforming wifi. */
+const reportDraft = (): DraftWork => {
+  const columns = ["entity", "cause", "check", "expected", "observed", "verdict", "basis", "from", "to", "amount", "unit", "cites"];
+  const rows: Json[][] = [
+    ["proxy", "gap", "gap on p", "rows each hour", "no row for 6 hours", "deviate", "measured", "2026-11-19T06:00:00.000Z", "2026-11-19T12:00:00.000Z", 6, "hours", "c1"],
+    ["wifi", "gap", "gap on w", "rows each hour", "a row each hour", "conform", "measured", null, null, null, null, "c1"],
+  ];
+  const rules = [{ rule: "gap", pivot: "p", entity: "proxy" }, { rule: "gap", pivot: "w", entity: "wifi" }] as never;
+  return new DraftWork(null, termsOf(f.sample.registry.get("standard", "icd203")!.body), [], reportBasis({ id: "c1", columns, rows }, { rules }, "coverage"));
+};
+const item = (extra: Record<string, Json> = {}): Record<string, Json> => ({
+  why: "w", entity: "dhcp", cause: "random-mac", check: "one address per device", observed: "a device takes a new MAC each day", verdict: "deviate", cites: ["c1"], ...extra,
+});
+
+test("propose_facts states a verdict, entities and a window; the latest call wins per field", async () => {
+  f.ctx.draft = drafting();
+  const ok = await f.call("propose_facts", { why: "w", verdict: "hostile", entities: [{ role: "actor", type: "address", value: "198.51.100.77", cites: ["c1"] }], cites: ["c1"] });
+  expect(ok.ok).toBe(true);
+  expect(f.ctx.draft.facts).toEqual({ verdict: "hostile", entities: [{ role: "actor", type: "address", value: "198.51.100.77", cites: ["c1"] }] });
+  const again = await f.call("propose_facts", { why: "w", verdict: "undetermined", window: { from: "2026-11-17T01:00:00.000Z", to: "2026-11-17T02:00:00.000Z", cites: ["c1"] }, cites: ["c1"] });
+  expect(again.ok).toBe(true);
+  expect(f.ctx.draft.facts).toEqual({
+    verdict: "undetermined", entities: [{ role: "actor", type: "address", value: "198.51.100.77", cites: ["c1"] }],
+    window: { from: "2026-11-17T01:00:00.000Z", to: "2026-11-17T02:00:00.000Z", cites: ["c1"] },
+  });
+});
+
+test("propose_facts refuses an unknown card, a reversed window, a call that states nothing, and a conformance report's stage", async () => {
+  f.ctx.draft = drafting();
+  const unknown = await f.call("propose_facts", { why: "w", entities: [{ role: "actor", type: "address", value: "198.51.100.77", cites: ["c99"] }], cites: ["c1"] });
+  expect(view(unknown).error).toBe("refused: unknown card: c99; the draft now has no findings and no section set");
+  const reversed = await f.call("propose_facts", { why: "w", window: { from: "2026-11-17T02:00:00.000Z", to: "2026-11-17T01:00:00.000Z", cites: ["c1"] }, cites: ["c1"] });
+  expect(view(reversed).error).toContain("the window is two times with from before to");
+  const nothing = await f.call("propose_facts", { why: "w", cites: ["c1"] });
+  expect(view(nothing).error).toContain("state a verdict, entities or a window");
+  const role = await f.call("propose_facts", { why: "w", entities: [{ role: "owner", type: "address", value: "x", cites: ["c1"] }], cites: ["c1"] });
+  expect(view(role).error).toContain("invalid arguments");
+  expect(f.ctx.draft.facts).toEqual({});
+  f.ctx.draft = reportDraft();
+  const cr = await f.call("propose_facts", { why: "w", verdict: "benign", cites: ["c1"] });
+  expect(view(cr).error).toContain("this draft is a conformance report: state its items with propose_item, not facts");
+});
+
+test("propose_item adds a stated item; it is refused in an assessment and for a measured key with another verdict", async () => {
+  f.ctx.draft = reportDraft();
+  const ok = await f.call("propose_item", item());
+  expect(ok.ok).toBe(true);
+  expect(view(ok)).toEqual({ item: "dhcp|random-mac", items: 3 });
+  expect(f.ctx.draft.stated).toEqual([{
+    entity: "dhcp", cause: "random-mac", check: "one address per device", expected: "", observed: "a device takes a new MAC each day", verdict: "deviate", basis: "stated", interval: null, amount: null, cites: ["c1"],
+  }]);
+  // wifi's gap was measured as conform: the analyst may not say it deviates
+  const clash = await f.call("propose_item", item({ entity: "WiFi", cause: "gap" }));
+  expect(view(clash).error).toContain("a measured item holds wifi|gap with the verdict conform");
+  // the same verdict as the measured item is taken
+  expect((await f.call("propose_item", item({ entity: "proxy", cause: "gap", interval: { from: "2026-11-19T06:00:00.000Z", to: "2026-11-19T12:00:00.000Z" }, amount: { value: 6, unit: "hours" } }))).ok).toBe(true);
+  const conform = await f.call("propose_item", item({ verdict: "conform" }));
+  expect(view(conform).error).toContain("invalid arguments");
+  f.ctx.draft = drafting();
+  const assessment = await f.call("propose_item", item());
+  expect(view(assessment).error).toContain("this draft is an assessment: state its facts with propose_facts, not items");
+});
+
+test("propose_item is limited to ITEMS_MAX with the measured and declared items", async () => {
+  f.ctx.draft = reportDraft();
+  for (let i = 0; i < ITEMS_MAX - 2; i++) expect((await f.call("propose_item", item({ entity: `host-${i}` }))).ok).toBe(true);
+  const past = await f.call("propose_item", item({ entity: "one-more" }));
+  expect(view(past).error).toContain(`a conformance report holds at most ${ITEMS_MAX} items`);
+  expect(f.ctx.draft.stated).toHaveLength(ITEMS_MAX - 2);
+  // the same key and interval again replaces the earlier stated item, so it is not past the limit
+  expect((await f.call("propose_item", item({ entity: "host-0", observed: "changed" }))).ok).toBe(true);
+  expect(f.ctx.draft.stated.find((x) => x.entity === "host-0")!.observed).toBe("changed");
+});
+
+test("the two tools are stage tools, listed by no sample stage", () => {
+  expect(STAGE_TOOL_NAMES).toContain("propose_facts");
+  expect(STAGE_TOOL_NAMES).toContain("propose_item");
+  const dir = join(import.meta.dir, "..", "..", "sample", "stages");
+  for (const name of readdirSync(dir)) expect(readFileSync(join(dir, name), "utf8")).not.toMatch(/propose_facts|propose_item/);
 });
