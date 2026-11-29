@@ -5,6 +5,7 @@
 // accepted profile steps returned, and its analyst states no item and one finding that says the profile ran and judges nothing, citing the
 // compare card.
 import type { PublicTask } from "pivot/synth/truth";
+import { COMPARE_CARD_TITLE } from "../pipeline/stages/compare";
 
 export const SEED_SCRIPT = "synth-seed";
 export const SEED_FINDING = "The lookup the seeded plan named was run for the starting value; this product records what it returned and makes no judgment about it.";
@@ -13,17 +14,17 @@ export const HEALTH_FINDING = "The sources were profiled over the window and com
 const HEALTH_SEEDED = "This is a seeded synthetic task: the free profile steps were run, code compared them and the declared notes, and no judgment was made";
 
 /**
- * What a source-health task's turns need of the setup's root, read from its registry when the script is written: how many sources the
- * profile stage profiles (one researcher sub-goal each, g1 to gN), and the id the compare card gets when only the free steps run (each free
- * profile step makes one card, then compare makes its own).
- */
-/**
  * The context the script reports when it seeds a source-health task: a conformance report of up to 64 items does not fit the default a model
  * that reports none is given, so the publisher could not read it. A script with no source-health task reports none, as before.
  */
 export const HEALTH_CONTEXT = 65536;
 
-export interface HealthSeed { tasks: PublicTask[]; subgoals: number; compare_card: string }
+/**
+ * What a source-health task's turns need of the setup's root, read from its registry when the script is written: how many sources the
+ * profile stage profiles (one researcher sub-goal each, g1 to gN). The compare card is named by its title, which is the same in every case,
+ * so the card is the case's own whatever its id (a root that gains a profile pivot after the build moves it).
+ */
+export interface HealthSeed { tasks: PublicTask[]; subgoals: number }
 const SEEDED = "This is a seeded synthetic task: the lookup the plan named was run and no judgment was made";
 
 interface Turn { actor: string; when: string[]; reply: { content: string } | { tool_calls: { tool: string; args: Record<string, unknown> }[] } }
@@ -99,7 +100,7 @@ function healthTurns(t: PublicTask, h: HealthSeed): Turn[] {
   if (t.starting.length > 0 || t.seed_route.length > 0) throw new Error(`the task of ${t.storyline} is no source-health task: it has a starting value or a seed route`);
   const when = [t.question];
   const content = (x: unknown): Turn["reply"] => ({ content: JSON.stringify(x) });
-  const cites = [h.compare_card];
+  const cites = [`{{card:${COMPARE_CARD_TITLE}}}`];
   const narrative = (section: string, why: string, text: string) => ({ tool: "propose_narrative", args: { why, section, text, cites } });
   const researchers: Turn[] = Array.from({ length: h.subgoals }, (_, i) => ({
     actor: `researcher-g${i + 1}`, when, reply: content({ outcome: "answered", found: [], note: "The accepted profile steps ran; their cards hold what each returned." }),

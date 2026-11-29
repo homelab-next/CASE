@@ -204,3 +204,32 @@ test("compareRulesProblem names what is wrong with a rule", () => {
   expect(compareRulesProblem([gapRule(), { rule: "duplicate", pivot: "p", entity: "dns", at: "ts" }])).toBe("rule 2 needs count");
   expect(compareRulesProblem([{ ...gapRule(), extra: 1 }])).toBe(`rule 1 has an unknown key "extra"`);
 });
+
+// ---------- a gap rule over a source's working hours (slice 16, Task 13: a source that is quiet at night by design) ----------
+test("with from_hour and to_hour, only the buckets that start in those UTC hours are checked: a quiet night is no gap, a hole by day is", () => {
+  // rows from 07:00 to 19:00 only, and none from 09:00 to 15:00
+  const day = hourly((h) => h < 7 || h >= 19 || (h >= 9 && h < 15));
+  const out = compareRows(inputs([gapRule({ from_hour: 7, to_hour: 19 })], [proxyResult]), reader({ "b-proxy": day }));
+  expect(out.items.map((i) => [i.verdict, i.interval, i.amount])).toEqual([
+    ["deviate", { from: "2026-01-05T09:00:00.000Z", to: "2026-01-05T15:00:00.000Z" }, { value: 6, unit: "hours" }],
+  ]);
+  expect(out.items[0]!.expected).toBe("at least 1 rows in each 1 hour from 07:00 to 19:00 UTC, from 2026-01-05T00:00:00.000Z to 2026-01-06T00:00:00.000Z");
+  // a hole that runs into the night ends where the checked hours end
+  const late = compareRows(inputs([gapRule({ from_hour: 7, to_hour: 19 })], [proxyResult]), reader({ "b-proxy": hourly((h) => h < 7 || h >= 17) }));
+  expect(late.items.map((i) => i.interval)).toEqual([{ from: "2026-01-05T17:00:00.000Z", to: "2026-01-05T19:00:00.000Z" }]);
+  // with rows in every working hour: one conform item, which says which hours were checked
+  const full = compareRows(inputs([gapRule({ from_hour: 7, to_hour: 19 })], [proxyResult]), reader({ "b-proxy": hourly((h) => h < 7 || h >= 19) }));
+  expect(full.items.map((i) => [i.verdict, i.observed])).toEqual([["conform", "at least 1 rows in every bucket from 07:00 to 19:00 UTC"]]);
+  // without them, the same night is a gap, as before
+  expect(compareRows(inputs([gapRule()], [proxyResult]), reader({ "b-proxy": hourly((h) => h < 7 || h >= 19) })).items.map((i) => i.verdict)).toEqual(["deviate", "deviate"]);
+});
+
+test("compareRulesProblem: from_hour and to_hour come together, are whole hours with from before to, and need a bucket that divides an hour", () => {
+  expect(compareRulesProblem([gapRule({ from_hour: 7, to_hour: 19 })])).toBeNull();
+  expect(compareRulesProblem([gapRule({ from_hour: 0, to_hour: 24, bucket_ms: 15 * 60_000 })])).toBeNull();
+  expect(compareRulesProblem([gapRule({ from_hour: 7 })])).toBe("rule 1 gives from_hour and to_hour together, or neither");
+  expect(compareRulesProblem([gapRule({ from_hour: 19, to_hour: 7 })])).toBe("rule 1's from_hour and to_hour are whole hours of the day, 0 to 24, from before to");
+  expect(compareRulesProblem([gapRule({ from_hour: 7.5, to_hour: 19 })])).toBe("rule 1's from_hour and to_hour are whole hours of the day, 0 to 24, from before to");
+  expect(compareRulesProblem([gapRule({ from_hour: 7, to_hour: 19, bucket_ms: 2 * HOUR })])).toBe("rule 1 checks hours of the day, so its bucket_ms divides an hour");
+  expect(compareRulesProblem([{ rule: "duplicate", pivot: "p", entity: "dns", at: "ts", count: "c", from_hour: 1, to_hour: 2 }])).toBe(`rule 1 has an unknown key "from_hour"`);
+});

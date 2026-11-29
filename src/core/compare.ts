@@ -4,7 +4,8 @@
 //
 // Rule kinds:
 // - gap: over the window's buckets (aligned to bucket_ms from the window start), each maximal run of buckets whose count is under `min` (a
-//   missing bucket counts 0) is a deviate item; with no run, one conform item.
+//   missing bucket counts 0) is a deviate item; with no run, one conform item. With `from_hour` and `to_hour`, only the buckets that start
+//   in those UTC hours of the day are checked (a source quiet at night by design has no gap at night), and a run ends where they end.
 // - coverage: each value of the expected result's key with no observed row is a deviate item; with none, one conform item.
 // - duplicate: the rows whose count is over 1 are one deviate item over their times; with none, one conform item.
 // Declared notes with a kind are declared deviate items. A rule whose result did not finish gives an unknown item with cause other.
@@ -18,7 +19,7 @@ const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 
 export type CompareRule =
-  | { rule: "gap"; pivot: string; entity: string; bucket: string; count: string; bucket_ms: number; min: number }
+  | { rule: "gap"; pivot: string; entity: string; bucket: string; count: string; bucket_ms: number; min: number; from_hour?: number; to_hour?: number }
   | { rule: "coverage"; pivot: string; entity: string; key: string; count: string; expected_pivot: string; expected_key: string }
   | { rule: "duplicate"; pivot: string; entity: string; at: string; count: string };
 export const RULE_KINDS = ["gap", "coverage", "duplicate"] as const;
@@ -38,7 +39,9 @@ const RULE_KEYS: Record<CompareRule["rule"], readonly string[]> = {
   coverage: ["pivot", "entity", "key", "count", "expected_pivot", "expected_key"],
   duplicate: ["pivot", "entity", "at", "count"],
 };
-const INTEGER_KEYS = new Set(["bucket_ms", "min"]);
+/** Keys a rule of that kind may leave out. */
+const OPTIONAL_KEYS: Record<CompareRule["rule"], readonly string[]> = { gap: ["from_hour", "to_hour"], coverage: [], duplicate: [] };
+const INTEGER_KEYS = new Set(["bucket_ms", "min", "from_hour", "to_hour"]);
 
 /** Why `x` is not a list of compare rules, or null. */
 export function compareRulesProblem(x: unknown): string | null {
@@ -48,7 +51,8 @@ export function compareRulesProblem(x: unknown): string | null {
     if (!isObj(r)) return `${at} is not an object`;
     if (!(RULE_KINDS as readonly unknown[]).includes(r.rule)) return `${at}'s kind is not one of ${RULE_KINDS.join(", ")}`;
     const keys = RULE_KEYS[r.rule as CompareRule["rule"]];
-    for (const key of Object.keys(r)) if (key !== "rule" && !keys.includes(key)) return `${at} has an unknown key "${key}"`;
+    const optional = OPTIONAL_KEYS[r.rule as CompareRule["rule"]];
+    for (const key of Object.keys(r)) if (key !== "rule" && !keys.includes(key) && !optional.includes(key)) return `${at} has an unknown key "${key}"`;
     for (const key of keys) {
       if (!Object.hasOwn(r, key)) return `${at} needs ${key}`;
       if (!INTEGER_KEYS.has(key) && !(isStr(r[key]) && r[key] !== "")) return `${at}'s ${key} is a name`;
@@ -59,6 +63,14 @@ export function compareRulesProblem(x: unknown): string | null {
         return `${at}'s bucket_ms is a positive whole number of ms that divides an hour or is a whole number of hours`;
       }
       if (!(Number.isSafeInteger(r.min) && (r.min as number) >= 1)) return `${at}'s min is a whole number of at least 1`;
+      if (Object.hasOwn(r, "from_hour") !== Object.hasOwn(r, "to_hour")) return `${at} gives from_hour and to_hour together, or neither`;
+      if (Object.hasOwn(r, "from_hour")) {
+        const a = r.from_hour, b = r.to_hour;
+        if (!(Number.isSafeInteger(a) && Number.isSafeInteger(b) && (a as number) >= 0 && (a as number) < (b as number) && (b as number) <= 24)) {
+          return `${at}'s from_hour and to_hour are whole hours of the day, 0 to 24, from before to`;
+        }
+        if (HOUR_MS % (ms as number) !== 0) return `${at} checks hours of the day, so its bucket_ms divides an hour`;
+      }
     }
   }
   return null;
@@ -100,13 +112,19 @@ const span = (ms: number): string => {
 
 interface Read { result: CompareResult; columns: string[]; rows: Json[][] }
 
+/** The UTC hours of the day a gap rule checks, as words (", from 07:00 to 19:00 UTC"), or "" for every hour; the earlier text unchanged. */
+const twoDigits = (h: number): string => `${String(h).padStart(2, "0")}:00`;
+function hoursOf(rule: Extract<CompareRule, { rule: "gap" }>): string {
+  return rule.from_hour === undefined || rule.to_hour === undefined ? "" : ` from ${twoDigits(rule.from_hour)} to ${twoDigits(rule.to_hour)} UTC`;
+}
+
 function checkOf(rule: CompareRule): string {
   return rule.rule === "coverage" ? `coverage on ${rule.pivot} against ${rule.expected_pivot}` : `${rule.rule} on ${rule.pivot}`;
 }
 
 function expectedOf(rule: CompareRule, window: Interval): string {
   switch (rule.rule) {
-    case "gap": return `at least ${rule.min} rows in each ${span(rule.bucket_ms)} from ${window.from} to ${window.to}`;
+    case "gap": { const h = hoursOf(rule); return `at least ${rule.min} rows in each ${span(rule.bucket_ms)}${h === "" ? "" : `${h},`} from ${window.from} to ${window.to}`; }
     case "coverage": return `a row for each ${rule.expected_key} of ${rule.expected_pivot}`;
     case "duplicate": return "no row more than once";
   }
@@ -134,11 +152,20 @@ function gapItems(rule: Extract<CompareRule, { rule: "gap" }>, read: Read, w0: n
     const at = Math.floor((t - w0) / rule.bucket_ms);
     if (at >= 0 && at < n) counts[at]! += k;
   }
+  // a bucket outside the rule's hours of the day is not checked: it is never a hole, and a run of holes ends at it
+  const DAY_MS = 24 * HOUR_MS;
+  const checked = (i: number): boolean => {
+    if (rule.from_hour === undefined || rule.to_hour === undefined) return true;
+    const t = w0 + i * rule.bucket_ms;
+    const hour = Math.floor((((t % DAY_MS) + DAY_MS) % DAY_MS) / HOUR_MS);
+    return hour >= rule.from_hour && hour < rule.to_hour;
+  };
+  const hole = (i: number): boolean => checked(i) && counts[i]! < rule.min;
   const out: CrItem[] = [];
   for (let i = 0; i < n; ) {
-    if (counts[i]! >= rule.min) { i++; continue; }
+    if (!hole(i)) { i++; continue; }
     let j = i;
-    while (j < n && counts[j]! < rule.min) j++;
+    while (j < n && hole(j)) j++;
     const from = w0 + i * rule.bucket_ms, to = Math.min(w0 + j * rule.bucket_ms, w1);
     out.push(item(rule, window, {
       observed: `fewer than ${rule.min} rows in each ${span(rule.bucket_ms)} from ${iso(from)} to ${iso(to)}`,
@@ -146,7 +173,7 @@ function gapItems(rule: Extract<CompareRule, { rule: "gap" }>, read: Read, w0: n
     }));
     i = j;
   }
-  if (out.length === 0) out.push(item(rule, window, { observed: `at least ${rule.min} rows in every bucket`, verdict: "conform", interval: null, amount: null, cites }));
+  if (out.length === 0) out.push(item(rule, window, { observed: `at least ${rule.min} rows in every bucket${hoursOf(rule)}`, verdict: "conform", interval: null, amount: null, cites }));
   return out;
 }
 

@@ -112,10 +112,12 @@ real lake:
 1. `profile` proposes a plan in code: one step per profile pivot of each profiled source, an aggregate over the case window (rows an hour,
    duplicate keys, flows per site). It waits at the plan gate for you. A costly source's steps run only with the budget you give them.
 2. `research` runs the steps you accepted, through the runner, as any plan's.
-3. `compare` reads the stored results and the sources' quality notes and makes the items in code: a gap in the hourly rows, a site with no
-   flows, a duplicated key, each declared note. A rule whose step did not run gives its source an `unknown` item, "not measured".
-4. `assemble` makes a **conformance report**: code copies the measured and declared items in, and the analyst may add items it found
-   itself (`propose_item`): a rename, a randomised MAC, a partial source, none of which is declared.
+3. `compare` reads the stored results and the sources' quality notes and makes the items in code, into one card titled "Conformance
+   compared in code": a gap in a source's rows over its own cadence (a day with no row; the vulnerability scan's week; the proxy's working
+   hours, 07:00 to 19:00 UTC, by the hour, since it writes nothing at night), a site with no flows, a duplicated key, each declared note. A
+   rule whose step did not run gives its source an `unknown` item, "not measured".
+4. `assemble-report` makes a **conformance report**: code copies the measured and declared items in, and the analyst may add items it
+   found itself (`propose_item`): a rename, a randomised MAC, a partial source, none of which is declared.
 5. `checks` and `publish`, as in any loop.
 
 Its known answer holds one item per mess rule, keyed `<source>|<cause>`, with the interval of a gap or a duplicate clipped to the week. It
@@ -176,8 +178,9 @@ The product says only that the lookup was run, and judges nothing (`roughly even
 improve loop's Select copies a task's published product into what Propose is told, so a product that stated the truth would hand it to a
 model. The known answer alone holds the truth.
 
-A week of source health is seeded on the loop `source-health` instead, on the scripted model: the plan is accepted with no budget, so
-only free sources are measured, and the product holds code's measured and declared items and no stated one, never the truth.
+A week of source health is seeded on the loop `source-health` instead: you set its agent stages to the scripted model `synth-seed` for the
+case, the plan is accepted in its free steps only, with no budget, so only free sources are measured, and the product holds code's measured
+and declared items and no stated one, never the truth, with one finding that judges nothing and cites the compare card by its title.
 
 ## How to add a storyline
 

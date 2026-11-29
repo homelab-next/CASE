@@ -15,7 +15,6 @@ import { loadCaseTypes } from "../modules/case-types";
 import { ConfigError, loadConfig } from "../modules/config";
 import type { Config } from "../modules/config";
 import { loadRegistry } from "../modules/registry-record";
-import { pivotWeight } from "../modules/manifests";
 import type { ProfileSpec } from "../pipeline/manifests";
 import { isProfilePivot, SOURCE_TYPE } from "../pipeline/plans";
 import { newRoot, pointLoop, pointStage } from "../../scripts/new-root";
@@ -56,18 +55,16 @@ export function withTool(file: string, text: string, tool: string): string {
 
 /**
  * What a source-health task's seed turns need of the root: the sources the profile stage of the loop source-health profiles (one sub-goal
- * each), and the compare card's id when only the free steps run (one card each, then compare's). Null when the root has no such loop.
+ * each). The compare card is named by its title, never by an id counted from the pivots. Null when the root has no such loop.
  */
-export function healthSeedOf(registry: ReturnType<typeof loadRegistry>, root: string): { subgoals: number; compare_card: string } | null {
+export function healthSeedOf(registry: ReturnType<typeof loadRegistry>, root: string): { subgoals: number } | null {
   if (!existsSync(join(root, "loops", "source-health.yaml"))) return null;
   const stage = registry.get("stage", "profile");
   const spec = (stage?.body as { profile?: ProfileSpec } | undefined)?.profile;
   if (spec === undefined) throw new SynthRefused("the loop source-health has no profile stage that says what it profiles");
   const pivots = registry.pivots().filter((p) => isProfilePivot(p, spec) && p.from === SOURCE_TYPE && p.to === SOURCE_TYPE && registry.source(p.source) !== null)
     .filter((p) => spec.sources === "all" || spec.sources.includes(p.source));
-  const sources = new Set(pivots.map((p) => p.source));
-  const free = pivots.filter((p) => pivotWeight(p, registry.source(p.source)!) === 0).length;
-  return { subgoals: sources.size, compare_card: `c${free + 1}` };
+  return { subgoals: new Set(pivots.map((p) => p.source)).size };
 }
 
 function walk(dir: string, base = dir): string[] {

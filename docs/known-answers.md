@@ -81,7 +81,7 @@ A part reads one field from a closed list, never a free path into the product:
 | `verdict` | assessment | label, forbid | `product.verdict` | the label |
 | `entities` | assessment | set, forbid | `product.entities`, filtered by the part's `role` | `lower(type) + ":" + lower(trim(value))` |
 | `window` | assessment | interval | `product.window` | — |
-| `items` | conformance-report | set, metric, forbid | `product.items` with verdict `deviate` | `lower(entity) + "\|" + cause`; metric: the one item whose key is `select`, its `amount.value` |
+| `items` | conformance-report | set, metric, forbid | `product.items` with verdict `deviate` | `lower(entity) + "\|" + cause`; metric: the first such item whose key is `select` and that states an amount, its `amount.value` (a declared item whose note gives no length does not hide the measured one) |
 | `coverage` | conformance-report | metric | `roundDiv(1000 * checked, in_scope)` (permille) | — |
 | `disposition`, `route` | triage-note (slice 18) | refused now | — | — |
 
@@ -122,7 +122,10 @@ Two stages run as code, with no model and no tools:
   waits at the plan gate like any plan: a person accepts it, giving the costly steps a budget or leaving them out. The `research` stage runs
   the accepted steps, so custody, cost, estimates and budgets are the runner's. `profile` itself issues no query.
 - `compare` reads every profile result from its stored result blob, never from a card's preview, applies the stage's rules (`gap`,
-  `coverage`, `duplicate`, and the declared notes when `declared: true`) and commits one card of items. A rule whose step did not run gives
+  `coverage`, `duplicate`, and the declared notes when `declared: true`) and commits one card of items, titled "Conformance compared in
+  code" in every case (the counts are in its body), so a script can cite it by that title. A `gap` rule counts rows in buckets of
+  `bucket_ms` and makes a deviate item of each run of buckets under `min`; with `from_hour` and `to_hour` (whole UTC hours, the bucket
+  dividing an hour) only the buckets that start in those hours are checked, so a source that is quiet at night by design has no gap there. A rule whose step did not run gives
   its entity an `unknown` item with cause `other` ("not measured"), not a conform. The rules, the declared notes and the results it read are
   recorded in one blob the card names (`derived.inputs`), so a replay writes the same card and `bun run verify` recomputes it
   (`compare: ok, N cards recomputed`, or `compare: BROKEN` with the card and the first difference).

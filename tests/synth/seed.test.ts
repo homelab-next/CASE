@@ -340,3 +340,38 @@ test("a slice 15 setup (format 1 truths, no source-health truth) seeds as before
   expect(await synthSeed(none.ctx, { only: ["health-1"], marking: "TLP:GREEN" })).toBe(1);
   expect(none.err.join("\n")).toContain("health-1");
 }, 120_000);
+
+test("the seed finding cites the compare card of the case, whatever its id: a root that gains a free profile pivot after the build still seeds a report citing it", async () => {
+  // the script is written at the build; the profile pivot comes after it, so the compare card's id moves by one
+  const extra = buildSetup(join(tmp, "extra"), { params: TINY_PARAMS, model: "scripted" }, null);
+  writeFileSync(join(extra.dir, "root", "pivots-extra.yaml"), [
+    "kind: pivots",
+    "pivots:",
+    "  - id: wifi_profile_daily",
+    "    title: \"WiFi event rows per day\"",
+    "    answers: \"how many WiFi event rows are there on each day of the window\"",
+    "    profile: true",
+    "    from: source",
+    "    to: source",
+    "    source: wifi",
+    "    query: \"select dt, count(*) as row_count from wifi_events where ts >= {window.from} and ts < {window.to} group by dt order by dt limit 50\"",
+    "    needs_window: true",
+    "    weight: 0",
+    "    empty_means: not-seen",
+    "",
+  ].join("\n"));
+  const c = ctxOf(extra);
+  expect(await synthSeed(c.ctx, { only: ["health-1"], marking: "TLP:GREEN" })).toBe(0);
+  expect(c.err).toEqual([]);
+  withCases(extra, (cases) => {
+    expect(cases.map((x) => x.storyline)).toEqual(["source-health-1"]);
+    const s = cases[0]!.session.state;
+    // the plan has the added step, run as a free one
+    expect(s.plan.current!.steps.filter((x) => x.pivot === "wifi_profile_daily").map((x) => x.free)).toEqual([true]);
+    const compare = Object.values(s.cards).filter((x) => x.derived?.by === "compare");
+    expect(compare.length).toBe(1);
+    const p = s.drafts.find((d) => d.hash === s.published[0]!.draft_hash)!.product;
+    expect(p.key_findings.map((f) => f.cites)).toEqual([[compare[0]!.id]]);
+    expect(s.skipped).toEqual([]);
+  }, true);
+}, 120_000);

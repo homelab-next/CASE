@@ -499,7 +499,7 @@ bun run improve show CASE-4
 
 `answer` sets the known answer on a published product, its text from `--text` or, kept out of your shell's history, `--text-file`; the findings file is a JSON list of `{ claim, likelihood, confidence }`, each likelihood a term of the case's own standard, with `"asks": true` on a claim that is yours to say. `--parts` names a JSON list of parts (`{ id, scorer, field, weight, truth, ... }`, at most 8) and is given with `--claims-weight` (0 to 100); a part whose scorer and field do not go together, a duplicate id, or one of the two without the other is refused and nothing is written. The browser's Known answer panel lists the parts read-only and keeps them when you change the text. `start` makes the improve case, runs it as far as it goes and prints `show`, which gives the tasks, the candidates, each probe with its child and outcome, the choice and, once the Judge has run, the scores. The sample's Device check loop has a scripted improve run; [sample/README.md](sample/README.md) walks through it, and what the improve loop may and may not do is in [docs/security-notes.md](docs/security-notes.md).
 
-**Upgrading a root.** A root that keeps its own copy of `context/schemas/judge-output.yaml` must add the optional `asked` array to it (`{ probe, expected, question }` items, as in the sample's copy), or a Judge model can never name a question to the person that asks about a claim that is theirs to say; code still matches such questions by their words.
+**Upgrading a root.** A root that keeps its own copy of `context/schemas/judge-output.yaml` must add the optional `asked` array to it (`{ probe, expected, question }` items, as in the sample's copy), or a Judge model can never name a question to the person that asks about a claim that is theirs to say; code still matches such questions by their words. A root that copies the `profile` and `compare` stages, an assemble stage that makes a conformance report (`product: conformance-report` or `propose_item`), or `propose_facts` into a loop must also take the envelope's fields into its `context/schemas/product.yaml`, as `synth/root/context/schemas/product.yaml` has them (`kind`, `variant`, `items`, `coverage`, `method`; `verdict`, `entities`, `window`): the sample's schema admits none of them, so every such product would fail the schema check. `bun run preflight` says so for each loop, naming the schema and the first field it refuses.
 
 The configuration's `improve` block, with its defaults:
 
@@ -564,7 +564,7 @@ the type `source-gap` for each, labelled `health-1`, `health-2` …, which the l
 profile queries in code and waits at the plan gate for you, `research` runs what you accept, `compare` turns the stored results and the
 sources' quality notes into items in code, and the analyst assembles a **conformance report**: its items, each `conform`, `deviate` or
 `unknown`, measured or declared by code or stated by the analyst. Its known answer scores the deviating items as a set, with the gap's hours
-and the clock skew's minutes as metrics. `seed-tasks` seeds one with the plan accepted with no budget, so only the free sources are measured.
+and the clock skew's minutes as metrics. `seed-tasks` seeds one with the plan accepted in its free steps only, with no budget, so only the free sources are measured.
 What the parts, the envelope and the two stages are is in [docs/known-answers.md](docs/known-answers.md); slice 17 adds signers, slice 18
 the triage note's disposition and route.
 

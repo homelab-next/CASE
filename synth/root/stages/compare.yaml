@@ -15,17 +15,21 @@ model: null
 compare:
   variant: source-health
   declared: true
+  # Each source's gap rule is over its own cadence, as the synthetic company writes it: a day for a source that writes rows all day or
+  # through each working day (a sparse one may have empty hours at any size: a day with no row is the gap), the vulnerability scan's week,
+  # and the proxy's working hours by the hour (it writes no row at night by design, so only 07:00 to 19:00 UTC is checked: a quiet night is
+  # no gap, and a day's hole is found to the hour). So the report's gaps are the truth's, and its items stay well under 64 at every size.
   rules:
-    - { rule: gap, pivot: cloud_profile_hourly, entity: cloud, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
-    - { rule: gap, pivot: dhcp_profile_hourly, entity: dhcp, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
-    - { rule: gap, pivot: dns_profile_hourly, entity: dns, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
-    - { rule: gap, pivot: email_profile_hourly, entity: email, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
-    - { rule: gap, pivot: flows_profile_hourly, entity: flows, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
-    - { rule: gap, pivot: process_profile_hourly, entity: process, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
-    - { rule: gap, pivot: proxy_profile_hourly, entity: proxy, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
-    - { rule: gap, pivot: signins_profile_hourly, entity: signins, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
-    - { rule: gap, pivot: vulns_profile_hourly, entity: vulns, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
-    - { rule: gap, pivot: wifi_profile_hourly, entity: wifi, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: gap, pivot: cloud_profile_hourly, entity: cloud, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: dhcp_profile_hourly, entity: dhcp, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: dns_profile_hourly, entity: dns, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: email_profile_hourly, entity: email, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: flows_profile_hourly, entity: flows, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: process_profile_hourly, entity: process, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: proxy_profile_hourly, entity: proxy, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1, from_hour: 7, to_hour: 19 }
+    - { rule: gap, pivot: signins_profile_hourly, entity: signins, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: vulns_profile_hourly, entity: vulns, bucket: hour, count: row_count, bucket_ms: 604800000, min: 1 }
+    - { rule: gap, pivot: wifi_profile_hourly, entity: wifi, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
     - { rule: coverage, pivot: flows_site_daily, entity: flows, key: site, count: row_count, expected_pivot: assets_sites, expected_key: site }
     - { rule: duplicate, pivot: dns_duplicate_keys, entity: dns, at: ts, count: copies }
 on_pass: assemble-report

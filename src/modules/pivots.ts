@@ -28,8 +28,12 @@ export async function runPivot(session: CaseSession, deps: RunnerDeps, input: Pi
     if (err instanceof PivotError) return { status: "refused", reasons: [err.message] };
     throw err;
   }
+  // a profile pivot binds no value (it reads its whole source over the window), so the runner's title would name none: its card is titled by
+  // the source it profiles, as the step's starting value says, and only when the source's root is trusted, as the runner's own titles are
+  const profiled = pivot.profile === true && bound.bound.value === undefined && deps.registry.rootOf(deps.registry.source(pivot.source)?.dir ?? "")?.trusted === true;
   return runQuery(session, deps, {
     source: pivot.source, text: bound.text, bound: bound.bound, window: input.window, why: input.why, actor: input.actor, pivot,
+    ...(profiled ? { title: `${pivot.title}: ${input.value}` } : {}),
     step: input.step ?? null, subgoal: input.subgoal ?? null, budget: input.budget ?? null,
     run: input.run ?? null, stage: input.stage ?? null, job: input.job ?? null, ...(input.purpose === undefined ? {} : { purpose: input.purpose }),
   });

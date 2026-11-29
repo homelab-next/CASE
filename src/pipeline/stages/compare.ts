@@ -21,6 +21,12 @@ const ENGINE: Actor = { kind: "system", id: "engine" };
 const READ = new Set(["answered", "empty", "partial"]);
 
 // the card's columns and rows are core's, so verify recomputes them without importing the pipeline
+/**
+ * The compare card's title, the same in every case, so a script names the card by it ({{card:Conformance compared in code}}) and never
+ * by an id that a count of the root's pivots would give; the counts are in its body.
+ */
+export const COMPARE_CARD_TITLE = "Conformance compared in code";
+
 export { CITES_JOIN, COMPARE_COLUMNS, itemRow };
 
 /**
@@ -94,8 +100,8 @@ export async function compareRunner(env: StageEnv): Promise<StageEnd> {
     if (s.run.id !== state.run.id || s.run.status === "finished") return [];
     const card: Card = {
       id: ids.next("card"),
-      title: `Conformance: ${count("deviate")} deviate, ${count("unknown")} unknown, ${count("conform")} conform`,
-      body: `Compared in code over ${from} to ${to}: ${made.coverage.checked} of ${made.coverage.in_scope} sources measured, from ${results.length} profile results${declared.length === 0 ? "" : ` and ${declared.length} declared notes`}.`,
+      title: COMPARE_CARD_TITLE,
+      body: `${count("deviate")} deviate, ${count("unknown")} unknown, ${count("conform")} conform. Compared in code over ${from} to ${to}: ${made.coverage.checked} of ${made.coverage.in_scope} sources measured, from ${results.length} profile results${declared.length === 0 ? "" : ` and ${declared.length} declared notes`}.`,
       kind: "result", made_by: "system", query: null, columns: [...COMPARE_COLUMNS], column_types: COMPARE_COLUMNS.map(() => null),
       rows: made.items.map(itemRow), row_count: made.items.length, coverage: null, empty: null, marking, source: null, step: null, subgoal: null,
       why: `compare over the accepted steps of ${current.id}`, event_time: null, quality_notes: [],

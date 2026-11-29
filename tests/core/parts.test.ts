@@ -162,6 +162,10 @@ test("a metric scores 1000 within its tolerance and 0 beyond it, or when the pro
   expect(scorePart(gap, report([item("proxy", "gap", "deviate", span(0, 8 * H), 8)]))).toEqual({ id: "gap-hours", score: 0 });
   expect(scorePart(gap, report([item("proxy", "gap", "deviate", span(0, 6 * H))]))).toEqual({ id: "gap-hours", score: 0 });
   expect(scorePart(gap, report([item("dns", "gap", "deviate", span(0, 6 * H), 6)]))).toEqual({ id: "gap-hours", score: 0 });
+  // the item read is the first with the key that states an amount: a declared item with none (a note that gives no length) before the
+  // measured one does not hide it
+  expect(scorePart(gap, report([item("proxy", "gap", "deviate", span(0, 6 * H)), item("proxy", "gap", "deviate", span(0, 6 * H), 6)]))).toEqual({ id: "gap-hours", score: 1000 });
+  expect(scorePart(gap, report([item("proxy", "gap", "deviate", span(0, 6 * H), 9), item("proxy", "gap", "deviate", span(0, 6 * H), 6)]))).toEqual({ id: "gap-hours", score: 0 });
   expect(scorePart(gap, assessment())).toEqual({ id: "gap-hours", score: 0 });
   // coverage in permille: 3 of 4 → 750; 2 of 3 → 666.67 → 667
   const cover = (truth: number, tolerance: number) => ({ id: "coverage", scorer: "metric", field: "coverage", weight: 10, truth, tolerance }) as AnswerPart;

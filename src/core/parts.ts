@@ -230,7 +230,17 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
         ...(it.interval === null ? {} : { interval: { from: it.interval.from, to: it.interval.to } }),
         ...(it.amount === null ? {} : { amount: it.amount.value }),
       }));
-      return { kind: "set", items: once(items) };
+      // one item a key and interval, the first kept; when it states no amount and a later one of them does (a declared note that gives no
+      // length before the measured item), it takes that amount, so the measured one is not hidden from a metric
+      const same = (a: { key: string; interval?: Interval }, b: { key: string; interval?: Interval }): boolean =>
+        a.key === b.key && a.interval?.from === b.interval?.from && a.interval?.to === b.interval?.to;
+      return {
+        kind: "set",
+        items: once(items).map((k) => {
+          const amount = k.amount ?? items.find((o) => same(o, k) && o.amount !== undefined)?.amount;
+          return amount === undefined || k.amount !== undefined ? k : { ...k, amount };
+        }),
+      };
     }
     case "coverage": {
       const c = product.coverage;
@@ -319,7 +329,8 @@ export function scorePart(part: AnswerPart, product: Product): PartScore {
       if (p !== null && p.kind === "number") v = p.value;
       else if (p !== null && p.kind === "set" && part.select !== undefined) {
         const key = normKey(part.field, part.select);
-        v = p.items.find((it) => it.key === key)?.amount;
+        // the first deviating item with the key that states an amount: a declared item whose note gives no length does not hide a measured one
+        v = p.items.find((it) => it.key === key && it.amount !== undefined)?.amount;
       }
       return row(v !== undefined && Math.abs(v - part.truth) <= part.tolerance ? SCORE_MAX : 0);
     }

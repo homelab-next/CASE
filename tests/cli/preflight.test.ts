@@ -452,3 +452,47 @@ test("a fast model's marking is checked against the policy, named with its stage
   expect(by(r, "context fit").some((c) => c.detail.includes("fast"))).toBe(false);
   expect(r.ok).toBe(true);
 });
+
+test("a loop whose stages state facts or make conformance reports, over a product schema that refuses the envelope's fields, fails naming the schema and the field", async () => {
+  const tmp = tmpDir();
+  const root = join(tmp, "sample");
+  copySample(root);
+  makeSampleData(join(root, "data"));
+  // the sample's investigation assemble stage, offering propose_facts: the sample's product schema has no verdict, entities or window
+  const stage = join(root, "stages", "assemble.yaml");
+  writeFileSync(stage, readFileSync(stage, "utf8").replace("tools: [list_cards, read_card, propose_assessment,", "tools: [list_cards, read_card, propose_facts, propose_assessment,"));
+  const config = join(tmp, "config.yaml");
+  writeFileSync(config, [`data_dir: ${join(tmp, "data")}`, "roots:", `  - { path: ${JSON.stringify(root)}, trusted: true, credentials: [] }`, ""].join("\n"));
+  const r = await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO });
+  const failed = by(r, "loops").filter((c) => c.level === "fail").map((c) => c.detail);
+  expect(failed).toContain(`investigation: stage assemble offers propose_facts, and the product schema "product" (context/schemas/product.yaml) refuses the field "verdict"; take the envelope's fields from synth/root/context/schemas/product.yaml`);
+  expect(r.ok).toBe(false);
+  // with the overlay's schema, which admits the envelope, nothing fails there
+  writeFileSync(join(root, "context", "schemas", "product.yaml"), readFileSync(join(REPO, "synth", "root", "context", "schemas", "product.yaml")));
+  const ok = await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO });
+  expect(by(ok, "loops").filter((c) => c.level === "fail")).toEqual([]);
+  // the sample as it is offers neither, so its schema is not asked to
+  const plain = tmpDir();
+  copySample(join(plain, "sample"));
+  makeSampleData(join(plain, "sample", "data"));
+  writeFileSync(join(plain, "config.yaml"), [`data_dir: ${join(plain, "data")}`, "roots:", `  - { path: ${JSON.stringify(join(plain, "sample"))}, trusted: true, credentials: [] }`, ""].join("\n"));
+  const sample = await preflight(["--config", join(plain, "config.yaml"), "--no-question"], { env: {}, home: plain, repoRoot: REPO });
+  expect(by(sample, "loops").filter((c) => c.level === "fail")).toEqual([]);
+});
+
+test("an assemble stage that makes conformance reports, over the sample's product schema, fails on the report's fields", async () => {
+  const tmp = tmpDir();
+  const root = join(tmp, "sample");
+  copySample(root);
+  makeSampleData(join(root, "data"));
+  // the sample's investigation assemble stage, made to write a conformance report, as the overlay's assemble-report stage does
+  const stage = join(root, "stages", "assemble.yaml");
+  writeFileSync(stage, readFileSync(stage, "utf8").replace("\nreviews: false\n", "\nreviews: false\nproduct: conformance-report\n"));
+  const config = join(tmp, "config.yaml");
+  writeFileSync(config, [`data_dir: ${join(tmp, "data")}`, "roots:", `  - { path: ${JSON.stringify(root)}, trusted: true, credentials: [] }`, ""].join("\n"));
+  const r = await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO });
+  const failed = by(r, "loops").filter((c) => c.level === "fail").map((c) => c.detail);
+  expect(failed.filter((d) => d.startsWith("investigation: "))).toEqual([
+    `investigation: stage assemble makes conformance reports, and the product schema "product" (context/schemas/product.yaml) refuses the field "kind"; take the envelope's fields from synth/root/context/schemas/product.yaml`,
+  ]);
+});

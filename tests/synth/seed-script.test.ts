@@ -16,6 +16,7 @@ import type { Config } from "../../src/modules/config";
 import { loadRegistry } from "../../src/modules/registry-record";
 import { blockers, latestDraft } from "../../src/core/state";
 import { buildSetup, healthSeedOf } from "../../src/synth/build";
+import { COMPARE_CARD_TITLE } from "../../src/pipeline/stages/compare";
 import type { Built } from "../../src/synth/build";
 import { HEALTH_CONTEXT, HEALTH_FINDING, SEED_FINDING, seedScript } from "../../src/synth/seed-script";
 import type { HealthSeed } from "../../src/synth/seed-script";
@@ -208,8 +209,8 @@ test("the seed run asked only free lookups: no costly_query proposal, no estimat
 
 test("a source-health task's turns: a researcher a profiled source, an analyst who states no item and one finding that judges nothing citing the compare card, a publisher", () => {
   expect(healthTruths.length).toBe(1);
-  // eleven sources have a profile pivot; four profile pivots are free (assets, dhcp, vulns, wifi), so compare's card is the fifth
-  expect({ subgoals: health.subgoals, compare_card: health.compare_card }).toEqual({ subgoals: 11, compare_card: "c5" });
+  // eleven sources have a profile pivot; the compare card is named by its title, never by an id counted from the pivots
+  expect(health).toEqual({ subgoals: 11, tasks: healthTruths.map((t) => t.task) });
   const s = parse(seedScript(tasks(), pivotTitle, pivotTo, health)) as ReturnType<typeof parse> & { context?: number };
   expect(s.context).toBe(HEALTH_CONTEXT);
   const t = healthTruths[0]!.task;
@@ -221,7 +222,7 @@ test("a source-health task's turns: a researcher a profiled source, an analyst w
   expect(calls.filter((c) => c.tool === "propose_facts")).toEqual([]);
   const assess = calls.filter((c) => c.tool === "propose_assessment");
   expect(assess.length).toBe(1);
-  expect(assess[0]!.args).toMatchObject({ claim: HEALTH_FINDING, likelihood: "roughly even chance", confidence: "low", cites: ["c5"] });
+  expect(assess[0]!.args).toMatchObject({ claim: HEALTH_FINDING, likelihood: "roughly even chance", confidence: "low", cites: [`{{card:${COMPARE_CARD_TITLE}}}`] });
   // the turns are made from the public task alone: no truth item key, no summary, no claim
   const text = mine.map((x) => JSON.stringify(x)).join("\n");
   const h = healthTruths[0]!;

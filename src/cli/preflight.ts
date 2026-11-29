@@ -111,6 +111,45 @@ function judge(calls: { name: string; arguments: string }[]): string | null {
   return null;
 }
 
+/** The schema every check is given, and the overlay whose copy of it admits the product envelope (slice 16). */
+const PRODUCT_SCHEMA = "product";
+const ENVELOPE_SCHEMA = "synth/root/context/schemas/product.yaml";
+/** The product fields a stage needs the product schema to admit: an assessment's stated facts, or a conformance report's. */
+const FACT_FIELDS = ["verdict", "entities", "window"] as const;
+const REPORT_FIELDS = ["kind", "variant", "items", "coverage", "method"] as const;
+
+/**
+ * Why a loop's products would be refused by the product schema the checks are given: a stage that states an assessment's facts
+ * (propose_facts) or makes a conformance report (a compare stage, an assemble stage with product: conformance-report, or one offering
+ * propose_item), over a schema that admits no such field. The sample's schema is unchanged in slice 16, so a root that copies these stages
+ * must take the envelope's fields too. One problem a stage, naming the schema and the first field it refuses.
+ */
+function envelopeProblems(registry: Registry, stages: readonly StageManifest[]): string[] {
+  const m = registry.get("schema", PRODUCT_SCHEMA);
+  const schema = m === null || !isPlainObject(m.body.schema) ? null : m.body.schema;
+  if (schema === null) return [];
+  const properties = isPlainObject(schema.properties) ? schema.properties : {};
+  const closed = schema.additionalProperties === false;
+  const refused = (field: string): boolean => {
+    if (!Object.hasOwn(properties, field)) return closed;
+    // a kind it admits must include the conformance report
+    const p = properties[field];
+    return field === "kind" && isPlainObject(p) && Array.isArray(p.enum) && !p.enum.includes("conformance-report");
+  };
+  const where = `the product schema "${PRODUCT_SCHEMA}" (${relative(m!.root, m!.path).split(sep).join("/")})`;
+  const out: string[] = [];
+  for (const st of stages) {
+    const needs: { what: string; fields: readonly string[] }[] = [];
+    if (st.role === "compare" || (st.role === "assemble" && (st.product === "conformance-report" || st.tools.includes("propose_item" as never)))) needs.push({ what: "makes conformance reports", fields: REPORT_FIELDS });
+    if (st.tools.includes("propose_facts" as never)) needs.push({ what: "offers propose_facts", fields: FACT_FIELDS });
+    for (const n of needs) {
+      const field = n.fields.find(refused);
+      if (field !== undefined) out.push(`stage ${st.id} ${n.what}, and ${where} refuses the field "${field}"; take the envelope's fields from ${ENVELOPE_SCHEMA}`);
+    }
+  }
+  return out;
+}
+
 export async function preflight(
   argv: string[],
   opts: { env?: Record<string, string | undefined>; home?: string; repoRoot?: string } = {},
@@ -198,6 +237,7 @@ export async function preflight(
     for (const x of list) {
       if (x.loop !== null) {
         add("loops", "ok", `${x.id}: usable, version ${x.loop.manifest.version}, hash ${x.loop.pipeline.hash.slice(0, 12)}${x.loop.manifest.implicit ? ` (${IMPLICIT_NOTE})` : ""}`);
+        for (const q of envelopeProblems(registry, x.loop.pipeline.stages)) add("loops", "fail", `${x.id}: ${q}`);
       } else {
         for (const q of x.problems.filter((p) => p !== IMPLICIT_NOTE)) add("loops", "fail", `${x.id}: ${strip(q)}`);
       }
