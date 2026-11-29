@@ -114,25 +114,28 @@ test("appendMany refuses an oversize payload up front and writes nothing", () =>
 });
 test("a failure inside the transaction rolls back every row of the batch", () => {
   const dir = tmp();
-  let calls = 0;
-  const l = open(dir, {
-    now: () => {
-      calls += 1;
-      if (calls === 3) throw new Error("clock broke");
-      return now();
-    },
-  });
-  const e1 = l.append(phase("a")); // clock call 1
+  const l = open(dir);
+  const e1 = l.append(phase("a"));
   const seen: number[] = [];
   l.subscribe((e) => seen.push(e.seq));
-  // clock call 2 succeeds (first row inserted), call 3 throws (second row)
-  expect(() => l.appendMany([phase("b"), phase("c"), phase("d")])).toThrow("clock broke");
+  // the first row is inserted; the second names a cause that is not an earlier entry, which only the transaction can tell (one commit reads
+  // the clock once, before its first row, so a clock that breaks cannot fail it part-way)
+  expect(() => l.appendMany([phase("b"), { ...phase("c"), cause: 9 }, phase("d")])).toThrow("cause 9 of entry 3 does not name an earlier entry");
   expect(l.head()).toEqual({ seq: 1, hash: e1.hash });
   expect(l.read()).toEqual([e1]);
   expect(seen).toEqual([]);
   const next = l.append(phase("e"));
   expect(next.seq).toBe(2);
   expect(next.prev_hash).toBe(e1.hash);
+  l.close();
+});
+test("a clock that breaks writes nothing of the commit", () => {
+  let calls = 0;
+  const l = open(tmp(), { now: () => { calls += 1; if (calls === 2) throw new Error("clock broke"); return now(); } });
+  const e1 = l.append(phase("a"));
+  expect(() => l.appendMany([phase("b"), phase("c")])).toThrow("clock broke");
+  expect(l.read()).toEqual([e1]);
+  expect(l.append(phase("d")).seq).toBe(2);
   l.close();
 });
 test.each([
@@ -147,6 +150,20 @@ test.each([
   expect(() => l.append({ ...phase("a"), ...extra } as never)).toThrow(new RegExp(`${field} must be`));
   expect(() => l.append({ ...phase("a"), ...extra } as never)).toThrow(TypeError);
   expect(l.head().seq).toBe(0);
+  l.close();
+});
+test("one commit is one instant: its entries share one reading of the clock, which the next commit reads again", () => {
+  // a clock that moves on every reading, as a busy machine's millisecond clock may between two entries of one commit
+  let tick = 0;
+  const dir = tmp();
+  const l = open(dir, { now: () => new Date(Date.UTC(2026, 10, 23, 20, 0, 0, tick++)).toISOString() });
+  const one = l.appendMany([phase("a"), phase("b"), phase("c")]);
+  expect(one.map((e) => e.ts)).toEqual(Array(3).fill("2026-11-23T20:00:00.000Z"));
+  const two = l.appendMany([phase("d"), phase("e")]);
+  expect(two.map((e) => e.ts)).toEqual(Array(2).fill("2026-11-23T20:00:00.001Z"));
+  // and they read back as written, under the hashes they were written with
+  expect(l.read(0).map((e) => e.ts)).toEqual([...one, ...two].map((e) => e.ts));
+  expect(verifyLedger(join(dir, "ledger.sqlite"), join(dir, "blobs")).ok).toBe(true);
   l.close();
 });
 test("a clock that returns a non-string is refused and nothing is written", () => {

@@ -281,13 +281,15 @@ export class Ledger {
     try {
       const start = this.head();
       let { seq, hash: prev } = start;
+      // One commit is one instant: the clock is read once, so every entry of it carries the same time (read per entry, a millisecond
+      // that turns between two of them would stamp one commit with two times).
+      const ts = this.now();
+      if (typeof ts !== "string" || !isWellFormed(ts)) throw new InvalidEntryError("clock must return a well-formed string");
       for (const p of prepared) {
         seq += 1;
         const { input } = p;
         const cause = input.cause ?? null;
         if (cause !== null && cause >= seq) throw new InvalidEntryError(`cause ${cause} of entry ${seq} does not name an earlier entry`);
-        const ts = this.now();
-        if (typeof ts !== "string" || !isWellFormed(ts)) throw new InvalidEntryError("clock must return a well-formed string");
         const body = {
           seq,
           ts,
