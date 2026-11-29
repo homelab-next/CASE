@@ -50,12 +50,13 @@ test("the command prints the compare line after the case's own report and exits 
   expect(r.exitCode).toBe(0);
 });
 
-test("a compare card whose inputs blob is gone fails the case though its chain is intact: compare: BROKEN, exit 1", async () => {
+test("a compare card whose inputs blob is gone is reported by the chain check itself (the chain intact, the blob missing), and compare: BROKEN, exit 1", async () => {
   const { dir, card } = await healthCase("no-inputs");
   rmSync(join(dir, "blobs", card.derived!.inputs.blob));
   const r = run(dir);
   const out = r.stdout.toString();
-  expect(out.split("\n")[0]).toStartWith(`case ${verifyCase(dir).case}: chain intact`);
+  expect(out.split("\n")[0]).toStartWith(`case ${verifyCase(dir).case}: BROKEN · 1 blob missing or corrupt · chain intact`);
+  expect(out).toContain(`missing blob ${card.derived!.inputs.blob}, referenced by entry`);
   expect(out).toContain(`compare: BROKEN: ${card.id}: its inputs blob is missing or is not compare inputs`);
   expect(r.exitCode).toBe(1);
 });

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { sha256Hex } from "../../src/core/hash";
 import type { Actor, Payloads } from "../../src/core/types";
 import type { Custody, Preview } from "../../src/core/wire";
+import { card } from "../helpers/entries";
 import { served } from "../helpers/served";
 import type { Served } from "../helpers/served";
 
@@ -273,4 +274,16 @@ test("no response in a whole published run holds the planted credential", async 
     expect(body).not.toContain("planted-secret-value-91d7");
     expect(body).not.toContain("SAMPLE_PLANTED_SECRET");
   }
+});
+
+test("a compare card's inputs blob, which sits below the card's payload, is served as the chain check reads it", async () => {
+  const other = await s.newCase();
+  const session = s.app.hub.read(other);
+  const inputs = session.blobs.put(JSON.stringify({ format: 1, rules: [], declared: [], window: { from: "2026-10-01T00:00:00.000Z", to: "2026-10-02T00:00:00.000Z" }, results: [] }), "application/json");
+  session.commit((_st, ids) => [{ type: "card.created", actor: { kind: "system", id: "engine" }, payload: { card: card(ids.next("card"), { made_by: "system", derived: { by: "compare", inputs, from: [] } }) } }]);
+  expect(session.state.skipped).toEqual([]);
+  const res = await s.get(`/api/cases/${other}/blobs/${inputs.blob}`);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toBe("application/json");
+  expect(new TextDecoder().decode(await bytes(res))).toContain("\"rules\":[]");
 });

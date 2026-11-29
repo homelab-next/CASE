@@ -20,7 +20,7 @@ import { plannedProbes, readAnswers, readProbeOutput, readScoreSheet, repeatsOf 
 import type { OutputScore, ProbeOutput } from "./state/improve";
 import type { LedgerRow, RowFault } from "./ledger";
 import type { CaseState } from "./state";
-import { BLOB_FIELDS, blobFieldNullable, strictest } from "./types";
+import { BLOB_FIELDS, blobFieldNullable, nestedBlobValues, strictest } from "./types";
 import type { Actor, Card, Entry, EntryType } from "./types";
 import type { PublishedReport } from "./wire";
 
@@ -31,7 +31,7 @@ export interface VerifyReport {
   head: string;
   firstBad: null | { seq: number; reason: RowFault };
   blobs: {
-    /** Distinct blobs referenced at the positions BLOB_FIELDS defines. */
+    /** Distinct blobs referenced at the positions BLOB_FIELDS and NESTED_BLOB_PATHS define. */
     referenced: number;
     /** Each missing or corrupt blob, with the first entry that references it, and each malformed reference (its value as compact JSON, cut to 80 characters, or `<field>: absent` for a required position that is missing) with its entry. In entry order. */
     bad: { blob: string; state: "missing" | "corrupt" | "malformed"; seq: number }[];
@@ -58,13 +58,19 @@ function scanPayload(type: string, payload: Json): { refs: string[]; malformed: 
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return { refs, malformed, lookalikes: collectBlobRefs(payload).length };
   // A position that may not hold null and is missing is a result with nothing behind it.
   for (const field of fields) if (!Object.hasOwn(payload, field) && !blobFieldNullable(type, field)) malformed.push(`${field}: absent`);
+  // the positions below a payload's own fields (a compare card's inputs): a reference there is checked, not a look-alike
+  const nested = nestedBlobValues(type, payload);
+  for (const { value } of nested) {
+    if (isBlobRef(value)) refs.push(value.blob);
+    else malformed.push(JSON.stringify(value).slice(0, 80));
+  }
   for (const [key, value] of Object.entries(payload)) {
     if (fields.includes(key)) {
       if (value === null && blobFieldNullable(type, key)) continue;
       if (isBlobRef(value)) refs.push(value.blob);
       else malformed.push(JSON.stringify(value).slice(0, 80));
     } else {
-      lookalikes += collectBlobRefs(value).length;
+      lookalikes += collectBlobRefs(value).length - nested.filter((n) => n.field === key && isBlobRef(n.value)).length;
     }
   }
   return { refs, malformed, lookalikes };

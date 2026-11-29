@@ -449,6 +449,27 @@ export const BLOB_FIELDS: { readonly [T in EntryType as BlobField<Payloads[T]> e
   "judge.scored": ["answers", "scores"],
 };
 
+/**
+ * Blob references a payload holds below its own fields, as paths from the payload: a compare card's inputs (slice 16), at
+ * card.derived.inputs. Each is optional (a card with no `derived` has none, and its entry is as before), and the chain check reads it as it
+ * reads a BLOB_FIELDS position: a reference there is checked, and anything else there is malformed.
+ */
+export const NESTED_BLOB_PATHS: { readonly [T in EntryType]?: readonly (readonly string[])[] } = {
+  "card.created": [["card", "derived", "inputs"]],
+};
+
+/** The values at the nested blob positions of a payload that are present, each with the payload field it sits under. */
+export function nestedBlobValues(type: string, payload: unknown): { field: string; value: unknown }[] {
+  const paths = Object.hasOwn(NESTED_BLOB_PATHS, type) ? NESTED_BLOB_PATHS[type as EntryType]! : [];
+  const out: { field: string; value: unknown }[] = [];
+  for (const path of paths) {
+    let at: unknown = payload;
+    for (const key of path) at = isPlainObject(at) && Object.hasOwn(at, key) ? at[key] : undefined;
+    if (at !== undefined) out.push({ field: path[0]!, value: at });
+  }
+  return out;
+}
+
 /** The blob reference fields of payload P that may hold null. */
 type NullableBlobField<P> = { [K in BlobField<P>]: null extends P[K] ? K : never }[BlobField<P>];
 

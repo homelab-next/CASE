@@ -3,7 +3,7 @@ import { BlobCorruptError, BlobMissingError, isBlobRef } from "../core/blobs";
 import { canonical, parseJson } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import type { CaseSession } from "../core/session";
-import { BLOB_FIELDS } from "../core/types";
+import { BLOB_FIELDS, nestedBlobValues } from "../core/types";
 import { verifyCase } from "../core/verify";
 import type { Custody } from "../core/wire";
 
@@ -29,6 +29,8 @@ const blobType = (media: string | undefined): { type: string; ext: string } => {
 /** The first reference to `hash` at a typed blob position of this case's entries, with the media recorded on it; null when the case names no such blob. */
 function referenceTo(session: CaseSession, hash: string): { media: string | undefined } | null {
   for (const e of session.entries()) {
+    // a compare card's inputs blob sits below the payload's fields
+    for (const { value } of nestedBlobValues(e.type, e.payload)) if (isBlobRef(value) && value.blob === hash) return { media: typeof value.media === "string" ? value.media : undefined };
     if (!Object.hasOwn(BLOB_FIELDS, e.type)) continue;
     const payload = e.payload as unknown as Record<string, unknown>;
     for (const field of BLOB_FIELDS[e.type as keyof typeof BLOB_FIELDS] as readonly string[]) {

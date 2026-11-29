@@ -324,6 +324,22 @@ test("every reference position the types define is checked, and a null one is sk
   expect(verifyCase(dir).blobs.bad).toEqual([{ blob: c.blob, state: "missing", seq: 7 }]);
 });
 
+test("a compare card's inputs blob (card.derived.inputs) is a reference the chain check checks: missing, it is reported there; a card without derived is as before", () => {
+  const sys = { kind: "system", id: "engine" } as const;
+  const inputs = blobs.put(canonical({ format: 1, rules: [], declared: [], window: { from: "2026-10-01T00:00:00.000Z", to: "2026-10-02T00:00:00.000Z" }, results: [] }), "application/json");
+  ledger.append({ type: "card.created", payload: { card: card("c1") }, actor: sys });
+  ledger.append({ type: "card.created", payload: { card: card("c2", { made_by: "system", derived: { by: "compare", inputs, from: ["c1"] } }) }, actor: sys });
+  expect(verifyCase(dir).blobs).toEqual({ referenced: 2, bad: [], lookalikes: 0 });
+  rmSync(join(dir, "blobs", inputs.blob));
+  const r = verifyCase(dir);
+  expect(r.ok).toBe(false);
+  expect(r.blobs).toEqual({ referenced: 2, bad: [{ blob: inputs.blob, state: "missing", seq: 7 }], lookalikes: 0 });
+  expect(formatReport(r).split("\n")).toContain(`  missing blob ${inputs.blob}, referenced by entry 7`);
+  // a derived card whose inputs is not a reference is malformed, as a top-level position would be
+  ledger.append({ type: "card.created", payload: { card: card("c3", { made_by: "system", derived: { by: "compare", inputs: { blob: "nope" } as never, from: [] } }) }, actor: sys });
+  expect(verifyCase(dir).blobs.bad.map((b) => [b.state, b.seq])).toEqual([["missing", 7], ["malformed", 8]]);
+});
+
 // ---------- final review, finding 22: the verifier under load, and what the command can reach ----------
 test("a check that coincides with a write waits for it instead of reporting the ledger unreadable", async () => {
   const script = join(import.meta.dir, "..", "helpers", "ledger-locker.ts");
