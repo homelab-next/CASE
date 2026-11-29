@@ -7,7 +7,9 @@
 //   missing bucket counts 0) is a deviate item; with no run, one conform item. With `from_hour` and `to_hour`, only the buckets that start
 //   in those UTC hours of the day are checked (a source quiet at night by design has no gap at night), and a run ends where they end.
 // - coverage: each value of the expected result's key with no observed row is a deviate item; with none, one conform item.
-// - duplicate: the rows whose count is over 1 are one deviate item over their times; with none, one conform item.
+// - duplicate: over the window's buckets (aligned as a gap's), each maximal run of buckets whose count of rows written more than once is
+//   over 0 is a deviate item over those buckets; with none, one conform item. The profile pivot counts per bucket (pivot v0.4.1's
+//   dns_duplicate_keys gives one row per hour), so no duplicate is lost to a row limit however many there are.
 // Declared notes with a kind are declared deviate items. A rule whose result did not finish gives an unknown item with cause other.
 import type { Json } from "./canonical";
 import { CAUSES } from "./envelope";
@@ -21,7 +23,7 @@ const MINUTE_MS = 60_000;
 export type CompareRule =
   | { rule: "gap"; pivot: string; entity: string; bucket: string; count: string; bucket_ms: number; min: number; from_hour?: number; to_hour?: number }
   | { rule: "coverage"; pivot: string; entity: string; key: string; count: string; expected_pivot: string; expected_key: string }
-  | { rule: "duplicate"; pivot: string; entity: string; at: string; count: string };
+  | { rule: "duplicate"; pivot: string; entity: string; bucket: string; count: string; bucket_ms: number };
 export const RULE_KINDS = ["gap", "coverage", "duplicate"] as const;
 
 /** A source's quality note as compare reads it: pivot's QualityNote (v0.4.0), whose kind, amount and unit are present only when stated. */
@@ -37,7 +39,7 @@ export type RowsOf = (blob: string) => { columns: string[]; rows: Json[][] } | n
 const RULE_KEYS: Record<CompareRule["rule"], readonly string[]> = {
   gap: ["pivot", "entity", "bucket", "count", "bucket_ms", "min"],
   coverage: ["pivot", "entity", "key", "count", "expected_pivot", "expected_key"],
-  duplicate: ["pivot", "entity", "at", "count"],
+  duplicate: ["pivot", "entity", "bucket", "count", "bucket_ms"],
 };
 /** Keys a rule of that kind may leave out. */
 const OPTIONAL_KEYS: Record<CompareRule["rule"], readonly string[]> = { gap: ["from_hour", "to_hour"], coverage: [], duplicate: [] };
@@ -57,11 +59,14 @@ export function compareRulesProblem(x: unknown): string | null {
       if (!Object.hasOwn(r, key)) return `${at} needs ${key}`;
       if (!INTEGER_KEYS.has(key) && !(isStr(r[key]) && r[key] !== "")) return `${at}'s ${key} is a name`;
     }
-    if (r.rule === "gap") {
+    if (r.rule === "gap" || r.rule === "duplicate") {
       const ms = r.bucket_ms;
       if (!(Number.isSafeInteger(ms) && (ms as number) > 0 && (HOUR_MS % (ms as number) === 0 || (ms as number) % HOUR_MS === 0))) {
         return `${at}'s bucket_ms is a positive whole number of ms that divides an hour or is a whole number of hours`;
       }
+    }
+    if (r.rule === "gap") {
+      const ms = r.bucket_ms;
       if (!(Number.isSafeInteger(r.min) && (r.min as number) >= 1)) return `${at}'s min is a whole number of at least 1`;
       if (Object.hasOwn(r, "from_hour") !== Object.hasOwn(r, "to_hour")) return `${at} gives from_hour and to_hour together, or neither`;
       if (Object.hasOwn(r, "from_hour")) {
@@ -193,22 +198,32 @@ function coverageItems(rule: Extract<CompareRule, { rule: "coverage" }>, read: R
   return missing.map((key) => item(rule, window, { observed: `no row for ${rule.expected_key} ${key}`, verdict: "deviate", interval: null, amount: null, cites }));
 }
 
-function duplicateItems(rule: Extract<CompareRule, { rule: "duplicate" }>, read: Read, window: Interval): CrItem[] {
+function duplicateItems(rule: Extract<CompareRule, { rule: "duplicate" }>, read: Read, w0: number, w1: number, window: Interval): CrItem[] {
   const cites = [read.result.card];
-  const a = read.columns.indexOf(rule.at), c = read.columns.indexOf(rule.count);
-  let rows = 0, extra = 0, lo: number | null = null, hi: number | null = null;
+  const b = read.columns.indexOf(rule.bucket), c = read.columns.indexOf(rule.count);
+  const n = Math.ceil((w1 - w0) / rule.bucket_ms);
+  const counts = new Array<number>(n).fill(0);
   for (const row of read.rows) {
-    const n = countOf(row[c] ?? null);
-    if (n === null) return [unknown(rule, window, `the result's ${rule.count} holds a value that is not a count`, cites)];
-    if (n <= 1) continue;
-    rows++;
-    extra += n - 1;
-    const t = timeOf(row[a] ?? null);
-    if (t !== null) { lo = lo === null || t < lo ? t : lo; hi = hi === null || t > hi ? t : hi; }
+    const t = timeOf(row[b] ?? null), k = countOf(row[c] ?? null);
+    if (t === null) return [unknown(rule, window, `the result's ${rule.bucket} holds a value that is not a time`, cites)];
+    if (k === null) return [unknown(rule, window, `the result's ${rule.count} holds a value that is not a count`, cites)];
+    const at = Math.floor((t - w0) / rule.bucket_ms);
+    if (at >= 0 && at < n) counts[at]! += k;
   }
-  if (rows === 0) return [item(rule, window, { observed: "no row more than once", verdict: "conform", interval: null, amount: null, cites })];
-  const interval = lo === null || hi === null ? null : { from: iso(lo), to: iso(hi + 1000) };
-  return [item(rule, window, { observed: `${rows} rows written more than once (${extra} extra copies)`, verdict: "deviate", interval, amount: null, cites })];
+  const out: CrItem[] = [];
+  for (let i = 0; i < n; ) {
+    if (counts[i] === 0) { i++; continue; }
+    let j = i, rows = 0;
+    while (j < n && counts[j]! > 0) rows += counts[j++]!;
+    const from = w0 + i * rule.bucket_ms, to = Math.min(w0 + j * rule.bucket_ms, w1);
+    out.push(item(rule, window, {
+      observed: `${rows} rows written more than once from ${iso(from)} to ${iso(to)}`,
+      verdict: "deviate", interval: { from: iso(from), to: iso(to) }, amount: null, cites,
+    }));
+    i = j;
+  }
+  if (out.length === 0) out.push(item(rule, window, { observed: "no row more than once", verdict: "conform", interval: null, amount: null, cites }));
+  return out;
 }
 
 function declaredItem(source: string, note: QualityNoteLike, cites: string[]): CrItem {
@@ -255,7 +270,7 @@ export function compareRows(inputs: CompareInputs, rowsOf: RowsOf): { items: CrI
     return reads.get(pivot)!;
   };
   const columnsOf = (rule: CompareRule): string[] =>
-    rule.rule === "gap" ? [rule.bucket, rule.count] : rule.rule === "coverage" ? [rule.key, rule.count] : [rule.at, rule.count];
+    rule.rule === "coverage" ? [rule.key, rule.count] : [rule.bucket, rule.count];
 
   const items: CrItem[] = [];
   const citesBy = new Map<string, Set<string>>();
@@ -276,7 +291,7 @@ export function compareRows(inputs: CompareInputs, rowsOf: RowsOf): { items: CrI
     }
     if (rule.rule === "gap") items.push(...gapItems(rule, read, w0, w1, window));
     else if (rule.rule === "coverage") items.push(...coverageItems(rule, read, expected!, window));
-    else items.push(...duplicateItems(rule, read, window));
+    else items.push(...duplicateItems(rule, read, w0, w1, window));
   }
   for (const { source, note } of inputs.declared) {
     if (note.kind === undefined) continue;

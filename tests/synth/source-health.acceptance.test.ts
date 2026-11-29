@@ -410,10 +410,11 @@ function profileResults(p: SynthParams): { truths: GroundTruth[]; notes: ReturnT
     out.set("flows_site_daily", { columns: ["dt", "site", "row_count"], rows: sorted(counted(inWindow("flows"), (r) => `${r.dt} ${r.site}`)).slice(0, 500).map(([k, n]) => [...k.split(" "), n]) });
     // select site, count(*) as hosts from assets group by site order by site
     out.set("assets_sites", { columns: ["site", "hosts"], rows: sorted(counted(byTable.get("assets")!, (r) => String(r.site))).map(([s, n]) => [s, n]) });
-    // select ts, client_ip, ..., count(*) as copies from dns ... group by every column having count(*) > 1 order by ts limit 500
+    // pivot v0.4.1: select distinct substr(ts, 1, 13) as bucket, count(*) over (partition by substr(ts, 1, 13)) as dup_groups from dns ...
+    // group by ts, client_ip, query, qtype, answer, network, site having count(*) > 1 order by bucket limit 500
     const dnsKey = (r: Row): string => JSON.stringify(["ts", "client_ip", "query", "qtype", "answer", "network", "site"].map((c) => r[c] ?? null));
-    const twice = [...counted(inWindow("dns"), dnsKey)].filter(([, n]) => n > 1).map(([k, n]) => [...(JSON.parse(k) as Json[]), n]).sort((a, b) => ((a[0] as string) < (b[0] as string) ? -1 : (a[0] as string) > (b[0] as string) ? 1 : 0));
-    out.set("dns_duplicate_keys", { columns: ["ts", "client_ip", "query", "qtype", "answer", "network", "site", "copies"], rows: twice.slice(0, 500) });
+    const twice = [...counted(inWindow("dns"), dnsKey)].filter(([, n]) => n > 1).map(([k]) => (JSON.parse(k) as string[])[0]!.slice(0, 13));
+    out.set("dns_duplicate_keys", { columns: ["bucket", "dup_groups"], rows: sorted(counted(twice.map((h) => ({ h })), (r) => r.h as string)).slice(0, 500).map(([h, n]) => [h, n]) });
     return out;
   };
   return { truths: sourceHealthTruths(company, mess.record), notes: mess.notes, resultsOf };
@@ -458,6 +459,16 @@ test("at DEFAULT_PARAMS each of the five weeks fits ITEMS_MAX with room to spare
   }
   // the proxy gap is in one week of the period, and it is measured there
   expect(all.filter((w) => itemsPart(w.truth).truth.some((t) => t.key === "proxy|gap")).length).toBe(1);
+  // the duplicated window too (thousands of rows twice at this size): measured as the truth's interval, and in no other week
+  const dupWeeks = all.filter((w) => itemsPart(w.truth).truth.some((t) => t.key === "dns|duplicate"));
+  expect(dupWeeks.length).toBe(1);
+  for (const w of all) {
+    const part = itemsPart(w.truth);
+    const truth = part.truth.filter((t) => t.key === "dns|duplicate").map((t) => t.interval ?? null);
+    const got = w.items.filter((i) => i.basis === "measured" && itemKey(i.entity, i.cause) === "dns|duplicate");
+    expect({ week: w.truth.storyline, verdicts: got.map((i) => i.verdict), intervals: got.filter((i) => i.verdict === "deviate").map((i) => i.interval) })
+      .toEqual({ week: w.truth.storyline, verdicts: [truth.length === 0 ? "conform" : "deviate"], intervals: truth });
+  }
 }, 300_000);
 
 test("at TINY_PARAMS the one week agrees the same way, as the person's run above found it on the lake", () => {

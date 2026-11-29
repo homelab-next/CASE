@@ -104,17 +104,39 @@ test("a site missing from flows is a coverage deviate citing both cards", () => 
   expect(all.items.map((i) => i.verdict)).toEqual(["conform"]);
 });
 
-test("duplicate rows are one item over their times", () => {
-  const rule: CompareRule = { rule: "duplicate", pivot: "dns_duplicate_keys", entity: "dns", at: "ts", count: "copies" };
-  const rows: Rows = { columns: ["ts", "query", "copies"], rows: [["2026-01-05T10:00:05Z", "a.example", 2], ["2026-01-05T09:00:00Z", "b.example", 3], ["2026-01-05T11:00:00Z", "c.example", 1]] };
-  const out = compareRows(inputs([rule], [{ card: "c-dns", step: "s4", pivot: "dns_duplicate_keys", blob: "b-dns" }]), reader({ "b-dns": rows }));
+const dupRule = (over: Partial<Extract<CompareRule, { rule: "duplicate" }>> = {}): CompareRule =>
+  ({ rule: "duplicate", pivot: "dns_duplicate_keys", entity: "dns", bucket: "bucket", count: "dup_groups", bucket_ms: HOUR, ...over });
+const dnsResult = { card: "c-dns", step: "s4", pivot: "dns_duplicate_keys", blob: "b-dns" };
+/** pivot v0.4.1's dns_duplicate_keys: one row per hour that holds a duplicate group, with how many there are. */
+const dupBuckets = (groups: Record<number, number>): Rows =>
+  ({ columns: ["bucket", "dup_groups"], rows: Object.entries(groups).map(([h, n]) => [hourLabel(Number(h)), n]) });
+
+test("duplicate buckets: the run of hours whose count is over 0 is one deviate item over those hours, however many groups each holds", () => {
+  const out = compareRows(inputs([dupRule()], [dnsResult]), reader({ "b-dns": dupBuckets({ 16: 2500, 17: 2600, 18: 2400, 19: 2541 }) }));
   expect(out.items).toHaveLength(1);
   expect(out.items[0]).toMatchObject({
-    entity: "dns", cause: "duplicate", verdict: "deviate", basis: "measured", cites: ["c-dns"],
-    interval: { from: "2026-01-05T09:00:00.000Z", to: "2026-01-05T10:00:06.000Z" },
+    entity: "dns", cause: "duplicate", verdict: "deviate", basis: "measured", cites: ["c-dns"], amount: null,
+    interval: { from: "2026-01-05T16:00:00.000Z", to: "2026-01-05T20:00:00.000Z" },
   });
-  const none = compareRows(inputs([rule], [{ card: "c-dns", step: "s4", pivot: "dns_duplicate_keys", blob: "b-dns" }]), reader({ "b-dns": { columns: rows.columns, rows: [] } }));
-  expect(none.items.map((i) => [i.verdict, i.interval])).toEqual([["conform", null]]);
+  expect(out.items[0]!.observed).toBe("10041 rows written more than once from 2026-01-05T16:00:00.000Z to 2026-01-05T20:00:00.000Z");
+  expect(out.coverage).toEqual({ checked: 1, in_scope: 1 });
+});
+
+test("duplicate buckets: two runs are two items, a bucket with count 0 is no duplicate hour, and none is one conform item", () => {
+  const two = compareRows(inputs([dupRule()], [dnsResult]), reader({ "b-dns": dupBuckets({ 3: 5, 4: 0, 9: 1, 10: 7 }) }));
+  expect(two.items.map((i) => [i.verdict, i.interval])).toEqual([
+    ["deviate", { from: "2026-01-05T03:00:00.000Z", to: "2026-01-05T04:00:00.000Z" }],
+    ["deviate", { from: "2026-01-05T09:00:00.000Z", to: "2026-01-05T11:00:00.000Z" }],
+  ]);
+  const none = compareRows(inputs([dupRule()], [dnsResult]), reader({ "b-dns": { columns: ["bucket", "dup_groups"], rows: [] } }));
+  expect(none.items.map((i) => [i.verdict, i.interval, i.observed])).toEqual([["conform", null, "no row more than once"]]);
+  const zeros = compareRows(inputs([dupRule()], [dnsResult]), reader({ "b-dns": dupBuckets({ 5: 0 }) }));
+  expect(zeros.items.map((i) => i.verdict)).toEqual(["conform"]);
+  // a bucket that is not a time, or a count that is not one, is unknown; so is the old per-row result, which has no bucket column
+  expect(compareRows(inputs([dupRule()], [dnsResult]), reader({ "b-dns": { columns: ["bucket", "dup_groups"], rows: [["soon", 2]] } })).items.map((i) => i.verdict)).toEqual(["unknown"]);
+  expect(compareRows(inputs([dupRule()], [dnsResult]), reader({ "b-dns": { columns: ["bucket", "dup_groups"], rows: [[hourLabel(1), -1]] } })).items.map((i) => i.verdict)).toEqual(["unknown"]);
+  const old = compareRows(inputs([dupRule()], [dnsResult]), reader({ "b-dns": { columns: ["ts", "query", "copies"], rows: [["2026-01-05T10:00:05Z", "a.example", 2]] } }));
+  expect(old.items.map((i) => [i.verdict, i.observed])).toEqual([["unknown", "the result has no column bucket"]]);
 });
 
 test("a declared note with a kind is a declared deviate item; one without a kind is none", () => {
@@ -201,7 +223,10 @@ test("compareRulesProblem names what is wrong with a rule", () => {
   expect(compareRulesProblem([gapRule({ bucket_ms: 90 * 60_000 })])).toContain("bucket_ms");
   expect(compareRulesProblem([gapRule({ bucket_ms: 0 })])).toContain("bucket_ms");
   expect(compareRulesProblem([gapRule({ min: 0 })])).toBe("rule 1's min is a whole number of at least 1");
-  expect(compareRulesProblem([gapRule(), { rule: "duplicate", pivot: "p", entity: "dns", at: "ts" }])).toBe("rule 2 needs count");
+  expect(compareRulesProblem([gapRule(), dupRule()])).toBeNull();
+  expect(compareRulesProblem([gapRule(), { rule: "duplicate", pivot: "p", entity: "dns", bucket: "bucket", bucket_ms: HOUR }])).toBe("rule 2 needs count");
+  expect(compareRulesProblem([dupRule({ bucket_ms: 7 * 60_000 })])).toBe("rule 1's bucket_ms is a positive whole number of ms that divides an hour or is a whole number of hours");
+  expect(compareRulesProblem([{ rule: "duplicate", pivot: "p", entity: "dns", at: "ts", count: "copies" }])).toBe(`rule 1 has an unknown key "at"`);
   expect(compareRulesProblem([{ ...gapRule(), extra: 1 }])).toBe(`rule 1 has an unknown key "extra"`);
 });
 
@@ -231,5 +256,5 @@ test("compareRulesProblem: from_hour and to_hour come together, are whole hours 
   expect(compareRulesProblem([gapRule({ from_hour: 19, to_hour: 7 })])).toBe("rule 1's from_hour and to_hour are whole hours of the day, 0 to 24, from before to");
   expect(compareRulesProblem([gapRule({ from_hour: 7.5, to_hour: 19 })])).toBe("rule 1's from_hour and to_hour are whole hours of the day, 0 to 24, from before to");
   expect(compareRulesProblem([gapRule({ from_hour: 7, to_hour: 19, bucket_ms: 2 * HOUR })])).toBe("rule 1 checks hours of the day, so its bucket_ms divides an hour");
-  expect(compareRulesProblem([{ rule: "duplicate", pivot: "p", entity: "dns", at: "ts", count: "c", from_hour: 1, to_hour: 2 }])).toBe(`rule 1 has an unknown key "from_hour"`);
+  expect(compareRulesProblem([{ ...dupRule(), from_hour: 1, to_hour: 2 }])).toBe(`rule 1 has an unknown key "from_hour"`);
 });

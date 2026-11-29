@@ -19,6 +19,8 @@ compare:
   # through each working day (a sparse one may have empty hours at any size: a day with no row is the gap), the vulnerability scan's week,
   # and the proxy's working hours by the hour (it writes no row at night by design, so only 07:00 to 19:00 UTC is checked: a quiet night is
   # no gap, and a day's hole is found to the hour). So the report's gaps are the truth's, and its items stay well under 64 at every size.
+  # The duplicate rule reads dns_duplicate_keys' hour buckets (pivot v0.4.1: one row per hour with its count of rows written more than once),
+  # so the duplicated window is the run of hours with a count over 0, whole at every size.
   rules:
     - { rule: gap, pivot: cloud_profile_hourly, entity: cloud, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
     - { rule: gap, pivot: dhcp_profile_hourly, entity: dhcp, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
@@ -31,6 +33,6 @@ compare:
     - { rule: gap, pivot: vulns_profile_hourly, entity: vulns, bucket: hour, count: row_count, bucket_ms: 604800000, min: 1 }
     - { rule: gap, pivot: wifi_profile_hourly, entity: wifi, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
     - { rule: coverage, pivot: flows_site_daily, entity: flows, key: site, count: row_count, expected_pivot: assets_sites, expected_key: site }
-    - { rule: duplicate, pivot: dns_duplicate_keys, entity: dns, at: ts, count: copies }
+    - { rule: duplicate, pivot: dns_duplicate_keys, entity: dns, bucket: bucket, count: dup_groups, bucket_ms: 3600000 }
 on_pass: assemble-report
 on_fail: null

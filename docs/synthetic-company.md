@@ -110,11 +110,11 @@ Such a case is worked by the loop `source-health`, which ships only in this repo
 real lake:
 
 1. `profile` proposes a plan in code: one step per profile pivot of each profiled source, an aggregate over the case window (rows an hour,
-   duplicate keys, flows per site). It waits at the plan gate for you. A costly source's steps run only with the budget you give them.
+   duplicated rows an hour, flows per site). It waits at the plan gate for you. A costly source's steps run only with the budget you give them.
 2. `research` runs the steps you accepted, through the runner, as any plan's.
 3. `compare` reads the stored results and the sources' quality notes and makes the items in code, into one card titled "Conformance
    compared in code": a gap in a source's rows over its own cadence (a day with no row; the vulnerability scan's week; the proxy's working
-   hours, 07:00 to 19:00 UTC, by the hour, since it writes nothing at night), a site with no flows, a duplicated key, each declared note. A
+   hours, 07:00 to 19:00 UTC, by the hour, since it writes nothing at night), a site with no flows, a run of hours with duplicated rows, each declared note. A
    rule whose step did not run gives its source an `unknown` item, "not measured".
 4. `assemble-report` makes a **conformance report**: code copies the measured and declared items in, and the analyst may add items it
    found itself (`propose_item`): a rename, a randomised MAC, a partial source, none of which is declared.

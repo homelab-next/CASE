@@ -125,7 +125,10 @@ Two stages run as code, with no model and no tools:
   `coverage`, `duplicate`, and the declared notes when `declared: true`) and commits one card of items, titled "Conformance compared in
   code" in every case (the counts are in its body), so a script can cite it by that title. A `gap` rule counts rows in buckets of
   `bucket_ms` and makes a deviate item of each run of buckets under `min`; with `from_hour` and `to_hour` (whole UTC hours, the bucket
-  dividing an hour) only the buckets that start in those hours are checked, so a source that is quiet at night by design has no gap there. A rule whose step did not run gives
+  dividing an hour) only the buckets that start in those hours are checked, so a source that is quiet at night by design has no gap there. A
+  `duplicate` rule reads a profile that counts, per bucket of `bucket_ms`, the rows written more than once, and makes a deviate item of each
+  run of buckets whose count is over 0 (pivot v0.4.1's synthetic `dns_duplicate_keys` gives one such row per hour, so no duplicate is lost
+  to a row limit). A rule whose step did not run gives
   its entity an `unknown` item with cause `other` ("not measured"), not a conform. The rules, the declared notes and the results it read are
   recorded in one blob the card names (`derived.inputs`), so a replay writes the same card and `bun run verify` recomputes it
   (`compare: ok, N cards recomputed`, or `compare: BROKEN` with the card and the first difference).

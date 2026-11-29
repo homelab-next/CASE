@@ -184,9 +184,9 @@ test("the workbench's canonical, hash and schema agree with pivot's on the vecto
 
 test("the installed pivot is the tag the lock file pins (by the tag object's hash)", () => {
   const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
-  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/pivot#v0.4.0" });
+  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/pivot#v0.4.1" });
   const installed = JSON.parse(readFileSync(join(PIVOT, "package.json"), "utf8")) as { name: string; version: string };
-  expect(installed).toMatchObject({ name: "pivot", version: "0.4.0" });
+  expect(installed).toMatchObject({ name: "pivot", version: "0.4.1" });
   const lock = readFileSync(join(REPO, "bun.lock"), "utf8");
   const pinned = lock.match(/"pivot": \["pivot@github:homelab-next\/pivot#([0-9a-f]{7,40})"/);
   expect(pinned).not.toBeNull();
@@ -211,8 +211,8 @@ const PARTS: TruthPart[] = [
   { id: "not-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
 ];
 
-test("pivot v0.4.0: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
-  expect(PIVOT_VERSION).toBe("0.4.0");
+test("pivot v0.4.1: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
+  expect(PIVOT_VERSION).toBe("0.4.1");
   expect(GROUND_TRUTH_FORMAT).toBe(2);
   const enc = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
   const one = readGroundTruth(enc(TRUTH_ONE));
@@ -226,6 +226,16 @@ test("pivot v0.4.0: its version, GroundTruth format 2 read beside format 1, sour
   expect([SOURCE_HEALTH_DAYS, SOURCE_HEALTH_TASKS_MAX]).toEqual([7, 5]);
   const marked: Pick<PivotManifest, "profile"> = { profile: true };
   expect(marked.profile).toBe(true);
+});
+
+test("pivot v0.4.1: the synthetic dns duplicate profile gives hour buckets with a count, the columns the overlay's duplicate rule reads", () => {
+  const doc = Bun.YAML.parse(readFileSync(join(PIVOT, "synth", "catalogue", "pivots.yaml"), "utf8")) as { pivots: { id: string; query: string; columns?: Record<string, unknown> }[] };
+  const dup = doc.pivots.find((p) => p.id === "dns_duplicate_keys")!;
+  expect(dup.query).toStartWith("select distinct substr(ts, 1, 13) as bucket, count(*) over (partition by substr(ts, 1, 13)) as dup_groups from dns ");
+  expect(dup.query).toContain("having count(*) > 1");
+  expect(Object.keys(dup.columns ?? {}).sort()).toEqual(["bucket", "dup_groups"]);
+  const rules = (Bun.YAML.parse(readFileSync(join(REPO, "synth", "root", "stages", "compare.yaml"), "utf8")) as { compare: { rules: Record<string, unknown>[] } }).compare.rules;
+  expect(rules.filter((r) => r.rule === "duplicate")).toEqual([{ rule: "duplicate", pivot: "dns_duplicate_keys", entity: "dns", bucket: "bucket", count: "dup_groups", bucket_ms: 3_600_000 }]);
 });
 
 /** What pivot computes that the workbench records or compares with a recorded value: these come from the workbench's own copies. */
