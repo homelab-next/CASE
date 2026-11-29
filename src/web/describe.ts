@@ -1,4 +1,4 @@
-import type { Entry, EntryType } from "../core/types";
+import type { Actor, Entry, EntryType } from "../core/types";
 import type { Reference } from "../core/wire";
 
 /** A payload read as loosely as the fold reads it: nothing here assumes a field is there. */
@@ -163,8 +163,13 @@ const TABLE: Record<EntryType, [string | ((p: Loose) => string), Say]> = {
   "compose.chosen": [(p) => (p.candidate === null ? "no candidate chosen" : "candidate chosen"), (p) => join(str(p.candidate), str(p.why))],
   // the scores are the whole candidate's, each from 0 to 1000
   "org.bound": ["org bound", (p) => join(str(p.org), typeof p.version === "number" ? `version ${p.version}` : "", p.synthetic === true ? "synthetic" : "")],
-  "gate.signed": ["gate signed", (p) => join(str(p.gate), str(p.seat), str(p.option), p.simulated === true ? "simulated" : "")],
-  "decision.recorded": ["decision recorded", (p) => join(str(p.stage), str(p.option))],
+  // a persona's sign-off says it is simulated and who made it sign; one by the org's single-signer policy names the clauses it waived
+  "gate.signed": ["gate signed", (p) => join(str(p.gate), str(p.seat), str(p.option),
+    p.simulated === true ? `simulated${str(p.played_by) === "" ? "" : `, played by ${str(p.played_by)}`}` : "",
+    Array.isArray(p.by_policy) && p.by_policy.length > 0 ? `by policy: ${p.by_policy.map(str).join(", ")}` : "")],
+  "decision.recorded": ["decision recorded", (p) => join(str(p.stage), str(p.option),
+    Array.isArray(p.conditions) && p.conditions.length > 0 ? plural(p.conditions.length, p.conditions.length === 1 ? "condition" : "conditions") : "",
+    typeof p.expiry === "string" ? `expires ${p.expiry}` : "")],
   "judge.scored": ["scored", (p) => (Array.isArray(p.summary) ? p.summary.map(loose).filter((r) => typeof r.score === "number").map((r) => `${str(r.candidate)} ${str(r.score)}`).join(", ") : "")],
 };
 
@@ -174,4 +179,13 @@ export function describe(entry: Entry, ref: Reference): { what: string; detail: 
   if (row === null) return { what: "unknown entry", detail: String(entry.type) };
   const p = loose(entry.payload);
   return { what: typeof row[0] === "string" ? row[0] : row[0](p), detail: row[1](p, ref) };
+}
+
+/** Who made an entry, as the screens name them: a persona is always "persona <id> (<seat>)", never a bare id a person could be taken for (slice 17). */
+export function actorLabel(actor: Actor): string {
+  return actor.kind === "persona" ? `persona ${actor.id} (${actor.seat})` : actor.id;
+}
+/** A signer of a gate, the same way: a person by their id, a persona by "persona <id> (<seat>)". */
+export function signerLabel(signer: { person: string } | { persona: string }, seat: string): string {
+  return "persona" in signer ? `persona ${signer.persona} (${seat})` : signer.person;
 }

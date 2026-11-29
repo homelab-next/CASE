@@ -12,6 +12,8 @@ import { Registry } from "../../src/modules/registry";
 import { loadRegistry } from "../../src/modules/registry-record";
 import { cleanEnv } from "../helpers/clean-env";
 import { startModelStandin } from "../helpers/model-standin";
+import { loaded } from "../helpers/signed-case";
+import type { Body } from "../helpers/signed-case";
 
 const REPO = join(import.meta.dir, "..", "..");
 const README = readFileSync(join(REPO, "README.md"), "utf8");
@@ -80,7 +82,7 @@ test("each documented command runs with --help as documented, and every flag and
 
 test("the README's sections come in order", () => {
   const heads = [...README.matchAll(/^## (.+)$/gm)].map((m) => m[1]!);
-  expect(heads).toEqual(["What this is", "Run the sample", "Point it at your own data", "The person", "Before a run", "Custody", "Cases: load and unload", "Loops", "Build a loop with help", "Memory", "Improve a loop", "A synthetic company", "NICE work roles", "Known limits"]);
+  expect(heads).toEqual(["What this is", "Run the sample", "Point it at your own data", "The person", "Before a run", "Custody", "Cases: load and unload", "Loops", "Build a loop with help", "Memory", "Improve a loop", "Seats and signed gates", "A synthetic company", "NICE work roles", "Known limits"]);
 });
 
 /** A root made from the README's own types, sources and pivots (with `edit` applied to the pivots), and preflight's checks on it. */
@@ -214,4 +216,22 @@ test("the README names the parts, --parts, the source-health loop and docs/known
   }
   const synth = read("docs/synthetic-company.md");
   for (const w of ["`source-health`", "`source-gap`", "`health-<k>`", "source-health-<k>.json"]) expect(synth, w).toContain(w);
+});
+
+// Slice 17: seats, sign-offs and decision records are documented; docs/seats.md gives the org file, the merge, the clauses and the fence.
+test("the README names the org key, the single-signer policy, simulate_sign, the review loops and docs/seats.md", () => {
+  for (const w of ["`org:", "`single_signer_sod`", "`simulate_sign`", "`add_document`", "`authorize-system`", "`risk-decision`", "`design-review`", "--seat", "--option", "`bun run synth reviews", "`bun run synth sign", "[docs/seats.md](docs/seats.md)", "no sign-in"]) {
+    expect(README, w).toContain(w);
+  }
+  const doc = read("docs/seats.md");
+  for (const w of [
+    "kind: org", "`acts_as`", "`work_roles`", "`not-author`", "`not-requester`", "`not-same-team`", "`not-system-owner`", "`single_signer_sod`", "`by_policy`", "strengthen",
+    "`decision-record`", "`decision.recorded`", "`gate.signed`", "`org.bound`", "`simulated`", "`synth.json`", "seats: ok,", "seats: BROKEN at seq", "no sign-in", "Hunt", "Clear", "Harden", "Assess",
+  ]) expect(doc, w).toContain(w);
+  // the org file in docs/seats.md loads as an org
+  const yaml = [...doc.matchAll(/^```yaml\n([\s\S]*?)^```$/gm)].map((m) => m[1]!).find((t) => t.startsWith("kind: org"));
+  expect(yaml).toBeDefined();
+  expect(loaded(Bun.YAML.parse(yaml!) as Body, false).org.id).toBe("example");
+  const synth = read("docs/synthetic-company.md");
+  for (const w of ["`acme`", "`synth-person`", "`persona-ao`", "`bun run synth reviews", "`bun run synth sign", "simulated"]) expect(synth, w).toContain(w);
 });

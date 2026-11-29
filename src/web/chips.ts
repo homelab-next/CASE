@@ -1,7 +1,7 @@
 import type { Marking } from "../core/types";
 import type { Ui } from "./ui";
 
-export type TagKind = "done" | "attention" | "agent" | "system" | "human";    // green, amber, violet, blue, neutral
+export type TagKind = "done" | "attention" | "agent" | "system" | "human" | "persona" | "simulated";    // green, amber, violet, blue, neutral; a persona and a simulated sign-off: dashed
 
 /** A small pill: the colour carries meaning, the text always says it too. */
 export function tag(ui: Ui, kind: TagKind, text: string, tooltip?: string): HTMLElement {

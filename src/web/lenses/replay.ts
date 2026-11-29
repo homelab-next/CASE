@@ -1,7 +1,7 @@
 import { BLOB_FIELDS } from "../../core/types";
 import type { Entry } from "../../core/types";
 import type { Open } from "../app";
-import { describe } from "../describe";
+import { actorLabel, describe } from "../describe";
 import { clear, fileLink, syncList } from "../dom";
 import type { Child } from "../dom";
 import { isBoundary, matches, seek, step } from "../replay";
@@ -136,7 +136,7 @@ export function makeReplay(ui: Ui, open: Open, arg: string | null): ReplayView {
       on: { click: go, keydown: (ev) => { const k = ev as KeyboardEvent; if (k.key === "Enter" || k.key === " ") { k.preventDefault(); go(); } } },
     },
     h("span", { class: "mark" }, e.seq === at() ? "▸" : ""), h("span", { class: "seq" }, String(e.seq)), " ", h("time", { title: utc(e.ts) }, `${e.ts.slice(11, 19)} UTC`), " ",
-    h("span", { class: "actor-id" }, e.actor.id), " ", h("span", { class: "what" }, d.what), d.detail === "" ? null : h("span", { class: "detail" }, ` ${d.detail}`));
+    h("span", { class: "actor-id" }, actorLabel(e.actor)), " ", h("span", { class: "what" }, d.what), d.detail === "" ? null : h("span", { class: "detail" }, ` ${d.detail}`));
   };
   const paintRow = (n: HTMLElement, e: Entry, here: number | null): void => {
     const mark = n.querySelector(".mark");
@@ -153,7 +153,7 @@ export function makeReplay(ui: Ui, open: Open, arg: string | null): ReplayView {
     const out: HTMLElement[] = [];
     out.push(...row("Who", h("span", { class: "replay-who" }, a.kind === "agent"
       ? `${a.kind}: ${a.id} · stage ${a.stage} · profile ${a.profile} · model ${a.model} · effort ${a.effort ?? "none"} · ran ${a.where}`
-      : `${a.kind}: ${a.id}`)));
+      : `${a.kind}: ${actorLabel(a)}`)));
     out.push(...row("What", `${e.type} · ${d.what}`));
     const why = asText(p.why);
     if (why !== "") out.push(...row("Why", a.kind === "agent" ? `reasoning as stated by the agent: ${why}` : why));
@@ -191,7 +191,7 @@ export function makeReplay(ui: Ui, open: Open, arg: string | null): ReplayView {
       head.textContent = here === null
         ? `Replay · live · ${total()} entries`
         : entry === null ? `Replay · entry ${here} of ${total()} · before the first entry`
-          : `Replay · entry ${here} of ${total()} · ${utc(entry.ts)} · ${entry.actor.kind}: ${entry.actor.id}`;
+          : `Replay · entry ${here} of ${total()} · ${utc(entry.ts)} · ${entry.actor.kind}: ${actorLabel(entry.actor)}`;
       what.textContent = entry === null ? "" : (() => { const d = describe(entry, ui.ref); return d.detail === "" ? d.what : `${d.what} — ${d.detail}`; })();
       play.hidden = timer !== null; halt.hidden = timer === null;
       (prev as HTMLButtonElement).disabled = here !== null && step(store.entries, here, -1, filter) === null;

@@ -153,6 +153,26 @@ anything runs, a narrower window shows a lower price, and the price a result rep
 holds what it scanned (`stats` beside its columns and rows). A step on a costly source waits for the budget you give it at the plan gate, and
 a budget below the estimate runs nothing.
 
+## The org, its personas and the review loops
+
+A setup built from slice 17 names `user: synth-person` and `org: acme` in its configuration (one built before keeps its configuration
+and runs the small-org default). `acme` (`synth/root/orgs/acme.yaml`) is a tiered, synthetic org: a SOC (L1, L2, L3 and a shift lead), a
+CSIRT, CTI, GRC (assessor, security manager, authorizing official), architecture, an executive and a business system owner, each seat
+acting as the seat kinds its NICE work roles justify. `synth-person` holds `soc-l2`, `ir-lead` and `assessor`; the other seats are played
+by personas (`persona-l1`, `persona-l3`, `persona-shift`, `persona-forensics`, `persona-cti`, `persona-secmgr`, `persona-ao`,
+`persona-architect`, `persona-ea`, `persona-ciso`, `persona-sysowner`). In the tiered file the investigation loop's publish gate needs
+one soc-analyst and the author may sign; a test copies a swarm variant over it (pods of peers, `not-author` added), with the loops unchanged.
+
+The overlay adds three review-only loops, `authorize-system`, `risk-decision` and `design-review`: frame, assemble a decision record,
+checks, and a decision gate, with no plan, no research and no lake query. Their inputs are synthetic package documents (an ATO package, a
+risk-exception request, a design document), copied by the build to `<synth>/documents/` and given as the person's statements.
+`bun run synth reviews --config <synth>/config.yaml` (with the server stopped) makes one case per loop, each requested by
+`persona-sysowner`, with its package added by `synth-person`. Work it to its gate; the separation-of-duties clauses stop `synth-person`,
+who wrote the statements, and `bun run synth sign CASE-N --persona persona-ao --option ID --config <synth>/config.yaml` (with
+`--condition` and `--expiry` where the option asks) makes a persona sign. design-review's board needs two personas. Every persona's
+sign-off and the publication it completes are `simulated`: reported apart by verify, never counted, and refused by a workbench that is
+not synthetic. The org file and the rules are in [seats.md](seats.md).
+
 ## Where the ground truth is kept, and who may read it
 
 - The build writes it to `<synth>/truth/`, beside the lake and the root, never in either: no query and no root file reaches it.

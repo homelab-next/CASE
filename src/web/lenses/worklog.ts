@@ -3,13 +3,13 @@ import type { Entry } from "../../core/types";
 import type { Open } from "../app";
 import { tag } from "../chips";
 import type { TagKind } from "../chips";
-import { describe } from "../describe";
+import { actorLabel, describe } from "../describe";
 import { syncList } from "../dom";
 import { utc } from "../time";
 import type { Ui, View } from "../ui";
 
 type Kind = Entry["actor"]["kind"];
-const KINDS: readonly [Kind, string][] = [["human", "Human"], ["agent", "Agent"], ["system", "System"]];
+const KINDS: readonly [Kind, string][] = [["human", "Human"], ["agent", "Agent"], ["system", "System"], ["persona", "Persona"]];
 
 /** Entry types the Activity view has a row for. A step.finished counts only when it was reused. */
 export const ACTIVITY: ReadonlySet<string> = new Set([
@@ -35,7 +35,7 @@ const cardOf = (state: CaseState, entry: Entry): string | null => {
 export function makeWorklog(ui: Ui, open: Open): View {
   const { h } = ui;
   const { store, nav } = open;
-  const shown = new Set<Kind>(["human", "agent", "system"]);
+  const shown = new Set<Kind>(["human", "agent", "system", "persona"]);
   let every = ui.prefs.get<unknown>("worklog.every", false) === true;
   let seen: unknown = null;
   let upTo = -1;
@@ -57,7 +57,7 @@ export function makeWorklog(ui: Ui, open: Open): View {
     const d = describe(entry, ui.ref);
     const kids = [
       h("time", { title: "UTC" }, utc(entry.ts)), tagKind(entry),
-      " ", h("span", { class: "actor-id" }, entry.actor.id), " ", h("span", { class: "what" }, d.what),
+      " ", h("span", { class: "actor-id" }, actorLabel(entry.actor)), " ", h("span", { class: "what" }, d.what),
       d.detail === "" ? null : h("span", { class: "detail" }, ` ${d.detail}`),
     ];
     const card = cardOf(store.shown, entry);

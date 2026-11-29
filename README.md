@@ -517,6 +517,35 @@ improve:
   staged: <data_dir>/staged    # where staged candidates are built; a cache. Never the data folder, a folder that holds it, or a folder the workbench keeps (cases, stores, roots); a sweep removes only the folders staging made
 ```
 
+## Seats and signed gates
+
+A gate can name who signs it. An org file, a manifest of kind `org` in a trusted root, lists teams, **seats** (each acting as the seat
+kinds its NICE work roles justify) and the persons who hold them over windows; the configuration names it with `org: <id>`. A gate's
+stage names its signers, `signers: { seats, quorum, sod }`, and the org may only strengthen that rule (narrower seats, a larger quorum,
+more clauses), so a tiered or a swarm SOC is a change of the org file only. Each sign-off is a `gate.signed` entry in a seat's name,
+judged against the clauses `not-author`, `not-requester` and `not-same-team` from the case's own ledger, when you sign and again by
+`bun run verify`. One person may sign a gate whose clauses they fail only with the org's `single_signer_sod` policy, which is off by
+default and allowed only in an org of one person; the sign-off records what it waived. A **decision gate** is a publish gate with
+options: the analyst drafts a decision record, the signers choose, and code records the decision. With no `org:` key nothing changes: a
+small org of one person passes any gate that names no seats, as before. There is no sign-in: a second person signs by running the
+workbench under their own configuration.
+
+```bash
+bun run investigate accept-plan CASE-1 --budget s3=1 --seat soc-l2 --note "free steps first"
+bun run investigate approve CASE-1 --seat ao --option deny --note "the risk is not accepted"
+```
+
+`approve` also takes `--condition TEXT` (repeated) and `--expiry ISO` where the option asks for them; one short of the quorum is recorded
+and the run keeps waiting. The browser shows, at the gate, the rule, the sign-offs so far, the seats you may sign as and the clause that
+stops you, and the server takes the same fields on `accept_plan` and `approve`. `add_document` gives a document as your statements, part by part.
+
+**In a synthetic setup** a new setup's configuration names `user: synth-person` and `org: acme`, a tiered SOC and CSIRT company with
+personas. `bun run synth reviews --config <synth>/config.yaml` makes one case each of the review-only loops `authorize-system`,
+`risk-decision` and `design-review`, from synthetic package documents; `bun run synth sign CASE-N --persona persona-ao --option
+authorize --expiry 2027-06-01T00:00:00.000Z --config <synth>/config.yaml` (or `simulate_sign`, the browser's "Sign as persona") makes a
+persona sign. A persona's sign-off is `simulated`, never counted, and a real workbench refuses to load a case that holds one. The org file,
+the merge, the clauses, decision records, the fence and the verify lines are in [docs/seats.md](docs/seats.md).
+
 ## A synthetic company
 
 A **synthetic setup** is a whole workbench over an invented company: pivot's fake lake (a month of thirteen log sources, with their noise,
@@ -587,7 +616,7 @@ projected over 2 GB is refused before a file is made; take fewer days, hosts, pe
 
 The workbench reads the NICE Workforce Framework v2.2.0 (NIST SP 800-181 Rev. 1) from `reference/nice/`. A work role, as the workbench
 means it, is four things: its **skill** (the role's NICE tasks, knowledge and skills, written as a skill manifest), the **loops** that
-perform it, the **seat** that holds it (proposed now; seats come with role-signed gates), and the **report kinds** it produces and
+perform it, the **seat** that holds it (the seat kind an org's seats act as; see [docs/seats.md](docs/seats.md)), and the **report kinds** it produces and
 consumes (ten kinds, from `triage-note` to `advisory`).
 
 `reference/nice/roles.yaml` is that index, one entry for each of the 42 roles. Its ids, titles and categories are the NICE file's, and

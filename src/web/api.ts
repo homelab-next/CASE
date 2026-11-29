@@ -1,5 +1,5 @@
 import type { Entry, Marking, ModelChoice, Trigger } from "../core/types";
-import type { AgentView, BuilderSummaryView, BuilderView, CaseMemoryView, CaseSummaryView, CommandResult, Custody, Difference, ImproveView, LoopFileView, LoopSummaryView, LoopView, Me, MemoryView, ModelView, NewCaseInput, NewImproveInput, Preview, Reference, RouteView, StoreView } from "../core/wire";
+import type { AgentView, BuilderSummaryView, BuilderView, CaseMemoryView, CaseSummaryView, CommandResult, Custody, Difference, GateView, ImproveView, LoopFileView, LoopSummaryView, LoopView, Me, MemoryView, ModelView, NewCaseInput, NewImproveInput, Preview, Reference, RouteView, StoreView } from "../core/wire";
 
 export type Fetcher = (req: Request) => Promise<Response>;
 /**
@@ -21,6 +21,8 @@ export interface Api {
   /** The row-level difference behind a card's newest verification, or why there is none. */
   difference(caseId: string, card: string): Promise<Difference | { reason: string }>;
   custody(caseId: string): Promise<Custody>; preview(caseId: string): Promise<Preview>;
+  /** The gate the run waits at, as the person may sign it (slice 17): its rule, the sign-offs so far, the seats they may sign as, the clauses that stop them. */
+  gate(caseId: string): Promise<GateView>;
   blobText(caseId: string, hash: string): Promise<string>;
   blobPath(caseId: string, hash: string): string; bundlePath(caseId: string, n: number, file: string): string;
   /** The case store, read from each file's case.json; `search` matches id, title, question or an observable value ("" lists every file). */
@@ -156,6 +158,7 @@ export function makeApi(fetcher: Fetcher, origin: string, entries: EntrySource):
     difference: (id, card) => read<Difference | { reason: string }>(`/api/cases/${seg(id)}/cards/${seg(card)}/difference`),
     custody: (id) => read<Custody>(`/api/cases/${seg(id)}/custody`),
     preview: (id) => read<Preview>(`/api/cases/${seg(id)}/preview`),
+    gate: (id) => read<GateView>(`/api/cases/${seg(id)}/gate`),
     async blobText(id, hash) {
       const res = await get(`/api/cases/${seg(id)}/blobs/${seg(hash)}`);
       if (!res.ok) throw new Error(`blob ${hash.slice(0, 12)}: ${res.status}`);

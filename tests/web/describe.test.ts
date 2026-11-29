@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { ENTRY_TYPES } from "../../src/core/types";
 import type { Entry, EntryType, Payloads } from "../../src/core/types";
 import type { Reference } from "../../src/core/wire";
-import { describe } from "../../src/web/describe";
+import { actorLabel, describe, signerLabel } from "../../src/web/describe";
 import { EntryBuilder } from "../helpers/entries";
 
 const ref: Reference = {
@@ -189,4 +189,20 @@ test("each of the eleven entry types has its words", () => {
   expect(d("judge.scored", { summary: "x" })).toEqual({ what: "scored", detail: "" });
   expect(d("improve.candidate", {})).toEqual({ what: "candidate", detail: "" });
   expect(d("answer.known", { findings: 3 })).toEqual({ what: "known answer set", detail: "" });
+});
+
+test("a persona is shown as a persona with its seat, never as a person; a signer the same way (slice 17)", () => {
+  expect(actorLabel({ kind: "persona", id: "persona-ao", seat: "ao" })).toBe("persona persona-ao (ao)");
+  expect(actorLabel({ kind: "human", id: "synth-person" })).toBe("synth-person");
+  expect(signerLabel({ persona: "persona-ao" }, "ao")).toBe("persona persona-ao (ao)");
+  expect(signerLabel({ person: "synth-person" }, "soc-l2")).toBe("synth-person");
+});
+
+test("a sign-off, a bound org and a decision give their particulars (slice 17)", () => {
+  expect(describe(sampleOf("org.bound", { org: "acme", version: 2, hash: "h", blob: { blob: "b", bytes: 1 }, synthetic: true }), ref)).toEqual({ what: "org bound", detail: "acme · version 2 · synthetic" });
+  expect(describe(sampleOf("gate.signed", { gate: "publish", stage: "decide", seat: "ao", draft_hash: "d", plan: null, option: "authorize", simulated: true, played_by: "synth-person", by_policy: [] }), ref))
+    .toEqual({ what: "gate signed", detail: "publish · ao · authorize · simulated, played by synth-person" });
+  expect(describe(sampleOf("gate.signed", { gate: "publish", stage: "decide", seat: "me", draft_hash: "d", plan: null, by_policy: ["not-author"] }), ref).detail).toBe("publish · me · by policy: not-author");
+  expect(describe(sampleOf("decision.recorded", { stage: "decide", draft_hash: "d", option: "authorize-with-conditions", conditions: ["patch by june", "review"], expiry: "2027-06-01T00:00:00.000Z", authority: ["authorizing-official"], signed_by: [] }), ref))
+    .toEqual({ what: "decision recorded", detail: "decide · authorize-with-conditions · 2 conditions · expires 2027-06-01T00:00:00.000Z" });
 });

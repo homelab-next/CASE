@@ -10,6 +10,7 @@ import type { Child } from "../dom";
 import { clear } from "../dom";
 import { timeEl } from "../time";
 import type { Ui, View } from "../ui";
+import { seatsPanel } from "../panels/seats";
 
 const PLAN_WORDS = { none: "no plan", proposed: "proposed", accepted: "accepted", denied: "denied", replanning: "re-planning" } as const;
 const STEP_WORDS = { pending: "waiting to run", running: "running", answered: "answered", empty: "empty", partial: "partial", blocked: "blocked", failed: "failed" } as const;
@@ -47,6 +48,8 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
   let last: unknown[] | null = null;
   let acceptBtn: HTMLButtonElement | null = null;
   let freeBtn: HTMLButtonElement | null = null;
+  /** Who may sign the plan gate (slice 17): shown only when the gate waiting has a rule; a gate with none is today's gate. */
+  const seats = seatsPanel(ui, store, "plan", { draftHash: () => null, changed: () => { render(); } });
 
   const state = (): CaseState => store.shown;
   const ro = (): boolean => store.at !== null;
@@ -77,10 +80,11 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
     const chosen = plan.steps.filter((x) => !unchecked.has(x.id));
     const lacking = missing(s);
     acceptBtn.textContent = `Accept: run ${chosen.length} steps`;
-    acceptBtn.disabled = ro() || chosen.length === 0 || lacking.length > 0;
+    const stopped = seats.stops();
+    acceptBtn.disabled = ro() || chosen.length === 0 || lacking.length > 0 || stopped !== null;
     acceptBtn.title = ro() ? "Return to live to change the case"
       : chosen.length === 0 ? "Choose at least one step, or deny the plan"
-        : lacking.length > 0 ? `${joinWords(lacking)} ${lacking.length === 1 ? "needs" : "need"} a budget` : "Accept the chosen steps with the budgets given";
+        : lacking.length > 0 ? `${joinWords(lacking)} ${lacking.length === 1 ? "needs" : "need"} a budget` : stopped !== null ? stopped : "Accept the chosen steps with the budgets given";
   };
 
   const accept = (s: CaseState): void => {
@@ -88,7 +92,7 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
     const steps = plan.steps.filter((x) => !unchecked.has(x.id));
     const given: Record<string, number> = {};
     for (const x of steps) if (!x.free) given[x.id] = budgetOf(budgets.get(x.id) ?? "")!;
-    void ui.act("accept_plan", { plan: plan.id, steps: steps.map((x) => x.id), budgets: given });
+    void ui.act("accept_plan", { plan: plan.id, steps: steps.map((x) => x.id), budgets: given, ...seats.args() });
   };
 
   // ---------- one line a person answers before something is sent ----------
@@ -197,11 +201,12 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
       const chosen = steps.filter((x) => !unchecked.has(x.id));
       acceptBtn = h("button", { type: "button", class: "primary", data: { action: "accept_plan" }, on: { click: () => accept(state()) } }, `Accept: run ${chosen.length} steps`) as HTMLButtonElement;
       freeBtn = h("button", {
-        type: "button", data: { action: "free" }, disabled: ro() || free === 0, title: "Accept only the steps that cost nothing",
-        on: { click: () => { void ui.act("accept_plan", { plan: plan.id, steps: steps.filter((x) => x.free).map((x) => x.id) }); } },
+        type: "button", data: { action: "free" }, disabled: ro() || free === 0 || seats.stops() !== null, title: seats.stops() ?? "Accept only the steps that cost nothing",
+        on: { click: () => { void ui.act("accept_plan", { plan: plan.id, steps: steps.filter((x) => x.free).map((x) => x.id), ...seats.args() }); } },
       }, `Run the free steps now (${free})`) as HTMLButtonElement;
       const decide = (key: "deny" | "replan", label: string, tip: string): HTMLElement =>
         h("button", { type: "button", data: { action: key }, disabled: ro(), title: tip, on: { click: () => { asking = key; focusAsk = true; render(); } } }, label);
+      if (seats.active()) out.push(seats.el);
       out.push(h("div", { class: "gate-buttons" }, freeBtn, acceptBtn, decide("deny", "Deny", "Deny the plan and end the run"), decide("replan", "Re-plan", "Ask for a different plan")));
       if (asking === "deny") out.push(askLine({ key: "deny", label: "Reason for denying the plan", confirm: "Deny the plan", action: "confirm-deny", send: (reason) => ui.act("deny_plan", { reason }) }));
       if (asking === "replan") out.push(askLine({ key: "replan", label: "Note for the new plan", confirm: "Re-plan with this note", action: "confirm-replan", send: (note) => ui.act("replan", { note }) }));
@@ -270,7 +275,8 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
     if (!painted) { painted = true; if (!atGate(s)) armed = false; }
     const plan = s.plan.current;
     if ((plan?.id ?? null) !== planId) { planId = plan?.id ?? null; unchecked.clear(); budgets.clear(); texts.clear(); asking = null; focusedAtGate = false; }
-    const sig = [plan, s.plan.status, s.plan.estimates, s.plan.steps, s.plan.accepted_steps, s.plan.budgets, s.run.waiting, s.cards, s.proposals, s.queries, store.at, asking, ui.ref];
+    seats.update();
+    const sig = [plan, s.plan.status, s.plan.estimates, s.plan.steps, s.plan.accepted_steps, s.plan.budgets, s.run.waiting, s.cards, s.proposals, s.queries, store.at, asking, ui.ref, seats.version()];
     if (last !== null && sig.length === last.length && sig.every((x, i) => x === last![i])) return;
     last = sig;
     const active = keyOf(el.contains(ui.doc.activeElement) ? ui.doc.activeElement : null);
@@ -301,5 +307,5 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
     }
   };
 
-  return { el, update: render };
+  return { el, update: render, destroy: () => { seats.destroy?.(); } };
 }

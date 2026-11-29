@@ -43,15 +43,15 @@ export function testUi(win: Window, over: Partial<Ui> = {}): Ui {
   const entries: EntrySource = { open: () => () => {} };
   return {
     doc, win: win as unknown as globalThis.Window, h: makeH(doc), api: makeApi(none as unknown as Fetcher, "http://127.0.0.1:1", entries), prefs: makePrefs(null),
-    me: { user: "analyst", role: "analyst", origin: "http://127.0.0.1:1", markings: [], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: "investigation" } },
+    me: { user: "analyst", role: "analyst", origin: "http://127.0.0.1:1", markings: [], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: "investigation" }, org: null, seats: ["me"] },
     ref: { types: [], sources: [], pivots: [], objectives: [], phases: [], profile: { id: "p", title: "p" }, send_back_cap: 3, playbooks: [], inventories: [], likelihood: [], stage_tools: [], stage_models: [], case_types: [] },
     toast: () => {}, reducedMotion: () => false, act: async () => false, send: async () => null, ...over,
   } as Ui;
 }
 
 /** served(), a happy-dom Window at the server's origin, makeApi over app.handle, an EntrySource over hub.read(id).subscribe, and startApp. `reducedMotion` sets what ui.reducedMotion() answers. */
-export async function page(opts: { role?: Role; reducedMotion?: boolean; hash?: string; before?: (root: string) => void } = {}): Promise<Page> {
-  const s = await served({ role: opts.role, ...(opts.before === undefined ? {} : { before: opts.before }) });
+export async function page(opts: { role?: Role; reducedMotion?: boolean; hash?: string; before?: (root: string) => void; config?: NonNullable<Parameters<typeof served>[0]>["config"] } = {}): Promise<Page> {
+  const s = await served({ role: opts.role, ...(opts.before === undefined ? {} : { before: opts.before }), ...(opts.config === undefined ? {} : { config: opts.config }) });
   const win = new Window({ url: `${s.origin}/${opts.hash ?? ""}` });
   const doc = win.document as unknown as Document;
   const toasts: string[] = [];

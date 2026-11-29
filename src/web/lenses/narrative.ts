@@ -1,7 +1,7 @@
 import { activeOverrules, blockers, CARD_REF, gateChanges, keepText, latestDraft, notedExceptions, overruleSays, proposalMarking, publishable, rulingText, runConflicts } from "../../core/state";
 import type { CaseState, ConflictState, Overrule } from "../../core/state";
 import { CONFIDENCES } from "../../core/types";
-import type { Actor, Draft, Finding, Product } from "../../core/types";
+import type { Actor, Draft, Finding, Payloads, Product } from "../../core/types";
 import type { Preview } from "../../core/wire";
 import type { Open } from "../app";
 import { cardChip, markingChip, tag } from "../chips";
@@ -14,6 +14,8 @@ import type { Ui, View } from "../ui";
 import { refusalLine } from "../refusal";
 import { answerPanel } from "../panels/answer";
 import { makeQuestions, shownQuestions } from "../views/questions";
+import { decisionRecordView, simulatedTag } from "../panels/decision";
+import { seatsPanel } from "../panels/seats";
 
 export interface NarrativeView extends View {
   /** Opens the edit form and puts `[<card>]` at the caret of `section` (the one last focused, Summary at first). */
@@ -108,6 +110,8 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
   const proposalsBox = h("div", { class: "proposals-box" });
   const questions = makeQuestions(ui, open);
   const questionsBox = questions.el;
+  /** Who may sign the publish gate (slice 17): shown only when the gate waiting has a rule; a gate with none is today's gate. */
+  const seats = seatsPanel(ui, store, "publish", { draftHash: () => latestDraft(store.live)?.hash ?? null, changed: () => { render(); } });
   /** The known answer of the published product shown (slice 14), under its head: one panel per product, so what is typed survives a repaint. */
   const answerBox = h("div", { class: "answer-box" });
   const answerPanels = new Map<number, View>();
@@ -140,13 +144,13 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
   };
 
   /** Sends a command once: until the server has answered and its entries are here, the same press does nothing. */
-  const guarded = (key: string, command: string, args: Record<string, unknown>, then?: () => void): void => {
+  const guarded = (key: string, command: string, args: Record<string, unknown>, then?: (r: { seq: number; signed?: { message: string } }) => void): void => {
     if (inflight.has(key)) return;
     inflight.set(key, null); inflightVersion++;
     refusals.delete(key);
     render();
     void ui.send(command, args, undefined, undefined, (why) => { refusals.set(key, why); }).then((r) => {
-      if (r === null) inflight.delete(key); else { inflight.set(key, r.seq); then?.(); }
+      if (r === null) inflight.delete(key); else { inflight.set(key, r.seq); then?.(r); }
       inflightVersion++;
       render();
     });
@@ -306,6 +310,13 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
           h("td", null, cites(it.cites)))))));
   };
 
+  /** The decision code recorded for a draft (slice 17), from its `decision.recorded` entry up to the position shown. */
+  const decidedFor = (hash: string): Payloads["decision.recorded"] | null => {
+    const e = store.entries.find((x) => x.seq <= state().seq && x.type === "decision.recorded" && x.payload.draft_hash === hash);
+    return e !== undefined && e.type === "decision.recorded" ? e.payload : null;
+  };
+  /** Whether the publication of product `n` was completed by a persona's sign-off (`simulated`, synthetic setups only). */
+  const simulatedPub = (n: number): boolean => store.entries.some((e) => e.type === "product.published" && e.payload.n === n && e.payload.simulated === true);
   const readBody = (s: CaseState, d: Draft): Node[] => [
     ...SECTION_TITLES.map(({ id, title }) => {
       const kids: Child[] = [h("h3", { class: "section-title" }, title)];
@@ -313,7 +324,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
       else kids.push(paragraphs(d.product[id]));
       return h("section", { class: "narr-section", data: id === "key_findings" ? { section: id } : { section: id, drop: "cite" } }, kids);
     }),
-    ...[factsView(d.product), itemsView(d.product)].filter((x): x is HTMLElement => x !== null),
+    ...[factsView(d.product), itemsView(d.product), decisionRecordView(ui, d.product, decidedFor(d.hash), chipFor)].filter((x): x is HTMLElement => x !== null),
   ];
 
   // ---------- the edit form ----------
@@ -467,7 +478,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
     if (published !== null) {
       loadBundle(published.n);
       const files = bundles.get(published.n);
-      kids.push(h("span", { class: "published" }, ` Published as product ${published.n}`), " ",
+      kids.push(h("span", { class: "published" }, ` Published as product ${published.n}`), " ", simulatedPub(published.n) ? [simulatedTag(ui), " "] : null,
         files === undefined || files === "loading" ? "(reading the file list…)" : files === "failed" ? "(the file list could not be read)"
           : files.map((f) => [fileLink(h, ui.api.bundlePath(store.id, published.n, f), f), " "]));
     }
@@ -621,9 +632,15 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
     const reasons = pv !== null && pv !== "failed" && "reasons" in pv ? pv.reasons : [];
     // fail closed: nothing is approved before the server's own check of this exact ledger has come back clean
     const checked = pv !== null && pv !== "failed";
-    const can = why.length === 0 && checked && reasons.length === 0 && !inflight.has("approve");
+    // a gate with a rule (slice 17): the reason the person may not sign, as the gate view gives it; null at today's gate
+    const stopped = seats.stops();
+    const can = why.length === 0 && checked && reasons.length === 0 && !inflight.has("approve") && stopped === null;
     const why2 = why.length > 0 ? [...why, ...reasons.filter((r) => !why.includes(r))].join("; ")
-      : pv === null ? "Checking…" : pv === "failed" ? "The draft could not be checked" : reasons.length > 0 ? reasons.join("; ") : inflight.has("approve") ? "Publishing…" : `Publish draft ${d.n} as it is`;
+      : pv === null ? "Checking…" : pv === "failed" ? "The draft could not be checked" : reasons.length > 0 ? reasons.join("; ") : inflight.has("approve") ? "Publishing…"
+        : stopped !== null ? stopped : `Publish draft ${d.n} as it is`;
+    const seat = seats.active() ? seats.seat() : null;
+    const short = seat !== null && (seats.needed() ?? 1) > 1;
+    const verb = seat === null ? "Approve" : `Approve as ${seat}`;
     // the person's changes since this draft was made wait for their one send-back (slice 10): Approve says plainly that it publishes without them
     const changes = gateChanges(s, store.entries);
     const unload = h("label", { class: "gate-unload", title: `When this run has published, pack the case into the case store (${ui.me.cases.store}) and take it off the list` },
@@ -632,13 +649,16 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
     const approve = h("button", {
       type: "button", class: "primary", data: { action: "approve" }, disabled: ro() || !can,
       title: ro() ? REPLAY_REFUSAL : why2,
-      on: { click: () => { guarded("approve", "approve", { draft_hash: d.hash, unload_after: wantsUnload() }); } },
-    }, changes.length === 0 ? `Approve: publish draft ${d.n}` : `Approve without my changes: publish draft ${d.n}`);
+      on: { click: () => { guarded("approve", "approve", { draft_hash: d.hash, unload_after: wantsUnload(), ...seats.args() }, (r) => { if (r.signed !== undefined) ui.toast(r.signed.message); }); } },
+    }, short ? `Sign draft ${d.n} as ${seat}${changes.length === 0 ? "" : " without my changes"}`
+      : changes.length === 0 ? `${verb}: publish draft ${d.n}` : `${verb} without my changes: publish draft ${d.n}`);
     const reject = h("button", {
       type: "button", data: { action: "reject" }, disabled: ro(), title: ro() ? REPLAY_REFUSAL : "Reject this draft and say why",
       on: { click: () => { rejecting = true; sigs.delete(gateBox); render(); (gateBox.querySelector("[aria-label='Reason for rejecting the draft']") as HTMLElement | null)?.focus(); } },
     }, "Reject");
-    const out: Node[] = [h("div", { class: "gate-buttons" }, approve, unload, reject)];
+    const out: Node[] = [];
+    if (seats.active()) out.push(seats.el);
+    out.push(h("div", { class: "gate-buttons" }, approve, unload, reject));
     const approveRefused = refusalLine(h, refusals.get("approve"), "n:approve");
     if (approveRefused !== null) out.push(approveRefused);
     // what the person may still want to settle before passing the gate, beside its button; neither line passes or holds the gate
@@ -753,7 +773,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
       return [panel.el];
     });
     if (pubN !== null) answerPanels.get(pubN)?.update();
-    paint(bodyBox, edit !== null ? [edit] : [d, s.cards, s.overrules, s.conflicts, ro(), inflightVersion, ui.ref.likelihood, overruleVersion], () => (d === null ? [h("p", { class: "empty" }, "No draft yet.")] : edit !== null ? [edit.el] : readBody(s, d)));
+    paint(bodyBox, edit !== null ? [edit] : [d, s.cards, s.overrules, s.conflicts, ro(), inflightVersion, ui.ref.likelihood, overruleVersion, s.org.decisions], () => (d === null ? [h("p", { class: "empty" }, "No draft yet.")] : edit !== null ? [edit.el] : readBody(s, d)));
     if (focusOverrule !== null && d !== null && edit === null) {
       const at = focusOverrule;
       const box = [...bodyBox.querySelectorAll("[data-finding]")].find((n) => n.getAttribute("data-finding") === at);
@@ -767,7 +787,8 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
     } else {
       el.querySelector(".no-draft")?.remove();
       paint(toolsBox, [d.hash, edit, ro(), s.run.status, s.cards === s.cards], () => toolsView(s, d));
-      paint(gateBox, [d.hash, s.run, s.reviews, s.challenges, s.published, s.questions, s.overrules, preview, store.live.seq, rejecting, ro(), ui.me.role, inflightVersion], () => gateView(s, d));
+      seats.update();
+      paint(gateBox, [d.hash, s.run, s.reviews, s.challenges, s.published, s.questions, s.overrules, preview, store.live.seq, rejecting, ro(), ui.me.role, inflightVersion, seats.version()], () => gateView(s, d));
       paint(reviewBox, [d.hash, s.reviews, s.challenges, s.conflicts, s.run, s.published, s.cards, ro(), inflightVersion], () => reviewView(s, d));
       paint(previewBox, [wantsPreview(s), preview, store.live.seq, tab], () => (wantsPreview(s) ? previewView() : []));
     }
@@ -807,7 +828,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
   return {
     el,
     update: render,
-    destroy() { destroyed = true; closePicker(); },
+    destroy() { destroyed = true; seats.destroy?.(); closePicker(); },
     cite(card, section) {
       const s = state();
       if (ro()) { ui.toast(REPLAY_REFUSAL); return; }

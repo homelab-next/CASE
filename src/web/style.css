@@ -618,3 +618,23 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .lens-narrative .cr-table th, .lens-narrative .cr-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .lens-narrative .cr-table .cr-deviate { color: var(--amber); font-weight: 600; }
 .lens-narrative .cr-table .cr-unknown { color: var(--muted); font-style: italic; }
+
+/* ---------- slice 17: seats, sign-offs and decision records ---------- */
+.topbar .org-seats { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.tag-persona, .tag-simulated { color: var(--violet); border-color: var(--violet); border-style: dashed; }
+.seats-panel { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: var(--radius); }
+.seats-panel .seats-rule { margin: 0; font-weight: 600; }
+.seats-panel .seats-signoffs { margin: 0; padding-left: 18px; }
+.seats-panel .seats-signoffs.empty { padding-left: 0; color: var(--muted); }
+.seats-panel .seats-clauses { color: var(--amber); }
+.seats-panel .seats-clauses ul { margin: 0; padding-left: 18px; }
+.seats-panel .seats-personas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-top: 1px dashed var(--line); padding-top: 6px; }
+.seats-panel .seats-personas .label { flex-basis: 100%; margin: 0; color: var(--violet); }
+.seats-panel textarea { min-height: 3em; width: 100%; }
+.decision-record .dr-options { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.decision-record .dr-option-row { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; }
+.decision-record .dr-option-title { font-weight: 600; }
+.decision-record .dr-analysis { margin: 4px 0; }
+.decision-record .dr-package ul { margin: 0; padding-left: 18px; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.decision-record .dr-decision { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.decision-record .dr-option { font-weight: 600; margin: 0 0 4px; }
