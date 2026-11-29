@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { canonical } from "../../src/core/canonical";
 import type { Json } from "../../src/core/canonical";
-import { compareRows, compareRulesProblem } from "../../src/core/compare";
+import { compareRows, compareRulesProblem, COVERAGE_ITEMS_MAX } from "../../src/core/compare";
 import type { CompareInputs, CompareRule } from "../../src/core/compare";
-import { envelopeProblem } from "../../src/core/envelope";
+import { envelopeProblem, ITEMS_MAX } from "../../src/core/envelope";
 import type { Product } from "../../src/core/types";
 
 // compare is pure: the rows are built here, the blobs are a map, and no lake is needed.
@@ -66,14 +66,33 @@ test("no hole is one conform item", () => {
   expect(out.items[0]).toMatchObject({ entity: "proxy", cause: "gap", verdict: "conform", basis: "measured", interval: null, amount: null, cites: ["c-proxy"] });
 });
 
-test("a window not on the hour has buckets aligned to bucket_ms from its start", () => {
+test("a window not on the hour has buckets on the UTC hour, as the labels are: the hour labelled 03 is the bucket [03:00, 04:00)", () => {
   const window = { from: "2026-01-05T00:30:00.000Z", to: "2026-01-05T06:30:00.000Z" };
-  // hours 01..06 start inside the window's six buckets; hour 03 is missing, so the bucket [02:30, 03:30) is empty
-  const rows: Rows = { columns: ["hour", "row_count"], rows: [1, 2, 4, 5, 6].map((h) => [hourLabel(h), 10]) };
+  // the labels 00..06 are the hours the window touches; 03 is missing, so [03:00, 04:00) is the hole
+  const rows: Rows = { columns: ["hour", "row_count"], rows: [0, 1, 2, 4, 5, 6].map((h) => [hourLabel(h), 10]) };
   const out = compareRows(inputs([gapRule()], [proxyResult], { window }), reader({ "b-proxy": rows }));
   expect(out.items.map((i) => [i.verdict, i.interval, i.amount])).toEqual([
-    ["deviate", { from: "2026-01-05T02:30:00.000Z", to: "2026-01-05T03:30:00.000Z" }, { value: 1, unit: "hours" }],
+    ["deviate", { from: "2026-01-05T03:00:00.000Z", to: "2026-01-05T04:00:00.000Z" }, { value: 1, unit: "hours" }],
   ]);
+  // the same rows read as duplicates fall in the same hours
+  const dup: CompareRule = { rule: "duplicate", pivot: "proxy_profile_hourly", entity: "proxy", bucket: "hour", count: "row_count", bucket_ms: HOUR };
+  const twice: Rows = { columns: ["hour", "row_count"], rows: [[hourLabel(3), 2]] };
+  expect(compareRows(inputs([dup], [proxyResult], { window }), reader({ "b-proxy": twice })).items.map((i) => i.interval))
+    .toEqual([{ from: "2026-01-05T03:00:00.000Z", to: "2026-01-05T04:00:00.000Z" }]);
+});
+
+test("a short bucket at either edge of the window is judged against the min pro-rated to its length, and its gap is clipped to the window", () => {
+  const window = { from: "2026-01-05T00:30:00.000Z", to: "2026-01-05T06:30:00.000Z" };
+  const rows = (first: number, last: number): Rows => ({ columns: ["hour", "row_count"], rows: [[hourLabel(0), first], ...[1, 2, 3, 4, 5].map((h) => [hourLabel(h), 10]), [hourLabel(6), last]] });
+  // min 10 an hour: a half hour needs 5
+  const at = (first: number, last: number) => compareRows(inputs([gapRule({ min: 10 })], [proxyResult], { window }), reader({ "b-proxy": rows(first, last) })).items.map((i) => [i.verdict, i.interval, i.amount]);
+  expect(at(5, 5)).toEqual([["conform", null, null]]);
+  expect(at(4, 6)).toEqual([["deviate", { from: "2026-01-05T00:30:00.000Z", to: "2026-01-05T01:00:00.000Z" }, { value: 30, unit: "minutes" }]]);
+  expect(at(6, 4)).toEqual([["deviate", { from: "2026-01-05T06:00:00.000Z", to: "2026-01-05T06:30:00.000Z" }, { value: 30, unit: "minutes" }]]);
+  // a sliver whose pro-rated min rounds to 0 is not checked: 5 minutes of a 5-an-hour rule
+  const sliver = { from: "2026-01-05T00:55:00.000Z", to: "2026-01-05T02:00:00.000Z" };
+  const thin: Rows = { columns: ["hour", "row_count"], rows: [[hourLabel(1), 10]] };
+  expect(compareRows(inputs([gapRule({ min: 5 })], [proxyResult], { window: sliver }), reader({ "b-proxy": thin })).items.map((i) => i.verdict)).toEqual(["conform"]);
 });
 
 test("a site missing from flows is a coverage deviate citing both cards", () => {
@@ -257,4 +276,66 @@ test("compareRulesProblem: from_hour and to_hour come together, are whole hours 
   expect(compareRulesProblem([gapRule({ from_hour: 7.5, to_hour: 19 })])).toBe("rule 1's from_hour and to_hour are whole hours of the day, 0 to 24, from before to");
   expect(compareRulesProblem([gapRule({ from_hour: 7, to_hour: 19, bucket_ms: 2 * HOUR })])).toBe("rule 1 checks hours of the day, so its bucket_ms divides an hour");
   expect(compareRulesProblem([{ ...dupRule(), from_hour: 1, to_hour: 2 }])).toBe(`rule 1 has an unknown key "from_hour"`);
+});
+
+test("a dated declared note outside the window is no item; one that overlaps it is clipped to it; an undated one is as before", () => {
+  const note = (id: string, from: string | null, to: string | null) => ({ source: "proxy", note: { id, text: "t", from, to, kind: "gap" } });
+  const out = compareRows(
+    inputs([gapRule()], [proxyResult], {
+      declared: [
+        note("before", "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"),
+        note("touching", "2026-01-04T00:00:00Z", "2026-01-05T00:00:00Z"),
+        note("after", "2026-01-06T00:00:00Z", "2026-01-07T00:00:00Z"),
+        note("across", "2026-01-04T20:00:00Z", "2026-01-05T03:00:00Z"),
+        note("inside", "2026-01-05T10:00:00Z", "2026-01-05T12:00:00Z"),
+        note("undated", null, null),
+      ],
+    }),
+    reader({ "b-proxy": hourly(() => false) }),
+  );
+  const declared = out.items.filter((i) => i.basis === "declared");
+  expect(declared.map((i) => [i.check, i.interval])).toEqual([
+    ["declared note undated", null],
+    ["declared note across", { from: DAY.from, to: "2026-01-05T03:00:00Z" }],
+    ["declared note inside", { from: "2026-01-05T10:00:00Z", to: "2026-01-05T12:00:00Z" }],
+  ]);
+});
+
+test("past COVERAGE_ITEMS_MAX missing values a coverage rule gives one item listing them, their count its amount, so a report of many sites still fits ITEMS_MAX", () => {
+  const rule: CompareRule = { rule: "coverage", pivot: "flows_site_daily", entity: "flows", key: "site", count: "row_count", expected_pivot: "assets_sites", expected_key: "site" };
+  const sites = (n: number) => Array.from({ length: n }, (_, i) => `site-${String(i).padStart(3, "0")}`);
+  const run = (n: number) => compareRows(
+    inputs([rule], [{ card: "c-flows", step: "s2", pivot: "flows_site_daily", blob: "b-flows" }, { card: "c-assets", step: "s3", pivot: "assets_sites", blob: "b-assets" }]),
+    reader({ "b-flows": { columns: ["dt", "site", "row_count"], rows: [["2026-01-05", "hq", 5]] }, "b-assets": { columns: ["site", "hosts"], rows: [["hq", 1], ...sites(n).map((s) => [s, 1])] } }),
+  );
+  // at the cap, one item a value, as before
+  expect(run(COVERAGE_ITEMS_MAX).items).toHaveLength(COVERAGE_ITEMS_MAX);
+  const many = run(ITEMS_MAX + 6);
+  expect(many.items).toHaveLength(1);
+  expect(many.items[0]).toMatchObject({ entity: "flows", cause: "coverage", verdict: "deviate", basis: "measured", interval: null, amount: { value: ITEMS_MAX + 6, unit: "values" }, cites: ["c-assets", "c-flows"] });
+  expect(many.items[0]!.observed).toContain("site-000");
+  const report = { objective: "o", question: "q", marking: "TLP:CLEAR", summary: "s", key_findings: [], gaps_and_limits: "", alternatives: "", assessment: "", sources: [], assumptions: [], change: "",
+    kind: "conformance-report", variant: "coverage", items: many.items, coverage: many.coverage, method: "compare" } as unknown as Product;
+  expect(envelopeProblem(report)).toBeNull();
+});
+
+test("a result recorded as partial, or one whose rows reach its row limit, gives its rules unknown items saying why, never a measured gap", () => {
+  // 20 hourly rows of a 24-hour day, cut at a limit of 20: hours 20..23 are not in the result, and are no gap
+  const cut = hourly((h) => h >= 20);
+  const limited = compareRows(inputs([gapRule()], [{ ...proxyResult, limit: 20 }]), reader({ "b-proxy": cut }));
+  expect(limited.items.map((i) => [i.verdict, i.cause, i.basis, i.interval, i.cites])).toEqual([["unknown", "other", "measured", null, ["c-proxy"]]]);
+  expect(limited.items[0]!.observed).toBe("not measured: the result holds 20 rows, its row limit, so rows past it may be cut");
+  expect(limited.coverage).toEqual({ checked: 0, in_scope: 1 });
+  // under the limit, measured as before
+  expect(compareRows(inputs([gapRule()], [{ ...proxyResult, limit: 21 }]), reader({ "b-proxy": cut })).items.map((i) => [i.verdict, i.interval?.from])).toEqual([["deviate", "2026-01-05T20:00:00.000Z"]]);
+  // a partial result
+  const partial = compareRows(inputs([gapRule()], [{ ...proxyResult, partial: "timeout" }]), reader({ "b-proxy": cut }));
+  expect(partial.items.map((i) => [i.verdict, i.observed])).toEqual([["unknown", "not measured: the result is partial (timeout)"]]);
+  // a coverage rule whose expected result is cut is unknown too
+  const rule: CompareRule = { rule: "coverage", pivot: "flows_site_daily", entity: "flows", key: "site", count: "row_count", expected_pivot: "assets_sites", expected_key: "site" };
+  const cov = compareRows(
+    inputs([rule], [{ card: "c-flows", step: "s2", pivot: "flows_site_daily", blob: "b-flows" }, { card: "c-assets", step: "s3", pivot: "assets_sites", blob: "b-assets", limit: 2 }]),
+    reader({ "b-flows": { columns: ["dt", "site", "row_count"], rows: [["2026-01-05", "hq", 5]] }, "b-assets": { columns: ["site", "hosts"], rows: [["depot", 1], ["hq", 1]] } }),
+  );
+  expect(cov.items.map((i) => [i.verdict, i.cites])).toEqual([["unknown", ["c-assets", "c-flows"]]]);
 });

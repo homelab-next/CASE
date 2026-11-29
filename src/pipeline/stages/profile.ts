@@ -2,8 +2,11 @@
 // at the plan gate like any plan. It issues no query and asks no model: the steps are ordinary plan steps that a person accepts (giving the
 // costly ones a budget, or leaving them out) and that the Research stage runs through the runner, so custody, cost and budgets are the runner's.
 // In a probe child, improve-probe accepts the free steps only (probeAcceptPlan), unchanged. Nothing here accepts a plan or passes a gate.
+// A window of more buckets than a profile pivot's row limit returns (at the bucket size the compare rules read it in) is refused here, with a
+// sentence, before any step runs: its result would be cut, and the buckets past the cut would read as holes.
 import type { Json } from "../../core/canonical";
-import type { Actor, Where } from "../../core/types";
+import { bucketCount, queryRowLimit, span } from "../../core/compare";
+import type { Actor, Plan, Where } from "../../core/types";
 import { proposeProfilePlan } from "../plans";
 import type { StageEnd, StageEnv } from "../engine";
 import { frameOf, titleOf } from "./agent";
@@ -18,6 +21,32 @@ function researchWhere(env: StageEnv): { where: Where } | null {
   return provider === null || provider === undefined ? null : { where: provider.where };
 }
 
+/**
+ * Why the plan's window is longer than a profile pivot's row limit covers, or null. A compare rule that buckets a pivot's rows (gap,
+ * duplicate) reads one row a bucket, so a window of more buckets than the pivot's row limit (the smaller of its query's `limit` and its
+ * source's max_rows) would be cut, and the buckets past the cut read as holes; the profile refuses it before anything runs.
+ */
+function cutWindow(env: StageEnv, plan: Plan): string | null {
+  const { deps } = env;
+  const { from, to } = plan.window;
+  if (from === null || to === null) return null;
+  const w0 = Date.parse(from), w1 = Date.parse(to);
+  const rules = deps.pipeline.stages.flatMap((s) => (s.role === "compare" && s.compare !== undefined ? s.compare.rules : []));
+  for (const step of plan.steps) {
+    const pivot = deps.registry.pivot(step.pivot);
+    if (pivot === null) continue;
+    const limits = [queryRowLimit(pivot.query), deps.registry.source(pivot.source)?.limits.max_rows ?? null].filter((n): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0);
+    if (limits.length === 0) continue;
+    const limit = Math.min(...limits);
+    const sizes = [...new Set(rules.flatMap((r) => (r.rule !== "coverage" && r.pivot === step.pivot ? [r.bucket_ms] : [])))].sort((a, b) => a - b);
+    for (const ms of sizes) {
+      const n = bucketCount(w0, w1, ms);
+      if (n > limit) return `the window is ${n} buckets of ${span(ms)} for ${step.pivot}, more than the ${limit} rows its row limit returns; profile a window of at most ${span(limit * ms)}`;
+    }
+  }
+  return null;
+}
+
 export async function profileRunner(env: StageEnv): Promise<StageEnd> {
   const { session, deps, stage } = env;
   const spec = stage.profile;
@@ -27,6 +56,8 @@ export async function profileRunner(env: StageEnv): Promise<StageEnd> {
   const research = researchWhere(env);
   const built = proposeProfilePlan("", spec, deps, frame, research);
   if ("errors" in built) return { kind: "stalled", reason: `${titleOf(env)}: ${built.errors.join("; ")}` };
+  const cut = cutWindow(env, built);
+  if (cut !== null) return { kind: "stalled", reason: `${titleOf(env)}: ${cut}` };
   session.commit((s, ids) => {
     // a person stopped the run while the plan was built: nothing is proposed
     if (s.run.id !== state.run.id || s.run.status === "finished") return [];

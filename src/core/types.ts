@@ -55,7 +55,11 @@ export interface Card {
   derived?: CardDerived;
 }
 /** How a derived card was made: by `compare`, from the inputs blob it names (rules, declared notes, result blobs) and the cards it read. */
-export interface CardDerived { by: "compare"; inputs: BlobRef; from: string[] }
+export interface CardDerived {
+  by: "compare"; inputs: BlobRef; from: string[];
+  /** The bytes of the compare stage manifest the run's lock names, copied into the case; absent for a run that bound no loop. */
+  manifest?: BlobRef;
+}
 /** Where a card that crossed a case boundary came from: the other case, the loop and run that made it, its card there (null for one made from a finding or a section), and that case's head hash then. */
 export interface CardOrigin { case: string; loop: string; run: string; card: string | null; head: string }
 /** A value an extract rule pulled out of a result cell: by code, never by a model; its rule, its column and the first row (from 0) it was in. */
@@ -450,12 +454,12 @@ export const BLOB_FIELDS: { readonly [T in EntryType as BlobField<Payloads[T]> e
 };
 
 /**
- * Blob references a payload holds below its own fields, as paths from the payload: a compare card's inputs (slice 16), at
- * card.derived.inputs. Each is optional (a card with no `derived` has none, and its entry is as before), and the chain check reads it as it
- * reads a BLOB_FIELDS position: a reference there is checked, and anything else there is malformed.
+ * Blob references a payload holds below its own fields, as paths from the payload: a compare card's inputs and its bound stage manifest
+ * (slice 16), at card.derived.inputs and card.derived.manifest. Each is optional (a card with no `derived` has none, and its entry is as
+ * before), and the chain check reads it as it reads a BLOB_FIELDS position: a reference there is checked, and anything else there is malformed.
  */
 export const NESTED_BLOB_PATHS: { readonly [T in EntryType]?: readonly (readonly string[])[] } = {
-  "card.created": [["card", "derived", "inputs"]],
+  "card.created": [["card", "derived", "inputs"], ["card", "derived", "manifest"]],
 };
 
 /** The values at the nested blob positions of a payload that are present, each with the payload field it sits under. */

@@ -49,25 +49,26 @@ tables:
     time_column: ts
     columns: [{ name: ts }, { name: who }]
 `;
-const pivot = (id: string) => `  - id: ${id}_profile_hourly
+const pivot = (id: string, limit: number) => `  - id: ${id}_profile_hourly
     title: ${id} rows by hour
     from: source
     to: source
     source: ${id}
     needs_window: true
     yields: { hour: source }
-    query: "select substr(ts, 1, 13) as hour, count(*) as row_count from ${id} where ts >= {window.from} and ts < {window.to} group by hour order by hour limit 500"
+    query: "select substr(ts, 1, 13) as hour, count(*) as row_count from ${id} where ts >= {window.from} and ts < {window.to} group by hour order by hour limit ${limit}"
 `;
 
-/** The root, once per file: the sample's manifests plus the two sources, their pivots, the type and the data. */
-export function makeRoot(): { dir: string; root: string; close(): void } {
+/** The root, once per file: the sample's manifests plus the two sources, their pivots (each ending `limit <limit>`, 500 by default), the type and the data. */
+export function makeRoot(opts: { limit?: number } = {}): { dir: string; root: string; close(): void } {
+  const limit = opts.limit ?? 500;
   const dir = mkdtempSync(join(tmpdir(), "profile-compare-"));
   const root = join(dir, "root");
   copySample(root);
   mkdirSync(join(root, "data"), { recursive: true });
   writeFileSync(join(root, "sources", "proxy.yaml"), source("proxy", "Web proxy", "TLP:AMBER", "cost: { weight: 5, unit: rows }\n"));
   writeFileSync(join(root, "sources", "wifi.yaml"), source("wifi", "Wireless", "TLP:GREEN", ""));
-  writeFileSync(join(root, "profile-pivots.yaml"), `kind: pivots\npivots:\n${pivot("proxy")}${pivot("wifi")}`);
+  writeFileSync(join(root, "profile-pivots.yaml"), `kind: pivots\npivots:\n${pivot("proxy", limit)}${pivot("wifi", limit)}`);
   appendFileSync(join(root, "types.yaml"), "  - { id: source, title: Source, pattern: '[a-z][a-z0-9_-]{1,40}' }\n");
   const db = new Database(join(root, "data", "health.sqlite"), { create: true });
   try {

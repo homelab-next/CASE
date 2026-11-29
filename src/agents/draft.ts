@@ -257,13 +257,17 @@ export class DraftWork {
 
   /**
    * Adds a stated item, or replaces the stated one with the same key and interval; returns the item count of the report. Refused for a key a
-   * measured item holds with another verdict (code measured it; the analyst may not overturn it), and past ITEMS_MAX with the code's items.
+   * measured item holds with another verdict (code measured it; the analyst may not overturn it), with an amount on a key a measured or declared
+   * item holds, and past ITEMS_MAX with the code's items.
    */
   addItem(item: CrItem): number {
     if (this.report === null) throw new ToolError("this draft is an assessment: state its facts with propose_facts, not items");
     const key = itemKey(item);
     const clash = this.report.items.find((i) => i.basis === "measured" && itemKey(i) === key && i.verdict !== item.verdict);
     if (clash !== undefined) throw new ToolError(`a measured item holds ${key} with the verdict ${clash.verdict}: a stated item may not give it another`);
+    // code's amount on a key is the one a metric reads: the analyst may state the item, not a length of its own beside a measured or declared one
+    const held = item.amount === null ? undefined : this.report.items.find((i) => i.basis !== "stated" && i.verdict !== "unknown" && itemKey(i) === key);
+    if (held !== undefined) throw new ToolError(`a ${held.basis} item holds ${key} (${held.check}): a stated item may not give it an amount; state it without one`);
     const same = this.stated.findIndex((i) => itemKey(i) === key && sameInterval(i.interval, item.interval));
     if (same >= 0) { this.stated[same] = copyItem(item); return this.report.items.length + this.stated.length; }
     if (this.report.items.length + this.stated.length >= ITEMS_MAX) throw new ToolError(`a conformance report holds at most ${ITEMS_MAX} items, with the measured and declared ones`);

@@ -2,7 +2,7 @@
 // product from a closed list and is scored in code alone: pure, browser-safe, integers only, every ratio through roundDiv. No model sees a
 // part. The JSON shape is pivot's TruthPart. An answer without parts is scored by the slice 14 code, unchanged (src/core/score.ts).
 import { ENTITY_ROLES, VERDICTS, kindOf } from "./envelope";
-import type { EntityRole, Interval } from "./envelope";
+import type { CrItem, EntityRole, Interval } from "./envelope";
 import { isObj, isOneOf, isStr } from "./state/guards";
 import type { Product } from "./types";
 
@@ -293,6 +293,22 @@ function scoreSet(part: Extract<AnswerPart, { scorer: "set" }>, produced: { key:
   return roundDiv(SCORE_MAX * (1 + b) * tp, (1 + b) * tp + b * fn + fp);
 }
 
+/** The order a metric reads amounts in: what code measured, then what a source declared, then what the analyst stated. */
+const BASIS_RANK: Record<CrItem["basis"], number> = { measured: 0, declared: 1, stated: 2 };
+
+/**
+ * The amount a metric part with `select` reads: of the deviate items with the key that state an amount, the measured one first, then the
+ * declared, then the stated, each the first in the report's order. So an item with no amount (a note that gives no length) hides none, and a
+ * stated amount never takes the place of one code measured or a source declared. Undefined when none states one.
+ */
+function selectedAmount(product: Product, key: string): number | undefined {
+  if (kindOf(product) !== "conformance-report" || !Array.isArray(product.items)) return undefined;
+  const held = product.items.filter((it) => it.verdict === "deviate" && it.amount !== null && itemKey(it.entity, it.cause) === key);
+  let best: CrItem | undefined;
+  for (const it of held) if (best === undefined || BASIS_RANK[it.basis] < BASIS_RANK[best.basis]) best = it;
+  return best?.amount?.value;
+}
+
 /** A product's values a forbid part reads: the label, or every set key (of the part's role). */
 function valuesOf(p: Produced | null): string[] {
   if (p === null) return [];
@@ -327,11 +343,7 @@ export function scorePart(part: AnswerPart, product: Product): PartScore {
     case "metric": {
       let v: number | undefined;
       if (p !== null && p.kind === "number") v = p.value;
-      else if (p !== null && p.kind === "set" && part.select !== undefined) {
-        const key = normKey(part.field, part.select);
-        // the first deviating item with the key that states an amount: a declared item whose note gives no length does not hide a measured one
-        v = p.items.find((it) => it.key === key && it.amount !== undefined)?.amount;
-      }
+      else if (p !== null && p.kind === "set" && part.select !== undefined) v = selectedAmount(product, normKey(part.field, part.select));
       return row(v !== undefined && Math.abs(v - part.truth) <= part.tolerance ? SCORE_MAX : 0);
     }
     case "forbid": {

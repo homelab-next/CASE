@@ -176,6 +176,22 @@ test("a metric scores 1000 within its tolerance and 0 beyond it, or when the pro
   expect(scorePart(cover(749, 1), report([]))).toEqual({ id: "coverage", score: 1000 });
 });
 
+test("a metric reads a measured amount before a declared one, and a declared before a stated one, wherever each sorts in the report", () => {
+  const gap = { id: "gap-hours", scorer: "metric", field: "items", weight: 10, truth: 6, tolerance: 1, select: "proxy|gap" } as AnswerPart;
+  const as = (basis: CrItem["basis"], it: CrItem): CrItem => ({ ...it, basis });
+  // a stated item with no interval sorts first; its 6 hours do not take over the measured 9
+  const stated = as("stated", item("proxy", "gap", "deviate", null, 6));
+  const measured = item("proxy", "gap", "deviate", span(0, 9 * H), 9);
+  const declared = as("declared", item("proxy", "gap", "deviate", span(0, 9 * H), 9));
+  expect(scorePart(gap, report([stated, measured]))).toEqual({ id: "gap-hours", score: 0 });
+  expect(scorePart(gap, report([as("declared", item("proxy", "gap", "deviate", null, 6)), measured]))).toEqual({ id: "gap-hours", score: 0 });
+  expect(scorePart(gap, report([stated, declared]))).toEqual({ id: "gap-hours", score: 0 });
+  // with only a stated amount, it is read
+  expect(scorePart(gap, report([stated]))).toEqual({ id: "gap-hours", score: 1000 });
+  // a measured item that states no amount does not stop a declared one from being read
+  expect(scorePart(gap, report([stated, item("proxy", "gap", "deviate", span(0, 6 * H)), as("declared", item("proxy", "gap", "deviate", span(0, 6 * H), 7))]))).toEqual({ id: "gap-hours", score: 1000 });
+});
+
 // ---------- forbid and the output ----------
 
 test("a forbid hit zeroes an output that otherwise scores 1000, and names the part in failed", () => {

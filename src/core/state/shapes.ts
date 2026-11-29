@@ -27,7 +27,7 @@ export const isCard = (x: unknown): x is Card =>
 
 /** The shape of what a derived card names: made by compare, its inputs blob, and the cards it read. */
 export const isCardDerived = (x: unknown): x is CardDerived =>
-  isObj(x) && x.by === "compare" && isBlobRefShape(x.inputs) && isStrList(x.from);
+  isObj(x) && x.by === "compare" && isBlobRefShape(x.inputs) && isStrList(x.from) && (x.manifest === undefined || isBlobRefShape(x.manifest));
 
 /** The shape of a card's origin in another case: the case, the loop and run that made it, its card there or null, and that case's head hash. */
 export const isCardOrigin = (x: unknown): x is CardOrigin =>
@@ -49,7 +49,7 @@ export function cardFields(c: Card): Card {
   const crossed = c.from === undefined ? observed
     : { ...observed, from: { case: c.from.case, loop: c.from.loop, run: c.from.run, card: c.from.card, head: c.from.head } };
   const made = c.derived === undefined ? crossed
-    : { ...crossed, derived: { by: c.derived.by, inputs: blobRefCopy(c.derived.inputs), from: [...c.derived.from] } };
+    : { ...crossed, derived: { by: c.derived.by, inputs: blobRefCopy(c.derived.inputs), from: [...c.derived.from], ...(c.derived.manifest === undefined ? {} : { manifest: blobRefCopy(c.derived.manifest) }) } };
   if (c.person === undefined) return made;
   const { basis, detail, about, answers } = c.person;
   return { ...made, person: { basis, detail, about: about.map((o) => ({ type: o.type, value: o.value })), answers } };

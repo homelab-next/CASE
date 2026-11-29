@@ -124,6 +124,7 @@ async function proposeItem(ctx: ToolContext, a: Record<string, Json>): Promise<T
   if (work.kind !== "conformance-report") throw new ToolError("this draft is an assessment: state its facts with propose_facts, not items");
   const cites = strings(a.cites);
   cardsExist(ctx, cites);
+  for (const c of cites) if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): an item may not rest on it`);
   let interval: CrItem["interval"] = null;
   if (isPlainObject(a.interval)) {
     const w = a.interval as Record<string, Json>;
@@ -240,7 +241,7 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
   },
   {
     name: "propose_item",
-    description: "State one item of the conformance report that code did not measure: an entity (a source), its cause, the check, what was observed, and the verdict, deviate or unknown, citing the cards that show it. Code copies the measured and declared items in; an item whose entity and cause a measured item holds with another verdict is refused. The same entity, cause and interval again replaces the item you stated.",
+    description: "State one item of the conformance report that code did not measure: an entity (a source), its cause, the check, what was observed, and the verdict, deviate or unknown, citing the cards that show it. Code copies the measured and declared items in; an item whose entity and cause a measured item holds with another verdict is refused, and so is an amount on an entity and cause a measured or declared item holds. A card with no rows that is not a proven negative with full coverage may not be cited. The same entity, cause and interval again replaces the item you stated.",
     parameters: params({
       entity: idArg, cause: { type: "string", enum: [...CAUSES] }, check: text, expected: text, observed: text, verdict: { type: "string", enum: ["deviate", "unknown"] },
       interval: { type: "object", additionalProperties: false, required: ["from", "to"], properties: { from: time, to: time } },

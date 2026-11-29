@@ -5,7 +5,7 @@
 // gate and asks no model.
 import type { Json } from "../../core/canonical";
 import { canonical } from "../../core/canonical";
-import { CITES_JOIN, COMPARE_COLUMNS, compareRows, itemRow } from "../../core/compare";
+import { CITES_JOIN, COMPARE_COLUMNS, compareRows, itemRow, queryRowLimit } from "../../core/compare";
 import type { CompareInputs, CompareResult, QualityNoteLike, RowsOf } from "../../core/compare";
 import type { CrItem } from "../../core/envelope";
 import type { CaseSession } from "../../core/session";
@@ -17,7 +17,7 @@ import type { StageEnd, StageEnv } from "../engine";
 import { titleOf } from "./agent";
 
 const ENGINE: Actor = { kind: "system", id: "engine" };
-/** A step whose result compare may read: it finished with rows, or empty. */
+/** A step whose result compare may read: it finished with rows, or empty, or partial (its rules are then unknown, the cut recorded). */
 const READ = new Set(["answered", "empty", "partial"]);
 
 // the card's columns and rows are core's, so verify recomputes them without importing the pipeline
@@ -50,6 +50,20 @@ function declaredOf(registry: Pick<Registry, "source">, source: string): { sourc
   }));
 }
 
+/**
+ * The bytes of this stage's manifest as the run's lock names it (its hash there), from the content store, or a probe child's staging store
+ * first; null for a run that bound no loop (a legacy pipeline names no manifest bytes) or when the bytes are in neither.
+ */
+function boundManifest(env: StageEnv): Uint8Array | null {
+  const { deps, stage, session } = env;
+  const item = deps.lock?.items.find((i) => i.kind === "stage" && i.id === stage.id) ?? null;
+  if (item === null) return null;
+  const probe = session.state.improve.probe_of;
+  const stores = [...(probe !== null && deps.improve !== undefined ? [deps.improve.staged({ case: probe.improve, origin: probe.origin })] : []), ...(deps.content === undefined ? [] : [deps.content])];
+  for (const store of stores) if (store.has(item.hash)) return store.get(item.hash);
+  return null;
+}
+
 export async function compareRunner(env: StageEnv): Promise<StageEnd> {
   const { session, deps, stage } = env;
   const title = titleOf(env);
@@ -76,7 +90,12 @@ export async function compareRunner(env: StageEnv): Promise<StageEnd> {
     if (q === undefined) continue;
     const card = Object.hasOwn(state.cards, q.card!) ? state.cards[q.card!]! : null;
     if (card === null) continue;
-    results.push({ card: card.id, step: step.id, pivot: step.pivot, blob: q.result!.blob });
+    // what may cut the rows, recorded with the result so compare (and verify) read it from the inputs: a partial coverage, and the row limit
+    // (the smaller of the query's own `limit` and the source's max_rows), since a cut at a query's limit is silent on some connectors
+    const partial = q.coverage !== null && q.coverage.kind === "partial" ? q.coverage.reason : null;
+    const limits = [queryRowLimit(q.text), deps.registry.source(q.source)?.limits.max_rows ?? null].filter((n): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0);
+    const limit = limits.length === 0 ? null : Math.min(...limits);
+    results.push({ card: card.id, step: step.id, pivot: step.pivot, blob: q.result!.blob, ...(partial === null ? {} : { partial }), ...(limit === null ? {} : { limit }) });
     read.push(card);
   }
   // the profiled sources: those the plan's steps profile, in id order
@@ -85,6 +104,9 @@ export async function compareRunner(env: StageEnv): Promise<StageEnd> {
   const inputs: CompareInputs = { format: 1, rules: spec.rules, declared, window: { from, to }, results };
   // recorded before it is used: a replay and verify read this blob, never the manifest or the registry again
   const ref = session.blobs.put(canonical(inputs as unknown as Json));
+  // the stage manifest the run bound, so verify checks the recorded rules against it from the case alone
+  const bytes = boundManifest(env);
+  const manifest = bytes === null ? null : session.blobs.put(bytes);
   const recorded = JSON.parse(session.blobs.text(ref.blob)) as CompareInputs;
   let made: ReturnType<typeof compareRows>;
   try {
@@ -105,7 +127,7 @@ export async function compareRunner(env: StageEnv): Promise<StageEnd> {
       kind: "result", made_by: "system", query: null, columns: [...COMPARE_COLUMNS], column_types: COMPARE_COLUMNS.map(() => null),
       rows: made.items.map(itemRow), row_count: made.items.length, coverage: null, empty: null, marking, source: null, step: null, subgoal: null,
       why: `compare over the accepted steps of ${current.id}`, event_time: null, quality_notes: [],
-      derived: { by: "compare", inputs: ref, from: [...new Set(read.map((c) => c.id))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) },
+      derived: { by: "compare", inputs: ref, from: [...new Set(read.map((c) => c.id))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), ...(manifest === null ? {} : { manifest }) },
     };
     return [{ type: "card.created", actor: ENGINE, run: s.run.id, stage: stage.id, payload: { card } }];
   });

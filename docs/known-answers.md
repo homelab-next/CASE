@@ -81,7 +81,7 @@ A part reads one field from a closed list, never a free path into the product:
 | `verdict` | assessment | label, forbid | `product.verdict` | the label |
 | `entities` | assessment | set, forbid | `product.entities`, filtered by the part's `role` | `lower(type) + ":" + lower(trim(value))` |
 | `window` | assessment | interval | `product.window` | — |
-| `items` | conformance-report | set, metric, forbid | `product.items` with verdict `deviate` | `lower(entity) + "\|" + cause`; metric: the first such item whose key is `select` and that states an amount, its `amount.value` (a declared item whose note gives no length does not hide the measured one) |
+| `items` | conformance-report | set, metric, forbid | `product.items` with verdict `deviate` | `lower(entity) + "\|" + cause`; metric: of the items whose key is `select` and that state an amount, the measured one, else the declared, else the stated (each the first in the report), its `amount.value`; an item with no amount hides none |
 | `coverage` | conformance-report | metric | `roundDiv(1000 * checked, in_scope)` (permille) | — |
 | `disposition`, `route` | triage-note (slice 18) | refused now | — | — |
 
@@ -104,8 +104,9 @@ product made before keeps its hash.
   - `measured`: made by the `compare` stage, in code, from the stored results of profile queries;
   - `declared`: made by `compare` from the sources' structured quality notes;
   - `stated`: proposed by the analyst with `propose_item`. A stated item's verdict is `deviate` or `unknown`, it cites at least one card,
-    and it may not name the key (entity and cause) of a measured item whose verdict differs. No model sets the verdict of a measured or a
-    declared item: code copies them into the product as they are.
+    it may not name the key (entity and cause) of a measured item whose verdict differs, nor give an amount on a key a measured or declared
+    item holds, and it may not cite a card that is not seen. No model sets the verdict of a measured or a declared item: code copies them
+    into the product as they are.
 
 The Narrative lens shows an assessment's facts as lines and a conformance report's items as a table with each item's verdict and basis.
 
@@ -120,18 +121,25 @@ Two stages run as code, with no model and no tools:
 - `profile` proposes a plan in code: one sub-goal per profiled source and one step per **profile pivot** of that source (a pivot of the
   source's own catalogue marked `profile: true`, an aggregate with `group by` over the case window, never offered as a route). Then the run
   waits at the plan gate like any plan: a person accepts it, giving the costly steps a budget or leaving them out. The `research` stage runs
-  the accepted steps, so custody, cost, estimates and budgets are the runner's. `profile` itself issues no query.
+  the accepted steps, so custody, cost, estimates and budgets are the runner's. `profile` itself issues no query. It refuses, with a
+  sentence, a window of more buckets (at the bucket size the compare rules read a pivot in) than the pivot's row limit returns (the smaller
+  of its query's own `limit` and its source's `max_rows`): its result would be cut, and the buckets past the cut would read as holes.
 - `compare` reads every profile result from its stored result blob, never from a card's preview, applies the stage's rules (`gap`,
   `coverage`, `duplicate`, and the declared notes when `declared: true`) and commits one card of items, titled "Conformance compared in
   code" in every case (the counts are in its body), so a script can cite it by that title. A `gap` rule counts rows in buckets of
-  `bucket_ms` and makes a deviate item of each run of buckets under `min`; with `from_hour` and `to_hour` (whole UTC hours, the bucket
-  dividing an hour) only the buckets that start in those hours are checked, so a source that is quiet at night by design has no gap there. A
-  `duplicate` rule reads a profile that counts, per bucket of `bucket_ms`, the rows written more than once, and makes a deviate item of each
-  run of buckets whose count is over 0 (pivot v0.4.1's synthetic `dns_duplicate_keys` gives one such row per hour, so no duplicate is lost
-  to a row limit). A rule whose step did not run gives
-  its entity an `unknown` item with cause `other` ("not measured"), not a conform. The rules, the declared notes and the results it read are
-  recorded in one blob the card names (`derived.inputs`), so a replay writes the same card and `bun run verify` recomputes it
-  (`compare: ok, N cards recomputed`, or `compare: BROKEN` with the card and the first difference).
+  `bucket_ms` on UTC bucket boundaries (as the pivots' UTC labels are) and makes a deviate item of each run of buckets under `min`, clipped
+  to the window; a bucket the window cuts short needs `min` pro-rated to its part inside the window. With `from_hour` and `to_hour` (whole
+  UTC hours, the bucket dividing an hour) only the buckets that start in those hours are checked, so a source that is quiet at night by
+  design has no gap there. A `duplicate` rule reads a profile that counts, per bucket of `bucket_ms`, the rows written more than once, and
+  makes a deviate item of each run of buckets whose count is over 0 (pivot v0.4.1's synthetic `dns_duplicate_keys` gives one such row per
+  hour, so no duplicate is lost to a row limit). A `coverage` rule makes one deviate item per missing value, or, past 8 of them, one item
+  listing them with their count as its amount, so a root with many sites still fits a report. A declared note with dates is an item only in
+  a window it overlaps, clipped to it. A rule whose step did not run gives its entity an `unknown` item with cause `other` ("not measured"),
+  not a conform; so does one whose result is partial or holds as many rows as its row limit, since rows past a cut are no gap. The rules,
+  the declared notes and the results it read (with each one's row limit and partial reason) are recorded in one blob the card names
+  (`derived.inputs`), and the bytes of the compare stage manifest the run's loop bound beside it (`derived.manifest`), so a replay writes
+  the same card and `bun run verify` recomputes it, checks that every accepted, finished profile step is among the results, and that the
+  rules are the bound manifest's (`compare: ok, N cards recomputed`, or `compare: BROKEN` with the card and the first difference).
 
 The synthetic company's `source-health` loop uses them; see [synthetic-company.md](synthetic-company.md).
 

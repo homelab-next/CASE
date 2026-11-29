@@ -5,7 +5,7 @@ import { rowsOfBlob } from "pivot/connectors/rows";
 import type { SourceManifest } from "pivot/catalogue/manifests";
 import { BlobStore, collectBlobRefs, isBlobRef } from "./blobs";
 import { canonical, parseJson } from "./canonical";
-import { COMPARE_COLUMNS, compareRows, itemRow } from "./compare";
+import { COMPARE_COLUMNS, compareRows, itemRow, queryRowLimit } from "./compare";
 import type { CompareInputs } from "./compare";
 import type { Json } from "./canonical";
 import { GENESIS, sha256Hex } from "./hash";
@@ -557,7 +557,40 @@ export interface CompareReport { ok: boolean; cards: number; problem: string | n
 const isCompareInputs = (x: unknown): x is CompareInputs =>
   isObj(x) && x.format === 1 && Array.isArray(x.rules) && Array.isArray(x.declared) && isObj(x.window) && typeof x.window.from === "string"
   && typeof x.window.to === "string" && Array.isArray(x.results)
-  && x.results.every((r) => isObj(r) && typeof r.card === "string" && typeof r.step === "string" && typeof r.pivot === "string" && typeof r.blob === "string");
+  && x.results.every((r) => isObj(r) && typeof r.card === "string" && typeof r.step === "string" && typeof r.pivot === "string" && typeof r.blob === "string"
+    && (r.partial === undefined || typeof r.partial === "string") && (r.limit === undefined || (Number.isSafeInteger(r.limit) && (r.limit as number) > 0)));
+
+/** A step whose result compare reads, as the stage reads them: it finished with rows, empty, or partial. */
+const COMPARE_READ = new Set(["answered", "empty", "partial"]);
+
+/**
+ * Why the compare rules the inputs record are not the bound stage manifest's, or null. The manifest is the one the run's lock names (its
+ * loop.bound, in the run's run.started commit), its bytes copied into the case as card.derived.manifest. A run that bound no loop (a legacy
+ * pipeline) names no manifest, and has nothing to check here.
+ */
+function boundRulesProblem(caseDir: string, entries: readonly Entry[], at: Entry, card: Card, inputs: CompareInputs): string | null {
+  const started = entries.find((e) => e.type === "run.started" && isObj(e.payload) && e.payload.run === at.run);
+  if (started === undefined) return "the run it was made in has no run.started";
+  const before = entries.findLast((e) => e.seq < started.seq && (e.type === "loop.bound" || e.type === "run.started"));
+  if (before === undefined || before.type !== "loop.bound") return null;
+  const lockBytes = blobOf(caseDir, (before.payload as { lock?: unknown }).lock);
+  let lock: unknown = null;
+  try { lock = lockBytes === null ? null : JSON.parse(new TextDecoder().decode(lockBytes)); } catch { lock = null; }
+  const items = isObj(lock) && Array.isArray(lock.items) ? lock.items : null;
+  if (items === null) return "the lock its run bound is missing or is not a lock";
+  const item = items.find((i) => isObj(i) && i.kind === "stage" && i.id === at.stage);
+  if (!isObj(item) || typeof item.hash !== "string") return `the lock its run bound names no stage ${at.stage ?? "none"}`;
+  const bytes = blobOf(caseDir, card.derived?.manifest);
+  if (bytes === null) return `the stage manifest its run bound (${item.hash}) is not recorded with it`;
+  if (sha256Hex(bytes) !== item.hash) return `the stage manifest it records is not the one its run bound (${item.hash})`;
+  let body: unknown = null;
+  try { body = Bun.YAML.parse(new TextDecoder().decode(bytes)); } catch { body = null; }
+  const spec = isObj(body) && isObj(body.compare) ? body.compare : null;
+  if (spec === null) return "the stage manifest its run bound says nothing to compare";
+  if (canonical((spec.rules ?? null) as Json) !== canonical(inputs.rules as unknown as Json)) return "its rules are not the rules of the compare stage manifest its run bound";
+  if (spec.declared !== true && inputs.declared.length > 0) return "it quotes declared notes, but the compare stage manifest its run bound does not take them";
+  return null;
+}
 
 const listed = (ids: readonly string[]): string => (ids.length === 0 ? "none" : ids.join(", "));
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -610,10 +643,28 @@ function compareCardProblem(caseDir: string, entries: readonly Entry[], at: Entr
     if (q.pivot !== r.pivot) return `the result blob ${r.blob} is the result of pivot ${q.pivot ?? "none"}, not ${r.pivot}`;
     if (q.card !== r.card) return `the result blob ${r.blob} is shown on card ${q.card ?? "none"}, not ${r.card}`;
     if (!plan.accepted_steps.includes(r.step) || !current.steps.some((s) => s.id === r.step)) return `step ${r.step} is not an accepted step of the plan`;
+    // what may cut its rows is as the query recorded it: its coverage's reason, and no row limit above its query's own
+    const partial = q.coverage !== null && q.coverage.kind === "partial" ? q.coverage.reason : null;
+    if ((r.partial ?? null) !== partial) return `the result blob ${r.blob} is recorded as ${r.partial === undefined ? "not partial" : `partial (${r.partial})`}, its query's coverage is ${partial === null ? "full" : `partial (${partial})`}`;
+    const own = queryRowLimit(q.text);
+    if (own !== null && (r.limit === undefined || r.limit > own)) return `the result blob ${r.blob} is recorded with ${r.limit === undefined ? "no row limit" : `a row limit of ${r.limit}`}, its query's own is ${own}`;
     const back = rowsBack(caseDir, entries, q);
     if (back === null) return `the result blob ${r.blob} is missing, or does not read back to the rows its query recorded`;
     rows.set(r.blob, back);
   }
+  // every accepted step of a pivot a rule names that finished with a result it shows on a card is among those listed, as the stage reads them
+  const named = new Set(inputs.rules.flatMap((r) => (r.rule === "coverage" ? [r.pivot, r.expected_pivot] : [r.pivot])));
+  for (const step of current.steps) {
+    if (!named.has(step.pivot) || !plan.accepted_steps.includes(step.id)) continue;
+    const st = Object.hasOwn(plan.steps, step.id) ? plan.steps[step.id]! : null;
+    if (st === null || !COMPARE_READ.has(st.status)) continue;
+    const q = Object.values(before.queries).filter((x) => x.step === step.id && x.pivot === step.pivot && x.purpose === "result" && x.status === "done" && x.result !== null && x.card !== null && st.cards.includes(x.card))
+      .sort((a, b) => b.issued_seq - a.issued_seq)[0];
+    if (q === undefined || !Object.hasOwn(before.cards, q.card!)) continue;
+    if (!inputs.results.some((r) => r.step === step.id && r.blob === q.result!.blob)) return `step ${step.id} (${step.pivot}) was accepted and finished, but its result is not among those it lists`;
+  }
+  const bound = boundRulesProblem(caseDir, entries, at, card, inputs);
+  if (bound !== null) return bound;
   let made: ReturnType<typeof compareRows>;
   try {
     made = compareRows(inputs, (blob) => rows.get(blob) ?? null);

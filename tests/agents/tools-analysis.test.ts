@@ -478,13 +478,35 @@ test("propose_item adds a stated item; it is refused in an assessment and for a 
   // wifi's gap was measured as conform: the analyst may not say it deviates
   const clash = await f.call("propose_item", item({ entity: "WiFi", cause: "gap" }));
   expect(view(clash).error).toContain("a measured item holds wifi|gap with the verdict conform");
-  // the same verdict as the measured item is taken
-  expect((await f.call("propose_item", item({ entity: "proxy", cause: "gap", interval: { from: "2026-11-19T06:00:00.000Z", to: "2026-11-19T12:00:00.000Z" }, amount: { value: 6, unit: "hours" } }))).ok).toBe(true);
+  // the same verdict as the measured item is taken, with no amount of its own
+  expect((await f.call("propose_item", item({ entity: "proxy", cause: "gap", interval: { from: "2026-11-19T06:00:00.000Z", to: "2026-11-19T12:00:00.000Z" } }))).ok).toBe(true);
   const conform = await f.call("propose_item", item({ verdict: "conform" }));
   expect(view(conform).error).toContain("invalid arguments");
   f.ctx.draft = drafting();
   const assessment = await f.call("propose_item", item());
   expect(view(assessment).error).toContain("this draft is an assessment: state its facts with propose_facts, not items");
+});
+
+test("propose_item refuses an amount on a key a measured or declared item holds, naming it: code's amount is the one a metric reads", async () => {
+  f.ctx.draft = reportDraft();
+  const measured = await f.call("propose_item", item({ entity: "Proxy", cause: "gap", amount: { value: 2, unit: "hours" } }));
+  expect(view(measured).error).toBe("refused: a measured item holds proxy|gap (gap on p): a stated item may not give it an amount; state it without one; the draft now has no findings and no section set");
+  // a declared item's key too
+  const columns = ["entity", "cause", "check", "expected", "observed", "verdict", "basis", "from", "to", "amount", "unit", "cites"];
+  const rows: Json[][] = [["wifi", "skew", "declared note wifi-skew", "no skew declared", "the source declares a skew", "deviate", "declared", null, null, null, null, "c1"]];
+  f.ctx.draft = new DraftWork(null, termsOf(f.sample.registry.get("standard", "icd203")!.body), [], reportBasis({ id: "c1", columns, rows }, { rules: [] as never }, "coverage"));
+  const declared = await f.call("propose_item", item({ entity: "wifi", cause: "skew", amount: { value: 9, unit: "minutes" } }));
+  expect(view(declared).error).toContain("a declared item holds wifi|skew (declared note wifi-skew): a stated item may not give it an amount");
+  // an amount on a key code does not hold is taken
+  expect((await f.call("propose_item", item({ entity: "dhcp", cause: "gap", amount: { value: 3, unit: "hours" } }))).ok).toBe(true);
+});
+
+test("propose_item refuses a cite of a card that is not seen, as a fact or a finding does", async () => {
+  f.ctx.draft = reportDraft();
+  const id = emptyCard("not-seen", { kind: "full" });
+  const r = await f.call("propose_item", item({ cites: ["c1", id] }));
+  expect(view(r).error).toBe(`refused: ${id} is not seen (not proof of absence): an item may not rest on it; the draft now has no findings and no section set`);
+  expect(f.ctx.draft.stated).toEqual([]);
 });
 
 test("propose_item is limited to ITEMS_MAX with the measured and declared items", async () => {

@@ -11,6 +11,7 @@ import { entryHash, InvalidEntryError, Ledger } from "../../src/core/ledger";
 import { lessonHash } from "../../src/core/lessons";
 import type { LessonDraft, LessonState } from "../../src/core/lessons";
 import { MemoryStore } from "../../src/core/memstore";
+import { forgeCompare } from "../helpers/compare-forge";
 import { formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyCase, verifyGates, verifyLedger, verifyLinks, verifyMemory, verifyMemoryLinks, verifyProbes, verifyPublished, verifyScores, verifyCompare, compareLines } from "../../src/core/verify";
 import { scoreOutput, scoreSheet } from "../../src/core/score";
 import { fold, probeOutputOf } from "../../src/core/state";
@@ -1302,6 +1303,31 @@ test("verifyCompare: the stage's recorded coverage and the card's marking floor 
   const f = compareEntry(from);
   rawSql(from, `UPDATE entries SET payload = json_set(payload, '$.card.derived.from', json('[]')) WHERE seq = ${f.seq}`);
   expect(verifyCompare(from).problem).toBe(`${f.card.id}: it says it read none, its inputs name ${f.card.derived!.from.join(", ")}`);
+});
+
+test("verifyCompare: a consistent forgery that leaves out an accepted, finished step's result is BROKEN, naming the step", async () => {
+  const copy = await healthCase(join(root, "copies"));
+  // the forgery itself is consistent: the rows, count, sources and stage output are what its inputs give
+  const id = forgeCompare(copy, (i) => ({ ...i, results: i.results.filter((r) => r.pivot !== "wifi_profile_hourly") }));
+  expect(verifyCompare(copy).problem).toBe(`${id}: step s2 (wifi_profile_hourly) was accepted and finished, but its result is not among those it lists`);
+  // the forgery helper alone changes nothing a check reads
+  const same = await healthCase(join(root, "copies"));
+  forgeCompare(same, (i) => i);
+  expect(verifyCompare(same)).toEqual({ ok: true, cards: 1, problem: null });
+});
+
+test("verifyCompare: a result's recorded cut is its query's: no row limit above the query's own, and partial exactly when its coverage is", async () => {
+  const copy = await healthCase(join(root, "copies"));
+  const blob = (i: CompareInputs) => i.results[0]!.blob;
+  let at = "";
+  const raised = forgeCompare(copy, (i) => { at = blob(i); return { ...i, results: i.results.map((r, k) => (k === 0 ? { ...r, limit: 1000 } : r)) }; });
+  expect(verifyCompare(copy).problem).toBe(`${raised}: the result blob ${at} is recorded with a row limit of 1000, its query's own is 500`);
+  const none = await healthCase(join(root, "copies"));
+  const n = forgeCompare(none, (i) => { at = blob(i); return { ...i, results: i.results.map(({ limit: _l, ...r }) => r) }; });
+  expect(verifyCompare(none).problem).toBe(`${n}: the result blob ${at} is recorded with no row limit, its query's own is 500`);
+  const partial = await healthCase(join(root, "copies"));
+  const p = forgeCompare(partial, (i) => { at = blob(i); return { ...i, results: i.results.map((r, k) => (k === 0 ? { ...r, partial: "timeout" } : r)) }; });
+  expect(verifyCompare(partial).problem).toBe(`${p}: the result blob ${at} is recorded as partial (timeout), its query's coverage is full`);
 });
 
 test("a profile and compare case folds from its entries alone to the live state at every entry, and its card recomputes from the bound rules", async () => {

@@ -4,7 +4,7 @@
 // and at DEFAULT_PARAMS every week's report fits ITEMS_MAX, worked out without writing a lake. A tiny --scripted setup is built once under a
 // fresh temporary folder with TINY_PARAMS; its script is written here, from the setup's public tasks; every folder is removed.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonical as pivotCanonical } from "pivot/base/canonical";
@@ -20,6 +20,7 @@ import { TABLES } from "pivot/synth/tables";
 import type { Row, TableSpec } from "pivot/synth/tables";
 import { readGroundTruth } from "pivot/synth/truth";
 import type { GroundTruth } from "pivot/synth/truth";
+import { forgeCompare } from "../helpers/compare-forge";
 import { compose } from "../../src/cli/compose";
 import { hostsFor } from "../../src/cli/improve";
 import type { Json } from "../../src/core/canonical";
@@ -248,6 +249,25 @@ test("the case verifies, its compare card is recomputed from the case's own blob
   for (const e of seen) expect({ seq: e.seq, state: fold(all, e.seq) }).toEqual({ seq: e.seq, state: live.get(e.seq) as never });
 });
 
+test("a consistent forgery of the compare card's rules is BROKEN against the stage manifest the run bound, recorded with the card", () => {
+  const card = Object.values(run.state.cards).find((c) => c.derived?.by === "compare")!;
+  expect(card.derived!.manifest).toBeDefined();
+  const copyOf = (name: string): string => { const to = join(tmp, "forged", name); cpSync(run.dir, to, { recursive: true }); return to; };
+  // the forgery is consistent (rows, count, sources and stage output recomputed): only the bound manifest shows the rules are not the stage's
+  const rules = copyOf("rules");
+  forgeCompare(rules, (i) => ({ ...i, rules: i.rules.map((r) => (r.rule === "gap" && r.entity === "wifi" ? { ...r, min: r.min + 1 } : r)) }));
+  expect(verifyCompare(rules).problem).toBe(`${card.id}: its rules are not the rules of the compare stage manifest its run bound`);
+  // with the manifest's bytes left out, it says so
+  const bare = copyOf("bare");
+  forgeCompare(bare, (i) => i, (c) => { const { manifest: _m, ...derived } = c.derived!; return { ...c, derived }; });
+  expect(verifyCompare(bare).problem).toStartWith(`${card.id}: the stage manifest its run bound (`);
+  expect(verifyCompare(bare).problem).toEndWith(") is not recorded with it");
+  // the forgery helper alone changes nothing a check reads
+  const same = copyOf("same");
+  forgeCompare(same, (i) => i);
+  expect(verifyCompare(same)).toEqual({ ok: true, cards: 1, problem: null });
+});
+
 // ---------- 2. an improve run over the source-health tasks ----------
 
 let improve: CaseSession;
@@ -448,6 +468,19 @@ function gapAgreement(w: { truth: GroundTruth; items: CrItem[] }): { items: numb
   return { items: w.items.length, unheld, unmatched };
 }
 
+/** A conformance report holding these items alone, as the parts read one. */
+const reportOf = (items: CrItem[]) => ({ objective: "o", question: "q", marking: "TLP:CLEAR", summary: "s", key_findings: [], gaps_and_limits: "", alternatives: "", assessment: "",
+  sources: [], assumptions: [], change: "", kind: "conformance-report", variant: "coverage", items, coverage: { checked: 1, in_scope: 1 }, method: "compare" }) as unknown as Parameters<typeof scorePart>[1];
+
+/** A week's deviate items, of any basis, that its truth does not hold: a key it lacks, or an interval no truth item of the key overlaps by the part's iou_min. */
+function unheldDeviates(w: { truth: GroundTruth; items: CrItem[] }): string[] {
+  const part = itemsPart(w.truth);
+  return w.items.filter((i) => i.verdict === "deviate").filter((i) => {
+    const same = part.truth.filter((t) => t.key === itemKey(i.entity, i.cause));
+    return !same.some((t) => t.interval === undefined || (i.interval !== null && iou(t.interval, i.interval) >= (part.iou_min ?? 500)));
+  }).map((i) => `${i.basis} ${itemKey(i.entity, i.cause)} ${i.interval?.from ?? "-"}`);
+}
+
 test("at DEFAULT_PARAMS each of the five weeks fits ITEMS_MAX with room to spare, and its measured gaps are the truth's: no quiet night or sparse source is a gap, and the proxy's is found", () => {
   const all = weeks(DEFAULT_PARAMS);
   expect(all.length).toBe(5);
@@ -456,6 +489,9 @@ test("at DEFAULT_PARAMS each of the five weeks fits ITEMS_MAX with room to spare
     expect({ week: w.truth.storyline, fits: a.items <= ITEMS_MAX / 2, unheld: a.unheld, unmatched: a.unmatched }).toEqual({ week: w.truth.storyline, fits: true, unheld: [], unmatched: [] });
     // the truth's own items fit too
     expect(itemsPart(w.truth).truth.length).toBeLessThanOrEqual(ITEMS_MAX);
+    // scored as the week's report would be: every deviate item code made, measured or declared, is one the week's truth holds
+    expect({ week: w.truth.storyline, unheld: unheldDeviates(w) }).toEqual({ week: w.truth.storyline, unheld: [] });
+    expect(scorePart(itemsPart(w.truth), reportOf(w.items)).score).toBeGreaterThan(0);
   }
   // the proxy gap is in one week of the period, and it is measured there
   expect(all.filter((w) => itemsPart(w.truth).truth.some((t) => t.key === "proxy|gap")).length).toBe(1);
@@ -475,6 +511,7 @@ test("at TINY_PARAMS the one week agrees the same way, as the person's run above
   const all = weeks(TINY_PARAMS);
   expect(all.map((w) => w.truth.storyline)).toEqual([STORY]);
   expect(gapAgreement(all[0]!)).toMatchObject({ unheld: [], unmatched: [] });
+  expect(unheldDeviates(all[0]!)).toEqual([]);
   // the in-memory items are the run's measured ones: the same keys and intervals (cites aside)
   const strip = (i: CrItem) => [i.entity, i.cause, i.verdict, i.interval?.from ?? null, i.interval?.to ?? null];
   const fromRun = publishedProduct(run).items!.filter((i) => i.basis !== "stated").map(strip);
