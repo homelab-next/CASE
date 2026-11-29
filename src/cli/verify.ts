@@ -2,7 +2,7 @@
 // bun run src/cli/verify.ts --ledger <ledger.sqlite> --blobs <blob-dir>   (for example the workbench chain)
 import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyGates, verifyLedger, verifyLinks, verifyProbes, verifyPublished, verifyScores } from "../core/verify";
+import { compareLines, formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyGates, verifyLedger, verifyLinks, verifyCompare, verifyProbes, verifyPublished, verifyScores } from "../core/verify";
 
 const USAGE = [
   "usage: bun run src/cli/verify.ts <case-dir>                          (the directory must contain ledger.sqlite)",
@@ -39,8 +39,10 @@ try {
   const scores = target.caseDir === null ? null : verifyScores(target.caseDir);
   // a gate passed by code anywhere but a probe child's plan gate, and an adopted file the probed version does not name, fail the case
   const gates = target.caseDir === null ? null : verifyGates(target.caseDir);
-  console.log([formatReport(report), ...(links === null ? [] : linkLines(links)), ...(probes === null ? [] : probeLines(probes)), ...(scores === null ? [] : scoreLines(scores)), ...(gates === null ? [] : gateLines(gates))].join("\n"));
-  process.exit(report.ok && (links?.ok ?? true) && (probes?.ok ?? true) && (scores?.ok ?? true) && (gates?.ok ?? true) ? 0 : 1);
+  // each compare card recomputed from its inputs blob and the result blobs it lists; nothing is printed for a case with none
+  const compare = target.caseDir === null ? null : verifyCompare(target.caseDir);
+  console.log([formatReport(report), ...(links === null ? [] : linkLines(links)), ...(probes === null ? [] : probeLines(probes)), ...(scores === null ? [] : scoreLines(scores)), ...(gates === null ? [] : gateLines(gates)), ...(compare === null ? [] : compareLines(compare))].join("\n"));
+  process.exit(report.ok && (links?.ok ?? true) && (probes?.ok ?? true) && (scores?.ok ?? true) && (gates?.ok ?? true) && (compare?.ok ?? true) ? 0 : 1);
 } catch (err) {
   if (!(err instanceof UnreadableLedgerError)) throw err;
   console.log(`ledger ${target.ledger}: UNREADABLE (${err.message})`);

@@ -5,7 +5,7 @@
 // gate and asks no model.
 import type { Json } from "../../core/canonical";
 import { canonical } from "../../core/canonical";
-import { compareRows } from "../../core/compare";
+import { CITES_JOIN, COMPARE_COLUMNS, compareRows, itemRow } from "../../core/compare";
 import type { CompareInputs, CompareResult, QualityNoteLike, RowsOf } from "../../core/compare";
 import type { CrItem } from "../../core/envelope";
 import type { CaseSession } from "../../core/session";
@@ -20,16 +20,8 @@ const ENGINE: Actor = { kind: "system", id: "engine" };
 /** A step whose result compare may read: it finished with rows, or empty. */
 const READ = new Set(["answered", "empty", "partial"]);
 
-/** The compare card's columns, one row per item. */
-export const COMPARE_COLUMNS = ["entity", "cause", "check", "expected", "observed", "verdict", "basis", "from", "to", "amount", "unit", "cites"] as const;
-/** The cites of an item as one cell: card ids joined by ", " (a card id holds no comma). */
-export const CITES_JOIN = ", ";
-
-/** One item as a row of the compare card, in COMPARE_COLUMNS order. */
-export function itemRow(i: CrItem): Json[] {
-  return [i.entity, i.cause, i.check, i.expected, i.observed, i.verdict, i.basis, i.interval?.from ?? null, i.interval?.to ?? null,
-    i.amount?.value ?? null, i.amount?.unit ?? null, i.cites.join(CITES_JOIN)];
-}
+// the card's columns and rows are core's, so verify recomputes them without importing the pipeline
+export { CITES_JOIN, COMPARE_COLUMNS, itemRow };
 
 /**
  * Reads a stored result blob back to its full columns and rows, by the connector's own reader, for the query whose result it is. Null when no

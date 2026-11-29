@@ -1,8 +1,12 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { rowsOfBlob } from "pivot/connectors/rows";
+import type { SourceManifest } from "pivot/catalogue/manifests";
 import { BlobStore, collectBlobRefs, isBlobRef } from "./blobs";
 import { canonical, parseJson } from "./canonical";
+import { COMPARE_COLUMNS, compareRows, itemRow } from "./compare";
+import type { CompareInputs } from "./compare";
 import type { Json } from "./canonical";
 import { GENESIS, sha256Hex } from "./hash";
 import { checkRow } from "./ledger";
@@ -13,11 +17,11 @@ import { rescore } from "./score";
 import { apply, fold, initial, probeOutputOf } from "./state";
 import { isObj } from "./state/guards";
 import { plannedProbes, readAnswers, readProbeOutput, readScoreSheet, repeatsOf } from "./state/improve";
-import type { ProbeOutput } from "./state/improve";
+import type { OutputScore, ProbeOutput } from "./state/improve";
 import type { LedgerRow, RowFault } from "./ledger";
 import type { CaseState } from "./state";
-import { BLOB_FIELDS, blobFieldNullable } from "./types";
-import type { Actor, Entry, EntryType } from "./types";
+import { BLOB_FIELDS, blobFieldNullable, strictest } from "./types";
+import type { Actor, Card, Entry, EntryType } from "./types";
 import type { PublishedReport } from "./wire";
 
 export interface VerifyReport {
@@ -507,7 +511,7 @@ export function verifyScores(caseDir: string): ScoreReport {
     const now = again.outputs.find((x) => x.probe === o.probe);
     if (now === undefined) return bad(`${o.probe}: its output or its known answer is not in this case`);
     if (canonical(now as unknown as Json) !== canonical(o as unknown as Json)) {
-      return bad(`${o.probe}: the recorded score is ${o.score === null ? "none" : o.score}, recomputed ${now.score === null ? "none" : now.score}${o.score === now.score ? " (its matches differ)" : ""}`);
+      return bad(`${o.probe}: the recorded score is ${o.score === null ? "none" : o.score}, recomputed ${now.score === null ? "none" : now.score}${o.score === now.score ? ` (${sameScoreDiffers(o, now)})` : ""}`);
     }
   }
   for (const row of again.summary) {
@@ -518,10 +522,156 @@ export function verifyScores(caseDir: string): ScoreReport {
   return { ok: true, scored: true, problem: null };
 }
 
+/** What differs between two rows of one output whose score is the same: the claims, the failed parts, a part, or else the matches. */
+function sameScoreDiffers(was: OutputScore, now: OutputScore): string {
+  const num = (x: number | null | undefined): string => (x === null || x === undefined ? "none" : String(x));
+  const ids = (x: string[] | undefined): string => (x === undefined || x.length === 0 ? "none" : x.join(", "));
+  if (was.claims !== now.claims) return `its claims score differs: recorded ${num(was.claims)}, recomputed ${num(now.claims)}`;
+  if (canonical((was.failed ?? null) as Json) !== canonical((now.failed ?? null) as Json)) return `its failed parts differ: recorded ${ids(was.failed)}, recomputed ${ids(now.failed)}`;
+  const a = was.parts ?? [], b = now.parts ?? [];
+  if (a.length !== b.length || a.some((x, i) => x.id !== b[i]!.id)) return "its parts differ";
+  const at = a.findIndex((x, i) => canonical(x as unknown as Json) !== canonical(b[i] as unknown as Json));
+  if (at >= 0) {
+    const row = (x: { score: number; hit?: true }): string => `${x.score}${x.hit === true ? " (hit)" : ""}`;
+    return `its part ${a[at]!.id} differs: recorded ${row(a[at]!)}, recomputed ${row(b[at]!)}`;
+  }
+  return "its matches differ";
+}
+
 /** No line for a case never judged; else one line: `scores: ok` or `scores: BROKEN: <the first score that differs>`. */
 export function scoreLines(r: ScoreReport): string[] {
   if (!r.scored) return [];
   return [r.ok ? "scores: ok, recomputed from the case's own blobs" : `scores: BROKEN: ${r.problem ?? "they differ"}`];
+}
+
+// ---------- compare cards (slice 16) ----------
+
+export interface CompareReport { ok: boolean; cards: number; problem: string | null }
+
+const isCompareInputs = (x: unknown): x is CompareInputs =>
+  isObj(x) && x.format === 1 && Array.isArray(x.rules) && Array.isArray(x.declared) && isObj(x.window) && typeof x.window.from === "string"
+  && typeof x.window.to === "string" && Array.isArray(x.results)
+  && x.results.every((r) => isObj(r) && typeof r.card === "string" && typeof r.step === "string" && typeof r.pivot === "string" && typeof r.blob === "string");
+
+const listed = (ids: readonly string[]): string => (ids.length === 0 ? "none" : ids.join(", "));
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The full columns and rows of a finished query's stored result, read back as the runner's storedRows reads them (pivot's rowsOfBlob, then the
+ * rows hash the query recorded), from the case folder alone. The source manifest is not in the case: the readers of the connectors profile
+ * pivots run on (sql, files, fakeathena, trino) need only the row limit, which is the count the query recorded. A result that does not read
+ * back this way (an http source's) is null.
+ */
+function rowsBack(caseDir: string, entries: readonly Entry[], q: CaseState["queries"][string]): { columns: string[]; rows: Json[][] } | null {
+  const issued = entries.find((e) => e.seq === q.issued_seq);
+  const bytes = blobOf(caseDir, q.result);
+  if (issued === undefined || issued.type !== "query.issued" || bytes === null || q.rows === null || q.rows_hash === null) return null;
+  const limit = { limits: { max_rows: q.rows } } as unknown as SourceManifest;
+  try {
+    const back = rowsOfBlob(limit, issued.payload as never, bytes, q.rows);
+    return back !== null && sha256Hex(canonical({ columns: back.columns, rows: back.rows })) === q.rows_hash ? back : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Why one compare card is not what its recorded inputs give, or null. */
+function compareCardProblem(caseDir: string, entries: readonly Entry[], at: Entry, card: Card): string | null {
+  const bytes = blobOf(caseDir, card.derived?.inputs);
+  let inputs: unknown = null;
+  try {
+    inputs = bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    inputs = null;
+  }
+  if (!isCompareInputs(inputs)) return "its inputs blob is missing or is not compare inputs";
+  // the plan and the queries as they stood when the card was made
+  const before = fold(entries as Entry[], at.seq - 1);
+  const plan = before.plan;
+  if (plan.current === null || plan.status !== "accepted") return "there was no accepted plan when it was made";
+  const current = plan.current;
+  const accepted = entries.findLast((e) => e.seq < at.seq && e.type === "plan.accepted" && isObj(e.payload) && e.payload.plan === current.id);
+  const actor = accepted?.actor as Actor | null | undefined;
+  const byProbe = isObj(actor) && actor.kind === "system" && actor.id === "improve-probe" && before.improve.probe_of?.plan_gate === "accept";
+  if (!isObj(actor) || (actor.kind !== "human" && !byProbe)) {
+    return `the plan it compares was accepted by ${isObj(actor) ? `${actor.kind} ${actor.id}` : "nobody"}, not by a person or improve-probe in a probe child`;
+  }
+  const rows = new Map<string, { columns: string[]; rows: Json[][] }>();
+  for (const r of inputs.results) {
+    const q = Object.values(before.queries).find((x) => x.status === "done" && x.purpose === "result" && x.result?.blob === r.blob);
+    if (q === undefined) return `the result blob ${r.blob} is not the query.result of a finished query of this case`;
+    if (q.step !== r.step) return `the result blob ${r.blob} is the result of step ${q.step ?? "none"}, not ${r.step}`;
+    if (q.pivot !== r.pivot) return `the result blob ${r.blob} is the result of pivot ${q.pivot ?? "none"}, not ${r.pivot}`;
+    if (q.card !== r.card) return `the result blob ${r.blob} is shown on card ${q.card ?? "none"}, not ${r.card}`;
+    if (!plan.accepted_steps.includes(r.step) || !current.steps.some((s) => s.id === r.step)) return `step ${r.step} is not an accepted step of the plan`;
+    const back = rowsBack(caseDir, entries, q);
+    if (back === null) return `the result blob ${r.blob} is missing, or does not read back to the rows its query recorded`;
+    rows.set(r.blob, back);
+  }
+  let made: ReturnType<typeof compareRows>;
+  try {
+    made = compareRows(inputs, (blob) => rows.get(blob) ?? null);
+  } catch (err) {
+    return `compare cannot run on its inputs: ${err instanceof Error ? err.message : String(err)}`;
+  }
+  if (canonical(card.columns as Json) !== canonical([...COMPARE_COLUMNS])) return "its columns are not compare's";
+  const again = made.items.map(itemRow);
+  if (!Array.isArray(card.rows) || card.rows.length !== again.length) return `${Array.isArray(card.rows) ? card.rows.length : 0} rows are recorded, ${again.length} recomputed`;
+  for (let i = 0; i < again.length; i++) {
+    if (canonical(card.rows[i] as Json) !== canonical(again[i]!)) return `row ${i + 1} is recorded as ${JSON.stringify(card.rows[i])}, recomputed ${JSON.stringify(again[i])}`;
+  }
+  if (card.row_count !== again.length) return `its row count is ${card.row_count}, recomputed ${again.length}`;
+  const from = [...new Set(inputs.results.map((r) => r.card))].sort(byText);
+  const said = Array.isArray(card.derived?.from) ? card.derived.from : [];
+  if (canonical(said as Json) !== canonical(from)) return `it says it read ${listed(said)}, its inputs name ${listed(from)}`;
+  // a floor: never below the cards it read (the declared notes' sources are marked in the registry, which the case does not hold)
+  const floor = strictest(...from.map((id) => before.cards[id]?.marking ?? null));
+  if (strictest(card.marking, floor) !== card.marking) return `it is marked ${card.marking}, below ${floor}, the strictest of the cards it read`;
+  // the stage's own record of what it made: the same items and coverage
+  const finished = entries.find((e) => e.seq > at.seq && e.type === "stage.finished" && e.run === at.run && isObj(e.payload) && e.payload.stage === at.stage);
+  const output = finished !== undefined && isObj(finished.payload) ? (finished.payload as Record<string, unknown>).output : null;
+  if (isObj(output)) {
+    const out = blobOf(caseDir, output);
+    if (out === null) return "the output its stage recorded is missing";
+    const want = canonical({ items: made.items, coverage: made.coverage } as unknown as Json);
+    if (new TextDecoder().decode(out) !== want) {
+      let recorded: unknown = null;
+      try { recorded = JSON.parse(new TextDecoder().decode(out)); } catch { recorded = null; }
+      const cov = isObj(recorded) ? recorded.coverage : null;
+      if (canonical((cov ?? null) as Json) !== canonical(made.coverage as unknown as Json)) {
+        return `the coverage its stage recorded is ${JSON.stringify(cov ?? null)}, recomputed ${JSON.stringify(made.coverage)}`;
+      }
+      return "the items its stage recorded are not the ones recomputed";
+    }
+  }
+  return null;
+}
+
+/**
+ * Recomputes every compare card of a case (a card.created whose card is derived by compare) from the inputs blob it names and the stored
+ * result blobs those list, by compareRows: each listed blob must be the query.result of a finished query of an accepted step of the plan as
+ * it stood when the card was made, accepted by a person (or by improve-probe in a probe child); the rows, their count, the cards it says it
+ * read, its marking floor and its stage's recorded output must be what the recomputation gives. Reads only this case. The first difference is
+ * the problem; `cards` counts the cards recomputed before it.
+ */
+export function verifyCompare(caseDir: string): CompareReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  let cards = 0;
+  for (const e of entries) {
+    if (e.type !== "card.created" || !isObj(e.payload) || !isObj(e.payload.card)) continue;
+    const card = e.payload.card as Card;
+    if (!isObj(card.derived) || card.derived.by !== "compare") continue;
+    const problem = compareCardProblem(caseDir, entries, e, card);
+    if (problem !== null) return { ok: false, cards, problem: `${card.id}: ${problem}` };
+    cards += 1;
+  }
+  return { ok: true, cards, problem: null };
+}
+
+/** No line for a case with no compare card; else `compare: ok, N cards recomputed` or `compare: BROKEN: <card>: <the first difference>`. */
+export function compareLines(r: CompareReport): string[] {
+  if (r.ok && r.cards === 0) return [];
+  return [r.ok ? `compare: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} recomputed` : `compare: BROKEN: ${r.problem ?? "it differs"}`];
 }
 
 export interface GateReport { ok: boolean; checked: boolean; problems: { seq: number; status: "code_passed_gate" | "adopted_unprobed"; detail: string }[] }

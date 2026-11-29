@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database, Statement } from "bun:sqlite";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,13 +11,19 @@ import { entryHash, InvalidEntryError, Ledger } from "../../src/core/ledger";
 import { lessonHash } from "../../src/core/lessons";
 import type { LessonDraft, LessonState } from "../../src/core/lessons";
 import { MemoryStore } from "../../src/core/memstore";
-import { formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyCase, verifyGates, verifyLedger, verifyLinks, verifyMemory, verifyMemoryLinks, verifyProbes, verifyPublished, verifyScores } from "../../src/core/verify";
+import { formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyCase, verifyGates, verifyLedger, verifyLinks, verifyMemory, verifyMemoryLinks, verifyProbes, verifyPublished, verifyScores, verifyCompare, compareLines } from "../../src/core/verify";
 import { scoreOutput, scoreSheet } from "../../src/core/score";
 import { fold, probeOutputOf } from "../../src/core/state";
 import type { AnswerCopy, ProbeOutput, ScoreSheet } from "../../src/core/state/improve";
+import { readScoreSheet } from "../../src/core/state/improve";
+import { compareRows, itemRow } from "../../src/core/compare";
+import type { CompareInputs } from "../../src/core/compare";
+import { storedRows } from "../../src/modules/reuse";
+import { probeAcceptPlan } from "../../src/pipeline/plans";
+import { ENGINE, makeRoot, person, rig } from "../pipeline/stages/rig";
 import { Workbench } from "../../src/core/workbench";
 import type { CaseSession } from "../../src/core/session";
-import type { BlobRef, Product } from "../../src/core/types";
+import type { BlobRef, Card, Entry, Product } from "../../src/core/types";
 import { cleanEnv } from "../helpers/clean-env";
 import { card } from "../helpers/entries";
 
@@ -1098,5 +1104,212 @@ test("verifyGates: a file an accept wrote in an improve case is ok only as bytes
     ]);
   } finally {
     wb.close();
+  }
+});
+
+// ---------- slice 16: part scores, and compare cards recomputed from the case's own blobs ----------
+
+const partsAnswer: AnswerCopy = {
+  ...knownAnswer, claims_weight: 50,
+  parts: [
+    { id: "verdict", scorer: "label", field: "verdict", weight: 30, truth: "hostile", credit: { undetermined: 250 } },
+    { id: "not-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
+  ],
+};
+
+/** An improve case judged against an answer with parts: base/T1 calls it benign (a forbid hit), K1/T1 hostile. `edit` may change the recorded sheet. */
+function partsCase(wb: Workbench, edit: (sheet: ScoreSheet) => ScoreSheet = (s) => s): CaseSession {
+  const improve = wb.createCase(improveWords, human, { loop: "improve", type: "beaconing", improve: improveRequest });
+  const outputs: Record<string, ProbeOutput> = {
+    "base/T1": { ...scoredOutput, product: { ...scoredOutput.product!, verdict: "benign" } as Product },
+    "K1/T1": { ...scoredOutput, product: { ...scoredOutput.product!, verdict: "hostile" } as Product },
+  };
+  const sheet = scoreSheet(Object.entries(outputs).map(([probe, o]) => scoreOutput({ probe, candidate: probe.split("/")[0]!, task: "T1" }, o, partsAnswer, ["unlikely", "likely"])), ["unlikely", "likely"], ["base", "K1"]);
+  for (const [probe, o] of Object.entries(outputs)) {
+    const bytes = canonical(o as never);
+    improve.commit(() => [{ type: "probe.finished", actor: engineActor, payload: { probe, child: "CASE-9", child_run: null, head: { seq: 1, hash: "1".repeat(64) }, outcome: "drafted", reason: "", draft_hash: o.draft_hash, output_hash: sha256Hex(bytes), output: improve.blobs.put(bytes), lookups: 1, tokens: 10 } }]);
+  }
+  const recorded = edit(sheet);
+  improve.commit(() => [{ type: "judge.scored", actor: engineActor, payload: { answers: improve.blobs.put(canonical([partsAnswer] as never)), scores: improve.blobs.put(canonical(recorded as never)), matcher: "code", summary: recorded.summary } }]);
+  return improve;
+}
+const editOutput = (probe: string, f: (o: ScoreSheet["outputs"][number]) => ScoreSheet["outputs"][number]) => (s: ScoreSheet): ScoreSheet =>
+  ({ ...s, outputs: s.outputs.map((o) => (o.probe === probe ? f(o) : o)) });
+
+test("verifyScores: a sheet with parts verifies; an edited part score, failed list or claims score is BROKEN, naming the output and what differs", () => {
+  const wb = Workbench.open(join(root, "wb"), { onError: () => {} });
+  try {
+    const good = partsCase(wb);
+    const judged = good.entries().findLast((e) => e.type === "judge.scored") as Extract<Entry, { type: "judge.scored" }>;
+    const sheet = readScoreSheet(good.blobs.get(judged.payload.scores.blob))!;
+    // the fixture is what it says: base/T1 hit the forbid part and scores 0; K1/T1 has a part score of 1000
+    expect(sheet.outputs.map((o) => [o.probe, o.score, o.failed])).toEqual([["base/T1", 0, ["not-benign"]], ["K1/T1", expect.any(Number), []]]);
+    expect(sheet.outputs[1]!.parts).toEqual([{ id: "verdict", score: 1000 }, { id: "not-benign", score: 1000 }]);
+    expect(verifyScores(good.dir)).toEqual({ ok: true, scored: true, problem: null });
+    // a part's score edited, the output's score left as it was
+    const part = verifyScores(partsCase(wb, editOutput("K1/T1", (o) => ({ ...o, parts: [{ id: "verdict", score: 250 }, o.parts![1]!] }))).dir);
+    expect(part).toMatchObject({ ok: false, scored: true });
+    expect(part.problem).toBe(`K1/T1: the recorded score is ${sheet.outputs[1]!.score}, recomputed ${sheet.outputs[1]!.score} (its part verdict differs: recorded 250, recomputed 1000)`);
+    // the failed list emptied (and the hit flag with it)
+    const failed = verifyScores(partsCase(wb, editOutput("base/T1", (o) => ({ ...o, failed: [], parts: o.parts!.map((x) => ({ id: x.id, score: x.score })) }))).dir);
+    expect(failed.problem).toBe("base/T1: the recorded score is 0, recomputed 0 (its failed parts differ: recorded none, recomputed not-benign)");
+    // the claims component edited
+    const claims = verifyScores(partsCase(wb, editOutput("K1/T1", (o) => ({ ...o, claims: 0 }))).dir);
+    expect(claims.problem).toBe(`K1/T1: the recorded score is ${sheet.outputs[1]!.score}, recomputed ${sheet.outputs[1]!.score} (its claims score differs: recorded 0, recomputed ${sheet.outputs[1]!.claims})`);
+    expect(scoreLines(claims)).toEqual([`scores: BROKEN: ${claims.problem}`]);
+    // an output's matches, with no part changed, still say so
+    const matches = verifyScores(partsCase(wb, editOutput("K1/T1", (o) => ({ ...o, left_over: ["F9"] }))).dir);
+    expect(matches.problem).toEndWith("(its matches differ)");
+  } finally {
+    wb.close();
+  }
+});
+
+let health: ReturnType<typeof makeRoot>;
+beforeAll(() => { health = makeRoot(); });
+afterAll(() => health.close());
+
+/**
+ * A source-health case on the profile/compare rig, driven to its end with the plan accepted as `accept` (a person's, or improve-probe's in a
+ * probe child), then copied into `into`; the workbench is closed and removed. Returns the copy's folder.
+ */
+async function healthCase(into: string, accept: { steps?: string[]; budgets?: Record<string, number> } | "probe" = { budgets: { s1: 1000 } }): Promise<string> {
+  const r = rig(health.root, { probe: accept === "probe" });
+  try {
+    r.engine.start(accept === "probe" ? ENGINE : person);
+    await r.engine.advance();
+    if (accept === "probe") expect(probeAcceptPlan(r.s)).toBe(true);
+    else r.engine.acceptPlan({ actor: person, ...accept });
+    const sum = await r.engine.advance();
+    expect(sum).toMatchObject({ status: "finished", outcome: "completed" });
+    expect(r.s.state.skipped).toEqual([]);
+    const out = join(into, r.s.id);
+    const from = r.s.dir;
+    r.wb.close();
+    cpSync(from, out, { recursive: true });
+    return out;
+  } finally {
+    r.close();
+  }
+}
+/** The seq of the compare card's card.created, and the card as recorded. */
+function compareEntry(caseDir: string): { seq: number; card: Card } {
+  const db = new Database(join(caseDir, "ledger.sqlite"), { readonly: true });
+  try {
+    const row = db.query("SELECT seq, payload FROM entries WHERE type = 'card.created' AND json_extract(payload, '$.card.derived.by') = 'compare'").get() as { seq: number; payload: string };
+    return { seq: row.seq, card: (JSON.parse(row.payload) as { card: Card }).card };
+  } finally {
+    db.close();
+  }
+}
+/** Puts new inputs in the copy's blob store and points the compare card at them. */
+function reinput(caseDir: string, edit: (inputs: CompareInputs) => CompareInputs): void {
+  const { seq, card } = compareEntry(caseDir);
+  const store = new BlobStore(join(caseDir, "blobs"));
+  const inputs = JSON.parse(new TextDecoder().decode(store.get(card.derived!.inputs.blob))) as CompareInputs;
+  const ref = store.put(canonical(edit(inputs) as never));
+  rawSql(caseDir, `UPDATE entries SET payload = json_set(payload, '$.card.derived.inputs', json('${JSON.stringify(ref)}')) WHERE seq = ${seq}`);
+}
+
+test("verifyCompare: a case's compare card is recomputed from its inputs blob and the result blobs; a case with no compare card has nothing to say", async () => {
+  const copy = await healthCase(join(root, "copies"));
+  expect(verifyCompare(copy)).toEqual({ ok: true, cards: 1, problem: null });
+  expect(compareLines(verifyCompare(copy))).toEqual(["compare: ok, 1 card recomputed"]);
+  // a probe child's plan, accepted by improve-probe for its free steps, is as good as a person's
+  const probe = await healthCase(join(root, "copies"), "probe");
+  expect(verifyCompare(probe)).toEqual({ ok: true, cards: 1, problem: null });
+  // a case of slice 14 or 15: no card, no line
+  expect(verifyCompare(dir)).toEqual({ ok: true, cards: 0, problem: null });
+  expect(compareLines(verifyCompare(dir))).toEqual([]);
+});
+
+test("verifyCompare: an edited row of the compare card is BROKEN, naming the card and the first row that differs", async () => {
+  const copy = await healthCase(join(root, "copies"));
+  const { seq, card } = compareEntry(copy);
+  const verdict = card.columns.indexOf("verdict");
+  const row = card.rows.findIndex((r) => r[verdict] === "deviate");
+  rawSql(copy, `UPDATE entries SET payload = json_set(payload, '$.card.rows[${row}][${verdict}]', 'conform') WHERE seq = ${seq}`);
+  const r = verifyCompare(copy);
+  expect(r.ok).toBe(false);
+  expect(r.problem).toStartWith(`${card.id}: row ${row + 1} is recorded as `);
+  expect(r.problem).toContain('"conform"');
+  expect(compareLines(r)).toEqual([`compare: BROKEN: ${r.problem}`]);
+  // a row dropped
+  const fewer = await healthCase(join(root, "copies"));
+  const at = compareEntry(fewer);
+  rawSql(fewer, `UPDATE entries SET payload = json_remove(payload, '$.card.rows[0]') WHERE seq = ${at.seq}`);
+  expect(verifyCompare(fewer).problem).toBe(`${at.card.id}: ${at.card.rows.length - 1} rows are recorded, ${at.card.rows.length} recomputed`);
+});
+
+test("verifyCompare: a result blob no accepted step's query.result holds, or one that is gone, is BROKEN with the reason", async () => {
+  // the inputs name a blob that is no query's result (the stage's own output)
+  const stray = await healthCase(join(root, "copies"));
+  const { card } = compareEntry(stray);
+  const other = new BlobStore(join(stray, "blobs")).put("not a result");
+  reinput(stray, (i) => ({ ...i, results: i.results.map((x, k) => (k === 0 ? { ...x, blob: other.blob } : x)) }));
+  expect(verifyCompare(stray).problem).toBe(`${card.id}: the result blob ${other.blob} is not the query.result of a finished query of this case`);
+  // the inputs say a result is another step's
+  const swapped = await healthCase(join(root, "copies"));
+  const c2 = compareEntry(swapped).card;
+  reinput(swapped, (i) => ({ ...i, results: i.results.map((x, k) => (k === 0 ? { ...x, step: "s2" } : x)) }));
+  expect(verifyCompare(swapped).problem).toMatch(new RegExp(`^${c2.id}: the result blob [0-9a-f]{64} is the result of step s1, not s2$`));
+  // the step was not accepted: the plan.accepted entry edited to leave it out
+  const unaccepted = await healthCase(join(root, "copies"), { steps: ["s2"] });
+  const c3 = compareEntry(unaccepted).card;
+  rawSql(unaccepted, "UPDATE entries SET payload = json_set(payload, '$.steps', json('[]')) WHERE type = 'plan.accepted'");
+  expect(verifyCompare(unaccepted).problem).toBe(`${c3.id}: step s2 is not an accepted step of the plan`);
+  // the plan accepted by code that is no probe's
+  const byEngine = await healthCase(join(root, "copies"));
+  const c4 = compareEntry(byEngine).card;
+  rawSql(byEngine, `UPDATE entries SET actor = '{"id":"engine","kind":"system"}' WHERE type = 'plan.accepted'`);
+  expect(verifyCompare(byEngine).problem).toBe(`${c4.id}: the plan it compares was accepted by system engine, not by a person or improve-probe in a probe child`);
+  // a result blob removed from the folder
+  const gone = await healthCase(join(root, "copies"));
+  const c5 = compareEntry(gone).card;
+  const inputs = JSON.parse(new TextDecoder().decode(new BlobStore(join(gone, "blobs")).get(c5.derived!.inputs.blob))) as CompareInputs;
+  rmSync(join(gone, "blobs", inputs.results[0]!.blob));
+  expect(verifyCompare(gone).problem).toBe(`${c5.id}: the result blob ${inputs.results[0]!.blob} is missing, or does not read back to the rows its query recorded`);
+  // the inputs blob removed
+  const noInputs = await healthCase(join(root, "copies"));
+  const c6 = compareEntry(noInputs).card;
+  rmSync(join(noInputs, "blobs", c6.derived!.inputs.blob));
+  expect(verifyCompare(noInputs).problem).toBe(`${c6.id}: its inputs blob is missing or is not compare inputs`);
+});
+
+test("verifyCompare: the stage's recorded coverage and the card's marking floor and sources are checked too", async () => {
+  const lowered = await healthCase(join(root, "copies"));
+  const at = compareEntry(lowered);
+  expect(at.card.marking).toBe("TLP:AMBER");
+  rawSql(lowered, `UPDATE entries SET payload = json_set(payload, '$.card.marking', 'TLP:CLEAR') WHERE seq = ${at.seq}`);
+  expect(verifyCompare(lowered).problem).toBe(`${at.card.id}: it is marked TLP:CLEAR, below TLP:AMBER, the strictest of the cards it read`);
+  const from = await healthCase(join(root, "copies"));
+  const f = compareEntry(from);
+  rawSql(from, `UPDATE entries SET payload = json_set(payload, '$.card.derived.from', json('[]')) WHERE seq = ${f.seq}`);
+  expect(verifyCompare(from).problem).toBe(`${f.card.id}: it says it read none, its inputs name ${f.card.derived!.from.join(", ")}`);
+});
+
+test("a profile and compare case folds from its entries alone to the live state at every entry, and its card recomputes from the bound rules", async () => {
+  const r = rig(health.root);
+  try {
+    // the live state as of each entry: what is there before the run, then each entry as the session delivers it
+    const live = new Map<number, string>(r.s.entries().map((e) => [e.seq, canonical(r.s.stateAt(e.seq) as never)]));
+    const stop = r.s.subscribe((e, state) => { live.set(e.seq, canonical(state as never)); });
+    r.engine.start(person);
+    await r.engine.advance();
+    r.engine.acceptPlan({ actor: person, budgets: { s1: 1000 } });
+    await r.engine.advance();
+    stop();
+    expect(r.s.state.skipped).toEqual([]);
+    const entries = r.s.entries();
+    expect(live.size).toBe(entries.length);
+    for (const e of entries) expect(canonical(fold(entries, e.seq) as never)).toBe(live.get(e.seq)!);
+    // the rules the card was computed with are the stage's, as the run bound them; recomputed from storedRows they give the card's rows
+    const card = Object.values(r.s.state.cards).find((c) => c.derived !== undefined)!;
+    const inputs = JSON.parse(r.s.blobs.text(card.derived!.inputs.blob)) as CompareInputs;
+    expect(inputs.rules).toEqual(r.deps.pipeline.stages.find((s) => s.id === "compare")!.compare!.rules);
+    expect(compareRows(inputs, (b) => storedRows(r.s, r.registry, b)).items.map(itemRow)).toEqual(card.rows);
+    expect(verifyCompare(r.s.dir)).toEqual({ ok: true, cards: 1, problem: null });
+  } finally {
+    r.close();
   }
 });

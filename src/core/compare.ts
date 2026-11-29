@@ -261,3 +261,14 @@ export function compareRows(inputs: CompareInputs, rowsOf: RowsOf): { items: CrI
   const checked = new Set(items.filter((i) => i.basis === "measured" && i.verdict !== "unknown").map((i) => i.entity));
   return { items, coverage: { checked: checked.size, in_scope: inScope.size } };
 }
+
+/** The compare card's columns, one row per item. */
+export const COMPARE_COLUMNS = ["entity", "cause", "check", "expected", "observed", "verdict", "basis", "from", "to", "amount", "unit", "cites"] as const;
+/** The cites of an item as one cell: card ids joined by ", " (a card id holds no comma). */
+export const CITES_JOIN = ", ";
+
+/** One item as a row of the compare card, in COMPARE_COLUMNS order (the stage writes it, verify recomputes it). */
+export function itemRow(i: CrItem): Json[] {
+  return [i.entity, i.cause, i.check, i.expected, i.observed, i.verdict, i.basis, i.interval?.from ?? null, i.interval?.to ?? null,
+    i.amount?.value ?? null, i.amount?.unit ?? null, i.cites.join(CITES_JOIN)];
+}
