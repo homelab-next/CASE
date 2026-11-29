@@ -184,14 +184,14 @@ test("the workbench's canonical, hash and schema agree with pivot's on the vecto
 
 test("the installed pivot is the tag the lock file pins (by the tag object's hash)", () => {
   const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
-  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/pivot#v0.6.2" });
+  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/PATH#v0.6.2" });
   const installed = JSON.parse(readFileSync(join(PIVOT, "package.json"), "utf8")) as { name: string; version: string };
   expect(installed).toMatchObject({ name: "pivot", version: "0.6.2" });
   const lock = readFileSync(join(REPO, "bun.lock"), "utf8");
-  const pinned = lock.match(/"pivot": \["pivot@github:homelab-next\/pivot#([0-9a-f]{7,40})"/);
+  const pinned = lock.match(/"pivot": \["pivot@github:homelab-next\/PATH#([0-9a-f]{7,40})"/);
   expect(pinned).not.toBeNull();
   // what is in node_modules is what the lock file names, and nothing points at a local copy
-  expect(readFileSync(join(PIVOT, ".bun-tag"), "utf8").trim()).toBe(`homelab-next-pivot-${pinned![1]}`);
+  expect(readFileSync(join(PIVOT, ".bun-tag"), "utf8").trim()).toBe(`homelab-next-PATH-${pinned![1]}`);
   expect(lock).not.toMatch(/pivot@(file|link|workspace):/);
 });
 
