@@ -6,7 +6,8 @@ import type { Json } from "../../src/core/canonical";
 import { canonical } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
 import type { CaseSession } from "../../src/core/session";
-import { blockers, latestDraft, publishable } from "../../src/core/state";
+import { blockers, latestDraft, loopOf, publishable } from "../../src/core/state";
+import { smallOrg } from "../../src/core/org";
 import { buildBundle } from "../../src/pipeline/publish";
 import { ReviseRefused } from "../../src/pipeline/revise";
 import type { Entry, EntryInput } from "../../src/core/types";
@@ -19,7 +20,8 @@ import { loadConfig } from "../../src/modules/config";
 import { Engine } from "../../src/pipeline/engine";
 import type { EngineDeps, StageEnd, StageRunner } from "../../src/pipeline/engine";
 import { loadPipeline } from "../../src/pipeline/manifests";
-import type { Role } from "../../src/pipeline/manifests";
+import type { Pipeline, Role, StageManifest } from "../../src/pipeline/manifests";
+import { addStatement } from "../../src/pipeline/person";
 import { assembleRunner } from "../../src/pipeline/stages/assemble";
 import { answerQuestion } from "../../src/pipeline/questions";
 import { challengeRunner } from "../../src/pipeline/stages/challenge";
@@ -67,10 +69,11 @@ let structured = false;
 const formats: { actor: string; format: TurnRequest["response_format"] | null }[] = [];
 interface Rig { engine: Engine; log: string[]; checks: { fail: number } }
 /** Real Assemble, Evaluate and Challenge; stubs for the rest. `checks.fail` is how many times the Checks stub fails before it passes. */
-function rig(replies: Record<string, ScriptReply[]>, over: Partial<Record<Role, StageRunner>> = {}, s: CaseSession = f.s): Rig {
+function rig(replies: Record<string, ScriptReply[]>, over: Partial<Record<Role, StageRunner>> = {}, s: CaseSession = f.s, reshape: (p: Pipeline) => Pipeline = (p) => p): Rig {
   const registry = f.sample.registry;
-  const { pipeline, problems } = loadPipeline(registry);
-  if (pipeline === null) throw new Error(problems.join("; "));
+  const { pipeline: loaded, problems } = loadPipeline(registry);
+  if (loaded === null) throw new Error(problems.join("; "));
+  const pipeline = reshape(loaded);
   const turns = Object.entries(replies).flatMap(([actor, rs]) => rs.map((reply) => ({ actor, reply })));
   const scripted = new ScriptedProvider({ id: "scripted", scripts: [{ id: "sample-run", turns }] });
   const real = scripted.turn.bind(scripted);
@@ -1015,4 +1018,79 @@ test("a draft assembled with no question open is as it was", async () => {
   const r = rig({ analyst: GREEN_ONLY, evaluator: [EVAL_PASS], adversary: [CHALLENGE_PASS] });
   await goGreen(r);
   expect(f.s.state.drafts[0]!.product).toMatchObject({ gaps_and_limits: "stated", marking: "TLP:GREEN" });
+});
+
+// ---------- slice 17: a decision record's Assemble ----------
+const RISK_OPTIONS = [
+  { id: "accept", title: "Accept the risk", conditions: "none", expiry: "required" },
+  { id: "mitigate", title: "Mitigate it", conditions: "required", expiry: "none" },
+  { id: "avoid", title: "Avoid it", conditions: "none", expiry: "none" },
+] as const;
+/** The sample pipeline with a decision record's Assemble and a decision gate at Publish. */
+const decisionPipeline = (p: Pipeline): Pipeline => ({
+  ...p, stages: p.stages.map((st): StageManifest => (st.role === "assemble"
+    ? { ...st, product: "decision-record", tools: [...st.tools, "propose_options"] } as StageManifest
+    : st.gate === "publish"
+      ? { ...st, signers: { seats: ["security-manager", "leader"], quorum: 1, sod: ["not-author"] }, decision: { variant: "risk", options: RISK_OPTIONS.map((o) => ({ ...o })) } } as StageManifest
+      : st)),
+});
+const options = (order: readonly string[], cites: string[], recommendation = "mitigate") => call("propose_options", {
+  options: order.map((id) => ({ id, title: RISK_OPTIONS.find((o) => o.id === id)!.title, analysis: `what ${id} would mean`, cites })), recommendation, cites,
+});
+/** The person's statement the decision rests on, and the two result cards. */
+function decisionCards(): string {
+  cards();
+  return addStatement(f.s, f.sample.deps, { actor: person, statement: "The patch for ws-17 ships in May.", basis: "told", detail: "document risk-register v3 part 1 of 1", about: [], marking: null });
+}
+async function goDecision(r: Rig) {
+  r.engine.start(person);
+  await r.engine.advance();
+  accept();
+  return r.engine.advance();
+}
+
+test("a decision record's Assemble: the analyst analyses the gate's options and recommends one; code adds the variant, the package and the authority", async () => {
+  const stmt = decisionCards();
+  const r = rig({ analyst: [calls(finding("the patch is planned", ["c1", stmt]), ...FILL, options(["accept", "mitigate", "avoid"], [stmt])), out("first")], evaluator: [EVAL_PASS], adversary: [CHALLENGE_PASS] }, {}, f.s, decisionPipeline);
+  expect(await goDecision(r)).toMatchObject({ status: "waiting", waiting: "publish" });
+  const d = latestDraft(f.s.state)!;
+  const created = ofType("card.created").find((e) => e.payload.card.id === stmt)!;
+  expect(d.product).toMatchObject({ kind: "decision-record", variant: "risk", recommendation: "mitigate", authority_ref: "security-manager, leader" });
+  expect(d.product.options!.map((o) => o.id)).toEqual(["accept", "mitigate", "avoid"]);
+  expect(d.product.package).toEqual([{ card: stmt, sha256: sha256Hex(canonical(created.payload.card as unknown as Json)) }]);
+  for (const k of ["decision", "conditions", "expiry", "signed_by"]) expect(Object.hasOwn(d.product, k)).toBe(false);
+  // the analyst is told the options, their ids and titles and the conditions and expiry each takes, and nothing about who signs
+  const task = (JSON.parse(requestText("analyst", 0)) as { messages: { content: string }[] }).messages.map((m) => m.content).join("\n");
+  for (const o of RISK_OPTIONS) expect(task).toContain(`${o.id} ("${o.title}")`);
+  expect(task).toContain("conditions required");
+  expect(task).toContain("propose_options");
+  expect(task).not.toContain("security-manager");
+  expect(task).not.toContain("not-author");
+});
+
+test("a decision record's analyst who proposes no options is made to, and one that never does stalls with no draft", async () => {
+  const stmt = decisionCards();
+  const r = rig({ analyst: [calls(finding("the patch is planned", [stmt]), ...FILL), out("first"), out("first")], evaluator: [EVAL_PASS], adversary: [CHALLENGE_PASS] }, {}, f.s, decisionPipeline);
+  const sum = await goDecision(r);
+  const forced = JSON.parse(requestText("analyst", 2)) as { tool_choice: unknown; messages: { content: string }[] };
+  expect(forced.messages.at(-1)!.content).toBe("The draft still has no options; propose them with propose_options, then answer");
+  expect(forced.tool_choice).toEqual({ type: "function", function: { name: "propose_options" } });
+  expect(sum.status).not.toBe("waiting");
+  expect(f.s.state.drafts).toHaveLength(0);
+});
+
+
+test("a decision record's authority is the effective rule under the org the run bound, read from the case's own blob", async () => {
+  const stmt = decisionCards();
+  const r = rig({ analyst: [calls(finding("the patch is planned", [stmt]), ...FILL, options(["accept", "mitigate", "avoid"], [stmt])), out("first")], evaluator: [EVAL_PASS], adversary: [CHALLENGE_PASS] }, {}, f.s, decisionPipeline);
+  r.engine.start(person);
+  await r.engine.advance();
+  const loop = loopOf(f.s.state, loadConfig({ env: {}, home: dir, repoRoot: dir }).loops.default);
+  // the org narrows the gate's seats to the leader: the record names the narrowed authority
+  const org = { ...smallOrg("analyst"), id: "acme", gates: [{ id: "leader-only", loop, stage: "publish", signers: { seats: ["leader"] } }] };
+  const bytes = canonical(org as unknown as Json);
+  f.s.commit(() => [{ type: "org.bound", actor: { kind: "system", id: "engine" }, payload: { org: "acme", version: 1, hash: sha256Hex(bytes), blob: f.s.blobs.put(bytes) } }]);
+  accept();
+  expect(await r.engine.advance()).toMatchObject({ status: "waiting", waiting: "publish" });
+  expect(latestDraft(f.s.state)!.product.authority_ref).toBe("leader");
 });

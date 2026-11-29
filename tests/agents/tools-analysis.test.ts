@@ -5,6 +5,7 @@ import { sha256Hex } from "../../src/core/hash";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildProduct, DraftWork, draftOf, reportBasis, termsOf } from "../../src/agents/draft";
+import type { DecisionBasis } from "../../src/agents/draft";
 import { ITEMS_MAX } from "../../src/core/envelope";
 import { STAGE_TOOL_NAMES, toolSpecs } from "../../src/agents/tools";
 import { agent, person } from "../helpers/tools-fixture";
@@ -525,4 +526,68 @@ test("the two tools are stage tools, listed by no sample stage", () => {
   expect(STAGE_TOOL_NAMES).toContain("propose_item");
   const dir = join(import.meta.dir, "..", "..", "sample", "stages");
   for (const name of readdirSync(dir)) expect(readFileSync(join(dir, name), "utf8")).not.toMatch(/propose_facts|propose_item/);
+});
+
+// ---------- slice 17: propose_options ----------
+const DECIDE: DecisionBasis = {
+  variant: "authorization", authority_ref: "authorizing-official",
+  options: [
+    { id: "authorize", title: "Authorize", conditions: "none", expiry: "required" },
+    { id: "authorize-with-conditions", title: "Authorize with conditions", conditions: "required", expiry: "required" },
+    { id: "deny", title: "Deny", conditions: "none", expiry: "none" },
+  ],
+};
+const deciding = (): DraftWork => new DraftWork(null, termsOf(f.sample.registry.get("standard", "icd203")!.body), [], null, DECIDE);
+const opts = (cites: string[], over: Record<string, Json> = {}): Record<string, Json> => ({
+  why: "w",
+  options: DECIDE.options.map((o) => ({ id: o.id, title: o.title, analysis: `the case for ${o.id}`, cites })),
+  recommendation: "authorize-with-conditions", cites, ...over,
+});
+
+test("propose_options sets the decision record's options and recommendation; the latest call wins", async () => {
+  f.ctx.draft = deciding();
+  const id = statement();
+  const ok = await f.call("propose_options", opts([id]));
+  expect(ok).toMatchObject({ ok: true, marking: null });
+  expect(view(ok)).toEqual({ options: ["authorize", "authorize-with-conditions", "deny"], recommendation: "authorize-with-conditions" });
+  const again = await f.call("propose_options", opts([id, "c1"], { recommendation: "deny", risk: [{ id: "r1", statement: "the system stays exposed", likelihood: "likely", impact: "high", cites: [id] }] }));
+  expect(again.ok).toBe(true);
+  expect(f.ctx.draft.proposal).toMatchObject({ recommendation: "deny", cites: [id, "c1"], risk: [{ id: "r1", impact: "high" }] });
+  expect(f.ctx.draft.proposal!.options.every((o) => o.cites.length === 2)).toBe(true);
+});
+
+test("propose_options is refused outside a decision record's stage", async () => {
+  const none = await f.call("propose_options", opts(["c1"]));
+  expect(view(none).error).toBe("no draft is being assembled in this stage");
+  f.ctx.draft = drafting();
+  const r = await f.call("propose_options", opts(["c1"]));
+  expect(r.ok).toBe(false);
+  expect(view(r).error).toBe("refused: this draft is not a decision record: propose_options analyses a decision gate's options; the draft now has no findings and no section set");
+  expect(STAGE_TOOL_NAMES).toContain("propose_options");
+});
+
+test("propose_options is refused with a dead cite, in an option, a risk or the whole, and nothing is set", async () => {
+  f.ctx.draft = deciding();
+  expect(view(await f.call("propose_options", opts(["c1", "c99"]))).error).toContain("unknown card: c99");
+  f.s.commit(() => [{ type: "card.discarded", actor: person, payload: { card: "c1" } }]);
+  expect(view(await f.call("propose_options", opts(["c1"]))).error).toContain("card c1 was discarded");
+  const id = statement();
+  expect(view(await f.call("propose_options", opts([id], { risk: [{ id: "r1", statement: "s", likelihood: "likely", impact: "low", cites: ["c1"] }] }))).error).toContain("card c1 was discarded");
+  expect(f.ctx.draft.proposal).toBeNull();
+});
+
+test("propose_options takes the gate's option ids and order only, and its parameters name them", async () => {
+  f.ctx.draft = deciding();
+  const id = statement();
+  const swapped = opts([id]);
+  swapped.options = [...(swapped.options as Json[])].reverse();
+  const r = await f.call("propose_options", swapped);
+  expect(view(r).error).toContain(`the options are the gate's, in its order: authorize ("Authorize"), authorize-with-conditions ("Authorize with conditions"), deny ("Deny")`);
+  const off = await f.call("propose_options", opts([id], { recommendation: "defer" }));
+  expect(view(off).error).toContain("the recommendation is one of the gate's options: authorize, authorize-with-conditions, deny");
+  const spec = toolSpecs(["propose_options"], f.ctx)[0]!;
+  const props = spec.parameters.properties!;
+  expect(props.recommendation!.enum).toEqual(["authorize", "authorize-with-conditions", "deny"]);
+  // nothing in the tool says who signs: the signers are the gate's, never the analyst's
+  expect(JSON.stringify(spec)).not.toContain("authorizing-official");
 });

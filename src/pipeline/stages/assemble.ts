@@ -1,15 +1,20 @@
 import type { Json } from "../../core/canonical";
 import { isPlainObject } from "../../core/canonical";
-import { activeOverrules, latestDraft, openMustAddress, openQuestions } from "../../core/state";
+import { activeOverrules, latestDraft, loopOf, openMustAddress, openQuestions } from "../../core/state";
 import type { Actor, Draft, Entry, EntryInput } from "../../core/types";
 import type { Schema } from "../../core/schema";
 import type { CaseSession } from "../../core/session";
 import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
 import { buildProduct, forcedProposal, lackingOf, carriedCites, composeChange, DEFAULT_VARIANT, DraftWork, draftOf, reportBasis, termsOf } from "../../agents/draft";
-import type { ReportBasis } from "../../agents/draft";
+import type { DecisionBasis, ReportBasis } from "../../agents/draft";
 import type { CompareInputs } from "../../core/compare";
 import { envelopeProblem } from "../../core/envelope";
+import type { DrGate } from "../../core/envelope";
+import { sha256Hex } from "../../core/hash";
+import { canonical } from "../../core/canonical";
+import { effectiveRule } from "../../core/org";
+import type { Org } from "../../core/org";
 import { ToolError } from "../../agents/tools/kit";
 import type { StageEnd, StageEnv } from "../engine";
 import { overruledFindings } from "../overrule";
@@ -86,8 +91,48 @@ function reportOf(env: StageEnv): ReportBasis | string {
   return reportBasis(card, inputs, variant);
 }
 
-/** What the analyst is told it may state, only in a stage that makes a conformance report or lists propose_facts (so a sample run's task is as before). */
-function statesLines(env: StageEnv, report: ReportBasis | null): string[] {
+/**
+ * What a decision record is drafted against (slice 17): the loop's decision gate (its publish stage with `decision`), its variant and options,
+ * and the authority: the seat kinds of the gate's effective rule under the org the run bound (from the case's own `org.bound` blob, so a
+ * replay reads what the run read; the small-org default when none). A sentence when there is no such gate or its rule cannot be used.
+ */
+function decisionOf(env: StageEnv): DecisionBasis | string {
+  const { session, deps } = env;
+  const decide = deps.pipeline.stages.find((x) => x.gate === "publish" && x.decision !== undefined);
+  if (decide === undefined || decide.decision === undefined) return "the loop has no decision gate: a decision record is drafted for one";
+  let org: Org | null = null;
+  const bound = session.state.org.bound;
+  if (bound !== null) {
+    try {
+      org = JSON.parse(session.blobs.text(bound.blob.blob)) as Org;
+    } catch {
+      return `the org ${bound.org} the run bound cannot be read`;
+    }
+  }
+  const rule = effectiveRule(decide, org, loopOf(session.state, deps.config.loops.default), decide.id);
+  if (rule === null) return `the decision gate "${decide.id}" names no seats`;
+  if ("problem" in rule) return rule.problem;
+  return { variant: decide.decision.variant, options: rule.options ?? decide.decision.options, authority_ref: rule.seats.join(", ") };
+}
+
+/** The sha256 of each card's canonical body as its `card.created` recorded it: what a decision record's package names. */
+function cardHashes(session: StageEnv["session"]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const e of session.entries()) if (e.type === "card.created") out.set(e.payload.card.id, sha256Hex(canonical(e.payload.card as unknown as Json)));
+  return out;
+}
+
+/** What the analyst is told it may state, only in a stage that makes a conformance report, a decision record or lists propose_facts (so a sample run's task is as before). */
+function statesLines(env: StageEnv, report: ReportBasis | null, decision: DecisionBasis | null = null): string[] {
+  if (decision !== null) {
+    // the options and what each takes, and nothing of who signs: the analyst drafts, the signers decide
+    return [
+      `This draft is a decision record (${decision.variant}). Its decision gate offers these options, in this order:`,
+      ...decision.options.map((o) => `- ${o.id} ("${o.title}"): conditions ${o.conditions}, expiry ${o.expiry}`),
+      "With propose_options analyse every option, in this order with its id and title, citing the cards each rests on, recommend one, and name any risks. You do not decide: the signers choose an option at the gate, with its conditions and expiry, and code records their decision.",
+      "The statements the record cites are its package: code lists them with their hashes.",
+    ];
+  }
   if (report !== null) {
     return [
       `This draft is a conformance report (${report.variant}). Code copies the items of compare card ${report.card} into it, measured and declared, as they are: you do not set or change them.`,
@@ -137,7 +182,14 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     if (typeof made === "string") return { kind: "stalled", reason: `${titleOf(env)}: ${made}` };
     report = made;
   }
-  const work = new DraftWork(latest?.product ?? null, terms, reserved, report);
+  // a decision record is drafted against the loop's decision gate (slice 17): its options and authority, set in code
+  let decision: DecisionBasis | null = null;
+  if (stage.product === "decision-record") {
+    const made = decisionOf(env);
+    if (typeof made === "string") return { kind: "stalled", reason: `${titleOf(env)}: ${made}` };
+    decision = made;
+  }
+  const work = new DraftWork(latest?.product ?? null, terms, reserved, report, decision);
 
   const extras: PackPart[] = [];
   let fixes: PackPart | null;
@@ -172,7 +224,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     latest === null ? "There is no draft yet." : `Start from draft ${latest.n}; change only what needs changing. Its sections are kept unless you set them again. Its findings are not kept: this draft holds only the findings you propose now, so propose again each one you keep (name it in replaces to keep its id).`,
     "Propose one finding at a time, set each section, answer each open challenge, then reply with the output.",
     "A finding's claim is the plain assertion; its likelihood is one of the standard's terms; the statement is worded from them by code. The change from earlier judgments is a change_kind and a change_detail.",
-    ...statesLines(env, report),
+    ...statesLines(env, report, decision),
   ].join("\n");
   const actorId = deps.profile.stages[stage.id]?.agent ?? "analyst";
   // the change follows the record: with nothing published in this case, the only change is a first judgment
@@ -185,9 +237,11 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   // an answer over an empty required section or no finding is not accepted; a request for research is not a draft, so it is not held to it
   const lacking = (): string[] => (work.research.length > 0 ? [] : lackingOf(work));
   const lackingAsk = (missing: string[]): string => {
-    const sections = missing.filter((x) => x !== "findings");
-    const tools = sections.length === 0 ? "propose_assessment" : sections.length === missing.length ? "propose_narrative" : "propose_narrative and propose_assessment";
-    return `The draft still has no ${missing.join(", ")}; propose ${sections.length === 0 && missing.length === 1 ? "one" : "them"} with ${tools}, then answer`;
+    const sections = missing.filter((x) => x !== "findings" && x !== "options");
+    const tools = [
+      ...(sections.length > 0 ? ["propose_narrative"] : []), ...(missing.includes("findings") ? ["propose_assessment"] : []), ...(missing.includes("options") ? ["propose_options"] : []),
+    ].join(" and ");
+    return `The draft still has no ${missing.join(", ")}; propose ${missing.length === 1 && missing[0] === "findings" ? "one" : "them"} with ${tools}, then answer`;
   };
   const end = await stageAgent(env, { actor_id: actorId, task, extras, draft: work, draft_hash: latest?.hash ?? null, lacking, lackingAsk, force: forcedProposal, ...narrowing });
   if (end.kind !== "output") return end;
@@ -218,19 +272,27 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   work.setSection("gaps_and_limits", withOpenQuestions(work.sections.gaps_and_limits, unanswered), work.narrativeCites.gaps_and_limits);
   // a question whose request cannot be found fails closed, as its answer does
   for (const q of unanswered) written_at.push(questionMarking(session, q) ?? "TLP:RED");
+  // a decision record's package names each statement with the hash of its card as recorded
+  const hashes = decision === null ? null : cardHashes(session);
   let product;
   try {
     product = buildProduct(work, {
       objective, question: m.asked, case_marking: m.marking, cards: now.cards, source: (id) => deps.registry.source(id),
       untrusted: (id) => { const src = deps.registry.source(id); return src === null || deps.registry.rootOf(src.dir)?.trusted !== true; },
       assumptions: output.assumptions ?? [], change: output.change_kind === undefined ? "" : composeChange(output.change_kind, output.change_detail ?? "", terms?.first_change ?? ""), written_at,
+      ...(hashes === null ? {} : { cardHash: (id: string) => hashes.get(id) ?? null }),
     });
   } catch (err) {
     if (err instanceof ToolError) return { kind: "stalled", reason: `${titleOf(env)}: ${err.message}` };
     throw err;
   }
   // the product's kind has its own shape; one that does not hold to it is not written (the fold would not take it)
-  const shape = envelopeProblem(product);
+  // a decision record is checked against its gate's options and the case's cards as they are now
+  const gate: DrGate | null = decision === null || hashes === null ? null : {
+    options: decision.options,
+    card: (id) => (Object.hasOwn(now.cards, id) ? { live: now.cards[id]!.place !== "discarded", statement: now.cards[id]!.person !== undefined, sha256: hashes.get(id) ?? "" } : null),
+  };
+  const shape = envelopeProblem(product, gate);
   if (shape !== null) return { kind: "stalled", reason: `${titleOf(env)}: ${shape}` };
   const actor = agentActor(session, actorId);
   const reason = reasonFor(env);

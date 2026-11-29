@@ -2,7 +2,9 @@
 //
 // A product with no `kind` is an assessment, today's product, and `kind: "assessment"` is never written, so every product of today keeps
 // its hash. An assessment may state `verdict`, `entities` and `window` (with `propose_facts`). A conformance report must carry `items`,
-// `coverage` and `method`. The other envelope names are reserved: a product holding one is refused until the slice that defines it.
+// `coverage` and `method`. A decision record (slice 17) must carry `variant`, `options`, `recommendation`, `package` and `authority_ref`, and
+// may carry `risk`. The other envelope names are reserved: a product holding one is refused until the slice that defines it. No product
+// ever holds a decision, its conditions or expiry: the signers decide, and code records it at the gate (`decision.recorded`).
 import type { Product } from "./types";
 import { isObj, isOneOf, isStr } from "./state/guards";
 import { isCount } from "./state/shapes";
@@ -29,6 +31,10 @@ export type DrVariant = (typeof DR_VARIANTS)[number];
 export const DR_IMPACTS = ["low", "moderate", "high"] as const;
 export const DR_RISKS_MAX = 32;
 export const DR_PACKAGE_MAX = 32;
+export const DR_OPTIONS_MIN = 2;
+export const DR_OPTIONS_MAX = 6;
+/** What only the signers decide and code records at the gate: never in a product, of any kind. */
+export const DECIDED_AT_GATE = ["decision", "conditions", "expiry"] as const;
 export const ITEMS_MAX = 64;
 export const ENTITIES_MAX = 32;
 
@@ -48,8 +54,21 @@ export interface DrRisk { id: string; statement: string; likelihood: string; imp
 /** One statement card a decision record rests on, with the sha256 of its canonical body (filled by code, not the analyst). */
 export interface PackageItem { card: string; sha256: string }
 
+/**
+ * What a decision record is checked against when its gate is known (Assemble, before the draft is written): the gate's options, in order,
+ * and what each card it cites is now. The fold checks the record's shape alone.
+ */
+export interface DrGate {
+  options: readonly { id: string; title: string }[];
+  /** null for a card the case does not hold; `sha256` is of the canonical card as `card.created` recorded it. */
+  card(id: string): { live: boolean; statement: boolean; sha256: string } | null;
+}
+
 const ASSESSMENT_FIELDS = ["verdict", "entities", "window"] as const;
 const REPORT_FIELDS = ["items", "coverage", "method"] as const;
+const DR_FIELDS = ["options", "recommendation", "package", "authority_ref", "risk"] as const;
+const DR_REQUIRED = ["options", "recommendation", "package", "authority_ref"] as const;
+const SHA256 = /^[0-9a-f]{64}$/;
 
 const isCites = (x: unknown): x is string[] => Array.isArray(x) && x.length > 0 && x.every(isStr);
 
@@ -63,6 +82,61 @@ function isInterval(x: unknown): x is Interval {
 /** A product's kind: absent is an assessment. */
 export function kindOf(p: Product): ProductKind {
   return p.kind === "conformance-report" ? "conformance-report" : p.kind === "decision-record" ? "decision-record" : "assessment";
+}
+
+const firstTwice = (ids: readonly string[]): string | null => ids.find((id, i) => ids.indexOf(id) !== i) ?? null;
+
+/** Why a decision record's fields are not well formed, or null; with its gate, also why they are not the gate's or rest on a dead card. */
+function decisionRecordProblem(x: Record<string, unknown>, gate: DrGate | null): string | null {
+  if (!isOneOf(x.variant, DR_VARIANTS)) return `a decision record's variant is one of ${DR_VARIANTS.join(", ")}`;
+  for (const key of DR_REQUIRED) if (!Object.hasOwn(x, key)) return `a decision record needs "${key}"`;
+  const options = x.options;
+  if (!Array.isArray(options) || options.length < DR_OPTIONS_MIN || options.length > DR_OPTIONS_MAX) return `a decision record offers ${DR_OPTIONS_MIN} to ${DR_OPTIONS_MAX} options`;
+  for (const [i, o] of options.entries()) {
+    if (!isObj(o) || !isStr(o.id) || !isStr(o.title) || !isStr(o.analysis) || o.analysis.trim() === "" || !isCites(o.cites)) return `option ${i + 1} needs an id, a title, an analysis and cites`;
+  }
+  const opts = options as DrOption[];
+  const ids = opts.map((o) => o.id);
+  const twice = firstTwice(ids);
+  if (twice !== null) return `option ${twice} is named twice`;
+  if (!isStr(x.recommendation) || !ids.includes(x.recommendation)) return `a decision record's recommendation is one of its options: ${ids.join(", ")}`;
+  const pkg = x.package;
+  if (!Array.isArray(pkg) || pkg.length === 0 || pkg.length > DR_PACKAGE_MAX) return `a decision record's package names 1 to ${DR_PACKAGE_MAX} statement cards`;
+  for (const [i, item] of pkg.entries()) {
+    if (!isObj(item) || !isStr(item.card) || !isStr(item.sha256) || !SHA256.test(item.sha256)) return `package item ${i + 1} is a card and the sha256 of its canonical body`;
+  }
+  const items = pkg as PackageItem[];
+  const named = firstTwice(items.map((p) => p.card));
+  if (named !== null) return `package card ${named} is named twice`;
+  if (!isStr(x.authority_ref)) return "a decision record's authority_ref is a string";
+  let risks: DrRisk[] = [];
+  if (Object.hasOwn(x, "risk")) {
+    if (!Array.isArray(x.risk)) return "a decision record's risk is a list";
+    if (x.risk.length === 0) return "a decision record's risk, when given, names at least one";
+    if (x.risk.length > DR_RISKS_MAX) return `a decision record holds at most ${DR_RISKS_MAX} risks`;
+    for (const [i, r] of x.risk.entries()) {
+      if (!isObj(r) || !isStr(r.id) || !isStr(r.statement) || !isStr(r.likelihood) || !isCites(r.cites)) return `risk ${i + 1} needs an id, a statement, a likelihood and cites`;
+      if (!isOneOf(r.impact, DR_IMPACTS)) return `risk ${i + 1}'s impact is one of ${DR_IMPACTS.join(", ")}`;
+    }
+    risks = x.risk as DrRisk[];
+    const again = firstTwice(risks.map((r) => r.id));
+    if (again !== null) return `risk ${again} is named twice`;
+  }
+  if (gate === null) return null;
+  const want = gate.options;
+  if (opts.length !== want.length || opts.some((o, i) => o.id !== want[i]!.id || o.title !== want[i]!.title)) {
+    return `a decision record's options are the gate's, in its order: ${want.map((o) => o.id).join(", ")}`;
+  }
+  const live = (id: string): boolean => gate.card(id)?.live === true;
+  for (const o of opts) for (const c of o.cites) if (!live(c)) return `option ${o.id} cites ${c}, which is not a live card`;
+  for (const r of risks) for (const c of r.cites) if (!live(c)) return `risk ${r.id} cites ${c}, which is not a live card`;
+  for (const p of items) {
+    const c = gate.card(p.card);
+    if (c === null || !c.live) return `package card ${p.card} is not a live card`;
+    if (!c.statement) return `package card ${p.card} is not a statement: a decision record rests on statements`;
+    if (c.sha256 !== p.sha256) return `package card ${p.card}'s sha256 is not its card's`;
+  }
+  return null;
 }
 
 function entityProblem(x: unknown, i: number): string | null {
@@ -90,18 +164,28 @@ function itemProblem(x: unknown, i: number): string | null {
 
 /**
  * Why a product's envelope is not one this slice defines, or null. Each kind has its own fields: a conformance report needs items, coverage
- * and method, and an assessment holds none of them; neither holds the other's facts or a reserved name.
+ * and method, a decision record its options, recommendation, package and authority, and an assessment holds none of them; none holds
+ * another kind's fields, a reserved name, or what is decided at the gate. With `gate`, a decision record is also checked against its gate's
+ * options and the case's cards.
  */
-export function envelopeProblem(p: Product): string | null {
+export function envelopeProblem(p: Product, gate: DrGate | null = null): string | null {
   const x = p as unknown as Record<string, unknown>;
   for (const name of RESERVED_ENVELOPE) if (Object.hasOwn(x, name)) return `a product may not hold "${name}" yet: it is a reserved envelope name`;
+  for (const name of DECIDED_AT_GATE) if (Object.hasOwn(x, name)) return `a product never holds "${name}": the signers decide, and code records it at the gate`;
   if (Object.hasOwn(x, "kind")) {
-    // a decision record (slice 17) is typed and folded, but refused here until its checks are written (Task 3): no draft may hold one yet
     if (x.kind === "assessment") return `kind "assessment" is never written: a product with no kind is an assessment`;
-    if (x.kind !== "conformance-report") return `a product's kind is "conformance-report" or absent`;
+    if (x.kind !== "conformance-report" && x.kind !== "decision-record") return `a product's kind is "conformance-report", "decision-record" or absent`;
   }
   if (Object.hasOwn(x, "variant") && !isStr(x.variant)) return "a product's variant is a string";
-  if (kindOf(p) === "assessment") {
+  const kind = kindOf(p);
+  if (kind === "decision-record") {
+    for (const key of ASSESSMENT_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is an assessment's`;
+    for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is a conformance report's`;
+    return decisionRecordProblem(x, gate);
+  }
+  const name = kind === "assessment" ? "an assessment" : "a conformance report";
+  for (const key of DR_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a decision record's`;
+  if (kind === "assessment") {
     for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key)) return `an assessment may not hold "${key}": it is a conformance report's`;
     if (Object.hasOwn(x, "verdict") && !isOneOf(x.verdict, VERDICTS)) return `an assessment's verdict is one of ${VERDICTS.join(", ")}`;
     if (Object.hasOwn(x, "entities")) {

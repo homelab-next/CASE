@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { canonical } from "../../src/core/canonical";
 import type { Json } from "../../src/core/canonical";
-import { CAUSES, ENTITIES_MAX, ENTITY_ROLES, envelopeProblem, ITEM_BASES, ITEM_VERDICTS, ITEMS_MAX, kindOf, PRODUCT_KINDS, RESERVED_ENVELOPE, VERDICTS } from "../../src/core/envelope";
-import type { CrItem } from "../../src/core/envelope";
+import { CAUSES, DR_VARIANTS, ENTITIES_MAX, ENTITY_ROLES, envelopeProblem, ITEM_BASES, ITEM_VERDICTS, ITEMS_MAX, kindOf, PRODUCT_KINDS, RESERVED_ENVELOPE, VERDICTS } from "../../src/core/envelope";
+import type { CrItem, DrGate, DrOption, DrRisk } from "../../src/core/envelope";
 import { sha256Hex } from "../../src/core/hash";
 import { cardFields, isCard } from "../../src/core/state";
 import { isProduct } from "../../src/core/state/analysis";
@@ -140,6 +140,86 @@ test("a conformance report's items are checked", () => {
   expect(isProduct(report({ method: 7 }))).toBe(false);
 });
 
-test("a decision record is typed but still refused, until its checks are written (slice 17, Task 3)", () => {
-  expect(envelopeProblem({ ...today, kind: "decision-record" } as Product)).toBe(`a product's kind is "conformance-report" or absent`);
+// ---------- slice 17: the decision record ----------
+const S1 = "a".repeat(64), S2 = "b".repeat(64);
+const GATE_OPTIONS = [{ id: "accept", title: "Accept the risk" }, { id: "mitigate", title: "Mitigate it" }, { id: "avoid", title: "Avoid it" }];
+const drOptions = (): DrOption[] => GATE_OPTIONS.map((o) => ({ ...o, analysis: `if we ${o.id}`, cites: ["c1"] }));
+const dr = (over: Record<string, unknown> = {}): Product =>
+  ({ ...today, kind: "decision-record", variant: "risk", options: drOptions(), recommendation: "mitigate", package: [{ card: "c1", sha256: S1 }, { card: "c2", sha256: S2 }], authority_ref: "security-manager, leader", ...over }) as Product;
+/** c1 and c2 are live statements with the hashes above; c3 is a live result card; c4 a discarded statement. */
+const CARDS: Record<string, { live: boolean; statement: boolean; sha256: string }> = {
+  c1: { live: true, statement: true, sha256: S1 }, c2: { live: true, statement: true, sha256: S2 },
+  c3: { live: true, statement: false, sha256: "c".repeat(64) }, c4: { live: false, statement: true, sha256: "d".repeat(64) },
+};
+const gate: DrGate = { options: GATE_OPTIONS, card: (id) => CARDS[id] ?? null };
+const risk = (over: Partial<DrRisk> = {}): DrRisk => ({ id: "r1", statement: "the patch slips", likelihood: "likely", impact: "moderate", cites: ["c2"], ...over });
+
+test("a decision record holding the gate's options, a recommendation among them and its package is taken, alone and against its gate", () => {
+  expect(DR_VARIANTS).toEqual(["authorization", "risk", "design"]);
+  expect(kindOf(dr())).toBe("decision-record");
+  expect(envelopeProblem(dr())).toBeNull();
+  expect(envelopeProblem(dr(), gate)).toBeNull();
+  expect(envelopeProblem(dr({ risk: [risk()] }), gate)).toBeNull();
+  expect(isProduct(dr())).toBe(true);
+});
+
+test("a decision record whose options are not the gate's, in ids or in order, is refused with the gate's options", () => {
+  const want = `a decision record's options are the gate's, in its order: accept, mitigate, avoid`;
+  expect(envelopeProblem(dr({ options: [...drOptions()].reverse() }), gate)).toBe(want);
+  expect(envelopeProblem(dr({ options: drOptions().slice(0, 2) }), gate)).toBe(want);
+  expect(envelopeProblem(dr({ options: drOptions().map((o) => (o.id === "avoid" ? { ...o, id: "transfer" } : o)) }), gate)).toBe(want);
+  expect(envelopeProblem(dr({ options: drOptions().map((o) => (o.id === "avoid" ? { ...o, title: "Run away" } : o)) }), gate)).toBe(want);
+});
+
+test("a decision record's recommendation is one of its options", () => {
+  expect(envelopeProblem(dr({ recommendation: "transfer" }))).toBe("a decision record's recommendation is one of its options: accept, mitigate, avoid");
+  expect(envelopeProblem(without(dr(), "recommendation"))).toBe(`a decision record needs "recommendation"`);
+});
+
+test("a decision record's package is one to 32 live statement cards, each with its card's sha256", () => {
+  expect(envelopeProblem(dr({ package: [] }))).toBe("a decision record's package names 1 to 32 statement cards");
+  expect(envelopeProblem(dr({ package: Array.from({ length: 33 }, (_, i) => ({ card: `c${i + 1}`, sha256: S1 })) }))).toBe("a decision record's package names 1 to 32 statement cards");
+  expect(envelopeProblem(dr({ package: [{ card: "c1", sha256: "short" }] }))).toBe("package item 1 is a card and the sha256 of its canonical body");
+  expect(envelopeProblem(dr({ package: [{ card: "c1", sha256: S1 }, { card: "c1", sha256: S1 }] }))).toBe("package card c1 is named twice");
+  expect(envelopeProblem(dr({ package: [{ card: "c3", sha256: "c".repeat(64) }] }), gate)).toBe("package card c3 is not a statement: a decision record rests on statements");
+  expect(envelopeProblem(dr({ package: [{ card: "c4", sha256: "d".repeat(64) }] }), gate)).toBe("package card c4 is not a live card");
+  expect(envelopeProblem(dr({ package: [{ card: "c9", sha256: S1 }] }), gate)).toBe("package card c9 is not a live card");
+  expect(envelopeProblem(dr({ package: [{ card: "c1", sha256: S2 }] }), gate)).toBe("package card c1's sha256 is not its card's");
+  expect(envelopeProblem(without(dr(), "package"))).toBe(`a decision record needs "package"`);
+});
+
+test("every cite of a decision record is a live card", () => {
+  const dead = drOptions().map((o) => (o.id === "mitigate" ? { ...o, cites: ["c1", "c4"] } : o));
+  expect(envelopeProblem(dr({ options: dead }), gate)).toBe("option mitigate cites c4, which is not a live card");
+  expect(envelopeProblem(dr({ risk: [risk({ cites: ["c9"] })] }), gate)).toBe("risk r1 cites c9, which is not a live card");
+  expect(envelopeProblem(dr({ options: drOptions().map((o) => ({ ...o, cites: [] })) }))).toBe("option 1 needs an id, a title, an analysis and cites");
+});
+
+test("a decision record holds at most 32 risks, each well formed", () => {
+  expect(envelopeProblem(dr({ risk: Array.from({ length: 33 }, (_, i) => risk({ id: `r${i + 1}` })) }))).toBe("a decision record holds at most 32 risks");
+  expect(envelopeProblem(dr({ risk: Array.from({ length: 32 }, (_, i) => risk({ id: `r${i + 1}` })) }))).toBeNull();
+  expect(envelopeProblem(dr({ risk: [risk({ impact: "severe" as DrRisk["impact"] })] }))).toBe("risk 1's impact is one of low, moderate, high");
+  expect(envelopeProblem(dr({ risk: [risk(), risk()] }))).toBe("risk r1 is named twice");
+  expect(envelopeProblem(dr({ risk: [] }))).toBe("a decision record's risk, when given, names at least one");
+});
+
+test("a decision record's other fields: its variant, two to six options each once, its authority, and none of the other kinds' fields", () => {
+  expect(envelopeProblem(dr({ variant: "incident" }))).toBe("a decision record's variant is one of authorization, risk, design");
+  expect(envelopeProblem(without(dr(), "variant"))).toBe("a decision record's variant is one of authorization, risk, design");
+  expect(envelopeProblem(dr({ options: drOptions().slice(0, 1), recommendation: "accept" }))).toBe("a decision record offers 2 to 6 options");
+  expect(envelopeProblem(dr({ options: [...drOptions(), { ...drOptions()[0]! }] }))).toBe("option accept is named twice");
+  expect(envelopeProblem(without(dr(), "authority_ref"))).toBe(`a decision record needs "authority_ref"`);
+  expect(envelopeProblem(dr({ verdict: "benign" }))).toBe(`a decision record may not hold "verdict": it is an assessment's`);
+  expect(envelopeProblem(dr({ items: [] }))).toBe(`a decision record may not hold "items": it is a conformance report's`);
+  expect(envelopeProblem({ ...today, recommendation: "accept" } as Product)).toBe(`an assessment may not hold "recommendation": it is a decision record's`);
+  expect(envelopeProblem(report({ package: [] }))).toBe(`a conformance report may not hold "package": it is a decision record's`);
+  expect(envelopeProblem({ ...today, kind: "memo" } as unknown as Product)).toBe(`a product's kind is "conformance-report", "decision-record" or absent`);
+});
+
+test("a product never holds the decision, its conditions, its expiry or its signers: code records those at the gate", () => {
+  for (const name of ["decision", "conditions", "expiry"]) {
+    expect(envelopeProblem(dr({ [name]: "x" }))).toBe(`a product never holds "${name}": the signers decide, and code records it at the gate`);
+    expect(envelopeProblem({ ...today, [name]: "x" } as Product)).toBe(`a product never holds "${name}": the signers decide, and code records it at the gate`);
+  }
+  expect(envelopeProblem(dr({ signed_by: [] }))).toBe(`a product may not hold "signed_by" yet: it is a reserved envelope name`);
 });

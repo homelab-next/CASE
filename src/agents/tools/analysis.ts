@@ -4,9 +4,9 @@ import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverr
 import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/types";
 import type { Schema } from "../../core/schema";
 import { composeStatement, likelihoodMatches } from "../draft";
-import type { DraftWork, TextSection } from "../draft";
-import { CAUSES, ENTITIES_MAX, ENTITY_ROLES, VERDICTS } from "../../core/envelope";
-import type { CrItem, Entity, EntityRole, FactWindow, Verdict } from "../../core/envelope";
+import type { DraftWork, OptionsProposal, TextSection } from "../draft";
+import { CAUSES, DR_IMPACTS, DR_OPTIONS_MAX, DR_OPTIONS_MIN, DR_RISKS_MAX, ENTITIES_MAX, ENTITY_ROLES, VERDICTS } from "../../core/envelope";
+import type { CrItem, DrRisk, Entity, EntityRole, FactWindow, Verdict } from "../../core/envelope";
 import { escapeRe } from "../../modules/sqlguard";
 import type { ToolContext, ToolDef, ToolResult } from "./index";
 import { idArg, MAX_TEXT, params, str, ToolError } from "./kit";
@@ -142,6 +142,31 @@ async function proposeItem(ctx: ToolContext, a: Record<string, Json>): Promise<T
   return done(`item ${key}`, { item: key, items });
 }
 
+/**
+ * A decision record's analysis (slice 17): each of the gate's options analysed with the cards it rests on, a recommendation among them, and
+ * any risks. Never the decision: the signers choose at the gate, and code records it. The latest call replaces the one before.
+ */
+async function proposeOptions(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
+  const work = drafting(ctx);
+  if (work.decision === null) throw new ToolError("this draft is not a decision record: propose_options analyses a decision gate's options");
+  const options = (Array.isArray(a.options) ? a.options as Record<string, Json>[] : []).map((o) => ({ id: str(o.id), title: str(o.title), analysis: str(o.analysis), cites: strings(o.cites) }));
+  const risk: DrRisk[] | undefined = Array.isArray(a.risk) && a.risk.length > 0
+    ? (a.risk as Record<string, Json>[]).map((r) => ({ id: str(r.id), statement: str(r.statement), likelihood: str(r.likelihood), impact: str(r.impact) as DrRisk["impact"], cites: strings(r.cites) }))
+    : undefined;
+  const cites = strings(a.cites);
+  for (const ids of [cites, ...options.map((o) => o.cites), ...(risk ?? []).map((r) => r.cites)]) {
+    cardsExist(ctx, ids);
+    for (const c of ids) if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): an option may not rest on it`);
+  }
+  if (risk !== undefined) {
+    const twice = risk.find((r, i) => risk.findIndex((x) => x.id === r.id) !== i);
+    if (twice !== undefined) throw new ToolError(`risk ${twice.id} is named twice`);
+  }
+  const proposal: OptionsProposal = { options, recommendation: str(a.recommendation), ...(risk === undefined ? {} : { risk }), cites };
+  work.setOptions(proposal);
+  return done(`options, recommending ${proposal.recommendation}`, { options: options.map((o) => o.id), recommendation: proposal.recommendation });
+}
+
 async function requestResearch(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
   const work = drafting(ctx);
   const question = str(a.question);
@@ -217,6 +242,21 @@ function assessmentParameters(likelihood: readonly string[] | null): Schema {
     assumptions: { type: "array", items: text }, reasoning: text, replaces: card,
   }, ["claim", "likelihood", "confidence", "confidence_basis", "cites", "assumptions", "reasoning"]);
 }
+/** propose_options's parameters. While a decision record is assembled the option ids are the gate's, and a risk's likelihood the standard's terms. */
+function optionsParameters(ids: readonly string[] | null, likelihood: readonly string[] | null): Schema {
+  const id: Schema = ids === null ? idArg : { type: "string", enum: [...ids] };
+  const option: Schema = { type: "object", additionalProperties: false, required: ["id", "title", "analysis", "cites"], properties: { id, title: text, analysis: text, cites: citesOne } };
+  const risk: Schema = {
+    type: "object", additionalProperties: false, required: ["id", "statement", "likelihood", "impact", "cites"],
+    properties: { id: idArg, statement: text, likelihood: likelihood === null ? text : { type: "string", enum: [...likelihood] }, impact: { type: "string", enum: [...DR_IMPACTS] }, cites: citesOne },
+  };
+  return params({
+    options: { type: "array", items: option, minItems: ids?.length ?? DR_OPTIONS_MIN, maxItems: ids?.length ?? DR_OPTIONS_MAX, description: "every option of the gate, in the gate's order, with its id and title as the gate gives them" },
+    recommendation: { ...id, description: "the option you recommend: the signers choose, not you" },
+    risk: { type: "array", items: risk, maxItems: DR_RISKS_MAX }, cites: citesOne,
+  }, ["options", "recommendation", "cites"]);
+}
+
 export const ANALYSIS_TOOLS: ToolDef[] = [
   {
     name: "propose_assessment",
@@ -249,6 +289,13 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
       cites: citesOne,
     }, ["entity", "cause", "check", "observed", "verdict", "cites"]),
     call: proposeItem, refused: refusedProposal,
+  },
+  {
+    name: "propose_options",
+    description: "Analyse the decision gate's options for the decision record: every option, in the gate's order with its id and title, each with your analysis and the cards it rests on; the option you recommend; and any risks, each with its likelihood, impact and cards. You do not decide: the signers choose an option at the gate, and code records their decision. Call it again to replace the whole analysis.",
+    parameters: optionsParameters(null, null),
+    parametersFor: (ctx) => optionsParameters(ctx.draft?.decision?.options.map((o) => o.id) ?? null, ctx.draft?.terms?.likelihood ?? null),
+    call: proposeOptions, refused: refusedProposal,
   },
   { name: "request_research", description: "Ask for more research on a question the draft cannot answer yet.", parameters: params({ question: text }, ["question"]), call: requestResearch },
   {

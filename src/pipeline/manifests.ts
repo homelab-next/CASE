@@ -21,6 +21,8 @@ import type { CompareRule } from "../core/compare";
 import type { RequestExtra } from "../agents/providers/extra";
 import { DECISION_LIMITS, ID_PATTERN, OPTION_CONDITIONS, OPTION_EXPIRY, signersProblem } from "../core/org";
 import type { DecisionOption, Signers } from "../core/org";
+import { DR_VARIANTS } from "../core/envelope";
+import type { DrVariant } from "../core/envelope";
 
 /** The improve loop's seven roles, in the order its stages run. */
 export const IMPROVE_ROLES = ["select", "propose", "probe", "compose", "judge", "reflect", "adopt"] as const;
@@ -47,9 +49,8 @@ export interface ProfileSpec { sources: string[] | "all"; pivots?: string[] }
 export interface CompareSpec { rules: CompareRule[]; declared: boolean; variant?: string }
 /** The product kinds an assemble stage may say it makes; with none it makes an assessment. */
 export const STAGE_PRODUCTS = ["conformance-report", "decision-record"] as const;
-/** The variants of a decision record a decision gate may name (the same list as the envelope's DR_VARIANTS). */
-export const DECISION_VARIANTS = ["authorization", "risk", "design"] as const;
-export interface StageDecision { variant: (typeof DECISION_VARIANTS)[number]; options: DecisionOption[] }
+/** A decision gate's record variant is one of the envelope's DR_VARIANTS (one list) and its options, fixed in the loop. */
+export interface StageDecision { variant: DrVariant; options: DecisionOption[] }
 
 export interface StageManifest extends StageDef { hash: string; order: number; role: Role; tools: ToolName[]; schema: string | null; on_pass: string | null; on_fail: string | null;
   /** This stage's own sampling and output limit; each wins over the model manifest's. */
@@ -242,7 +243,7 @@ function gateOf(b: Body): { signers?: Signers; decision?: StageDecision } | stri
     const extra = unknownKey("decision", b.decision, ["variant", "options"]);
     if (extra !== null) return extra;
     const variant = b.decision.variant;
-    if (!(DECISION_VARIANTS as readonly Json[]).includes(variant ?? null)) return `decision: variant is one of ${DECISION_VARIANTS.join(", ")}`;
+    if (!(DR_VARIANTS as readonly Json[]).includes(variant ?? null)) return `decision: variant is one of ${DR_VARIANTS.join(", ")}`;
     const options = optionsOf(b.decision.options);
     if (typeof options === "string") return `decision: ${options}`;
     out.decision = { variant: variant as StageDecision["variant"], options };

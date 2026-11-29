@@ -5,7 +5,8 @@ import { sha256Hex } from "../core/hash";
 import { byItem } from "../core/compare";
 import type { CompareInputs } from "../core/compare";
 import { ITEMS_MAX } from "../core/envelope";
-import type { CrCoverage, CrItem, Entity, FactWindow, ProductKind, Verdict } from "../core/envelope";
+import type { CrCoverage, CrItem, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, Verdict } from "../core/envelope";
+import type { DecisionOption } from "../core/org";
 import { CARD_REF, cardRefs } from "../core/state/cites";
 import { BASIS_TEXT, PERSON_SOURCE } from "../core/state/person";
 import type { CardState } from "../core/state/types";
@@ -27,6 +28,8 @@ export const REQUIRED_SECTIONS: readonly TextSection[] = SECTIONS.filter((s): s 
 export function lackingOf(work: DraftWork): string[] {
   const out: string[] = REQUIRED_SECTIONS.filter((k) => work.sections[k].trim() === "");
   if (work.findings.length === 0) out.push("findings");
+  // a decision record is not drafted until the gate's options are analysed
+  if (work.decision !== null && work.proposal === null) out.push("options");
   return out;
 }
 
@@ -42,7 +45,8 @@ export function forcedProposal(missing: readonly string[]): Forced | null {
   if (sections.length > 0) {
     return { tool: "propose_narrative", narrow: (p) => ({ ...p, properties: { ...(p.properties ?? {}), section: { type: "string", enum: [...sections] } } }) };
   }
-  return missing.includes("findings") ? { tool: "propose_assessment" } : null;
+  if (missing.includes("findings")) return { tool: "propose_assessment" };
+  return missing.includes("options") ? { tool: "propose_options" } : null;
 }
 
 /** What the draft builder takes from the profile's standard (context/standards): the one place the terms are listed. */
@@ -170,6 +174,18 @@ export function reportBasis(card: { id: string; columns: readonly string[]; rows
   return { card: card.id, variant, items, coverage: { checked: checked.size, in_scope: new Set(inputs.rules.map((r) => r.entity)).size }, method: `compare: ${kinds.join(", ")}` };
 }
 
+/**
+ * What a decision record is drafted against (slice 17), from the loop's decision gate: the record's variant, the gate's options (ids, titles,
+ * and the conditions and expiry each takes), and the authority (the effective rule's seat kinds, joined). Code fills it; no model writes it.
+ */
+export interface DecisionBasis { variant: DrVariant; options: readonly DecisionOption[]; authority_ref: string }
+/** The analyst's analysis of a decision gate's options (propose_options): never the decision. `cites` are the cards behind it as a whole. */
+export interface OptionsProposal { options: DrOption[]; recommendation: string; risk?: DrRisk[]; cites: string[] }
+const copyProposal = (p: OptionsProposal): OptionsProposal => ({
+  options: p.options.map((o) => ({ ...o, cites: [...o.cites] })), recommendation: p.recommendation,
+  ...(p.risk === undefined ? {} : { risk: p.risk.map((r) => ({ ...r, cites: [...r.cites] })) }), cites: [...p.cites],
+});
+
 /** The draft an analyst is assembling. Nothing here is a revision until the engine builds one from it. */
 export class DraftWork {
   readonly findings: Finding[];
@@ -198,14 +214,22 @@ export class DraftWork {
   factCites: string[] = [];
   /** A conformance report's stated items, proposed in this pass (as findings are, they are not carried). */
   readonly stated: CrItem[] = [];
+  /** Set when the stage makes a decision record: the gate it is drafted against. Null for an assessment and a report. */
+  readonly decision: DecisionBasis | null;
+  /** A decision record's analysis of the options: carried from the record before, as its sections are, and replaced whole by propose_options. */
+  proposal: OptionsProposal | null = null;
 
-  constructor(previous: Product | null, terms: StandardTerms | null = null, reserved: readonly string[] = [], report: ReportBasis | null = null) {
+  constructor(previous: Product | null, terms: StandardTerms | null = null, reserved: readonly string[] = [], report: ReportBasis | null = null, decision: DecisionBasis | null = null) {
     this.previous = previous;
+    this.decision = decision === null ? null : { ...decision, options: decision.options.map((o) => ({ ...o })) };
+    if (decision !== null && previous !== null && previous.kind === "decision-record" && previous.options !== undefined && previous.recommendation !== undefined) {
+      this.proposal = copyProposal({ options: previous.options, recommendation: previous.recommendation, ...(previous.risk === undefined ? {} : { risk: previous.risk }), cites: [] });
+    }
     this.terms = terms;
     this.reserved = [...reserved];
     this.report = report === null ? null : { ...report, items: report.items.map(copyItem), coverage: { ...report.coverage } };
     this.facts = {};
-    if (report === null && previous !== null) {
+    if (report === null && decision === null && previous !== null) {
       if (previous.verdict !== undefined) this.facts.verdict = previous.verdict;
       if (previous.entities !== undefined) this.facts.entities = previous.entities.map((e) => ({ ...e, cites: [...e.cites] }));
       if (previous.window !== undefined) this.facts.window = { ...previous.window, cites: [...previous.window.cites] };
@@ -241,14 +265,29 @@ export class DraftWork {
     this.narrativeCites[section] = [...cites];
   }
 
-  /** The kind of product this draft is: a conformance report when the stage makes one, else an assessment. */
+  /** The kind of product this draft is: a conformance report or a decision record when the stage makes one, else an assessment. */
   get kind(): ProductKind {
-    return this.report === null ? "assessment" : "conformance-report";
+    return this.report !== null ? "conformance-report" : this.decision !== null ? "decision-record" : "assessment";
+  }
+
+  /**
+   * Sets the analysis of the gate's options, replacing any before it (the latest proposal wins). Refused outside a decision record, for
+   * options that are not the gate's (ids, titles and order), and for a recommendation that is none of them. Whether its cards are live is
+   * the tool's to check, and buildProduct's again.
+   */
+  setOptions(p: OptionsProposal): void {
+    const gate = this.decision;
+    if (gate === null) throw new ToolError("this draft is not a decision record: propose_options analyses a decision gate's options");
+    const same = p.options.length === gate.options.length && p.options.every((o, i) => o.id === gate.options[i]!.id && o.title === gate.options[i]!.title);
+    if (!same) throw new ToolError(`the options are the gate's, in its order: ${gate.options.map((o) => `${o.id} ("${o.title}")`).join(", ")}`);
+    if (!gate.options.some((o) => o.id === p.recommendation)) throw new ToolError(`the recommendation is one of the gate's options: ${gate.options.map((o) => o.id).join(", ")}`);
+    this.proposal = copyProposal(p);
   }
 
   /** Sets the facts given, each replacing what the field held; the others are kept. `cites` are the cards the facts rest on. */
   setFacts(f: AssessmentFacts, cites: readonly string[]): void {
     if (this.report !== null) throw new ToolError("this draft is a conformance report: state its items with propose_item, not facts");
+    if (this.decision !== null) throw new ToolError("this draft is a decision record: analyse its options with propose_options, not facts");
     if (f.verdict !== undefined) this.facts.verdict = f.verdict;
     if (f.entities !== undefined) this.facts.entities = f.entities.map((e) => ({ ...e, cites: [...e.cites] }));
     if (f.window !== undefined) this.facts.window = { ...f.window, cites: [...f.window.cites] };
@@ -305,6 +344,8 @@ export function buildProduct(work: DraftWork, facts: {
   assumptions: string[]; change: string;
   /** The markings of the model requests that wrote this text: text a model wrote is as strict as everything that model had seen. */
   written_at?: readonly Marking[];
+  /** A decision record's: the sha256 of a card's canonical body as `card.created` recorded it; null for a card with no such entry. */
+  cardHash?: (id: string) => string | null;
 }): Product {
   const live = (id: string, what: string): CardState | null => {
     if (!Object.hasOwn(facts.cards, id)) return null;
@@ -317,7 +358,13 @@ export function buildProduct(work: DraftWork, facts: {
   for (const [section, ids] of Object.entries(work.narrativeCites)) for (const id of ids) { const c = live(id, `section ${section}`); if (c !== null) found.set(id, c); }
   // slice 16: what the facts, the stated items and the compare card cite count as the narrative's do; none when there are none
   const cite = (ids: readonly string[], what: string): void => { for (const id of ids) { const c = live(id, what); if (c !== null) found.set(id, c); } };
-  if (work.report === null) {
+  const dr = work.decision === null ? null : work.proposal;
+  if (work.decision !== null) {
+    if (dr === null) throw new ToolError("the decision record has no options yet: analyse them with propose_options");
+    cite(dr.cites, "the options");
+    for (const o of dr.options) cite(o.cites, `option ${o.id}`);
+    for (const r of dr.risk ?? []) cite(r.cites, `risk ${r.id}`);
+  } else if (work.report === null) {
     cite(work.factCites, "the facts");
     for (const e of work.facts.entities ?? []) cite(e.cites, `entity ${e.type}:${e.value}`);
     if (work.facts.window !== undefined) cite(work.facts.window.cites, "the window");
@@ -349,7 +396,21 @@ export function buildProduct(work: DraftWork, facts: {
     alternatives: work.sections.alternatives, assessment: work.sections.assessment, sources: allSources, assumptions: [...facts.assumptions], change: facts.change,
   };
   // an assessment holds a fact only when one was stated, so a draft that stated none hashes as before slice 16
-  if (work.report === null) {
+  if (work.decision !== null && dr !== null) {
+    // the package is every statement the record cites, in card order, with the hash of the card as recorded: what the signers rely on
+    const pkg: PackageItem[] = cited.filter((c) => c.person !== undefined).sort((a, b) => cardNumber(a.id) - cardNumber(b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((c) => {
+      const sha256 = facts.cardHash?.(c.id) ?? null;
+      if (sha256 === null) throw new ToolError(`statement ${c.id} has no recorded card.created to hash`);
+      return { card: c.id, sha256 };
+    });
+    product.kind = "decision-record";
+    product.variant = work.decision.variant;
+    product.options = dr.options.map((o) => ({ ...o, cites: [...o.cites] }));
+    product.recommendation = dr.recommendation;
+    product.package = pkg;
+    product.authority_ref = work.decision.authority_ref;
+    if (dr.risk !== undefined) product.risk = dr.risk.map((r) => ({ ...r, cites: [...r.cites] }));
+  } else if (work.report === null) {
     if (work.facts.verdict !== undefined) product.verdict = work.facts.verdict;
     if (work.facts.entities !== undefined) product.entities = work.facts.entities.map((e) => ({ ...e, cites: [...e.cites] }));
     if (work.facts.window !== undefined) product.window = { ...work.facts.window, cites: [...work.facts.window.cites] };

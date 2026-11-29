@@ -6,7 +6,8 @@ import type { CardState } from "../../src/core/state/types";
 import type { Actor, Finding, Product } from "../../src/core/types";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildProduct, CARD_REF, cardRefs, citedBy, composeChange, composeStatement, DraftWork, draftOf, likelihoodTermsIn, reportBasis, termsOf, withFormExceptions } from "../../src/agents/draft";
+import { buildProduct, CARD_REF, cardRefs, citedBy, composeChange, composeStatement, DraftWork, draftOf, forcedProposal, lackingOf, likelihoodTermsIn, reportBasis, termsOf, withFormExceptions } from "../../src/agents/draft";
+import type { DecisionBasis, OptionsProposal } from "../../src/agents/draft";
 import { envelopeProblem, ITEMS_MAX } from "../../src/core/envelope";
 import type { CrItem } from "../../src/core/envelope";
 import { ToolError } from "../../src/agents/tools";
@@ -428,4 +429,71 @@ test("a report's variant defaults to coverage, and a stated item is refused on a
   w.addItem(stated("proxy", "gap", "deviate"));
   for (let i = w.stated.length + ROWS.length; i < ITEMS_MAX; i++) w.addItem(stated(`host-${i}`, "partial"));
   expect(() => w.addItem(stated("one-more", "partial"))).toThrow(`a conformance report holds at most ${ITEMS_MAX} items`);
+});
+
+// ---------- slice 17: the decision record ----------
+const GATE: DecisionBasis = {
+  variant: "risk", authority_ref: "security-manager, leader",
+  options: [{ id: "accept", title: "Accept the risk", conditions: "none", expiry: "required" }, { id: "mitigate", title: "Mitigate it", conditions: "required", expiry: "none" }],
+};
+const stated = (id: string): CardState => ({ ...live(id, null, "TLP:GREEN"), person: { basis: "told", detail: "the risk register", about: [], answers: null } } as unknown as CardState);
+const DR_CARDS = { c1: live("c1", "dns", "TLP:GREEN"), c2: stated("c2"), c3: stated("c3"), c10: stated("c10") };
+const HASHES: Record<string, string> = { c2: "2".repeat(64), c3: "3".repeat(64), c10: "a".repeat(64) };
+const proposal = (over: Partial<OptionsProposal> = {}): OptionsProposal => ({
+  options: [{ id: "accept", title: "Accept the risk", analysis: "cheap", cites: ["c10"] }, { id: "mitigate", title: "Mitigate it", analysis: "safer", cites: ["c1"] }],
+  recommendation: "mitigate", cites: ["c3"], ...over,
+});
+const drFacts = (extra: Partial<Parameters<typeof buildProduct>[1]> = {}) => facts(DR_CARDS, { cardHash: (id) => HASHES[id] ?? null, ...extra });
+
+test("a decision record's product: the gate's options as analysed, the recommendation, each cited statement with its card's sha256, and the authority", () => {
+  const w = new DraftWork(null, null, [], null, GATE);
+  expect(w.kind).toBe("decision-record");
+  w.setFinding(f("a", ["c1", "c2"]), null);
+  w.setOptions(proposal());
+  const p = buildProduct(w, drFacts());
+  expect(p).toMatchObject({ kind: "decision-record", variant: "risk", recommendation: "mitigate", authority_ref: "security-manager, leader" });
+  expect(p.options).toEqual(proposal().options);
+  // every statement the draft cites, wherever it cites it, in card order; a result card is not a statement
+  expect(p.package).toEqual([{ card: "c2", sha256: HASHES.c2 }, { card: "c3", sha256: HASHES.c3 }, { card: "c10", sha256: HASHES.c10 }]);
+  expect(Object.hasOwn(p, "risk")).toBe(false);
+  for (const k of ["decision", "conditions", "expiry", "signed_by", "verdict", "items"]) expect(Object.hasOwn(p, k)).toBe(false);
+  expect(envelopeProblem(p)).toBeNull();
+  expect(draftOf(p, 1, analyst, "r").cited).toEqual(["c1", "c2", "c3", "c10"]);
+});
+
+test("a decision record's risks are in it only when proposed, and the latest proposal wins", () => {
+  const w = new DraftWork(null, null, [], null, GATE);
+  w.setFinding(f("a", ["c2"]), null);
+  w.setOptions(proposal({ recommendation: "accept", risk: [{ id: "r1", statement: "s", likelihood: "likely", impact: "high", cites: ["c2"] }] }));
+  w.setOptions(proposal());
+  expect(Object.hasOwn(buildProduct(w, drFacts()), "risk")).toBe(false);
+  w.setOptions(proposal({ risk: [{ id: "r1", statement: "s", likelihood: "likely", impact: "high", cites: ["c2"] }] }));
+  const p = buildProduct(w, drFacts());
+  expect(p.recommendation).toBe("mitigate");
+  expect(p.risk).toEqual([{ id: "r1", statement: "s", likelihood: "likely", impact: "high", cites: ["c2"] }]);
+  // a revision starts from the options, recommendation and risks of the one before, as it does from its sections
+  const next = new DraftWork(p, null, [], null, GATE);
+  expect(next.proposal).toEqual({ options: p.options!, recommendation: "mitigate", risk: p.risk!, cites: [] });
+});
+
+test("options are a decision record's: refused in an assessment and a report, and refused unless they are the gate's, in order, with a recommendation among them", () => {
+  expect(() => new DraftWork(null).setOptions(proposal())).toThrow("this draft is not a decision record: propose_options analyses a decision gate's options");
+  const w = new DraftWork(null, null, [], null, GATE);
+  expect(() => w.setOptions(proposal({ options: [...proposal().options].reverse() }))).toThrow(`the options are the gate's, in its order: accept ("Accept the risk"), mitigate ("Mitigate it")`);
+  expect(() => w.setOptions(proposal({ recommendation: "avoid" }))).toThrow("the recommendation is one of the gate's options: accept, mitigate");
+  expect(w.proposal).toBeNull();
+  expect(() => w.setFacts({ verdict: "benign" }, ["c1"])).toThrow("this draft is a decision record: analyse its options with propose_options, not facts");
+});
+
+test("a decision record with no options proposed, or a package card whose hash is unknown, is not built", () => {
+  const w = new DraftWork(null, null, [], null, GATE);
+  w.setFinding(f("a", ["c2"]), null);
+  expect(lackingOf(w)).toContain("options");
+  expect(forcedProposal(["options"])).toEqual({ tool: "propose_options" });
+  expect(() => buildProduct(w, drFacts())).toThrow("the decision record has no options yet: analyse them with propose_options");
+  w.setOptions(proposal());
+  expect(lackingOf(w)).not.toContain("options");
+  expect(() => buildProduct(w, drFacts({ cardHash: () => null }))).toThrow("statement c2 has no recorded card.created to hash");
+  // an assessment never lacks options
+  expect(lackingOf(new DraftWork(null))).not.toContain("options");
 });
