@@ -9,5 +9,5 @@ It holds 5 categories, 42 work roles, 11 competency areas, and the tasks, knowle
 Version 2.0.0 removed the Cyberspace Intelligence and Cyberspace Effects categories; their roles are in the DoD Cyber Workforce
 Framework, not here.
 
-Read it with `src/reference/nice.ts`, or from the command line with `bun run nice` (`list`, `show`, `search`, `skill`). To move to a
+Read it with `src/reference/nice.ts`, or from the command line with `bun run roles` (`list`, `show`, `search`, `skill`). To move to a
 newer release, add its file beside this one and change `NICE_FILE` in `src/reference/nice.ts`; the test pins the counts and the hash.

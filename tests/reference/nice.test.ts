@@ -66,10 +66,10 @@ test("a file that is not the components shape is refused with a sentence", () =>
   expect(() => parseNice({ documents: [], elements: [], relationships: [] })).toThrow("the NICE components file names no version");
 });
 
-test("bun run nice lists, shows, searches and writes a skill; a wrong command line is a usage error", () => {
+test("bun run roles lists, shows, searches and writes a skill; a wrong command line is a usage error", () => {
   const home = mkdtempSync(join(tmpdir(), "nice-home-"));
   const run = (...args: string[]) => {
-    const r = Bun.spawnSync(["bun", "run", "src/cli/nice.ts", ...args], { cwd: join(import.meta.dir, "..", ".."), timeout: 120_000, env: cleanEnv(home), stdout: "pipe", stderr: "pipe" });
+    const r = Bun.spawnSync(["bun", "run", "src/cli/roles.ts", ...args], { cwd: join(import.meta.dir, "..", ".."), timeout: 120_000, env: cleanEnv(home), stdout: "pipe", stderr: "pipe" });
     return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
   };
   const list = run("list", "--category", "PD");

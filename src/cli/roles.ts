@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// bun run nice: the NICE Framework work roles from the committed components file. Reads one file and prints; writes nothing.
+// bun run roles: the NICE Framework work roles from the committed components file. Reads one file and prints; writes nothing.
 //   list [--category DD|IN|IO|OG|PD]       the roles, one a line
 //   show <role-id> [--json]                a role with its tasks, knowledge and skills
 //   search <words…> [--limit N]            the roles whose words match best, most first
@@ -7,10 +7,10 @@
 import { loadNice, niceSkill, rolesFor, type NiceRole } from "../reference/nice";
 
 const USAGE = [
-  "usage: bun run nice list [--category DD|IN|IO|OG|PD]",
-  "       bun run nice show <role-id> [--json]",
-  "       bun run nice search <words…> [--limit N]",
-  "       bun run nice skill <role-id> [--tasks N] [--knowledge N] [--skills N]",
+  "usage: bun run roles list [--category DD|IN|IO|OG|PD]",
+  "       bun run roles show <role-id> [--json]",
+  "       bun run roles search <words…> [--limit N]",
+  "       bun run roles skill <role-id> [--tasks N] [--knowledge N] [--skills N]",
 ].join("\n");
 
 function usage(): never {
