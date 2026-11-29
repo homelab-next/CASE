@@ -114,8 +114,8 @@ function authored(e: Entry): string | null {
 const sameAs = (a: Signer | null, b: Signer): boolean => a !== null && signerId(a) === signerId(b) && ("person" in a) === ("person" in b);
 const MAX_NAMED = 3;
 
-/** Each failing clause with whom it is about and the entries that make it so: "not-author: analyst accepted the plan at seq 9". */
-function failureText(entries: readonly Entry[], f: SodFailure, signer: Signer): string {
+/** Each failing clause with whom it is about and the entries that make it so: "not-author: analyst accepted the plan at seq 9". The gate view shows the same words. */
+export function failureText(entries: readonly Entry[], f: SodFailure, signer: Signer): string {
   const who = signerId(f.about);
   if (f.clause === "not-requester") {
     const created = entries.find((e) => e.type === "case.created");

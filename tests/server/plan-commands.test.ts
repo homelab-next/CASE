@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { startStandin } from "../helpers/http-standin";
 import { served } from "../helpers/served";
 import type { Served } from "../helpers/served";
+import { signStage, SIGNER, writeOrg } from "../helpers/seats";
 
 let s: Served;
 const cases: string[] = [];
@@ -251,4 +252,38 @@ test("nothing runs after a person's stop that lands while a researcher's model t
   const after = all.slice(at + 1).filter((e) => !(e.type === "card.created" && e.payload.card.query !== null && issuedBefore.has(e.payload.card.query)))
     .map((e) => `${e.seq} ${e.type} ${e.actor.kind}:${e.actor.id}`);
   expect(after.filter((x) => /tool\.called|query\.issued|proposal\.accepted|card\.created/.test(x))).toEqual([]);
+});
+
+// ---------- slice 17: accept_plan as a seat ----------
+
+test("accept_plan at a plan gate with a rule signs it as the seat named, with the note, in the plan.accepted commit", async () => {
+  s = await served({ before: (root) => { writeOrg(root, { synthetic: false }); signStage(root, "plan", "{ seats: [soc-analyst] }"); }, config: { user: SIGNER, org: "acme-test" } });
+  const id = await s.newCase();
+  cases.push(id);
+  await s.toPlanGate(id);
+  const before = s.entries(id).length;
+  // a seat that the rule does not accept is refused with the reason
+  expect(await s.command(id, "accept_plan", { budgets: { s3: 1 }, seat: "ao" }))
+    .toEqual({ status: 409, body: { ok: false, refused: ["seat ao acts as authorizing-official; this gate needs soc-analyst"] } });
+  expect(await s.command(id, "accept_plan", { budgets: { s3: 1 }, option: "approve" }))
+    .toEqual({ status: 409, body: { ok: false, refused: ["a plan gate offers no options: sign it without an option, conditions or an expiry"] } });
+  expect(s.entries(id).length).toBe(before);
+  expect((await s.command(id, "accept_plan", { budgets: { s3: 1 }, seat: "soc-l2", note: "the free steps first" })).status).toBe(200);
+  const written = s.entries(id).slice(before);
+  expect(written.map((e) => e.type).slice(0, 2)).toEqual(["gate.signed", "plan.accepted"]);
+  expect(written[0]!.payload).toEqual({ gate: "plan", stage: "plan", seat: "soc-l2", draft_hash: null, plan: state(id).plan.current!.id, note: "the free steps first" });
+  await s.app.hub.idle();
+});
+
+test("accept_plan with a seat, an option or a note at a gate that names no seats is refused and writes nothing", async () => {
+  s = await served();
+  const id = await s.newCase();
+  cases.push(id);
+  await s.toPlanGate(id);
+  const before = s.entries(id).length;
+  for (const extra of [{ seat: "me" }, { note: "n" }, { option: "x" }, { conditions: ["c"] }, { expiry: "2027-01-01T00:00:00.000Z" }]) {
+    expect(await s.command(id, "accept_plan", { budgets: { s3: 1 }, ...extra }))
+      .toEqual({ status: 409, body: { ok: false, refused: ["this gate names no seats: pass it without a seat, an option, conditions, an expiry or a note"] } });
+  }
+  expect(s.entries(id).length).toBe(before);
 });

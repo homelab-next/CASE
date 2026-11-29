@@ -2,6 +2,7 @@
  * What crosses between the server and the browser besides entries. Types and one constant, browser-safe: the server and src/web/ both import from here.
  */
 import type { Json } from "./canonical";
+import type { EffectiveRule, Signer, SodClause } from "./org";
 import type { RunState, ScoreSheet } from "./state";
 import type { EmptyMeans, Marking, ModelChoice, Observable, StageDef, TimeWindow, Trigger, Where } from "./types";
 
@@ -14,6 +15,23 @@ export interface Me {
   cases: { store: string; on_complete: "keep" | "unload" };
   /** The configuration's default loop (`loops.default`): a case of it says nothing of its loop on the case list. */
   loops: { default: string };
+  /** The org the configuration names (slice 17); null: the small-org default. */
+  org: { id: string; title: string; synthetic: boolean } | null;
+  /** The seats the person holds now, in the org's order: ["me"] in the small-org default. */
+  seats: string[];
+}
+/**
+ * The gate the run waits at, as the person may sign it (slice 17): its effective rule, the sign-offs that count so far, how many more signers
+ * it needs, the seats the person holds now that the rule accepts, the separation-of-duties clauses the person fails now with whom each is
+ * about (or that the org's single-signer policy would waive, by_policy), and in a synthetic setup the bound org's personas and whether each
+ * may sign. A gate with no rule: rule null, needed 0, every list empty.
+ */
+export interface GateView {
+  gate: "plan" | "publish" | "adopt" | null; rule: EffectiveRule | null;
+  signoffs: { seq: number; ts: string; seat: string; signer: Signer; option?: string; conditions?: string[]; expiry?: string; note?: string; simulated?: true; played_by?: string; by_policy?: SodClause[] }[];
+  needed: number; may_sign: string[];
+  clauses: { clause: SodClause; about: Signer; text: string }[]; by_policy: SodClause[];
+  personas: { id: string; seat: string; may_sign: boolean; why: string | null }[];
 }
 export interface CaseSummaryView { id: string; title: string; marking: Marking; created_ts: string; run_status: RunState["status"]; phase: string | null; incoming: number; kept: number;
   /** Why the last unload of this case failed, or that one did not finish; null when none did. */
@@ -150,7 +168,9 @@ export interface PlaybookView {
 }
 export interface ModelView { provider: string; model: string; where: Where; efforts: string[]; context: number | null; allowed: boolean; reason: string | null }
 /** What a command returns: where the ledger now ends, or why it was refused. Never state. */
-export type CommandResult = { ok: true; seq: number } | { ok: false; refused: string[] };
+export type CommandResult = { ok: true; seq: number; signed?: SignedShort } | { ok: false; refused: string[] };
+/** A sign-off that left the gate's quorum short (slice 17): recorded, and how many more signers the gate needs. */
+export interface SignedShort { complete: false; needed: number; message: string }
 
 export interface PublishedReport {
   ok: boolean;

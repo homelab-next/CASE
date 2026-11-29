@@ -97,7 +97,7 @@ async function stub(opts: { hash: string; view?: BuilderView; list?: BuilderSumm
   const base = testUi(win);
   const ui = testUi(win, {
     api,
-    me: { user: "analyst", role: opts.role ?? "analyst", origin: "http://127.0.0.1:1", markings: ["TLP:CLEAR", "TLP:GREEN", "TLP:AMBER", "TLP:AMBER+STRICT", "TLP:RED"], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: "investigation" } },
+    me: { user: "analyst", role: opts.role ?? "analyst", origin: "http://127.0.0.1:1", markings: ["TLP:CLEAR", "TLP:GREEN", "TLP:AMBER", "TLP:AMBER+STRICT", "TLP:RED"], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: "investigation" }, org: null, seats: ["me"] },
     ref: { ...base.ref, stage_models: opts.models ?? [{ provider: "scripted", model: "sample-run", effort: null }] },
   });
   const root = doc.createElement("div");

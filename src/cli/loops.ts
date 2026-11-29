@@ -8,6 +8,7 @@ import type { ResolvedItem } from "../pipeline/components";
 import { Refused } from "../core/refused";
 import { Workbench, WorkbenchLockedError } from "../core/workbench";
 import { ConfigError, loadConfig, rootsOf } from "../modules/config";
+import { setupOf, SynthRefused } from "../synth/setup";
 import type { Config } from "../modules/config";
 import { saveTrustedRoot } from "../modules/config-write";
 import { exportLoop, importLoop, trustProblems } from "../modules/loop-import";
@@ -189,6 +190,14 @@ export async function loops(argv: string[], io: LoopsIO): Promise<number> {
     if (!(err instanceof ConfigError)) throw err;
     io.error(err.message);
     return 2;
+  }
+  // a synthetic setup's configuration is held to its own folder before anything is opened or made
+  try {
+    if (config.synthetic) setupOf(config);
+  } catch (err) {
+    if (!(err instanceof SynthRefused)) throw err;
+    io.error(err.message);
+    return 1;
   }
   let wb: Workbench | null = null;
   try {

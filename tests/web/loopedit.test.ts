@@ -99,7 +99,7 @@ async function stub(opts: { hash: string; over?: Partial<Api>; views?: Record<st
     types: [], sources: [], pivots: [], objectives: [], phases: [], profile: { id: "investigation", title: "Investigation" }, send_back_cap: 3, playbooks: [], inventories: [], likelihood: [],
     stage_tools: REF_TOOLS, stage_models: [SCRIPTED, LOCAL], case_types: [],
   };
-  const ui = testUi(win, { api, ref, me: { user: "analyst", role: "analyst", origin: "http://127.0.0.1:1", markings: ["TLP:GREEN"], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: "investigation" } } });
+  const ui = testUi(win, { api, ref, me: { user: "analyst", role: "analyst", origin: "http://127.0.0.1:1", markings: ["TLP:GREEN"], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: "investigation" }, org: null, seats: ["me"] } });
   const root = doc.createElement("div");
   doc.body.append(root);
   const app = startApp(ui, root);

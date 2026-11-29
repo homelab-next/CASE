@@ -20,6 +20,9 @@ import { PlanRefused } from "../pipeline/plans";
 import { loopCaseType } from "../pipeline/memory";
 import { setupOf, SynthRefused } from "../synth/setup";
 import { PublishRefused } from "../pipeline/publish";
+import { SignRefused } from "../pipeline/signoff";
+import type { SignInput } from "../pipeline/signoff";
+import { isInstant } from "../core/org";
 import { ReviseRefused } from "../pipeline/revise";
 import { ensureSampleData } from "../../scripts/make-sample-data";
 import { startReputationFixture } from "../../sample/fixture/reputation-server";
@@ -29,9 +32,9 @@ import { Host, hostsFor } from "./improve";
 const USAGE = [
   "usage:",
   "  bun run src/cli/run.ts start  --title T --asked Q --why W --start type=value [--start ...] --from TS --to TS [--objective ID] [--marking M] [--loop ID] [--type ID]",
-  "  bun run src/cli/run.ts accept-plan <case> [--steps s1,s2] [--budget step=amount ...]",
+  "  bun run src/cli/run.ts accept-plan <case> [--steps s1,s2] [--budget step=amount ...] [--seat SEAT] [--note N]",
   "  bun run src/cli/run.ts replan      <case> --note N",
-  "  bun run src/cli/run.ts approve     <case> [--unload | --keep]",
+  "  bun run src/cli/run.ts approve     <case> [--unload | --keep] [--seat SEAT] [--option ID] [--condition TEXT ...] [--expiry ISO] [--note N]",
   "  bun run src/cli/run.ts reject      <case> --reason R [--stop]",
   "  bun run src/cli/run.ts resume      <case>",
   "  bun run src/cli/run.ts stop        <case> --reason R",
@@ -50,9 +53,9 @@ type Command = "start" | "accept-plan" | "replan" | "approve" | "reject" | "resu
 interface Spec { values: string[]; repeated: string[]; flags: string[]; required: string[]; case: boolean }
 const SPECS: Record<Command, Spec> = {
   start: { values: ["title", "asked", "why", "from", "to", "objective", "marking", "loop", "type"], repeated: ["start"], flags: [], required: ["title", "asked", "why", "start", "from", "to"], case: false },
-  "accept-plan": { values: ["steps"], repeated: ["budget"], flags: [], required: [], case: true },
+  "accept-plan": { values: ["steps", "seat", "note"], repeated: ["budget"], flags: [], required: [], case: true },
   replan: { values: ["note"], repeated: [], flags: [], required: ["note"], case: true },
-  approve: { values: [], repeated: [], flags: ["unload", "keep"], required: [], case: true },
+  approve: { values: ["seat", "option", "expiry", "note"], repeated: ["condition"], flags: ["unload", "keep"], required: [], case: true },
   reject: { values: ["reason"], repeated: [], flags: ["stop"], required: ["reason"], case: true },
   resume: { values: [], repeated: [], flags: [], required: [], case: true },
   stop: { values: ["reason"], repeated: [], flags: [], required: ["reason"], case: true },
@@ -112,6 +115,7 @@ function parseArgs(argv: string[]): Parsed {
     }
   }
   if (out.flags.has("unload") && out.flags.has("keep")) throw new UsageError("--unload and --keep cannot be given together");
+  if (out.one.expiry !== undefined && !isInstant(out.one.expiry)) throw new UsageError("--expiry must be an ISO instant like 2027-01-01T00:00:00.000Z");
   if (spec.case && out.case === null) throw new UsageError(`${command} needs a case id`);
   for (const r of spec.required) {
     if (!Object.hasOwn(out.one, r) && !Object.hasOwn(out.many, r)) throw new UsageError(`${command} needs --${r}`);
@@ -149,6 +153,15 @@ function budgetsOf(items: string[]): Record<string, number> {
     out[b.slice(0, at)] = amount;
   }
   return out;
+}
+
+/** A sign-off's fields from the options given (slice 17): the seat signed as, a decision gate's option, conditions and expiry, a note. */
+function signOf(p: Parsed): SignInput {
+  return {
+    ...(p.one.seat === undefined ? {} : { seat: p.one.seat }), ...(p.one.option === undefined ? {} : { option: p.one.option }),
+    ...(p.many.condition === undefined ? {} : { conditions: p.many.condition }), ...(p.one.expiry === undefined ? {} : { expiry: p.one.expiry }),
+    ...(p.one.note === undefined ? {} : { note: p.one.note }),
+  };
 }
 
 const oneLine = (t: string): string => t.replace(/\s+/g, " ").replace(/"/g, "'").trim();
@@ -207,7 +220,7 @@ function linkLines(wb: Workbench, session: CaseSession): string[] {
   return lines;
 }
 
-const REFUSALS = [PlanRefused, ReviseRefused, PublishRefused, FeedbackRefused, RunRefused, CaseNotFoundError, WorkbenchLockedError, ComposeError];
+const REFUSALS = [PlanRefused, ReviseRefused, PublishRefused, SignRefused, FeedbackRefused, RunRefused, CaseNotFoundError, WorkbenchLockedError, ComposeError];
 
 async function main(argv: string[]): Promise<number> {
   let p: Parsed;
@@ -307,6 +320,7 @@ async function main(argv: string[]): Promise<number> {
     // an engine on a session this process did not create closes what a stopped process left half done
     const engine = host.engine(session.id);
     const wasFinished = session.state.run.status === "finished";
+    let short = false;
     const finishedHere = (s: CaseSession, was: boolean): void => {
       const { run } = s.state;
       const head = s.head();
@@ -323,7 +337,10 @@ async function main(argv: string[]): Promise<number> {
         await engine.advance();
         break;
       case "accept-plan":
-        engine.acceptPlan({ ...(p.one.steps === undefined ? {} : { steps: p.one.steps.split(",").map((s) => s.trim()).filter((s) => s !== "") }), budgets: budgetsOf(p.many.budget ?? []), actor: human });
+        engine.acceptPlan({
+          ...(p.one.steps === undefined ? {} : { steps: p.one.steps.split(",").map((s) => s.trim()).filter((s) => s !== "") }), budgets: budgetsOf(p.many.budget ?? []), actor: human,
+          ...(p.one.seat === undefined ? {} : { seat: p.one.seat }), ...(p.one.note === undefined ? {} : { note: p.one.note }),
+        });
         await engine.advance();
         break;
       case "replan":
@@ -332,7 +349,10 @@ async function main(argv: string[]): Promise<number> {
         break;
       case "approve":
         // the box's value travels with the approval; neither flag follows cases.on_complete
-        engine.approve({ actor: human, unload_after: p.flags.has("unload") || (!p.flags.has("keep") && config.cases.on_complete === "unload") });
+        // at a gate with a rule the approval is a sign-off as a seat (slice 17); one short of the quorum is recorded and the run keeps waiting
+        if ("signed" in engine.approve({ actor: human, unload_after: p.flags.has("unload") || (!p.flags.has("keep") && config.cases.on_complete === "unload"), ...signOf(p) })) {
+          short = true;
+        }
         await engine.advance();
         break;
       case "reject":
@@ -353,6 +373,7 @@ async function main(argv: string[]): Promise<number> {
     }
     finishedHere(session, wasFinished);
     const r = report(session, false);
+    if (short) r.lines.push("signed: the sign-off is recorded; the gate needs more signers before it passes");
     let failed = false;
     // a command on a child carries each loaded parent on: its stage looks at the child again. Passes no gate.
     const carried: string[] = [];

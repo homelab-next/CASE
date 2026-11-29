@@ -2,11 +2,12 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Actor } from "../../src/core/types";
-import type { Me, ModelView, Reference, CaseSummaryView } from "../../src/core/wire";
+import type { GateView, Me, ModelView, Reference, CaseSummaryView } from "../../src/core/wire";
 import { startStandin } from "../helpers/http-standin";
 import { served, writeLocalModel } from "../helpers/served";
 import type { Served } from "../helpers/served";
 import { writeTriage } from "../helpers/loop-files";
+import { signStage, SIGNER, writeOrg } from "../helpers/seats";
 
 let s: Served;
 let standin: ReturnType<typeof startStandin> | undefined;
@@ -246,4 +247,60 @@ test("the reference lists no case type when no root loads one, and the case list
   expect(ref.case_types).toEqual([]);
   await s.newCase();
   expect(((await (await s.get("/api/cases")).json()) as CaseSummaryView[]).map((c) => c.type)).toEqual([null]);
+});
+
+// ---------- slice 17: who the person is in the org, and the gate the run waits at ----------
+
+test("/api/me in the small-org default is today's object with org null and the one seat me, and nothing else", async () => {
+  s = await served();
+  const me = (await (await s.get("/api/me")).json()) as Me;
+  expect(Object.keys(me).sort()).toEqual(["cases", "loops", "markings", "org", "origin", "policy", "problems", "role", "seats", "user"]);
+  expect(me.org).toBeNull();
+  expect(me.seats).toEqual(["me"]);
+});
+
+test("/api/me under an org names it and the seats the person holds now", async () => {
+  s = await served({ before: (root) => { writeOrg(root, { synthetic: true }); }, config: { user: SIGNER, org: "acme-test", synthetic: true } });
+  const me = (await (await s.get("/api/me")).json()) as Me;
+  expect(me.org).toEqual({ id: "acme-test", title: "Acme (test)", synthetic: true });
+  expect(me.seats).toEqual(["soc-l2", "ao"]);
+});
+
+test("the gate view shows the waiting rule, the sign-offs so far, the seats the person may sign as and the clauses that stop them", async () => {
+  s = await served({
+    before: (root) => { writeOrg(root, { synthetic: true }); signStage(root, "publish", "{ seats: [soc-analyst], quorum: 2, sod: [not-requester] }"); },
+    config: { user: SIGNER, org: "acme-test", synthetic: true },
+  });
+  const id = await s.newCase();
+  await s.toPublishGate(id);
+  const created = s.entries(id).find((e) => e.type === "case.created")!;
+  const view = (await (await s.get(`/api/cases/${id}/gate`)).json()) as GateView;
+  expect(view).toEqual({
+    gate: "publish",
+    rule: { gate: "publish", stage: "publish", seats: ["soc-analyst"], quorum: 2, sod: ["not-requester"], options: null, from: { stage: true, org: [] } },
+    signoffs: [], needed: 2, may_sign: ["soc-l2"],
+    clauses: [{ clause: "not-requester", about: { person: SIGNER }, text: `not-requester: ${SIGNER} asked for the case at seq ${created.seq}` }], by_policy: [],
+    personas: [
+      { id: "persona-pod", seat: "pod", may_sign: true, why: null },
+      { id: "persona-ao", seat: "ao", may_sign: false, why: "seat ao acts as authorizing-official; this gate needs soc-analyst" },
+    ],
+  });
+  const hash = s.app.hub.read(id).state.drafts.at(-1)!.hash;
+  expect((await s.command(id, "simulate_sign", { persona: "persona-pod", draft_hash: hash })).status).toBe(200);
+  await s.app.hub.idle();
+  const after = (await (await s.get(`/api/cases/${id}/gate`)).json()) as GateView;
+  expect(after.needed).toBe(1);
+  expect(after.signoffs).toEqual([{ seq: expect.any(Number), ts: expect.any(String), seat: "pod", signer: { persona: "persona-pod" }, simulated: true, played_by: SIGNER }]);
+  expect(s.app.hub.read(id).state.skipped).toEqual([]);
+});
+
+test("the gate view of a gate that names no seats says so; the other views may not read it", async () => {
+  s = await served();
+  const id = await s.newCase();
+  await s.toPublishGate(id);
+  expect((await (await s.get(`/api/cases/${id}/gate`)).json()) as GateView).toEqual({ gate: "publish", rule: null, signoffs: [], needed: 0, may_sign: [], clauses: [], by_policy: [], personas: [] });
+  await s.close();
+  s = await served({ role: "requester" });
+  const r = await s.get("/api/cases/CASE-1/gate");
+  expect(r.status).toBe(403);
 });

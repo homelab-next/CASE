@@ -78,7 +78,7 @@ async function stub(opts: { role?: Me["role"]; hash?: string; over?: Partial<Api
     entries: { open: () => () => {} },
     ...opts.over,
   } as unknown as Api;
-  const ui = testUi(win, { api, me: { user: "analyst", role: opts.role ?? "analyst", origin: "http://127.0.0.1:1", markings: ["TLP:GREEN"], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: opts.defaultLoop ?? "investigation" } } });
+  const ui = testUi(win, { api, me: { user: "analyst", role: opts.role ?? "analyst", origin: "http://127.0.0.1:1", markings: ["TLP:GREEN"], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: opts.defaultLoop ?? "investigation" }, org: null, seats: ["me"] } });
   if (opts.caseTypes !== undefined) ui.ref = { ...ui.ref, case_types: opts.caseTypes };
   if (opts.improve !== undefined) ui.ref = { ...ui.ref, improve: opts.improve };
   const root = doc.createElement("div");

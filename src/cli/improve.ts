@@ -13,6 +13,7 @@ import type { Actor, Card, ExpectedFinding, Marking } from "../core/types";
 import { CaseNotFoundError, Workbench, WorkbenchLockedError } from "../core/workbench";
 import type { ChildLink } from "../core/workbench";
 import { ConfigError, loadConfig, rootsOf } from "../modules/config";
+import { setupOf, SynthRefused } from "../synth/setup";
 import type { Config } from "../modules/config";
 import { loadRegistry } from "../modules/registry-record";
 import { Engine, RunRefused } from "../pipeline/engine";
@@ -275,6 +276,14 @@ export async function improve(argv: string[], io: ImproveIO, hooks: ImproveHooks
     if (!(err instanceof ConfigError)) throw err;
     io.error(err.message);
     return 2;
+  }
+  // a synthetic setup's configuration is held to its own folder before anything is opened or made
+  try {
+    if (config.synthetic) setupOf(config);
+  } catch (err) {
+    if (!(err instanceof SynthRefused)) throw err;
+    io.error(err.message);
+    return 1;
   }
   const human: Actor = { kind: "human", id: config.user };
   let wb: Workbench | null = null;

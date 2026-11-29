@@ -15,6 +15,7 @@ import { formatReport, UnreadableLedgerError, verifyMemory, verifyMemoryLinks } 
 import { Workbench, WorkbenchLockedError } from "../core/workbench";
 import { loadCaseTypes } from "../modules/case-types";
 import { ConfigError, loadConfig, rootsOf } from "../modules/config";
+import { setupOf, SynthRefused } from "../synth/setup";
 import type { Config } from "../modules/config";
 import { loadRegistry } from "../modules/registry-record";
 import type { Registry } from "../modules/registry";
@@ -197,6 +198,14 @@ export async function memory(argv: string[], io: MemoryIO): Promise<number> {
     if (!(err instanceof ConfigError)) throw err;
     io.error(err.message);
     return 2;
+  }
+  // a synthetic setup's configuration is held to its own folder before anything is opened or made
+  try {
+    if (config.synthetic) setupOf(config);
+  } catch (err) {
+    if (!(err instanceof SynthRefused)) throw err;
+    io.error(err.message);
+    return 1;
   }
   if (p.form === "verify") {
     try {

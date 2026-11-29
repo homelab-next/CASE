@@ -4,7 +4,7 @@ import { isMarking, MARKINGS } from "../core/types";
 import type { Actor, Observable } from "../core/types";
 import { CaseNotFoundError, CaseRefused } from "../core/workbench";
 import type { NewCase, Workbench } from "../core/workbench";
-import type { CaseSummaryView, CommandResult, Me, Preview } from "../core/wire";
+import type { CaseSummaryView, CommandResult, GateView, Me, Preview } from "../core/wire";
 import type { Config } from "../modules/config";
 import type { EngineDeps } from "../pipeline/engine";
 import { previewBundle } from "../pipeline/publish";
@@ -34,7 +34,7 @@ import type { StoreRouteDeps } from "./store-routes";
 import { agentView } from "./converse";
 import { routesFor } from "./seek";
 import { difference } from "../modules/revalidate";
-import { modelsFor, referenceOf, shown } from "./views";
+import { gateView, meInOrg, modelsFor, referenceOf, shown } from "./views";
 import { IMPLICIT_NOTE } from "../pipeline/loops";
 
 export interface Assets { html: string; js: string; css: string }
@@ -46,6 +46,8 @@ export interface AppOptions {
   reload?: () => string[];
   /** The value of every secret the workbench holds (compose's secrets), searched for in what a save or an export would write. */
   secrets?: () => readonly string[];
+  /** The time the seats the person holds are read at (the `me` read, the gate view). Tests inject it; the server reads the clock. */
+  now?: () => string;
 }
 export interface App { readonly hub: CaseHub; handle(req: Request): Promise<Response>; close(): Promise<void> }
 export interface Running { port: number; origin: string; app: App; stop(): Promise<void> }
@@ -165,6 +167,7 @@ export function createApp(opts: AppOptions): App {
   }
   const open = new Set<() => void>();
   const human = (): Actor => ({ kind: "human", id: config.user });
+  const now = opts.now ?? ((): string => new Date().toISOString());
   /** A module problem as this role may see it: the analyst's with its path made relative to its module root, the others' with no path. */
   const roots = config.roots.map((r) => r.path.replace(/[\\/]+$/, "")).sort((a, b) => b.length - a.length);
   const problemView = (problem: string): string => {
@@ -213,6 +216,8 @@ export function createApp(opts: AppOptions): App {
         problems: opts.problems.map(problemView), // the analyst is shown where the store is; the other views only its name
         cases: { store: config.role === "analyst" ? wb.store.dir : wb.store.name, on_complete: config.cases.on_complete },
         loops: { default: config.loops.default },
+        // who the person is in the org (slice 17): the configuration's org, and the seats they hold now
+        ...meInOrg(deps, config.user, now()),
       } satisfies Me),
     },
     {
@@ -285,6 +290,11 @@ export function createApp(opts: AppOptions): App {
       },
     },
     {
+      // the gate the run waits at, as the person may sign it (slice 17)
+      method: "GET", path: /^\/api\/cases\/([^/]+)\/gate$/, needs: { read: "gate" }, kind: "api",
+      handle: ({ params }) => json(200, gateView(hub.read(params[0]!), hub.depsFor(params[0]!), config.user, now()) satisfies GateView),
+    },
+    {
       method: "GET", path: /^\/api\/cases\/([^/]+)\/custody$/, needs: { read: "custody" }, kind: "api",
       handle: ({ params }) => json(200, custodyOf(hub.read(params[0]!))),
     },
@@ -338,9 +348,10 @@ export function createApp(opts: AppOptions): App {
               hub, case: id, session, engine, deps: engine.bound, actor: { kind: "human", id: config.user },
               wb, reload: () => { reloadRoots(); return opts.problems; }, secrets: () => opts.secrets?.() ?? [],
             };
-            await def.perform(ctx, args as Record<string, never>, prepared);
+            const outcome = await def.perform(ctx, args as Record<string, never>, prepared);
             if (def.then === "advance") hub.drive(id);
-            return { ok: true, seq: session.head().seq };
+            const seq = session.head().seq;
+            return outcome?.signed === undefined ? { ok: true, seq } : { ok: true, seq, signed: outcome.signed };
           });
           return json(200, result);
         } catch (error) {

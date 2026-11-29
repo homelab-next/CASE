@@ -6,6 +6,25 @@ import { join } from "node:path";
 import { cleanEnv } from "../helpers/clean-env";
 import { withMemoryLoop } from "../helpers/served";
 import { copySample } from "../helpers/sample-root";
+import { signStage, SIGNER, writeOrg } from "../helpers/seats";
+import type { Json } from "../../src/core/canonical";
+import { canonical } from "../../src/core/canonical";
+import { sha256Hex } from "../../src/core/hash";
+import { latestDraft } from "../../src/core/state";
+import type { Actor, Product } from "../../src/core/types";
+import { Workbench } from "../../src/core/workbench";
+import { ScriptedProvider } from "../../src/agents/providers/scripted";
+import { Providers } from "../../src/agents/providers";
+import { compose } from "../../src/cli/compose";
+import { loadConfig } from "../../src/modules/config";
+import { Engine } from "../../src/pipeline/engine";
+import type { StageEnd, StageRunner } from "../../src/pipeline/engine";
+import type { Role } from "../../src/pipeline/manifests";
+import { addStatement } from "../../src/pipeline/person";
+import { publishRunner } from "../../src/pipeline/stages/publish";
+import { feedbackRunner } from "../../src/pipeline/stages/feedback";
+import { card } from "../helpers/entries";
+import { PLAN } from "../helpers/tools-fixture";
 
 const REPO = join(import.meta.dir, "..", "..");
 const RUN = join(REPO, "src", "cli", "run.ts");
@@ -446,4 +465,128 @@ test("run binds the lessons of the memory store the configuration names, not <da
   expect(started.err).toBe("");
   expect(lines(started.out)).toContain("memory: 1 lesson");
   expect(existsSync(join(e.data, "memory", "ledger.sqlite"))).toBe(false);
+});
+
+// ---------- slice 17: approve and accept-plan as a seat; a decision gate signed from the command line ----------
+
+/** A configuration over a sample whose gates name signers, under the real org acme-test, run as synth-person. */
+function seatedSetup(edit: (root: string) => void): Env {
+  const e = setup();
+  const root = join(e.dir, "sample");
+  writeOrg(root, { synthetic: false });
+  edit(root);
+  writeFileSync(e.config, readFileSync(e.config, "utf8").replace("user: analyst", `user: ${SIGNER}`) + "org: acme-test\n");
+  return e;
+}
+
+test("accept-plan and approve take --seat and --note at gates with a rule; a seat at a gate that names none is refused", () => {
+  const e = seatedSetup((root) => { signStage(root, "plan", "{ seats: [soc-analyst] }"); signStage(root, "publish", "{ seats: [soc-analyst], quorum: 1 }"); });
+  expect(cli(e, START).code).toBe(0);
+  const wrong = cli(e, ["accept-plan", "CASE-1", "--budget", "s3=1", "--seat", "ao"]);
+  expect(wrong.code).toBe(1);
+  expect(wrong.err.trim()).toBe("seat ao acts as authorizing-official; this gate needs soc-analyst");
+  const accepted = cli(e, ["accept-plan", "CASE-1", "--budget", "s3=1", "--seat", "soc-l2", "--note", "the free steps first"]);
+  expect(accepted.err).toBe("");
+  expect(lines(accepted.out)[0]).toMatch(/^CASE-1 waiting waiting=publish/);
+  const approved = cli(e, ["approve", "CASE-1", "--seat", "soc-l2", "--note", "read it twice"]);
+  expect(approved.err).toBe("");
+  expect(lines(approved.out)[0]).toMatch(/^CASE-1 finished published=published\/1/);
+  const signed = new Database(join(e.data, "cases", "CASE-1", "ledger.sqlite"), { readonly: true });
+  try {
+    const rows = signed.query("select payload from entries where type = 'gate.signed' order by seq").all() as { payload: string }[];
+    expect(rows.map((r) => JSON.parse(r.payload) as Record<string, unknown>).map((p) => [p.gate, p.seat, p.note])).toEqual([["plan", "soc-l2", "the free steps first"], ["publish", "soc-l2", "read it twice"]]);
+  } finally { signed.close(); }
+});
+
+test("a seat or an option at a gate that names no seats is refused by the command line, which writes nothing", () => {
+  const e = setup();
+  expect(cli(e, START).code).toBe(0);
+  const before = head(e);
+  const r = cli(e, ["accept-plan", "CASE-1", "--budget", "s3=1", "--seat", "me"]);
+  expect(r.code).toBe(1);
+  expect(r.err.trim()).toBe("this gate names no seats: pass it without a seat, an option, conditions, an expiry or a note");
+  expect(head(e)).toBe(before);
+  const bad = cli(e, ["approve", "CASE-1", "--expiry", "soon"]);
+  expect(bad.code).toBe(2);
+  expect(bad.err).toContain("--expiry must be an ISO instant like 2027-01-01T00:00:00.000Z");
+});
+
+const PASS: Extract<StageEnd, { kind: "finished" }> = { kind: "finished", outcome: "pass", draft_hash: null, output: null, reason: null };
+const OPTIONS = [
+  { id: "authorize", title: "Authorize", conditions: "allowed", expiry: "required" },
+  { id: "deny", title: "Deny", conditions: "none", expiry: "none" },
+] as const;
+
+/** CASE-1 of `e`, driven in this process to its decision gate: the analyst's decision record cites the person's statement. */
+async function toDecisionGate(e: Env): Promise<void> {
+  const config = loadConfig({ path: e.config, env: {}, home: e.dir });
+  const human: Actor = { kind: "human", id: config.user };
+  const planner: Actor = { kind: "agent", id: "planner", stage: "plan", profile: "investigation", model: "m", effort: null, where: "machine" };
+  const wb = Workbench.open(config.data_dir, { onError: () => {} });
+  const composed = compose(config, wb);
+  try {
+    const s = wb.createCase({ title: "t", asked: "a", why: "w", starting: [{ type: "address", value: "198.51.100.77" }], window: { from: "2026-11-17T00:00:00.000Z", to: "2026-11-24T00:00:00.000Z" }, objective: null, marking: "TLP:GREEN" }, human);
+    s.commit((_st, ids) => [{ type: "card.created", actor: planner, payload: { card: card(ids.next("card"), { title: "Asset record", source: "assets", marking: "TLP:GREEN" }) } }]);
+    const statement = addStatement(s, composed.deps.runner, { actor: human, statement: "The system holds customer records.", basis: "did", detail: "", about: [], marking: null });
+    const product: Product = {
+      objective: "o", question: "q", marking: "TLP:AMBER", summary: "s", gaps_and_limits: "gaps", alternatives: "alts", assessment: "assess", sources: [{ source: "assets", quality: "good" }], assumptions: ["a1"], change: "c",
+      key_findings: [{ id: "f1", statement: "it is internal", likelihood: "likely", confidence: "high", confidence_basis: "the record", cites: ["c1"], assumptions: [], reasoning: "matches" }],
+      kind: "decision-record", variant: "authorization", options: OPTIONS.map((o) => ({ id: o.id, title: o.title, analysis: `why ${o.id}`, cites: ["c1"] })), recommendation: "deny",
+      package: [{ card: statement, sha256: sha256Hex(canonical(s.state.cards[statement]!.body as unknown as Json)) }], authority_ref: "authorizing-official",
+    };
+    const titles = Array.from({ length: 4 }, (_, i) => ({ actor: "publisher", reply: { content: JSON.stringify({ title: `Title ${i + 1}`, note: `Note ${i + 1}` }) } }));
+    const deps = { ...composed.deps, providers: new Providers([new ScriptedProvider({ id: "scripted", scripts: [{ id: "sample-run", turns: titles }] })]) };
+    const pass = (): StageEnd => ({ ...PASS, draft_hash: latestDraft(s.state)?.hash ?? null });
+    const runners: Partial<Record<Role, StageRunner>> = {
+      frame: async () => PASS, research: async () => PASS,
+      plan: async () => { s.commit((_st, ids) => [{ type: "plan.proposed", actor: planner, payload: { plan: PLAN(ids.next("plan")) } }]); return PASS; },
+      assemble: async () => {
+        const hash = sha256Hex(canonical(product as unknown as Json));
+        s.commit((st) => [{ type: "draft.revised", actor: planner, payload: { draft: { n: st.drafts.length + 1, hash, author: planner, product, reason: "r" } } }]);
+        return { ...PASS, draft_hash: hash };
+      },
+      checks: async () => pass(), evaluate: async () => pass(), challenge: async () => pass(), publish: publishRunner, feedback: feedbackRunner,
+    };
+    const engine = Engine.open(s, deps, { runners });
+    try {
+      engine.start(human);
+      expect(await engine.advance()).toMatchObject({ waiting: "plan" });
+      engine.acceptPlan({ actor: human, steps: ["s1"] });
+      expect(await engine.advance()).toMatchObject({ waiting: "publish" });
+      expect(s.state.skipped).toEqual([]);
+    } finally { engine.close(); }
+  } finally {
+    composed.close();
+    wb.close();
+  }
+}
+
+test("approve --option deny signs a decision gate from the command line; without an option it is refused with the gate's options", async () => {
+  const e = seatedSetup((root) => {
+    const assemble = join(root, "stages", "assemble.yaml");
+    writeFileSync(assemble, readFileSync(assemble, "utf8").replace("gate: null\n", "gate: null\nproduct: decision-record\n"));
+    const options = OPTIONS.map((o) => `{ id: ${o.id}, title: ${o.title}, conditions: ${o.conditions}, expiry: ${o.expiry} }`).join(", ");
+    signStage(root, "publish", `{ seats: [authorizing-official], quorum: 1 }\ndecision: { variant: authorization, options: [${options}] }`);
+  });
+  await toDecisionGate(e);
+  const before = head(e);
+  const none = cli(e, ["approve", "CASE-1"]);
+  expect(none.code).toBe(1);
+  expect(none.err.trim()).toBe("this gate decides: name an option (authorize, deny)");
+  const expiry = cli(e, ["approve", "CASE-1", "--option", "deny", "--expiry", "2027-06-01T00:00:00.000Z"]);
+  expect(expiry.code).toBe(1);
+  expect(expiry.err.trim()).toBe("deny takes no expiry");
+  expect(head(e)).toBe(before);
+  const r = cli(e, ["approve", "CASE-1", "--option", "deny", "--note", "the risk is not accepted"]);
+  expect(r.err).toBe("");
+  expect(lines(r.out)[0]).toMatch(/^CASE-1 finished published=published\/1/);
+  const db = new Database(join(e.data, "cases", "CASE-1", "ledger.sqlite"), { readonly: true });
+  try {
+    const decided = db.query("select payload, actor from entries where type = 'decision.recorded'").all() as { payload: string; actor: string }[];
+    expect(decided.length).toBe(1);
+    expect(JSON.parse(decided[0]!.payload)).toMatchObject({ option: "deny", conditions: [], expiry: null, authority: ["authorizing-official"], signed_by: [{ seat: "ao", signer: { person: SIGNER } }] });
+    const signed = db.query("select payload from entries where type = 'gate.signed'").all() as { payload: string }[];
+    expect(JSON.parse(signed[0]!.payload)).toMatchObject({ gate: "publish", seat: "ao", option: "deny", note: "the risk is not accepted" });
+  } finally { db.close(); }
+  expect(existsSync(join(e.data, "cases", "CASE-1", "published", "1", "decision-record.json"))).toBe(true);
 });

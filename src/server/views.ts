@@ -1,6 +1,12 @@
 import { isPlainObject } from "../core/canonical";
+import { latestSignOffs, qualifies, seatsHeld, smallOrg, sodFailures, sodVerdict, SOD_CLAUSES } from "../core/org";
+import type { EffectiveRule, Org, SignOff, Signer } from "../core/org";
+import type { CaseSession } from "../core/session";
+import { sodContextOf } from "../core/state";
+import type { CaseState } from "../core/state";
 import type { Marking, ModelChoice } from "../core/types";
-import type { InventoryView, ModelView, PivotView, PlaybookView, Reference, SourceView } from "../core/wire";
+import type { GateView, InventoryView, Me, ModelView, PivotView, PlaybookView, Reference, SourceView } from "../core/wire";
+import { boundOrg, currentSignOffs, failureText, ruleAtGate } from "../pipeline/signoff";
 import { termsOf } from "../agents/draft";
 import { STAGE_TOOL_NAMES } from "../agents/tools";
 import { scrub } from "../agents/tools/kit";
@@ -106,4 +112,70 @@ export async function modelsFor(deps: EngineDeps, marking: Marking, onSlow?: (pr
     }
   }));
   return lists.flat();
+}
+
+// ---------- seats (slice 17) ----------
+
+/** Who the person is in the org the configuration names: the org, and the seats they hold at `at`. With none, the small-org default's seat. */
+export function meInOrg(deps: EngineDeps, user: string, at: string): Pick<Me, "org" | "seats"> {
+  const loaded = deps.org ?? null;
+  const org: Org = loaded?.org ?? smallOrg(user);
+  return {
+    org: loaded === null ? null : { id: org.id, title: shown(deps, org.title), synthetic: org.synthetic },
+    seats: seatsHeld(org, { person: user }, at).map((s) => s.id),
+  };
+}
+
+/** How many more signers the gate the run waits at needs: at a decision gate, for the option most of them name. 0 at a gate with no rule. */
+export function neededAt(state: Readonly<CaseState>): number {
+  const rule = ruleAtGate(state);
+  if (rule === null) return 0;
+  return Math.max(0, rule.quorum - agreeing(rule, latestSignOffs(currentSignOffs(state))));
+}
+function agreeing(rule: EffectiveRule, latest: readonly SignOff[]): number {
+  if (rule.options === null) return latest.length;
+  return Math.max(0, ...rule.options.map((o) => latest.filter((s) => s.option === o.id).length));
+}
+
+const EMPTY_LISTS = { signoffs: [], needed: 0, may_sign: [], clauses: [], by_policy: [], personas: [] };
+
+/**
+ * The gate the run waits at, as `user` may sign it at `at`: the rule, the sign-offs that count, the seats they may sign as, the clauses they
+ * fail (with the same words the sign-off's refusal gives) and, in a synthetic setup under a synthetic bound org, each persona and whether it
+ * may sign. Reads the session and the bound org; computes from the same functions the sign-off checks with.
+ */
+export function gateView(session: CaseSession, deps: EngineDeps, user: string, at: string): GateView {
+  const state = session.state;
+  const gate = state.run.status === "waiting" ? state.run.waiting : null;
+  const rule = ruleAtGate(state);
+  if (rule === null) return { gate, rule: null, ...EMPTY_LISTS };
+  const bound = boundOrg(session);
+  const org = bound ?? smallOrg(user);
+  const me: Signer = { person: user };
+  const entries = session.entries();
+  const ctx = sodContextOf(entries, state.seq + 1);
+  const failures = sodFailures(org, rule, me, at, ctx);
+  const signoffs = latestSignOffs(currentSignOffs(state)) as ReturnType<typeof currentSignOffs>;
+  const synthetic = deps.synthetic === true && bound !== null && bound.synthetic && state.org.bound?.synthetic === true;
+  return {
+    gate, rule,
+    signoffs: signoffs.map((x) => ({
+      seq: x.seq, ts: x.ts, seat: x.seat, signer: x.signer,
+      ...(x.option !== undefined ? { option: x.option } : {}), ...(x.conditions !== undefined ? { conditions: [...x.conditions] } : {}),
+      ...(x.expiry !== undefined && x.expiry !== null ? { expiry: x.expiry } : {}), ...(x.note !== undefined ? { note: shown(deps, x.note) } : {}),
+      ...(x.simulated === true ? { simulated: true as const } : {}), ...(x.played_by !== undefined ? { played_by: x.played_by } : {}),
+      ...(x.by_policy !== undefined ? { by_policy: [...x.by_policy] } : {}),
+    })),
+    needed: neededAt(state),
+    may_sign: seatsHeld(org, me, at).filter((s) => qualifies(org, rule, me, s.id, at) === null).map((s) => s.id),
+    clauses: failures.map((f) => ({ clause: f.clause, about: f.about, text: shown(deps, failureText(entries, f, me)) })),
+    by_policy: org.policy.single_signer_sod ? SOD_CLAUSES.filter((c) => failures.some((f) => f.clause === c)) : [],
+    personas: !synthetic ? [] : org.personas.map((p) => {
+      const who: Signer = { persona: p.id };
+      const seat = qualifies(org, rule, who, p.seat, at);
+      const sod = seat === null ? sodVerdict(org, rule, who, at, ctx) : null;
+      const why = seat ?? (sod !== null && "problem" in sod ? sod.problem : null);
+      return { id: p.id, seat: p.seat, may_sign: why === null, why: why === null ? null : shown(deps, why) };
+    }),
+  };
 }

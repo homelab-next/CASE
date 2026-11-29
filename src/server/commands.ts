@@ -7,13 +7,17 @@ import type { CaseSession } from "../core/session";
 import type { Workbench } from "../core/workbench";
 import { MARKINGS } from "../core/types";
 import type { Actor, Marking, ModelChoice, Product } from "../core/types";
+import type { SignedShort } from "../core/wire";
 import { THEN_ADVANCE } from "../pipeline/contract";
 import type { EngineCommand } from "../pipeline/contract";
 import type { Engine } from "../pipeline/engine";
 import type { EngineDeps } from "../pipeline/engine";
+import type { Approved } from "../pipeline/publish";
+import { NO_SEATS, ruleAtGate } from "../pipeline/signoff";
+import type { SignInput } from "../pipeline/signoff";
 import type { CaseHub } from "./hub";
 import { addLane, discardCard, keepCard, moveCard, pinCard, removeLane, renameLane, restoreCard, sendBackCard, setTarget, undo } from "./triage";
-import { modelsFor } from "./views";
+import { modelsFor, neededAt } from "./views";
 
 export interface CommandContext {
   hub: CaseHub; case: string; session: CaseSession; engine: Engine; deps: EngineDeps; actor: Extract<Actor, { kind: "human" }>;
@@ -27,8 +31,11 @@ export interface CommandDef {
   then: "advance" | "nothing";
   /** Slow checks, made before the case's queue is entered so nothing slow ever holds it. What it returns is perform's third argument; a Refused it throws refuses the command. */
   prepare?(ctx: { case: string; session: CaseSession; deps: EngineDeps; hub: CaseHub }, args: Record<string, Json>): Promise<unknown>;
-  perform(ctx: CommandContext, args: Record<string, Json>, prepared: unknown): void | Promise<void>;
+  /** What it returns is added to the command's result: a sign-off that left a gate's quorum short says so (slice 17). */
+  perform(ctx: CommandContext, args: Record<string, Json>, prepared: unknown): void | CommandOutcome | Promise<void | CommandOutcome>;
 }
+/** What a command may add to its result. */
+export interface CommandOutcome { signed?: SignedShort }
 
 export const COMMANDS: Record<string, CommandDef> = Object.create(null) as Record<string, CommandDef>;
 
@@ -70,16 +77,39 @@ defineCommand("resume", {
   },
 });
 defineCommand("stop", { args: obj({ reason: str }), then: then("stop"), perform: ({ engine, actor }, a) => { engine.stop(actor, text(a, "reason")); } });
+// ---------- signing a gate as a seat (slice 17) ----------
+/** A sign-off's optional fields, each with its schema: the seat signed as, and at a decision gate the option, its conditions and expiry. */
+const SIGN_ARGS: Record<string, Schema> = { seat: str, option: str, conditions: { type: "array", items: str }, expiry: str, note: str };
+/** The sign-off fields the args give, each only when given. */
+const signOf = (a: Record<string, Json>): SignInput => ({
+  ...(a.seat === undefined ? {} : { seat: text(a, "seat") }), ...(a.option === undefined ? {} : { option: text(a, "option") }),
+  ...(a.conditions === undefined ? {} : { conditions: a.conditions as string[] }), ...(a.expiry === undefined ? {} : { expiry: text(a, "expiry") }),
+  ...(a.note === undefined ? {} : { note: text(a, "note") }),
+});
+/** A sign-off that did not complete the quorum: recorded, and how many more signers the gate needs. Nothing for one that passed the gate. */
+function shortOf(session: CaseSession, r: Approved, who: string): CommandOutcome {
+  if (!("signed" in r)) return {};
+  const seat = session.state.org.wait?.signoffs.reduce((a, b) => (b.seq > a.seq ? b : a)).seat ?? "";
+  const needed = neededAt(session.state);
+  return { signed: { complete: false, needed, message: `${who} as ${seat} is recorded; the gate needs ${needed} more ${needed === 1 ? "signer" : "signers"}` } };
+}
+
 defineCommand("accept_plan", {
-  args: obj({ plan: str, steps: { type: "array", items: str }, budgets: { type: "object", additionalProperties: { type: "number" } } }, ["plan"]),
+  args: obj({ plan: str, steps: { type: "array", items: str }, budgets: { type: "object", additionalProperties: { type: "number" } }, ...SIGN_ARGS }, ["plan"]),
   then: then("acceptPlan"),
   perform: ({ engine, session, actor }, a) => {
     // the plan the person saw: a plan proposed since is not the one they accepted
     if (session.state.plan.current !== null && session.state.plan.current.id !== a.plan) throw new SettingRefused("a newer plan arrived; review it before accepting");
+    const sign = signOf(a);
+    // a plan gate decides nothing: its sign-off names a seat and a note only
+    if (sign.option !== undefined || sign.conditions !== undefined || sign.expiry !== undefined) {
+      throw new SettingRefused(ruleAtGate(session.state) === null ? NO_SEATS : "a plan gate offers no options: sign it without an option, conditions or an expiry");
+    }
     engine.acceptPlan({
       actor,
       ...(a.steps === undefined ? {} : { steps: a.steps as string[] }),
       ...(a.budgets === undefined ? {} : { budgets: a.budgets as Record<string, number> }),
+      ...(sign.seat === undefined ? {} : { seat: sign.seat }), ...(sign.note === undefined ? {} : { note: sign.note }),
     });
   },
 });
@@ -114,12 +144,23 @@ defineCommand("rule_conflict", {
   },
 });
 defineCommand("approve", {
-  args: obj({ draft_hash: str, unload_after: { type: "boolean" } }, ["draft_hash"]), then: then("approve"),
+  args: obj({ draft_hash: str, unload_after: { type: "boolean" }, ...SIGN_ARGS }, ["draft_hash"]), then: then("approve"),
   perform: ({ engine, session, actor }, a) => {
     // the draft the person saw: a newer one is not what they approved
     if (latestDraft(session.state) !== null && latestDraft(session.state)!.hash !== a.draft_hash) throw new SettingRefused("a newer draft arrived; review it before approving");
-    // the person's "Unload after publishing": recorded on their gate.passed; the hub unloads once the run has finished
-    engine.approve({ actor, unload_after: a.unload_after === true });
+    // the person's "Unload after publishing": recorded on their gate.passed; the hub unloads once the run has finished. At a gate with a
+    // rule the approval is a sign-off as a seat; one short of the quorum is recorded and the run keeps waiting.
+    return shortOf(session, engine.approve({ actor, unload_after: a.unload_after === true, ...signOf(a) }), "your sign-off");
+  },
+});
+// In a synthetic setup, the person makes a persona of the bound org sign the publish gate: the body names the persona, never an actor
+defineCommand("simulate_sign", {
+  args: obj({ persona: str, draft_hash: str, option: str, conditions: { type: "array", items: str }, expiry: str, note: str }, ["persona", "draft_hash"]), then: then("approve"),
+  perform: ({ engine, session, actor }, a) => {
+    if (latestDraft(session.state) !== null && latestDraft(session.state)!.hash !== a.draft_hash) throw new SettingRefused("a newer draft arrived; review it before signing");
+    const { seat: _seat, ...sign } = signOf(a);
+    const persona = text(a, "persona");
+    return shortOf(session, engine.simulateSign({ actor, persona, ...sign }), `${persona}'s sign-off`);
   },
 });
 // "Send back to Assemble with my changes" (slice 10): the person's changes at the publish gate, sent back at once; it passes no gate

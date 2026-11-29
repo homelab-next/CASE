@@ -83,7 +83,7 @@ async function stub(opts: { role?: Me["role"]; hash?: string; over?: Partial<Api
   const base = testUi(win);
   const ui = testUi(win, {
     api, ref: { ...base.ref, ...REF },
-    me: { user: "analyst", role: opts.role ?? "analyst", origin: "http://127.0.0.1:1", markings: ["TLP:GREEN"], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: "investigation" } },
+    me: { user: "analyst", role: opts.role ?? "analyst", origin: "http://127.0.0.1:1", markings: ["TLP:GREEN"], policy: {} as never, problems: [], cases: { store: "<data>/cases", on_complete: "keep" }, loops: { default: "investigation" }, org: null, seats: ["me"] },
   });
   const root = doc.createElement("div");
   doc.body.append(root);

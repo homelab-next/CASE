@@ -10,6 +10,7 @@ import { startStandin } from "../helpers/http-standin";
 import { served, writeLocalModel } from "../helpers/served";
 import type { Served } from "../helpers/served";
 import { writeTriage } from "../helpers/loop-files";
+import { signStage, SIGNER, writeOrg } from "../helpers/seats";
 
 let s: Served;
 let standin: ReturnType<typeof startStandin> | undefined;
@@ -439,4 +440,97 @@ test("a command reads the case's own loop: set_model and set_pack_limit name the
   expect((await s.command(plain, "set_pack_limit", { stage: "research", max_marking: null })).status).toBe(200);
   expect(s.app.hub.depsFor(triage).pipeline.stages.map((x) => x.id)).toEqual(["frame", "investigate"]);
   expect(s.app.hub.depsFor(plain).pipeline.stages.length).toBe(9);
+});
+
+// ---------- slice 17: a gate signed as a seat; a persona signs only in a synthetic setup ----------
+
+/** The sample under an org, its publish gate naming `signers`; synthetic or not. */
+async function seated(signers: string, opts: { synthetic: boolean; org?: "synthetic" | "real" }): Promise<{ id: string; org: string }> {
+  let org = "";
+  s = await served({
+    before: (root) => { org = writeOrg(root, { synthetic: (opts.org ?? (opts.synthetic ? "synthetic" : "real")) === "synthetic" }); signStage(root, "publish", signers); },
+    config: { user: SIGNER, org: "acme-test", synthetic: opts.synthetic },
+  });
+  expect(s.problems).toEqual([]);
+  const id = await s.newCase();
+  await s.toPublishGate(id);
+  expect(s.app.hub.read(id).state.run).toMatchObject({ status: "waiting", waiting: "publish" });
+  return { id, org };
+}
+const latestHash = (id: string): string => s.app.hub.read(id).state.drafts.at(-1)!.hash;
+
+test("approve short of the quorum records the sign-off as the seat, says how many more are needed, and the run keeps waiting", async () => {
+  const { id } = await seated("{ seats: [soc-analyst], quorum: 2 }", { synthetic: true });
+  const before = s.entries(id).length;
+  const r = await s.command(id, "approve", { seat: "soc-l2", note: "looks right" });
+  expect(r).toEqual({ status: 200, body: { ok: true, seq: expect.any(Number), signed: { complete: false, needed: 1, message: "your sign-off as soc-l2 is recorded; the gate needs 1 more signer" } } });
+  await s.app.hub.idle();
+  expect(types(id).slice(before)).toEqual(["gate.signed"]);
+  expect(s.entries(id).at(-1)!).toMatchObject({ actor: { kind: "human", id: SIGNER }, payload: { gate: "publish", seat: "soc-l2", note: "looks right", draft_hash: latestHash(id) } });
+  expect(s.app.hub.read(id).state.run).toMatchObject({ status: "waiting", waiting: "publish" });
+  expect(s.app.hub.read(id).state.skipped).toEqual([]);
+});
+
+test("simulate_sign in a synthetic setup makes an org persona sign; the sign-off that completes the quorum publishes, simulated", async () => {
+  const { id } = await seated("{ seats: [soc-analyst], quorum: 2 }", { synthetic: true });
+  expect((await s.command(id, "approve")).status).toBe(200);
+  const before = s.entries(id).length;
+  const r = await s.command(id, "simulate_sign", { persona: "persona-pod", draft_hash: latestHash(id), note: "peer check" });
+  expect(r).toEqual({ status: 200, body: { ok: true, seq: expect.any(Number) } });
+  await s.app.hub.idle();
+  const written = s.entries(id).slice(before);
+  expect(written[0]!).toMatchObject({ type: "gate.signed", actor: { kind: "persona", id: "persona-pod", seat: "pod" }, payload: { seat: "pod", simulated: true, played_by: SIGNER, note: "peer check" } });
+  expect(written[1]!).toMatchObject({ type: "gate.passed", actor: { kind: "persona", id: "persona-pod", seat: "pod" } });
+  expect(written.find((e) => e.type === "product.published")!.payload).toMatchObject({ simulated: true });
+  expect(s.app.hub.read(id).state.run).toMatchObject({ status: "finished", outcome: "published" });
+  expect(s.app.hub.read(id).state.skipped).toEqual([]);
+});
+
+test("simulate_sign is refused with the sentence in a configuration that is not synthetic, or under an org that is not, and writes nothing", async () => {
+  const { id } = await seated("{ seats: [soc-analyst], quorum: 1 }", { synthetic: false });
+  const before = s.entries(id).length;
+  expect(await s.command(id, "simulate_sign", { persona: "persona-pod", draft_hash: latestHash(id) }))
+    .toEqual({ status: 409, body: { ok: false, refused: ["a persona signs only in a synthetic setup; this configuration is not one"] } });
+  expect(s.entries(id).length).toBe(before);
+  await s.close();
+  const real = await seated("{ seats: [soc-analyst], quorum: 1 }", { synthetic: true, org: "real" });
+  const at = s.entries(real.id).length;
+  expect(await s.command(real.id, "simulate_sign", { persona: "persona-pod", draft_hash: latestHash(real.id) }))
+    .toEqual({ status: 409, body: { ok: false, refused: ["the org this run bound is not synthetic; a persona signs only in a synthetic org"] } });
+  expect(s.entries(real.id).length).toBe(at);
+});
+
+test("simulate_sign names the persona, never an actor, and checks the draft the person saw is the latest", async () => {
+  const { id } = await seated("{ seats: [soc-analyst], quorum: 2 }", { synthetic: true });
+  expect(await s.command(id, "simulate_sign", { persona: "persona-pod", draft_hash: latestHash(id), actor: { kind: "persona", id: "persona-pod", seat: "pod" } }))
+    .toEqual({ status: 400, body: { ok: false, refused: ["the server names the actor"] } });
+  expect(await s.command(id, "simulate_sign", { persona: "persona-pod", draft_hash: "0".repeat(64) }))
+    .toEqual({ status: 409, body: { ok: false, refused: ["a newer draft arrived; review it before signing"] } });
+  expect(await s.command(id, "simulate_sign", { persona: "persona-nobody", draft_hash: latestHash(id) }))
+    .toEqual({ status: 409, body: { ok: false, refused: ["org acme-test lists no persona persona-nobody"] } });
+  expect((await s.command(id, "simulate_sign", { draft_hash: latestHash(id) })).status).toBe(400);
+  expect(types(id).filter((t) => t === "gate.signed")).toEqual([]);
+});
+
+test("a person who fails a clause is refused naming it and whom it is about; a persona who passes it signs", async () => {
+  const { id } = await seated("{ seats: [soc-analyst], quorum: 1, sod: [not-requester] }", { synthetic: true });
+  const created = s.entries(id).find((e) => e.type === "case.created")!;
+  expect(await s.command(id, "approve")).toEqual({ status: 409, body: { ok: false, refused: [`separation of duties: not-requester: ${SIGNER} asked for the case at seq ${created.seq}`] } });
+  expect((await s.command(id, "simulate_sign", { persona: "persona-pod", draft_hash: latestHash(id) })).status).toBe(200);
+  await s.app.hub.idle();
+  expect(s.app.hub.read(id).state.run).toMatchObject({ status: "finished", outcome: "published" });
+});
+
+test("a seat, an option or a note at a gate that names no seats is refused, and approve and simulate_sign are what they were", async () => {
+  s = await served();
+  const id = await s.newCase();
+  await s.toPublishGate(id);
+  const before = s.entries(id).length;
+  for (const args of [{ seat: "me" }, { option: "deny" }, { note: "n" }, { conditions: ["c"] }, { expiry: "2027-01-01T00:00:00.000Z" }]) {
+    expect(await s.command(id, "approve", args)).toEqual({ status: 409, body: { ok: false, refused: ["this gate names no seats: pass it without a seat, an option, conditions, an expiry or a note"] } });
+  }
+  expect(await s.command(id, "simulate_sign", { persona: "persona-pod", draft_hash: latestHash(id) }))
+    .toEqual({ status: 409, body: { ok: false, refused: ["this gate names no seats: pass it without a seat, an option, conditions, an expiry or a note"] } });
+  expect(s.entries(id).length).toBe(before);
+  expect(await s.command(id, "approve")).toEqual({ status: 200, body: { ok: true, seq: expect.any(Number) } });
 });
