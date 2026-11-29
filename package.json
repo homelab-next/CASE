@@ -1,6 +1,6 @@
 {
   "name": "research-workbench",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,7 +20,7 @@
     "sample:fixture": "bun run sample/fixture/reputation-server.ts"
   },
   "dependencies": {
-    "pivot": "github:homelab-next/pivot#v0.3.2"
+    "pivot": "github:homelab-next/pivot#v0.4.0"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

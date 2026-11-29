@@ -87,8 +87,8 @@ test("the folder holds lake.sqlite, root, truth, data, config.yaml and synth.jso
     expect(setup).toEqual(b.setup);
     expect(setup.format).toBe(1);
     expect(setup.params).toEqual(TINY_PARAMS);
-    expect(setup.pivot).toBe("0.3.2");
-    expect(setup.workbench).toBe("0.15.0");
+    expect(setup.pivot).toBe("0.4.0");
+    expect(setup.workbench).toBe("0.16.0");
     expect(setup.digest).toMatch(/^[0-9a-f]{64}$/);
     expect(setup.storylines.length).toBe(9);
     expect(setup.left_out).toEqual([]);
@@ -108,13 +108,13 @@ test("the configuration loads: its data folder and its one trusted root are insi
   expect(config.research.parallel).toBe(1);
 });
 
-test("the root loads with no problem: thirteen fakeathena sources, the pivots, the ten types, the five case types, the loops investigation and improve", () => {
+test("the root loads with no problem: thirteen fakeathena sources, the pivots, the eleven types (pivot v0.4.0 adds source), the five case types, the loops investigation and improve", () => {
   const registry = loadRegistry([{ path: join(scripted.dir, "root"), trusted: true, credentials: [] }]);
   expect(registry.problems).toEqual([]);
   expect(registry.sources().length).toBe(13);
   expect(registry.sources().every((s) => s.connector === "fakeathena")).toBe(true);
   expect(registry.pivots().length).toBeGreaterThan(0);
-  expect(registry.types().length).toBe(10);
+  expect(registry.types().length).toBe(11);
   expect(loadCaseTypes(registry)).toEqual({ types: expect.any(Array), problems: [] });
   expect(loadCaseTypes(registry).types.map((t) => t.id)).toEqual(CASE_TYPES);
   expect(registry.all("loop").map((m) => m.id).sort()).toEqual(["improve", "investigation", "synth-seed"]);
@@ -143,7 +143,9 @@ test("with a model every stage and every inline stage of the improve loop names 
 test("nothing in the root or the data folder holds a truth's summary or a claim", () => {
   for (const b of [scripted, modelled]) {
     const truths = readdirSync(join(b.dir, "truth")).filter((f) => f !== "mess.json");
-    expect(truths.length).toBe(9);
+    // the nine storylines' truths and pivot v0.4.0's source-health truths, one per week
+    expect(truths.filter((f) => !f.startsWith("source-health-")).length).toBe(9);
+    expect(truths.filter((f) => f.startsWith("source-health-")).length).toBeGreaterThan(0);
     const secrets: string[] = [];
     for (const f of truths) {
       const t = readGroundTruth(readFileSync(join(b.dir, "truth", f)));

@@ -30,7 +30,9 @@ beforeAll(() => {
   mkdirSync(join(tmp, "home"));
   built = buildSetup(join(tmp, "setup"), { params: TINY_PARAMS, model: "scripted" }, null);
   const dir = join(built.dir, "truth");
-  truths = readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "mess.json").sort().map((f) => readGroundTruth(readFileSync(join(dir, f)))!);
+  truths = readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "mess.json").sort().map((f) => readGroundTruth(readFileSync(join(dir, f)))!)
+    // the storylines' truths; pivot v0.4.0's source-health truths are not seeded by synth-seed
+    .filter((t) => t.kind !== "source-health");
   const registry = loadRegistry([{ path: join(built.dir, "root"), trusted: true, credentials: [] }]);
   pivotTitle = (id) => registry.pivot(id)?.title ?? null;
   pivotTo = (id) => registry.pivot(id)?.to ?? null;

@@ -168,7 +168,7 @@ test("docs/synthetic-company.md names every storyline id and every source id the
     expect(doc, s.id).toMatch(new RegExp(`\`${s.id}\`[^\n]*\`${s.case_type}\``));
     for (const d of DOCS) expect(read(d), `${d}: the title of ${s.id}`).not.toContain(s.title);
   }
-  expect(truths.length).toBe(9);
+  expect(truths.filter((t) => t.kind !== "source-health").length).toBe(9);
   for (const d of DOCS) {
     const text = read(d);
     for (const t of truths) {

@@ -9,6 +9,11 @@ import { validate as pivotValidate } from "pivot/base/schema";
 import { belongsPlaybook as pivotBelongs } from "pivot/catalogue/inventories";
 import { rowsHash as pivotRowsHash } from "pivot/plan/render";
 import type { Schema as PivotSchema } from "pivot/base/schema";
+import type { PivotManifest } from "pivot/catalogue/manifests";
+import { SOURCE_HEALTH_DAYS, SOURCE_HEALTH_TASKS_MAX, sourceHealthTruths } from "pivot/synth/health";
+import { GROUND_TRUTH_FORMAT, readGroundTruth } from "pivot/synth/truth";
+import type { GroundTruth, TruthPart } from "pivot/synth/truth";
+import { VERSION as PIVOT_VERSION } from "pivot/version";
 import { canonical } from "../../src/core/canonical";
 import type { Json } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
@@ -179,15 +184,48 @@ test("the workbench's canonical, hash and schema agree with pivot's on the vecto
 
 test("the installed pivot is the tag the lock file pins (by the tag object's hash)", () => {
   const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
-  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/pivot#v0.3.2" });
+  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/pivot#v0.4.0" });
   const installed = JSON.parse(readFileSync(join(PIVOT, "package.json"), "utf8")) as { name: string; version: string };
-  expect(installed).toMatchObject({ name: "pivot", version: "0.3.2" });
+  expect(installed).toMatchObject({ name: "pivot", version: "0.4.0" });
   const lock = readFileSync(join(REPO, "bun.lock"), "utf8");
   const pinned = lock.match(/"pivot": \["pivot@github:homelab-next\/pivot#([0-9a-f]{7,40})"/);
   expect(pinned).not.toBeNull();
   // what is in node_modules is what the lock file names, and nothing points at a local copy
   expect(readFileSync(join(PIVOT, ".bun-tag"), "utf8").trim()).toBe(`homelab-next-pivot-${pinned![1]}`);
   expect(lock).not.toMatch(/pivot@(file|link|workspace):/);
+});
+
+/** A truth as slice 15 wrote it (format 1): no kind, parts or claims_weight. */
+const TRUTH_ONE = {
+  format: 1, storyline: "s", title: "S", malicious: true, seed: 1,
+  task: {
+    storyline: "s", case_type: "investigation", title: "T", question: "Q?", starting: [{ type: "ip", value: "192.0.2.7" }],
+    window: { from: "2026-01-01T00:00:00.000Z", to: "2026-01-02T00:00:00.000Z" }, want: "w", seed_route: ["p"],
+  },
+  summary: "x", entities: [{ role: "actor", type: "ip", value: "192.0.2.7" }],
+  findings: [{ claim: "c", likelihood: "likely", confidence: "moderate" }],
+  events: [{ table: "t", rows: 1, first: "2026-01-01T01:00:00.000Z", last: "2026-01-01T02:00:00.000Z" }],
+};
+const PARTS: TruthPart[] = [
+  { id: "verdict", scorer: "label", field: "verdict", weight: 30, truth: "hostile" },
+  { id: "not-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
+];
+
+test("pivot v0.4.0: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
+  expect(PIVOT_VERSION).toBe("0.4.0");
+  expect(GROUND_TRUTH_FORMAT).toBe(2);
+  const enc = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
+  const one = readGroundTruth(enc(TRUTH_ONE));
+  expect(one).toEqual(TRUTH_ONE as GroundTruth);
+  expect(one).not.toHaveProperty("parts");
+  const two = { ...TRUTH_ONE, format: 2, kind: "storyline", parts: PARTS, claims_weight: 50 };
+  expect(readGroundTruth(enc(two))).toEqual(two as GroundTruth);
+  // format 1 holding what format 2 adds is no truth
+  expect(readGroundTruth(enc({ ...TRUTH_ONE, parts: PARTS, claims_weight: 50 }))).toBeNull();
+  expect(typeof sourceHealthTruths).toBe("function");
+  expect([SOURCE_HEALTH_DAYS, SOURCE_HEALTH_TASKS_MAX]).toEqual([7, 5]);
+  const marked: Pick<PivotManifest, "profile"> = { profile: true };
+  expect(marked.profile).toBe(true);
 });
 
 /** What pivot computes that the workbench records or compares with a recorded value: these come from the workbench's own copies. */

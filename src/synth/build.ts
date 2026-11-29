@@ -126,10 +126,12 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       mkdirSync(join(root, f, ".."), { recursive: true });
       writeFileSync(join(root, f), readFileSync(join(overlay, f)));
     }
-    // the seed loop's script, from the public tasks of the storylines placed (never a ground truth)
+    // the seed loop's script, from the public tasks of the storylines placed (never a ground truth); pivot v0.4.0's source-health tasks
+    // start from nothing and are not seeded by synth-seed
     const pivots = loadRegistry([{ path: root, trusted: true, credentials: [] }]);
     mkdirSync(join(root, "scripts"), { recursive: true });
-    writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(built.tasks, (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null));
+    const placed = new Set(built.storylines.map((s) => s.id));
+    writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(built.tasks.filter((t) => placed.has(t.storyline)), (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null));
 
     const config = join(dir, "config.yaml");
     writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", ""].join("\n"));

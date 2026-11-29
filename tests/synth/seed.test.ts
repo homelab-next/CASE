@@ -48,7 +48,9 @@ beforeAll(async () => {
   full = buildSetup(join(tmp, "full"), { params: TINY_PARAMS, model: "scripted" }, null);
   broken = buildSetup(join(tmp, "broken"), { params: TINY_PARAMS, model: "scripted" }, null);
   const dir = join(full.dir, "truth");
-  truths = readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "mess.json").sort().map((f) => readGroundTruth(readFileSync(join(dir, f)))!);
+  truths = readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "mess.json").sort().map((f) => readGroundTruth(readFileSync(join(dir, f)))!)
+    // the storylines' truths; pivot v0.4.0's source-health truths are not seeded by synth-seed
+    .filter((t) => t.kind !== "source-health");
   // the broken setup's script has no planner turn for one storyline
   const question = truths.find((t) => t.storyline === BROKEN)!.task.question;
   const file = join(broken.dir, "root", "scripts", "synth-seed.yaml");
