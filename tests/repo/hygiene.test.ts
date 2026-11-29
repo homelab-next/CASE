@@ -159,6 +159,10 @@ test("no file under synth/ or src/synth/ writes out an address of the fake compa
   expect(hits).toEqual([]);
   // the scan sees the files it is about, and what it is for
   expect(textFiles().filter((f) => f.path.startsWith("src/synth/")).length).toBeGreaterThanOrEqual(5);
+  // the overlay's every file is scanned, the source-health loop and its stages among them (slice 16)
+  const overlay = textFiles().filter((f) => f.path.startsWith("synth/root/")).map((f) => f.path);
+  expect(overlay).toEqual(expect.arrayContaining(["synth/root/loops/source-health.yaml", "synth/root/stages/profile.yaml", "synth/root/stages/compare.yaml", "synth/root/stages/assemble-report.yaml", "synth/root/context/source-health-profile.yaml", "synth/root/context/schemas/product.yaml"]));
+  expect(writesOne(`    - { rule: coverage, pivot: flows_site_daily, entity: flows, key: site, value: ${[10, 3, 20].join(".")}.0 }`)).toBe(true);
   expect(writesOne(["host", [10, 1, 20, 7].join(".")].join(" "))).toBe(true);
   expect(writesOne(`const net = "${[10, 2, 200].join(".")}.";`)).toBe(true);
   expect(writesOne(`[10, site.index + 1, net, n].join(".")`)).toBe(false);

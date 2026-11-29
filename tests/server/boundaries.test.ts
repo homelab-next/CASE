@@ -734,3 +734,22 @@ test("src/synth names no network API", () => {
   expect(synthIsOffline("src/cli/x.ts", `await fetch(url)`)).toEqual([]);
   expect(synthIsOffline("src/synth/x.ts", `import { Database } from "bun:sqlite";`)).toEqual([]);
 });
+
+// ---------- slice 16: profile and compare are code ----------
+
+/** The two script stages of slice 16: they propose a plan and compare stored results, and reach no source and no model themselves. */
+const CODE_STAGES = ["src/pipeline/stages/profile.ts", "src/pipeline/stages/compare.ts"];
+/** What a stage that queries or asks a model would name: the runner's entry points, a connector, a provider, an agent tool, a turn. */
+const REACHES_OUT = /\brunQuery\b|\brunPivot\b|\brunStep\b|["'][./]*modules\/(?:runner|pivots|connectors(?:\/[^"']*)?)["']|["'][./]*agents\/(?:providers|tools)(?:\/[^"']*)?["']|\.turn\(|\bfetch\(/;
+const codeStagesStayInside: Rule = (path, text) => (CODE_STAGES.includes(path) && REACHES_OUT.test(text) ? [`${path} names ${text.match(REACHES_OUT)![0]}`] : []);
+
+test("the profile and compare stages issue no query and ask no model: neither names the runner, a connector, a provider, an agent tool or a turn", () => {
+  expect(sources.filter((s) => CODE_STAGES.includes(s.path)).map((s) => s.path).sort()).toEqual([...CODE_STAGES].sort());
+  expect(sources.flatMap((s) => codeStagesStayInside(s.path, s.text))).toEqual([]);
+  for (const planted of [`import { runQuery } from "../../modules/runner";`, `await runPivot(session, deps, input)`, `import { loadProviders } from "../../agents/providers";`, `const r = await provider.turn(req);`, `import { TOOLS } from "../../agents/tools/cards";`]) {
+    expect(codeStagesStayInside("src/pipeline/stages/compare.ts", planted)).toHaveLength(1);
+  }
+  // compare reads stored rows, which is no query
+  expect(codeStagesStayInside("src/pipeline/stages/compare.ts", `import { storedRows } from "../../modules/reuse";`)).toEqual([]);
+  expect(codeStagesStayInside("src/pipeline/stages/research.ts", `import { runQuery } from "../../modules/runner";`)).toEqual([]);
+});
