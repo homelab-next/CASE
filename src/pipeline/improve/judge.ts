@@ -49,7 +49,11 @@ export function answersOf(state: Readonly<CaseState>, host: Pick<ImproveHost, "t
     if (withdrawnSince(view.entries(), t.answer, t.product.n)) { withdrawn.push(withdrawnReason(task, t.case)); continue; }
     const known = knownAnswerOf(view.entries(), t.answer);
     if (known === null) return `the known answer Select named is not in ${t.case}'s ledger`;
-    out.push({ task, seq: t.answer.seq, hash: t.answer.hash, text: known.text, findings: known.findings, marking: known.marking });
+    // parts (slice 16) only when the answer has them, so an answer without parts is copied as slice 14 copied it
+    out.push({
+      task, seq: t.answer.seq, hash: t.answer.hash, text: known.text, findings: known.findings, marking: known.marking,
+      ...(known.parts === undefined ? {} : { parts: known.parts, claims_weight: known.claims_weight! }),
+    });
   }
   return out;
 }

@@ -6,6 +6,7 @@ import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256Hex } from "../../src/core/hash";
+import type { AnswerPart } from "../../src/core/parts";
 import type { Entry } from "../../src/core/types";
 import type { ImproveView } from "../../src/core/wire";
 import { Engine } from "../../src/pipeline/engine";
@@ -81,6 +82,35 @@ test("set_known_answer writes the answer by the person the server names; a refus
   expect(refusedOf(there)).toEqual(["a probe child and an improve case hold no known answer"]);
   expect(t.entries(id).length).toBe(n);
   expect(ofType(t, imp.id, "answer.known")).toEqual([]);
+});
+
+const PARTS: AnswerPart[] = [
+  { id: "verdict", scorer: "label", field: "verdict", weight: 30, truth: "hostile", credit: { undetermined: 250 } },
+  { id: "no-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
+];
+
+test("set_known_answer takes parts with a claims_weight; partsProblem's sentence is a 409, a wrong type a 400, and nothing is written", async () => {
+  const t = await open();
+  const id = await published(t);
+  const r = await t.command(id, "set_known_answer", { ...ANSWER, parts: PARTS, claims_weight: 50 });
+  expect(r.status).toBe(200);
+  const [known] = ofType(t, id, "answer.known");
+  expect(known!.payload.parts).toEqual(PARTS);
+  expect(known!.payload.claims_weight).toBe(50);
+  expect(t.app.hub.read(id).state.answers["1"]!.parts).toEqual(PARTS);
+  const n = t.entries(id).length;
+  const noWeight = await t.command(id, "set_known_answer", { ...ANSWER, parts: PARTS });
+  expect(noWeight.status).toBe(409);
+  expect(refusedOf(noWeight)).toEqual(["parts are given with a claims_weight"]);
+  const wrong = await t.command(id, "set_known_answer", { ...ANSWER, parts: [{ ...PARTS[0], scorer: "set" }], claims_weight: 50 });
+  expect(wrong.status).toBe(409);
+  expect(refusedOf(wrong)).toEqual(['part "verdict": the scorer "set" does not read the field "verdict" (it takes label, forbid)']);
+  expect((await t.command(id, "set_known_answer", { ...ANSWER, parts: PARTS, claims_weight: 1.5 })).status).toBe(400);
+  expect((await t.command(id, "set_known_answer", { ...ANSWER, parts: ["a part"], claims_weight: 50 })).status).toBe(400);
+  expect(t.entries(id).length).toBe(n);
+  // without parts the entry has neither key
+  expect((await t.command(id, "set_known_answer", ANSWER)).status).toBe(200);
+  expect(Object.keys(ofType(t, id, "answer.known").at(-1)!.payload).sort()).toEqual(["draft_hash", "findings", "marking", "product", "text"]);
 });
 
 test("withdraw_known_answer removes it", async () => {

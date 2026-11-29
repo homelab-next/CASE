@@ -1,8 +1,11 @@
 // Known answers (slice 14): what a person knows a published product of a task case should have said. An answer is an entry of the task case's
 // own ledger (answer.known, answer.withdrawn), the person's only. It is judge input and nothing else: knownAnswerOf, the one reader of an
 // answer's text and findings in src/pipeline and src/agents, is called by the Judge alone; answeredProducts tells Select what is answered and
-// nothing of what the answer says.
+// nothing of what the answer says. An answer may carry parts (slice 16), scored in code alone: they are written, folded and read back by the same
+// path, and never shown to a model.
 import { termsOf } from "../../agents/draft";
+import { copyPart, partsProblem } from "../../core/parts";
+import type { AnswerPart } from "../../core/parts";
 import { redactSecrets } from "../../core/redact";
 import { Refused } from "../../core/refused";
 import type { CaseSession } from "../../core/session";
@@ -20,7 +23,8 @@ export class AnswerRefused extends Refused {
   }
 }
 
-export interface KnownAnswerInput { product: number; text: string; findings: ExpectedFinding[]; marking: Marking; actor: Actor }
+/** `parts` and `claims_weight` (slice 16): given together; an empty list of parts is no parts. */
+export interface KnownAnswerInput { product: number; text: string; findings: ExpectedFinding[]; marking: Marking; actor: Actor; parts?: AnswerPart[]; claims_weight?: number }
 
 const ONLY_PERSON = "only a person sets a known answer";
 const NOT_HERE = "a probe child and an improve case hold no known answer";
@@ -48,12 +52,34 @@ export function answerProblem(state: Readonly<CaseState>, input: Omit<KnownAnswe
     if (likelihood !== null && !likelihood.includes(f.likelihood)) return `${f.likelihood} is not a likelihood term of this case's standard`;
     if (!(CONFIDENCES as readonly unknown[]).includes(f.confidence)) return `an expected finding's confidence is one of ${CONFIDENCES.join(", ")}`;
   }
+  const parts = partsProblem(input.parts, input.claims_weight);
+  if (parts !== null) return parts;
   const floor = strictest(state.meta?.marking, product.marking);
   if (strictest(input.marking, floor) !== input.marking) return `a known answer is marked at least ${floor}, as its case and its product are`;
   return null;
 }
 
-/** Writes answer.known by the person, its text and claims with every secret value redacted. Throws AnswerRefused, writing nothing. */
+/**
+ * A part as given, its strings that hold text (a label truth, set keys, credit labels, a metric's select, forbid values) with every secret value
+ * redacted; its shape otherwise untouched, so the checks see what would be written.
+ */
+function redactPart(p: unknown, clean: (t: unknown) => unknown): unknown {
+  if (typeof p !== "object" || p === null || Array.isArray(p)) return p;
+  const x = p as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...x };
+  if (typeof x.truth === "string") out.truth = clean(x.truth);
+  if (Array.isArray(x.truth)) {
+    out.truth = x.truth.map((t) => (typeof t === "object" && t !== null && !Array.isArray(t) && Object.hasOwn(t, "key") ? { ...t, key: clean((t as { key: unknown }).key) } : t));
+  }
+  if (typeof x.credit === "object" && x.credit !== null && !Array.isArray(x.credit)) {
+    out.credit = Object.fromEntries(Object.entries(x.credit).map(([k, v]) => [clean(k) as string, v]));
+  }
+  if (Object.hasOwn(x, "select")) out.select = clean(x.select);
+  if (Array.isArray(x.values)) out.values = x.values.map(clean);
+  return out;
+}
+
+/** Writes answer.known by the person, its text, claims and part strings with every secret value redacted. Throws AnswerRefused, writing nothing. */
 export function setKnownAnswer(session: CaseSession, deps: Pick<EngineDeps, "runner">, input: KnownAnswerInput, likelihood: readonly string[] | null = null): void {
   if (input.actor?.kind !== "human") throw new AnswerRefused(ONLY_PERSON);
   const secrets = deps.runner.secrets?.() ?? [];
@@ -65,13 +91,23 @@ export function setKnownAnswer(session: CaseSession, deps: Pick<EngineDeps, "run
     : input.findings;
   const asksBad = Array.isArray(input.findings) && input.findings.some((f) => f?.asks !== undefined && typeof f.asks !== "boolean");
   if (asksBad) throw new AnswerRefused("an expected finding's asks is true or false");
-  const given = { product: input.product, text: clean(input.text), findings, marking: input.marking };
+  // an empty list of parts is no parts: an answer without parts is written as slice 14 wrote it, with neither key
+  const noParts = Array.isArray(input.parts) && input.parts.length === 0;
+  const parts = noParts || input.parts === undefined ? undefined : Array.isArray(input.parts) ? (input.parts.map((p) => redactPart(p, clean)) as AnswerPart[]) : input.parts;
+  const claims_weight = noParts ? undefined : input.claims_weight;
+  const given = {
+    product: input.product, text: clean(input.text), findings, marking: input.marking,
+    ...(parts === undefined ? {} : { parts }), ...(claims_weight === undefined ? {} : { claims_weight }),
+  };
   // the checks and the append in one builder, so the product and the marking checked are the ones the entry is folded against
   session.commit((state) => {
     const problem = answerProblem(state, given, likelihood);
     if (problem !== null) throw new AnswerRefused(problem);
     const draft_hash = publishedProduct(state, given.product)!.draft_hash;
-    const payload: Payloads["answer.known"] = { product: given.product, draft_hash, text: given.text, findings: given.findings, marking: given.marking };
+    const payload: Payloads["answer.known"] = {
+      product: given.product, draft_hash, text: given.text, findings: given.findings, marking: given.marking,
+      ...(given.parts === undefined ? {} : { parts: given.parts.map(copyPart), claims_weight: given.claims_weight! }),
+    };
     return [{ type: "answer.known", actor: input.actor, payload }];
   });
 }
@@ -95,8 +131,12 @@ export function answeredProducts(state: Readonly<CaseState>): { product: number;
     .sort((a, b) => a.product - b.product);
 }
 
-/** The answer the entry at `at.seq` with hash `at.hash` holds; null when the ledger holds no such answer.known. The only reader of an answer's text and findings in src/pipeline and src/agents. */
-export function knownAnswerOf(entries: readonly Entry[], at: { seq: number; hash: string }): { text: string; findings: ExpectedFinding[]; marking: Marking; product: number } | null {
+/**
+ * The answer the entry at `at.seq` with hash `at.hash` holds; null when the ledger holds no such answer.known. The only reader of an answer's
+ * text, findings and parts in src/pipeline and src/agents. `parts` and `claims_weight` only when the answer has parts.
+ */
+export function knownAnswerOf(entries: readonly Entry[], at: { seq: number; hash: string }):
+  { text: string; findings: ExpectedFinding[]; marking: Marking; product: number; parts?: AnswerPart[]; claims_weight?: number } | null {
   const entry = entries.find((e) => e.seq === at.seq);
   if (entry === undefined || entry.type !== "answer.known" || entry.hash !== at.hash) return null;
   // the answer as the fold took it at that entry: one it skipped (an agent's, a product not published) is no answer
@@ -105,6 +145,7 @@ export function knownAnswerOf(entries: readonly Entry[], at: { seq: number; hash
   return {
     text: held.text, findings: held.findings.map((f) => ({ claim: f.claim, likelihood: f.likelihood, confidence: f.confidence, ...(f.asks === true ? { asks: true as const } : {}) })),
     marking: held.marking, product: held.product,
+    ...(held.parts === undefined ? {} : { parts: held.parts.map(copyPart), claims_weight: held.claims_weight! }),
   };
 }
 

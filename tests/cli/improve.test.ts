@@ -156,6 +156,33 @@ test("answer writes a known answer by the person of the configuration, and print
   expect(rows(e, "CASE-1", "answer.withdrawn")[0]!.actor).toEqual({ kind: "human", id: "analyst" });
 });
 
+test("answer reads parts from a file with --parts and their weight with --claims-weight; a bad file or a missing weight is refused and writes nothing", async () => {
+  const e = fresh();
+  const parts = [{ id: "verdict", scorer: "label", field: "verdict", weight: 30, truth: "benign", credit: { undetermined: 250 } }];
+  const file = join(e.dir, "parts.json");
+  writeFileSync(file, JSON.stringify(parts));
+  expect(await run(e, answerArgs(e, ["--parts", file, "--claims-weight", "50"]))).toBe(0);
+  expect(err).toEqual([]);
+  const row = rows(e, "CASE-1", "answer.known").at(-1)!;
+  expect(row.payload.parts).toEqual(parts);
+  expect(row.payload.claims_weight).toBe(50);
+  const before = headOf(e, "CASE-1");
+  expect(await run(e, answerArgs(e, ["--parts", file]))).toBe(1);
+  expect(err.join("\n")).toContain("parts are given with a claims_weight");
+  expect(await run(e, answerArgs(e, ["--claims-weight", "50"]))).toBe(1);
+  expect(err.join("\n")).toContain("claims_weight is given only with parts");
+  writeFileSync(file, "{ not json");
+  expect(await run(e, answerArgs(e, ["--parts", file, "--claims-weight", "50"]))).toBe(1);
+  expect(err.join("\n")).toContain("the parts file");
+  writeFileSync(file, JSON.stringify({ id: "verdict" }));
+  expect(await run(e, answerArgs(e, ["--parts", file, "--claims-weight", "50"]))).toBe(1);
+  expect(err.join("\n")).toContain("the parts file holds no list of parts");
+  expect(await run(e, answerArgs(e, ["--parts", join(e.dir, "missing.json"), "--claims-weight", "50"]))).toBe(1);
+  expect(err.join("\n")).toContain("cannot be read");
+  expect(await run(e, answerArgs(e, ["--parts", file, "--claims-weight", "half"]))).toBe(2);
+  expect(headOf(e, "CASE-1")).toBe(before);
+});
+
 test("answer with findings from a file that is not a list of findings is refused with the sentence", async () => {
   const e = fresh();
   const before = headOf(e, "CASE-1");

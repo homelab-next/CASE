@@ -4,6 +4,7 @@
 // so the server must be stopped.
 import { readFileSync } from "node:fs";
 import { scrub } from "../agents/tools/kit";
+import type { AnswerPart } from "../core/parts";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
 import { CANDIDATES_MAX, REPEATS_MAX, spreadText, TASKS_MAX } from "../core/state/improve";
@@ -36,7 +37,7 @@ export interface ImproveHooks { runners?: Partial<Record<Role, StageRunner>> }
 
 const USAGE = [
   "usage:",
-  "  bun run improve answer   CASE-N --product N (--text T | --text-file FILE) [--findings FILE.json] [--marking M]",
+  "  bun run improve answer   CASE-N --product N (--text T | --text-file FILE) [--findings FILE.json] [--parts FILE.json --claims-weight N] [--marking M]",
   "  bun run improve withdraw CASE-N --product N --reason R",
   "  bun run improve start    LOOP --type CASETYPE --marking M [--tasks N] [--candidates K] [--repeats R]",
   "  bun run improve show     CASE-N",
@@ -48,13 +49,14 @@ class UsageError extends Error {}
 
 const CASE_ID = /^CASE-[1-9][0-9]{0,8}$/;
 const LOOP_ID = /^[a-z][a-z0-9_-]*$/;
+const PARTS_SHAPE = "the parts file holds no list of parts: a JSON list of { id, scorer, field, ... }, given with --claims-weight";
 const FINDINGS_SHAPE = "the findings file holds no list of findings: a JSON list of { claim, likelihood, confidence }, each with asks: true when the claim is the person's to say";
 export const WAITS_AT_ADOPT = "decide the whole candidate in the browser: the case's Improve lens";
 
 type Form = "answer" | "withdraw" | "start" | "show";
 interface Spec { arg: "case" | "loop"; values: string[]; required: string[] }
 const SPECS: Record<Form, Spec> = {
-  answer: { arg: "case", values: ["product", "text", "text-file", "findings", "marking"], required: ["product"] },
+  answer: { arg: "case", values: ["product", "text", "text-file", "findings", "parts", "claims-weight", "marking"], required: ["product"] },
   withdraw: { arg: "case", values: ["product", "reason"], required: ["product", "reason"] },
   start: { arg: "loop", values: ["type", "marking", "tasks", "candidates", "repeats"], required: ["type", "marking"] },
   show: { arg: "case", values: [], required: [] },
@@ -104,6 +106,7 @@ function parse(argv: string[]): Parsed {
   if (one.tasks !== undefined) whole("tasks", one.tasks, 1);
   if (one.candidates !== undefined) whole("candidates", one.candidates, 1);
   if (one.repeats !== undefined) whole("repeats", one.repeats, 1);
+  if (one["claims-weight"] !== undefined) whole("claims-weight", one["claims-weight"], 0);
   if (one.marking !== undefined && !isMarking(one.marking)) throw new UsageError(`unknown marking ${one.marking}; one of ${MARKINGS.join(", ")}`);
   return { form, arg, config, one };
 }
@@ -133,6 +136,24 @@ function findingsOf(path: string): ExpectedFinding[] {
   }
   if (!Array.isArray(data)) throw new Refused(FINDINGS_SHAPE);
   return data as ExpectedFinding[];
+}
+
+/** The parts of a file: a JSON list, its shape partsProblem's to check. Throws Refused, naming what is wrong, before anything is written. */
+function partsOf(path: string): AnswerPart[] {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    throw new Refused(`the parts file ${path} cannot be read`);
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Refused(`the parts file ${path} is not JSON`);
+  }
+  if (!Array.isArray(data)) throw new Refused(PARTS_SHAPE);
+  return data as AnswerPart[];
 }
 
 const oneLine = (t: string): string => t.replace(/\s+/g, " ").replace(/"/g, "'").trim();
@@ -280,6 +301,8 @@ export async function improve(argv: string[], io: ImproveIO, hooks: ImproveHooks
         return 0;
       }
       const findings = p.one.findings === undefined ? [] : findingsOf(p.one.findings);
+      const parts = p.one.parts === undefined ? {} : { parts: partsOf(p.one.parts) };
+      const claimsWeight = p.one["claims-weight"] === undefined ? {} : { claims_weight: Number(p.one["claims-weight"]) };
       // the floor is the case's and its product's; the person may raise it
       const state = session.state;
       const published = state.published.find((x) => x.n === product);
@@ -291,7 +314,7 @@ export async function improve(argv: string[], io: ImproveIO, hooks: ImproveHooks
       const looking = new Engine(session, composed.deps);
       let scale: readonly string[] | null;
       try { scale = answerScale(looking.bound); } finally { looking.close(); }
-      setKnownAnswer(session, { runner: deps.runner }, { product, text: p.one.text ?? textOf(p.one["text-file"]!), findings, marking, actor: human }, scale);
+      setKnownAnswer(session, { runner: deps.runner }, { product, text: p.one.text ?? textOf(p.one["text-file"]!), findings, marking, actor: human, ...parts, ...claimsWeight }, scale);
       io.log(`known answer set for product ${product} of ${session.id} (${marking})`);
       return 0;
     }

@@ -243,3 +243,96 @@ test("an expected finding marked the person's to say is written with asks: true 
   expect(() => setKnownAnswer(s, deps, input({ findings: [{ ...findings[0]!, asks: "yes" }] as unknown as ExpectedFinding[] }), SCALE)).toThrow("an expected finding's asks is true or false");
   expect(s.entries().length).toBe(n);
 });
+
+// ---------- slice 16: parts ----------
+
+const PARTS = [
+  { id: "verdict", scorer: "label", field: "verdict", weight: 30, truth: "hostile", credit: { undetermined: 250 } },
+  { id: "entities", scorer: "set", field: "entities", weight: 10, truth: [{ key: "ip:192.0.2.10" }], role: "actor" },
+  { id: "window", scorer: "interval", field: "window", weight: 10, truth: { from: "2026-01-01T00:00:00.000Z", to: "2026-01-01T01:00:00.000Z" }, slack_ms: 900000 },
+  { id: "no-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
+] as unknown as NonNullable<KnownAnswerInput["parts"]>;
+
+test("an answer with parts writes parts and claims_weight, the fold keeps them and knownAnswerOf returns them; answeredProducts returns none", () => {
+  const { s, drafts } = published();
+  setKnownAnswer(s, deps, input({ parts: PARTS, claims_weight: 50 }), SCALE);
+  const [e] = answersOf(s);
+  expect(e!.payload).toEqual({ product: 1, draft_hash: drafts[0]!.hash, text: input().text, findings, marking: "TLP:AMBER", parts: PARTS, claims_weight: 50 });
+  expect(s.state.answers["1"]!.parts).toEqual(PARTS);
+  expect(s.state.answers["1"]!.claims_weight).toBe(50);
+  expect(knownAnswerOf(s.entries(), { seq: e!.seq, hash: e!.hash })).toEqual({ text: input().text, findings, marking: "TLP:AMBER", product: 1, parts: PARTS, claims_weight: 50 });
+  expect(JSON.stringify(answeredProducts(s.state))).not.toContain("hostile");
+  expect(Object.keys(answeredProducts(s.state)[0]!)).toEqual(["product", "draft_hash", "marking", "seq", "hash"]);
+  expect(fold(s.entries())).toEqual(s.state);
+  // without parts, knownAnswerOf has no parts key
+  setKnownAnswer(s, deps, input(), SCALE);
+  const later = answersOf(s).at(-1)!;
+  expect(Object.keys(knownAnswerOf(s.entries(), { seq: later.seq, hash: later.hash })!).sort()).toEqual(["findings", "marking", "product", "text"]);
+  // an empty list of parts is no parts: neither key is written
+  setKnownAnswer(s, deps, input({ parts: [], claims_weight: 50 }), SCALE);
+  expect(Object.keys(answersOf(s).at(-1)!.payload).sort()).toEqual(["draft_hash", "findings", "marking", "product", "text"]);
+});
+
+test("a single-claim answer.known is written byte for byte as slice 14 wrote it (recorded on a6bc622)", () => {
+  const fixed = Workbench.open(join(dir, "fixed"), { onError: () => {}, now: () => "2026-01-01T00:00:00.000Z" });
+  try {
+    const s = fixed.createCase(
+      { title: "t", asked: "Is 192.0.2.10 beaconing?", why: "alert", starting: [{ type: "ip", value: "192.0.2.10" }], window: { from: null, to: null }, objective: null, marking: "TLP:GREEN" },
+      human,
+    );
+    const draft = draftOf(1, productOf("TLP:AMBER", "Regular connections, draft 1."));
+    s.commit(() => [
+      { type: "draft.revised", actor: assembler, payload: { draft } },
+      { type: "product.published", actor: human, payload: { n: 1, draft_hash: draft.hash, head_hash: "b".repeat(64), dir: "products/1", bundle: blob("c") } },
+    ]);
+    setKnownAnswer(s, deps, input(), SCALE);
+    const e = answersOf(s)[0]!;
+    expect(sha256Hex(canonical(e.payload as never))).toBe("89dae2c5f1bb7ffb2f6c9f21246589d69caa58177617c98a019d237114d90aa7");
+    expect(e.hash).toBe("1fb7bf4acf32a9f901c58b63f2efa852bcc4147c325e1f44a9abb2327770b965");
+    expect(s.state.skipped).toEqual([]);
+  } finally { fixed.close(); }
+});
+
+test("each refusal of parts is partsProblem's sentence and writes nothing", () => {
+  const { s } = published();
+  const before = s.entries().length;
+  const label = PARTS[0]!;
+  const cases: [Partial<KnownAnswerInput>, string][] = [
+    [{ parts: [{ ...label, scorer: "interval" }] as never, claims_weight: 50 }, 'part "verdict": the scorer "interval" does not read the field "verdict" (it takes label, forbid)'],
+    [{ parts: [label, label], claims_weight: 50 }, 'part id "verdict" is used twice'],
+    [{ parts: [{ ...label, id: "Bad Id" }] as never, claims_weight: 50 }, "part 1's id is lower-case letters, digits and hyphens, a letter first, at most 32"],
+    [{ parts: Array.from({ length: 9 }, (_, i) => ({ ...label, id: `p${i}` })) as never, claims_weight: 50 }, "an answer holds at most 8 parts"],
+    [{ parts: [label] }, "parts are given with a claims_weight"],
+    [{ claims_weight: 50 }, "claims_weight is given only with parts"],
+    [{ parts: [label], claims_weight: 101 }, "claims_weight is a whole number from 0 to 100"],
+    [{ parts: [{ ...label, field: "disposition" }] as never, claims_weight: 50 }, 'part "verdict": the field "disposition" is reserved for a later slice'],
+  ];
+  for (const [over, sentence] of cases) {
+    let caught: unknown = null;
+    try { setKnownAnswer(s, deps, input(over), SCALE); } catch (e) { caught = e; }
+    expect(caught, sentence).toBeInstanceOf(AnswerRefused);
+    expect((caught as Error).message).toBe(sentence);
+  }
+  expect(s.entries().length).toBe(before);
+});
+
+test("a secret value in a part's key, select or forbid value is written redacted, before the checks", () => {
+  const { s } = published();
+  const parts = [
+    { id: "items", scorer: "set", field: "entities", weight: 10, truth: [{ key: `user:${SECRET}` }] },
+    { id: "gap", scorer: "metric", field: "items", weight: 10, truth: 6, tolerance: 1, select: `${SECRET}|gap` },
+    { id: "cleared", scorer: "forbid", field: "entities", values: [`host:${SECRET}`], role: "actor" },
+  ] as unknown as NonNullable<KnownAnswerInput["parts"]>;
+  setKnownAnswer(s, deps, input({ parts, claims_weight: 20 }), SCALE);
+  const [e] = answersOf(s);
+  expect(JSON.stringify(e!.payload)).not.toContain(SECRET);
+  const written = (e!.payload as Payloads["answer.known"]).parts as unknown as Record<string, unknown>[];
+  expect(written[0]!.truth).toEqual([{ key: "user:[redacted secret]" }]);
+  expect(written[1]!.select).toBe("[redacted secret]|gap");
+  expect(written[2]!.values).toEqual(["host:[redacted secret]"]);
+  // a credit label that is a secret is redacted, and the redacted text is then refused: what is checked is what would be written
+  const n = s.entries().length;
+  expect(() => setKnownAnswer(s, { runner: { secrets: () => ["undetermined"] } } as never, input({ parts: [PARTS[0]!], claims_weight: 20 }), SCALE))
+    .toThrow("part \"verdict\"'s credit names another label than its truth, one of hostile, benign, undetermined");
+  expect(s.entries().length).toBe(n);
+});

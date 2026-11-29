@@ -2,6 +2,7 @@
 // and role check as every other; the four case commands go through COMMANDS as every case command does. The server names the actor, so no body
 // may; every refusal is JSON.
 import { isPlainObject } from "../core/canonical";
+import type { AnswerPart } from "../core/parts";
 import { Refused } from "../core/refused";
 import type { Schema } from "../core/schema";
 import { MARKINGS, isMarking } from "../core/types";
@@ -98,11 +99,18 @@ const builderCtx = (ctx: CommandContext): BuilderContext => ({ session: ctx.sess
 defineCommand("set_known_answer", {
   args: {
     type: "object", additionalProperties: false, required: ["product", "text", "findings", "marking"],
-    properties: { product, text: str, findings: { type: "array", items: finding }, marking: { enum: [...MARKINGS] } },
+    // parts (slice 16): each an object here, its shape partsProblem's to check in perform, so a refusal is its sentence
+    properties: {
+      product, text: str, findings: { type: "array", items: finding }, marking: { enum: [...MARKINGS] },
+      parts: { type: "array", items: { type: "object" } }, claims_weight: { type: "integer" },
+    },
   },
   then: thenAfter("setKnownAnswer"),
   perform: ({ session, deps, actor }, a) => {
-    setKnownAnswer(session, deps, { product: a.product as number, text: a.text as string, findings: a.findings as unknown as ExpectedFinding[], marking: a.marking as Marking, actor }, answerScale(deps));
+    setKnownAnswer(session, deps, {
+      product: a.product as number, text: a.text as string, findings: a.findings as unknown as ExpectedFinding[], marking: a.marking as Marking, actor,
+      ...(a.parts === undefined ? {} : { parts: a.parts as unknown as AnswerPart[] }), ...(a.claims_weight === undefined ? {} : { claims_weight: a.claims_weight as number }),
+    }, answerScale(deps));
   },
 });
 

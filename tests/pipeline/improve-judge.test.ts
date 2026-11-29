@@ -827,3 +827,49 @@ test("verifyScores breaks a sheet whose repeats are not the request's, or whose 
     expect(verifyScores(join(r.config.data_dir, "cases", s.id))).toEqual({ ok: false, scored: true, problem });
   }
 });
+
+// ---- slice 16: parts, read by the Judge alone and scored in code
+
+const PARTS = [
+  { id: "verdict", scorer: "label", field: "verdict", weight: 30, truth: "hostile", credit: { undetermined: 250 } },
+  { id: "no-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
+] as unknown as NonNullable<AnswerCopy["parts"]>;
+
+test("the answers blob holds parts and claims_weight only for the answer that has them, and the sheet scores them and verifies", async () => {
+  const r = rig(false);
+  for (let i = 0; i < 3; i++) taskCase(r, i);
+  // task 2's answer, revised before Select, carries parts
+  setKnownAnswer(r.tasks[1]!, secrets, { product: 1, text: `${CANARY} the host beacons, task 2`, findings: [{ claim: CLAIMS[1]!, likelihood: "likely", confidence: "high" }], marking: "TLP:GREEN", actor: human, parts: PARTS, claims_weight: 50 }, SCALE);
+  const s = improveCase(r, 3);
+  const sc = scenario();
+  const engine = engineFor(r, s, { select: recorded(r, 3, sc) });
+  engine.start(human);
+  await engine.advance();
+  const scored = s.state.improve.scored!;
+  const answers = readAnswers(s.blobs.get(scored.answers.blob))!;
+  expect(Object.keys(answers[0]!).sort()).toEqual(["findings", "hash", "marking", "seq", "task", "text"]);
+  expect(Object.keys(answers[2]!).sort()).toEqual(["findings", "hash", "marking", "seq", "task", "text"]);
+  expect(answers[1]!.parts).toEqual(PARTS);
+  expect(answers[1]!.claims_weight).toBe(50);
+  const sheet = readScoreSheet(s.blobs.get(scored.scores.blob))!;
+  const k1t2 = sheet.outputs.find((o) => o.probe === "K1/T2")!;
+  // claims 1000 at weight 50; the product states no verdict, so the label part scores 0 at weight 30
+  expect(k1t2.claims).toBe(1000);
+  expect(k1t2.parts).toEqual([{ id: "verdict", score: 0 }, { id: "no-benign", score: 1000 }]);
+  expect(k1t2.score).toBe(625);
+  expect(sheet.outputs.find((o) => o.probe === "K1/T1")!.parts).toBeUndefined();
+  expect(verifyScores(join(r.config.data_dir, "cases", s.id))).toEqual({ ok: true, scored: true, problem: null });
+  for (const t of [...r.tasks, s]) expect(t.state.skipped).toEqual([]);
+});
+
+test("matcherParts is the same with and without parts: no part reaches a model", async () => {
+  const r = rig(false);
+  const sc = oneTask(r);
+  const s = improveCase(r, 1);
+  const plain: AnswerCopy = { task: "T1", seq: 1, hash: "x", text: "the text", marking: "TLP:GREEN", findings: [{ claim: CLAIMS[0]!, likelihood: "likely", confidence: "high" }, { claim: "second claim here", likelihood: "likely", confidence: "high" }] };
+  const outputs = { "base/T1": sc.outputs["base/T1"]!, "K1/T1": sc.outputs["K1/T1"]! };
+  const without = matcherParts(s, [plain], outputs);
+  const withParts = matcherParts(s, [{ ...plain, parts: PARTS, claims_weight: 50 }], outputs);
+  expect(withParts).toEqual(without);
+  expect(JSON.stringify(withParts)).not.toContain("hostile");
+});
