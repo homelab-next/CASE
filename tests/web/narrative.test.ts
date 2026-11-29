@@ -1,6 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { latestDraft } from "../../src/core/state";
-import type { Actor, Marking, Section } from "../../src/core/types";
+import { canonical } from "../../src/core/canonical";
+import type { CrItem } from "../../src/core/envelope";
+import { sha256Hex } from "../../src/core/hash";
+import type { Actor, Draft, Marking, Product, Section } from "../../src/core/types";
 import { page } from "../helpers/dom";
 import type { Page } from "../helpers/dom";
 
@@ -1052,4 +1055,62 @@ test("the box is not drawn at the plan gate or when the run is not waiting to pu
   await settled();
   expect(state().run.outcome).toBe("published");
   expect(p.all("[data-action=unload-after]").length).toBe(0);
+});
+
+// Slice 16, Task 12: the product's envelope in the read view. A conformance report's items as a table (verdict and basis); an assessment's
+// facts (verdict, entities, window) as lines; a product of today shows neither.
+/** Revises the latest draft by hand into `product`, as an assembler would. */
+async function revisedTo(edit: (p: Product) => Product): Promise<Draft> {
+  const d = latest();
+  const product = edit(d.product);
+  const draft: Draft = { n: d.n + 1, hash: sha256Hex(canonical(product as never)), author: agent, product, reason: "by hand" };
+  p.s.app.hub.read("CASE-1").commit(() => [{ type: "draft.revised", actor: draft.author, payload: { draft } }]);
+  await settled();
+  expect(latest().hash).toBe(draft.hash);
+  return draft;
+}
+
+test("a product of today shows no facts and no items", async () => {
+  await atGate();
+  expect(p.all(".lens-narrative .product-facts, .lens-narrative .cr-items").length).toBe(0);
+});
+
+test("an assessment's facts are shown as lines, their cites as chips", async () => {
+  await atGate();
+  const card = Object.keys(state().cards)[0]!;
+  await revisedTo((x) => ({
+    ...x, verdict: "hostile",
+    entities: [{ role: "actor", type: "user", value: "<b>a.user</b>", cites: [card] }, { role: "affected", type: "host", value: "ws-01", cites: [card] }],
+    window: { from: "2026-01-01T00:00:00.000Z", to: "2026-01-01T01:00:00.000Z", cites: [card] },
+  }));
+  const facts = p.q(".lens-narrative .product-facts");
+  expect(facts.querySelector(".fact-verdict")!.textContent).toBe("Verdict: hostile");
+  expect([...facts.querySelectorAll(".fact-entities li")].map((li) => li.textContent)).toEqual([`actor · user <b>a.user</b> · ${card}`, `affected · host ws-01 · ${card}`]);
+  expect(facts.querySelector("b")).toBeNull();
+  expect(facts.querySelector(".fact-window")!.textContent).toBe(`Window: 2026-01-01T00:00:00.000Z to 2026-01-01T01:00:00.000Z · ${card}`);
+  expect(p.all(".lens-narrative .cr-items").length).toBe(0);
+});
+
+test("a conformance report's items are a table with each item's verdict and basis, its coverage and method above", async () => {
+  await atGate();
+  const card = Object.keys(state().cards)[0]!;
+  const item = (o: Partial<CrItem>): CrItem => ({ entity: "proxy", cause: "gap", check: "rows every hour", expected: "at least 1 row an hour", observed: "none for 6 hours", verdict: "deviate", basis: "measured",
+    interval: { from: "2026-01-01T00:00:00.000Z", to: "2026-01-01T06:00:00.000Z" }, amount: { value: 6, unit: "hours" }, cites: [card], ...o });
+  await revisedTo((x) => ({
+    ...x, kind: "conformance-report", variant: "coverage", method: "compare: gap, coverage",
+    coverage: { checked: 2, in_scope: 3 },
+    items: [item({}), item({ entity: "wifi", cause: "skew", check: "clock", observed: "declared", basis: "declared", interval: null, amount: { value: 7, unit: "minutes" } }),
+      item({ entity: "flows", cause: "other", check: "flows per site", observed: "not measured", verdict: "unknown", interval: null, amount: null })],
+  }));
+  const box = p.q(".lens-narrative .cr-items");
+  expect(box.querySelector(".cr-coverage")!.textContent).toBe("A conformance report (coverage): 2 of 3 entities in scope checked · method: compare: gap, coverage");
+  expect([...box.querySelectorAll("thead th")].map((t) => t.textContent)).toEqual(["Entity", "Cause", "Check", "Expected", "Observed", "Verdict", "Basis", "Interval", "Amount", "Evidence"]);
+  const rows = [...box.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent));
+  expect(rows).toEqual([
+    ["proxy", "gap", "rows every hour", "at least 1 row an hour", "none for 6 hours", "deviate", "measured", "2026-01-01T00:00:00.000Z to 2026-01-01T06:00:00.000Z", "6 hours", card],
+    ["wifi", "skew", "clock", "at least 1 row an hour", "declared", "deviate", "declared", "", "7 minutes", card],
+    ["flows", "other", "flows per site", "at least 1 row an hour", "not measured", "unknown", "measured", "", "", card],
+  ]);
+  expect([...box.querySelectorAll("tbody tr")].map((r) => r.getAttribute("data-verdict"))).toEqual(["deviate", "deviate", "unknown"]);
+  expect(p.all(".lens-narrative .product-facts").length).toBe(0);
 });

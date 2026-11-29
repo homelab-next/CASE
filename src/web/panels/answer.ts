@@ -2,7 +2,9 @@
 // improve run scores its probes against. It is shown under the product it is about, as text, with who set it and when; the form is a person's
 // who may write (off while replaying), and never in a probe child or an improve case (neither holds a known answer). The marking offered is
 // never below the case's or the product's. Save sends set_known_answer and Withdraw withdraw_known_answer; what is saved arrives on the stream.
-import type { CaseState } from "../../core/state";
+// An answer's parts (slice 16) are listed read-only, by id, scorer, field, weight and the size of their truth, never the truth's values; Save
+// sends them back as they are, so a change of the text keeps them. They are set with `improve answer --parts` or `synth answer`.
+import type { CaseState, KnownAnswerState } from "../../core/state";
 import { CONFIDENCES, MARKINGS } from "../../core/types";
 import type { ExpectedFinding, Marking } from "../../core/types";
 import { markingChip } from "../chips";
@@ -31,6 +33,28 @@ function productMarking(s: CaseState, n: number): Marking | null {
   return s.drafts.find((d) => d.hash === pub.draft_hash)?.product.marking ?? null;
 }
 
+type AnswerPart = NonNullable<KnownAnswerState["parts"]>[number];
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** One part as a line: what it reads and how much it weighs, and how big its truth is, never what the truth says. */
+export function partLine(p: AnswerPart): string {
+  const role = (p.scorer === "set" || p.scorer === "forbid") && p.role !== undefined ? ` (role ${p.role})` : "";
+  const weight = p.scorer === "forbid" ? "a hard fail" : `weight ${p.weight}`;
+  const size = ((): string => {
+    switch (p.scorer) {
+      case "label": {
+        const n = Object.keys(p.credit ?? {}).length;
+        return n === 0 ? "one label" : `one label, with credit for ${count(n, "other", "others")}`;
+      }
+      case "set": return count(p.truth.length, "item", "items");
+      case "interval": return p.slack_ms === undefined ? "one interval" : `one interval, slack ${p.slack_ms} ms`;
+      case "metric": return `one number, tolerance ${p.tolerance}`;
+      case "forbid": return count(p.values.length, "forbidden value", "forbidden values");
+    }
+  })();
+  return `${p.id} · ${p.scorer} on ${p.field}${role} · ${weight} · ${size}`;
+}
+
 /** Whether this case may hold a known answer at all: a probe child and an improve case hold none. */
 const holdsAnswers = (s: CaseState): boolean => s.improve.probe_of === null && s.improve.request === null;
 
@@ -54,6 +78,7 @@ export function answerPanel(ctx: AnswerContext, product: number): View {
   const marking = h("select", { name: "Answer marking", on: { change: () => { dirty = true; } } }) as HTMLSelectElement;
   const save = h("button", { type: "button", class: "primary", data: { action: "save-answer" }, on: { click: () => { void doSave(); } } }, "Save") as HTMLButtonElement;
   const saveRefused = h("div", { class: "refused-box" });
+  const partsKept = h("p", { class: "known-answer-parts-kept muted" });
   const summary = h("summary", null, "Set the known answer");
   const form = h("details", { class: "known-answer-form", on: { toggle: () => { if (form.open) askScale(); } } }, summary,
     h("div", { class: "form-body" },
@@ -61,6 +86,7 @@ export function answerPanel(ctx: AnswerContext, product: number): View {
       h("p", { class: "muted" }, "The findings you expect, each with its likelihood and confidence"),
       rowsBox, addRow,
       h("label", null, "Marking ", marking),
+      partsKept,
       h("div", { class: "save-row" }, save, saveRefused))) as HTMLDetailsElement;
   const reason = h("input", { type: "text", name: "Reason to withdraw", placeholder: "Why this answer no longer holds", on: { input: () => paintButtons() } }) as HTMLInputElement;
   const withdraw = h("button", { type: "button", data: { action: "withdraw-answer" }, on: { click: () => { void doWithdraw(); } } }, "Withdraw") as HTMLButtonElement;
@@ -142,6 +168,9 @@ export function answerPanel(ctx: AnswerContext, product: number): View {
     for (const f of known?.findings ?? []) newRow(f);
     if (rows.length === 0) newRow(null);
     marking.value = known !== null && MARKINGS.indexOf(known.marking) >= MARKINGS.indexOf(floor) ? known.marking : floor;
+    const n = known?.parts?.length ?? 0;
+    partsKept.textContent = n === 0 ? "" : `Its ${count(n, "part is", "parts are")} kept as they are when you save; they are set with improve answer --parts.`;
+    partsKept.hidden = n === 0;
     summary.textContent = known === null ? "Set the known answer" : "Change the known answer";
   }
 
@@ -163,7 +192,11 @@ export function answerPanel(ctx: AnswerContext, product: number): View {
       h("p", null, markingChip(ui, known.marking)),
       h("p", { class: "known-answer-text" }, known.text),
       known.findings.length === 0 ? h("p", { class: "muted" }, "No expected findings: the answer is judged from its text.")
-        : h("ul", { class: "known-answer-findings" }, known.findings.map((f) => h("li", null, `${f.claim} · ${f.likelihood} · ${f.confidence} confidence${f.asks === true ? " · theirs to say" : ""}`))))];
+        : h("ul", { class: "known-answer-findings" }, known.findings.map((f) => h("li", null, `${f.claim} · ${f.likelihood} · ${f.confidence} confidence${f.asks === true ? " · theirs to say" : ""}`))),
+      known.parts === undefined || known.parts.length === 0 ? null : [
+        h("p", { class: "known-answer-claims-weight" }, `Scored in parts: the claims weigh ${known.claims_weight ?? 0}, beside each part's weight.`),
+        h("ul", { class: "known-answer-parts" }, known.parts.map((p) => h("li", { data: { "answer-part": p.id } }, partLine(p)))),
+      ])];
   };
 
   function update(): void {
@@ -188,9 +221,13 @@ export function answerPanel(ctx: AnswerContext, product: number): View {
   async function doSave(): Promise<void> {
     if (busy || replaying() || !writable(store.shown)) return;
     const findings = rows.map(valueOf).map((f) => ({ ...f, claim: f.claim.trim() })).filter((f) => f.claim !== "");
+    // the saved answer's parts go back as they are: the form does not edit them
+    const s = store.shown;
+    const known = Object.hasOwn(s.answers, String(product)) ? s.answers[String(product)]! : null;
+    const kept = known?.parts !== undefined && known.parts.length > 0 ? { parts: known.parts, claims_weight: known.claims_weight ?? 0 } : {};
     busy = true; paintButtons();
     clear(saveRefused); refusalLine(h, undefined, `answer:${product}`);
-    const sent = await ui.send("set_known_answer", { product, text: text.value.trim(), findings, marking: marking.value as Marking }, undefined, undefined,
+    const sent = await ui.send("set_known_answer", { product, text: text.value.trim(), findings, marking: marking.value as Marking, ...kept }, undefined, undefined,
       (why) => { clear(saveRefused); saveRefused.append(refusalLine(h, why, `answer:${product}`)!); });
     busy = false;
     // a refusal leaves the form as typed; a save is filled again from what the stream brings

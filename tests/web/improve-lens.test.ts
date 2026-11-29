@@ -299,3 +299,27 @@ test("with one repeat the probe table and the score summary are as they were: no
   expect(part("probes")!.querySelector("[data-cell]")).toBeNull();
   expect([...part("scores")!.querySelectorAll(".score-summary thead th")].map(text)).toEqual(["Candidate", "Score", "Drafted"]);
 });
+
+// Slice 16, Task 12: an output scored with parts shows its claims score, each part's score by id and a forbid part the product hit; the
+// part's truth is never in the sheet, so it is never on screen.
+test("an output scored in parts shows its claims score, each part's score, the forbid hit and the parts that failed it", async () => {
+  const id = await improvePage();
+  const entries = pg().s.entries(id);
+  const view = await viewOf(id);
+  const scores = view.scores!;
+  const outputs = scores.outputs.map((o) => (o.probe !== "base/T1" ? o : {
+    ...o, score: 0, claims: 875, parts: [{ id: "verdict", score: 1000 }, { id: "entities", score: 0 }, { id: "not-benign", score: 0, hit: true as const }], failed: ["not-benign"],
+  }));
+  const lens = lensOver(entries, { ...view, scores: { ...scores, outputs } });
+  await lens.done();
+  const out = lens.el.querySelector("[data-output='base/T1']")!;
+  expect(text(out.querySelector(".output-claims"))).toBe("claims 875");
+  expect([...out.querySelectorAll(".output-parts li")].map(text)).toEqual(["part verdict · score 1000", "part entities · score 0", "part not-benign · a forbidden value stated · score 0"]);
+  expect([...out.querySelectorAll(".output-parts li")].map((li) => li.getAttribute("data-answer-part"))).toEqual(["verdict", "entities", "not-benign"]);
+  expect(out.querySelector("[data-answer-part='not-benign']")!.classList.contains("part-hit")).toBe(true);
+  expect(text(out.querySelector(".output-failed"))).toBe("Scored 0: the product stated a value the answer forbids (not-benign).");
+  expect(text(out.querySelector(".output-parts-why"))).toBe("A part scores 0 when the product does not state the field it reads, or is of another kind.");
+  // an output scored as in slice 14 shows none of these
+  const other = lens.el.querySelector("[data-output='K1/T1']")!;
+  expect(other.querySelector(".output-claims, .output-parts, .output-failed, .output-parts-why")).toBeNull();
+});

@@ -279,13 +279,42 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
       h("div", { class: "reasoning" }, h("span", { class: "label" }, "Reasoning "), tag(ui, "agent", "judgment", "Reasoning is a judgment, not evidence"), " ", f.reasoning),
       overruleView(s, d, f.id));
 
-  const readBody = (s: CaseState, d: Draft): Node[] =>
-    SECTION_TITLES.map(({ id, title }) => {
+  // ---------- the product's envelope (slice 16): an assessment's facts, a conformance report's items ----------
+  const cites = (ids: readonly string[]): Child[] => ids.flatMap((c, i) => (i === 0 ? [chipFor(c)] : [" ", chipFor(c)]));
+  const factsView = (p: Product): HTMLElement | null => {
+    if (p.verdict === undefined && p.entities === undefined && p.window === undefined) return null;
+    return h("section", { class: "narr-section product-facts", data: { section: "facts" } },
+      h("h3", { class: "section-title" }, "Facts"),
+      p.verdict === undefined ? null : h("p", { class: "fact-verdict" }, `Verdict: ${p.verdict}`),
+      p.entities === undefined ? null : h("ul", { class: "fact-entities" }, p.entities.map((e) => h("li", { data: { role: e.role } }, `${e.role} · ${e.type} ${e.value} · `, cites(e.cites)))),
+      p.window === undefined ? null : h("p", { class: "fact-window" }, `Window: ${p.window.from} to ${p.window.to} · `, cites(p.window.cites)));
+  };
+  const itemsView = (p: Product): HTMLElement | null => {
+    if (p.kind !== "conformance-report" || p.items === undefined) return null;
+    const cov = p.coverage;
+    const heads = ["Entity", "Cause", "Check", "Expected", "Observed", "Verdict", "Basis", "Interval", "Amount", "Evidence"];
+    return h("section", { class: "narr-section cr-items", data: { section: "items" } },
+      h("h3", { class: "section-title" }, "Conformance items"),
+      h("p", { class: "cr-coverage" }, `A conformance report${p.variant === undefined ? "" : ` (${p.variant})`}: ${cov === undefined ? "no coverage" : `${cov.checked} of ${cov.in_scope} entities in scope checked`} · method: ${p.method ?? "none"}`),
+      p.items.length === 0 ? h("p", { class: "empty" }, "No items.") : h("table", { class: "cr-table" },
+        h("thead", null, h("tr", null, heads.map((t) => h("th", null, t)))),
+        h("tbody", null, p.items.map((it) => h("tr", { data: { verdict: it.verdict, basis: it.basis } },
+          h("td", null, it.entity), h("td", null, it.cause), h("td", null, it.check), h("td", null, it.expected), h("td", null, it.observed),
+          h("td", { class: `cr-verdict cr-${it.verdict}` }, it.verdict), h("td", { class: "cr-basis" }, it.basis),
+          h("td", null, it.interval === null ? "" : `${it.interval.from} to ${it.interval.to}`),
+          h("td", null, it.amount === null ? "" : `${it.amount.value} ${it.amount.unit}`),
+          h("td", null, cites(it.cites)))))));
+  };
+
+  const readBody = (s: CaseState, d: Draft): Node[] => [
+    ...SECTION_TITLES.map(({ id, title }) => {
       const kids: Child[] = [h("h3", { class: "section-title" }, title)];
       if (id === "key_findings") kids.push(d.product.key_findings.length === 0 ? h("p", { class: "empty" }, "No findings.") : d.product.key_findings.map((f) => finding(s, d, f)), droppedView(s, d));
       else kids.push(paragraphs(d.product[id]));
       return h("section", { class: "narr-section", data: id === "key_findings" ? { section: id } : { section: id, drop: "cite" } }, kids);
-    });
+    }),
+    ...[factsView(d.product), itemsView(d.product)].filter((x): x is HTMLElement => x !== null),
+  ];
 
   // ---------- the edit form ----------
   const insertAt = (ta: HTMLTextAreaElement, section: TextSection, text: string, replaceHash: boolean): void => {

@@ -219,3 +219,62 @@ test("each expected finding has a checkbox, theirs to say (credit for asking): a
   expect(field(q, "Theirs to say 1").checked).toBe(true);
   expect(field(q, "Theirs to say 2").checked).toBe(false);
 });
+
+// Slice 16, Task 12: a known answer's parts are listed read-only under its findings: each part's id, scorer, field, weight and the size of its
+// truth, never the truth's values. The form keeps them as they are when the person saves; they are set with `improve answer --parts`.
+const PARTS = [
+  { id: "verdict", scorer: "label", field: "verdict", weight: 30, truth: "hostile", credit: { undetermined: 250 } },
+  { id: "entities", scorer: "set", field: "entities", weight: 10, truth: [{ key: "user:secret-holder" }, { key: "host:secret-host" }], role: "actor" },
+  { id: "window", scorer: "interval", field: "window", weight: 10, truth: { from: "2026-01-01T00:00:00.000Z", to: "2026-01-01T01:00:00.000Z" }, slack_ms: 900000 },
+  { id: "not-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
+];
+
+test("a known answer with parts lists each part read-only, by id, scorer, field, weight and the size of its truth, never its values", async () => {
+  const q = await narrative({ publish: true });
+  const r = await q.s.command("CASE-1", "set_known_answer", { product: 1, text: "The account was taken over.", findings: [], marking: "TLP:GREEN", parts: PARTS, claims_weight: 50 });
+  expect(r.status).toBe(200);
+  await settled(q);
+  const box = q.q(".known-answer .known-answer-saved");
+  expect(box.querySelector(".known-answer-claims-weight")!.textContent).toBe("Scored in parts: the claims weigh 50, beside each part's weight.");
+  expect([...box.querySelectorAll(".known-answer-parts li")].map((li) => li.textContent)).toEqual([
+    "verdict · label on verdict · weight 30 · one label, with credit for 1 other",
+    "entities · set on entities (role actor) · weight 10 · 2 items",
+    "window · interval on window · weight 10 · one interval, slack 900000 ms",
+    "not-benign · forbid on verdict · a hard fail · 1 forbidden value",
+  ]);
+  expect([...box.querySelectorAll(".known-answer-parts li")].map((li) => li.getAttribute("data-answer-part"))).toEqual(["verdict", "entities", "window", "not-benign"]);
+  for (const secret of ["hostile", "secret-holder", "secret-host", "2026-01-01", "undetermined"]) expect(box.textContent, secret).not.toContain(secret);
+  // a probe child and an improve case hold no known answer: their panel shows no part
+  const s = state(q);
+  const probe = { ...s, improve: { ...s.improve, probe_of: { improve: "CASE-9", origin: "x", probe: "base/T1", candidate: "base", task: "T1", plan_gate: "accept" as const, max_lookups: 10 } } };
+  const improve = { ...s, improve: { ...s.improve, request: { target: "investigation", case_type: "unknown-device", tasks: 1, candidates: 1, by: "analyst" } } };
+  for (const other of [probe, improve]) {
+    const el = panelOver(other);
+    expect(el.querySelector(".known-answer-parts")).toBeNull();
+    expect(el.textContent).not.toContain("not-benign");
+  }
+});
+
+test("saving the form keeps the answer's parts and claims weight as they are; an answer without parts is sent without them", async () => {
+  const q = await narrative({ publish: true });
+  const sent = recording(q);
+  form(q).open = true;
+  q.fill(field<HTMLTextAreaElement>(q, "Known answer text"), "First.");
+  q.click(".known-answer [data-action=save-answer]");
+  await settled(q);
+  const first = sent[0]![1] as Record<string, unknown>;
+  expect(Object.hasOwn(first, "parts")).toBe(false);
+  expect(Object.hasOwn(first, "claims_weight")).toBe(false);
+  expect((await q.s.command("CASE-1", "set_known_answer", { product: 1, text: "Second.", findings: [], marking: "TLP:GREEN", parts: PARTS, claims_weight: 40 })).status).toBe(200);
+  await settled(q);
+  form(q).open = true;
+  expect(q.q(".known-answer-form .known-answer-parts-kept").textContent).toBe("Its 4 parts are kept as they are when you save; they are set with improve answer --parts.");
+  q.fill(field<HTMLTextAreaElement>(q, "Known answer text"), "Third.");
+  q.click(".known-answer [data-action=save-answer]");
+  await settled(q);
+  const third = sent[1]![1] as Record<string, unknown>;
+  expect(third.parts).toEqual(state(q).answers["1"]!.parts);
+  expect(third.claims_weight).toBe(40);
+  expect(state(q).answers["1"]!.text).toBe("Third.");
+  expect(state(q).answers["1"]!.parts!.length).toBe(4);
+});

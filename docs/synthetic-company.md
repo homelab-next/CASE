@@ -16,11 +16,13 @@ lake, which nothing here touches.
 
 - `<synth>/lake.sqlite`: the lake, one SQLite file whose `_lake_meta` says `kind = pivot-synthetic-lake` and `format = 1`, with the
   parameters and a digest of its rows. The same parameters give the same file.
-- `<synth>/root/`: pivot's synthetic catalogue (thirteen `fakeathena` sources, their pivots, ten observable types, four inventories, the
+- `<synth>/root/`: pivot's synthetic catalogue (thirteen `fakeathena` sources, their pivots and profile pivots, eleven observable types (`source` among them), four inventories, the
   declared mess as quality notes), the generic half of the sample (context, checks, stages, the loops `investigation` and `improve`), every
-  stage pointed at the setup's model, then this repository's `synth/root/` over it: the five case types, the objective of a synthetic case
-  and the seed loop `synth-seed`.
-- `<synth>/truth/`: one ground-truth file a storyline (`<storyline>.json`) and `mess.json`. Never inside the root.
+  stage pointed at the setup's model, then this repository's `synth/root/` over it: the five storyline case types and `source-gap`, the objective
+  of a synthetic case, the seed loop `synth-seed` and the loop `source-health` with its stages. The investigation loop's assemble stage
+  there lists `propose_facts`, so the analyst can state a verdict, entities and a window.
+- `<synth>/truth/`: one ground-truth file a storyline (`<storyline>.json`), one a week of the sources' health
+  (`source-health-<k>.json`, k from 1, at most 5) and `mess.json`. Never inside the root.
 - `<synth>/data/`, `<synth>/config.yaml` (its own data folder, its one trusted root, port 4757) and `<synth>/synth.json`, which says the
   folder is a synthetic setup and which every other form of `bun run synth` looks for.
 
@@ -97,6 +99,33 @@ Real logs are messy, and so is the lake. Seven rules change the noise, each reco
 The mess never removes a storyline's own evidence, unless the storyline names the rule under `mess:` on purpose, and then its ground truth
 says so.
 
+## Source health: a conformance report scored against the mess
+
+The mess is also a task. pivot turns its record into one ground truth a 7-day window of the period (the last one shorter, at most 5; a tiny
+setup has one), `<synth>/truth/source-health-<k>.json`, of format 2 and kind `source-health`. Its task is of the case type `source-gap`,
+with no starting value, and its question names the window and nothing the mess did. `bun run synth tasks` makes a case for each, labelled
+`health-<k>` (a neutral label: a week number says nothing of what went wrong), and `--only health-1` takes one.
+
+Such a case is worked by the loop `source-health`, which ships only in this repository's synthetic overlay (`synth/root/`), never for a
+real lake:
+
+1. `profile` proposes a plan in code: one step per profile pivot of each profiled source, an aggregate over the case window (rows an hour,
+   duplicate keys, flows per site). It waits at the plan gate for you. A costly source's steps run only with the budget you give them.
+2. `research` runs the steps you accepted, through the runner, as any plan's.
+3. `compare` reads the stored results and the sources' quality notes and makes the items in code: a gap in the hourly rows, a site with no
+   flows, a duplicated key, each declared note. A rule whose step did not run gives its source an `unknown` item, "not measured".
+4. `assemble` makes a **conformance report**: code copies the measured and declared items in, and the analyst may add items it found
+   itself (`propose_item`): a rename, a randomised MAC, a partial source, none of which is declared.
+5. `checks` and `publish`, as in any loop.
+
+Its known answer holds one item per mess rule, keyed `<source>|<cause>`, with the interval of a gap or a duplicate clipped to the week. It
+is scored by parts: the deviating items as a set (by F-beta, a gap's interval paired by overlap), the gap's length in hours and the clock
+skew in minutes as metrics, and the claims beside them. What the parts are is in [known-answers.md](known-answers.md).
+
+Probes measure only the free sources (a probe child's plan gate accepts free steps only), so the declared defects of the costly sources
+reach a probe's report as declared items, not measured ones, and what the improve loop can tune is finding the undeclared defects and the
+rules over the free sources.
+
 ## How a query is priced
 
 `fakeathena` bills as a scanning lake does, by the simulated bytes a statement reads. Each day partition of a table weighs `rows * row_bytes *
@@ -147,6 +176,9 @@ The product says only that the lookup was run, and judges nothing (`roughly even
 improve loop's Select copies a task's published product into what Propose is told, so a product that stated the truth would hand it to a
 model. The known answer alone holds the truth.
 
+A week of source health is seeded on the loop `source-health` instead, on the scripted model: the plan is accepted with no budget, so
+only free sources are measured, and the product holds code's measured and declared items and no stated one, never the truth.
+
 ## How to add a storyline
 
 A storyline is one YAML file in pivot's `synth/storylines/` (`kind: storyline`), and needs no code:
@@ -162,7 +194,11 @@ A storyline is one YAML file in pivot's `synth/storylines/` (`kind: storyline`),
 - a `task`: what the analyst is asked (title, question, starting values, window, the type wanted, and a free `seed_route`);
 - a `truth`: summary, entities and expected findings, each with a likelihood term and a confidence, within the limits of a known answer
   (600 characters, 12 findings, 300 characters a claim).
+- under `truth.parts`, its scored parts, templated like the findings: a `verdict` label that agrees with `malicious` (a malicious
+  storyline adds a `forbid` on `benign`; a benign one gives `undetermined` some credit), an `entities` set drawn from its rendered
+  entities, and a `window` given as offsets from its start (`{ from: "+00:10:00", to: "+01:00:00" }`) that lies within its events' span
+  plus the slack. pivot checks them when the storyline loads and when it is placed.
 
 pivot checks a storyline when it loads, so an answer is never refused later. A storyline longer than the period is left out of a build and
-named in its report. In the workbench its `case_type` must be one of the five of `synth/root/case-types.yaml`: a build checks that the root
-has exactly those.
+named in its report. In the workbench its `case_type` must be one of the five storyline case types of `synth/root/case-types.yaml` (`source-gap` is the
+source-health tasks' own): a build checks that the root has them.

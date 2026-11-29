@@ -137,7 +137,7 @@ test("the three refusals the README names are the ones the guard gives", async (
 });
 
 const PIVOT = join(REPO, "node_modules", "pivot");
-const DOCS = ["README.md", "docs/synthetic-company.md", "docs/security-notes.md", "docs/gui-guide.md", "synth/README.md"];
+const DOCS = ["README.md", "docs/synthetic-company.md", "docs/security-notes.md", "docs/gui-guide.md", "docs/known-answers.md", "synth/README.md"];
 const read = (rel: string): string => readFileSync(join(REPO, rel), "utf8");
 /** The `id:` of each manifest of a folder of the installed pivot. */
 const idsIn = (rel: string): string[] =>
@@ -192,4 +192,26 @@ test("every test file docs/security-notes.md names exists", () => {
   expect(notes).toContain("## A synthetic company");
   expect(synth).toContain("tests/synth/setup.test.ts");
   for (const n of named) expect(existsSync(join(n.pivot ? PIVOT : REPO, n.path)), `${n.pivot ? "pivot's " : ""}${n.path}`).toBe(true);
+});
+
+// Slice 16: parts, the envelope and source-health are documented; the formulas are the ones the code computes (plan §3, copied exactly).
+test("the README names the parts, --parts, the source-health loop and docs/known-answers.md, which gives every scorer's formula", () => {
+  for (const w of ["`source-health`", "`source-gap`", "`health-1`", "--parts", "--claims-weight", "[docs/known-answers.md](docs/known-answers.md)", "`label`", "`set`", "`interval`", "`metric`", "`forbid`", "conformance report"]) {
+    expect(README, w).toContain(w);
+  }
+  const doc = read("docs/known-answers.md");
+  for (const f of [
+    "produced = truth → 1000; else `credit[produced] ?? 0`; missing → 0.",
+    "`roundDiv(1000 * (1+b) * TP, (1+b) * TP + b * FN + FP)` with `b = beta2`",
+    "`IoU(t, p)` = `roundDiv(1000 * overlap, union)`, where `overlap = max(0, min(t1,p1) − max(t0,p0))` and `union = max(t1,p1) − min(t0,p0)`; a zero union is 1000 when the two are equal, else 0.",
+    "each produced end within `slack_ms` of the truth's same end is taken as the truth's; score = IoU; missing → 0.",
+    "`|v − truth| ≤ tolerance` → 1000, else 0; missing → 0.",
+    "any produced value (the label, or any set key, with the role filter) in `values` → a hit.",
+    "`roundDiv(Σ wᵢ·sᵢ, Σ wᵢ)`",
+  ]) expect(doc, f).toContain(f);
+  for (const w of ["`verdict`", "`entities`", "`window`", "`items`", "`coverage`", "`disposition`", "`route`", "`propose_facts`", "`propose_item`", "`measured`", "`declared`", "`stated`", "slice 17", "slice 18", "`signed_by`"]) {
+    expect(doc, w).toContain(w);
+  }
+  const synth = read("docs/synthetic-company.md");
+  for (const w of ["`source-health`", "`source-gap`", "`health-<k>`", "source-health-<k>.json"]) expect(synth, w).toContain(w);
 });

@@ -578,6 +578,9 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .known-answer .answer-row .answer-asks { display: inline-flex; gap: 4px; align-items: center; }
 .known-answer .answer-row .answer-asks input { flex: none; min-width: 0; }
 .known-answer .save-row, .known-answer-withdraw { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* a known answer's parts (slice 16), read-only */
+.known-answer-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-family: var(--mono); }
+.known-answer-claims-weight, .known-answer-parts-kept { margin: 0; }
 .improve-form { margin: 16px 0; display: flex; flex-direction: column; gap: 8px; }
 .improve-form h2 { margin: 0; font-size: 1.1em; }
 .improve-form .improve-fields, .improve-form .improve-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -599,7 +602,19 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .lens-improve .probe-table .probe-runs > li.probe-incomplete { border-left-color: var(--amber); }
 .lens-improve .improve-output { border-top: 1px solid var(--line); padding-top: 4px; }
 .lens-improve .output-score { font-family: var(--mono); }
+.lens-improve .output-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-family: var(--mono); }
+.lens-improve .output-parts .part-hit { font-weight: 600; }
+.lens-improve .output-claims { font-family: var(--mono); }
 .lens-improve .improve-adopt { border: 1px solid var(--amber); border-radius: var(--radius); padding: 8px 10px; }
 .lens-improve .adopt-file .file-path { font-family: var(--mono); overflow-wrap: anywhere; }
 .lens-improve .adopt-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .stage-gate { margin-left: 4px; }
+/* the product's envelope (slice 16): an assessment's facts and a conformance report's items */
+.lens-narrative .product-facts .fact-entities { margin: 0; padding-left: 1.2em; }
+.lens-narrative .product-facts p { margin: 0; overflow-wrap: anywhere; }
+.lens-narrative .cr-items { overflow-x: auto; }
+.lens-narrative .cr-coverage { margin: 0 0 6px; }
+.lens-narrative .cr-table { border-collapse: collapse; width: max-content; max-width: 100%; }
+.lens-narrative .cr-table th, .lens-narrative .cr-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.lens-narrative .cr-table .cr-deviate { color: var(--amber); font-weight: 600; }
+.lens-narrative .cr-table .cr-unknown { color: var(--muted); font-style: italic; }

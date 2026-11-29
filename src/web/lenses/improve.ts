@@ -208,7 +208,20 @@ export function makeImprove(ui: Ui, open: Open, arg: string | null): View {
     h("p", { class: "output-score" }, `${o.probe} · ${o.outcome} · ${o.score === null ? "unscored" : o.score}`),
     o.text === null ? null : h("p", { class: "output-text" }, `The product ${o.text} with the answer's text`),
     o.findings.length === 0 ? null : h("ul", { class: "output-findings", role: "list" }, o.findings.map((f) => h("li", { data: { expected: String(f.expected + 1) } }, findingLine(f)))),
-    o.left_over.length === 0 ? null : h("p", { class: "left-over muted" }, `Also stated, matching no expected finding: ${o.left_over.join("; ")}`));
+    o.left_over.length === 0 ? null : h("p", { class: "left-over muted" }, `Also stated, matching no expected finding: ${o.left_over.join("; ")}`),
+    partsBlock(o));
+  /** An output scored in parts (slice 16): its claims score, each part's by id, a forbid part the product hit. A part's truth is not in the sheet. */
+  const partsBlock = (o: OutputScore): Node[] | null => {
+    if (o.parts === undefined) return null;
+    const failedIds = o.failed ?? [];
+    return [
+      h("p", { class: "output-claims" }, `claims ${o.claims === null || o.claims === undefined ? "none" : o.claims}`),
+      h("ul", { class: "output-parts", role: "list" }, o.parts.map((x) => h("li", { class: x.hit === true ? "part-hit attention" : undefined, data: { "answer-part": x.id } },
+        `part ${x.id}${x.hit === true ? " · a forbidden value stated" : ""} · score ${x.score}`))),
+      failedIds.length === 0 ? null : h("p", { class: "output-failed attention" }, `Scored 0: the product stated a value the answer forbids (${failedIds.join(", ")}).`),
+      o.parts.some((x) => x.score === 0 && x.hit !== true) ? h("p", { class: "output-parts-why muted" }, "A part scores 0 when the product does not state the field it reads, or is of another kind.") : null,
+    ].filter((n): n is HTMLElement => n !== null);
+  };
   const scoresPart = (s: Readonly<CaseState>): HTMLElement | null => {
     const scored = s.improve.scored;
     if (scored === null) return null;
