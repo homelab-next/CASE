@@ -1,0 +1,68 @@
+# Synthetic: the review-only loop risk-decision (roadmap #31, slice 17): a decision on a risk the business asks to carry (an exception request). Review-only: frame, a decision-record assemble,
+# checks, and a decision gate. No plan, no research, no step, no pivot and no lake query: the package is the person's statements. The gate's
+# signers and options are fixed here; an org may strengthen the signers (never the options). A real root can copy this loop.
+kind: loop
+id: risk-decision
+title: Risk decision
+about: >-
+  Should a risk the business asks to carry be accepted, mitigated, transferred or avoided? Read the exception request, given as the person's statements, draft a decision record of the options, and let the security manager or a leader decide at the gate.
+version: 1
+profile: review
+entry: frame
+case_type: risk-exception
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_cards, read_card]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-decision
+    on_fail: null
+  - assemble-decision
+  - id: checks
+    title: Checks
+    order: 3
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: decide
+    on_fail: assemble-decision
+  - id: decide
+    title: Decide
+    order: 4
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [security-manager, leader], quorum: 1, sod: [not-author, not-requester] }
+    decision:
+      variant: risk
+      options:
+        - { id: accept, title: Accept the risk, conditions: none, expiry: required }
+        - { id: mitigate, title: Mitigate it, conditions: required, expiry: none }
+        - { id: transfer, title: Transfer it, conditions: allowed, expiry: none }
+        - { id: avoid, title: Avoid it, conditions: none, expiry: none }
+    on_pass: null
+    on_fail: assemble-decision
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

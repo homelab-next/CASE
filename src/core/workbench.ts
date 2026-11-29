@@ -21,6 +21,8 @@ import { builderMarking, builderOpen, CANDIDATES_MAX, CASE_TYPE_ID, caseFields, 
 import type { CaseState, RunState } from "./state";
 import { CaseStoreFolder } from "./store";
 import type { StoreListing } from "./store";
+import { ID_PATTERN } from "./org";
+import type { Signer } from "./org";
 import { isMarking, strictest } from "./types";
 import type { Actor, Card, Entry, EntryInput, Marking, Observable, TimeWindow } from "./types";
 import { formatReport, verifyCase, verifyMemory } from "./verify";
@@ -423,7 +425,7 @@ export class Workbench {
    */
   createCase(
     input: NewCase, actor: Actor,
-    opts: { loop?: string; default_loop?: string; link?: ChildLink; cards?: Card[]; type?: string; type_by?: Actor; probe?: ProbeMark; improve?: ImproveRequest } = {},
+    opts: { loop?: string; default_loop?: string; link?: ChildLink; cards?: Card[]; type?: string; type_by?: Actor; probe?: ProbeMark; improve?: ImproveRequest; requested_by?: Signer } = {},
   ): CaseSession {
     this.open();
     if (!isMarking(input?.marking)) throw new TypeError(`unknown marking ${JSON.stringify(input?.marking)}`);
@@ -467,7 +469,18 @@ export class Workbench {
     const { default_loop } = opts;
     if (default_loop !== undefined && (typeof default_loop !== "string" || default_loop === "")) throw new TypeError("a default loop is a loop's id");
     const fields = caseFields({ title, asked, why, starting, window, objective, marking, id });
-    const payload = loop === undefined && default_loop !== undefined ? { ...fields, loop: default_loop } : fields;
+    // slice 17: who asked for the case, when not its creator (a person of the bound org, or a persona in a synthetic setup); set once, here
+    const { requested_by } = opts;
+    if (requested_by !== undefined) {
+      const ok = isPlainObject(requested_by) && Object.keys(requested_by).length === 1
+        && ((typeof (requested_by as { person?: unknown }).person === "string" && ID_PATTERN.test((requested_by as { person: string }).person))
+          || (typeof (requested_by as { persona?: unknown }).persona === "string" && ID_PATTERN.test((requested_by as { persona: string }).persona)));
+      if (!ok) throw new TypeError("a case's requester is { person: <id> } or { persona: <id> }");
+      if (link !== undefined || probe !== undefined || improve !== undefined) throw new TypeError("a child, probe or improve case names no requester");
+      if ("persona" in requested_by && !this.synthetic) throw new TypeError("a persona asks for a case only in a synthetic setup");
+    }
+    const withLoop = loop === undefined && default_loop !== undefined ? { ...fields, loop: default_loop } : fields;
+    const payload = requested_by === undefined ? withLoop : { ...withLoop, requested_by: "person" in requested_by ? { person: requested_by.person } : { persona: requested_by.persona } };
     // Refuse what the fold would refuse, before anything is written.
     if (!isCaseCreated(payload)) throw new TypeError("a new case needs title, asked and why strings, starting observables, a time window and an objective string or null");
     // The mark first: once a folder can exist, its number can never be given out again.

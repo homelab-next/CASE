@@ -141,3 +141,48 @@ test("build and show print no verdict, no storyline title and no truth summary; 
   for (const x of summaries) expect(revealed.out).toContain(x);
   expect(run(["tasks", "--config", cfg, "--reveal"]).code).toBe(2);
 });
+
+test("reviews makes the review cases and sign makes a persona sign one, with the server stopped; each refuses a configuration that is not a setup's, and its usage", () => {
+  expect(built.code).toBe(0);
+  const cfg = join(setup, "config.yaml");
+  for (const form of [["reviews"], ["sign", "CASE-1", "--persona", "persona-ao"]]) {
+    const r = run(form);
+    expect({ form, code: r.code }).toEqual({ form, code: 2 });
+    expect(r.err).toContain("--config");
+  }
+  expect(run(["sign", "--config", cfg, "--persona", "persona-ao"]).code).toBe(2);
+  expect(run(["sign", "CASE-1", "--config", cfg]).code).toBe(2);
+  expect(run(["sign", "CASE-1", "--config", cfg, "--persona", "persona-ao", "--expiry", "a", "--expiry", "b"]).code).toBe(2);
+  const other = join(tmp, "not-a-setup-2");
+  mkdirSync(other);
+  writeFileSync(join(other, "config.yaml"), "data_dir: ./data\nroots: []\n");
+  for (const form of [["reviews", "--config", join(other, "config.yaml")], ["sign", "CASE-1", "--config", join(other, "config.yaml"), "--persona", "persona-ao"]]) {
+    const r = run(form);
+    expect({ form, code: r.code }).toEqual({ form, code: 1 });
+    expect(r.err).toContain("this configuration is not a synthetic setup's");
+    expect(existsSync(join(other, "data"))).toBe(false);
+  }
+  const made = run(["reviews", "--config", cfg]);
+  expect(made.err).toBe("");
+  expect(made.code).toBe(0);
+  const id = /(CASE-[0-9]+) for authorize-system/.exec(made.out)?.[1];
+  expect(id).toBeDefined();
+  // a persona's sign-off is refused while another process holds the workbench
+  const wb = Workbench.open(join(setup, "data"));
+  try {
+    const held = run(["sign", id!, "--config", cfg, "--persona", "persona-ao", "--option", "deny"]);
+    expect(held.code).toBe(1);
+    expect(held.err).toContain("stop the server");
+  } finally {
+    wb.close();
+  }
+  const expiry = new Date(Date.now() + 120 * 86_400_000).toISOString();
+  const signed = run(["sign", id!, "--config", cfg, "--persona", "persona-ao", "--option", "authorize-with-conditions", "--condition", "Close the open findings", "--condition", "Review the firewall rules", "--expiry", expiry, "--note", "Synthetic."]);
+  expect(signed.err).toBe("");
+  expect(signed.code).toBe(0);
+  expect(signed.out).toContain(`${id}: persona-ao signed as ao`);
+  expect(signed.out).toContain("published (simulated)");
+  const again = run(["sign", id!, "--config", cfg, "--persona", "persona-ao", "--option", "deny"]);
+  expect(again.code).toBe(1);
+  expect(again.err).toContain("not waiting");
+});

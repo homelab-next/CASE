@@ -1,4 +1,4 @@
-# The case types of a synthetic setup (synthetic: every storyline of the fake company is one of them).
+# The case types of a synthetic setup (synthetic: every storyline of the fake company is one of them, and so is each review loop's case).
 kind: case-types
 id: synth-case-types
 title: Synthetic case types
@@ -21,3 +21,12 @@ types:
   - id: source-gap
     title: Source gap
     about: "A source that is incomplete, duplicated, late or partial over a window"
+  - id: authorization
+    title: Authorization
+    about: "Whether a system may operate, with what conditions and until when (a decision record)"
+  - id: risk-exception
+    title: Risk exception
+    about: "A risk the business asks to carry, to accept, mitigate, transfer or avoid (a decision record)"
+  - id: design-review
+    title: Design review
+    about: "Whether a system's design is sound enough to build (a decision record)"

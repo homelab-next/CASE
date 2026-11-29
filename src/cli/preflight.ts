@@ -117,12 +117,15 @@ const ENVELOPE_SCHEMA = "synth/root/context/schemas/product.yaml";
 /** The product fields a stage needs the product schema to admit: an assessment's stated facts, or a conformance report's. */
 const FACT_FIELDS = ["verdict", "entities", "window"] as const;
 const REPORT_FIELDS = ["kind", "variant", "items", "coverage", "method"] as const;
+/** A decision record's fields (slice 17): never its decision, conditions, expiry or signers, which are code's at the gate. */
+const RECORD_FIELDS = ["kind", "variant", "options", "recommendation", "package", "authority_ref", "risk"] as const;
 
 /**
  * Why a loop's products would be refused by the product schema the checks are given: a stage that states an assessment's facts
  * (propose_facts) or makes a conformance report (a compare stage, an assemble stage with product: conformance-report, or one offering
- * propose_item), over a schema that admits no such field. The sample's schema is unchanged in slice 16, so a root that copies these stages
- * must take the envelope's fields too. One problem a stage, naming the schema and the first field it refuses.
+ * propose_item), or makes a decision record (an assemble stage with product: decision-record, or one offering propose_options; slice 17),
+ * over a schema that admits no such field. The sample's schema is unchanged in slices 16 and 17, so a root that copies these stages must
+ * take the envelope's fields too. One problem a stage and kind of product, naming the schema and the first field it refuses.
  */
 function envelopeProblems(registry: Registry, stages: readonly StageManifest[]): string[] {
   const m = registry.get("schema", PRODUCT_SCHEMA);
@@ -130,20 +133,21 @@ function envelopeProblems(registry: Registry, stages: readonly StageManifest[]):
   if (schema === null) return [];
   const properties = isPlainObject(schema.properties) ? schema.properties : {};
   const closed = schema.additionalProperties === false;
-  const refused = (field: string): boolean => {
+  const refused = (kind: string) => (field: string): boolean => {
     if (!Object.hasOwn(properties, field)) return closed;
-    // a kind it admits must include the conformance report
+    // a kind it admits must include the product's own
     const p = properties[field];
-    return field === "kind" && isPlainObject(p) && Array.isArray(p.enum) && !p.enum.includes("conformance-report");
+    return field === "kind" && isPlainObject(p) && Array.isArray(p.enum) && !p.enum.includes(kind);
   };
   const where = `the product schema "${PRODUCT_SCHEMA}" (${relative(m!.root, m!.path).split(sep).join("/")})`;
   const out: string[] = [];
   for (const st of stages) {
-    const needs: { what: string; fields: readonly string[] }[] = [];
-    if (st.role === "compare" || (st.role === "assemble" && (st.product === "conformance-report" || st.tools.includes("propose_item" as never)))) needs.push({ what: "makes conformance reports", fields: REPORT_FIELDS });
-    if (st.tools.includes("propose_facts" as never)) needs.push({ what: "offers propose_facts", fields: FACT_FIELDS });
+    const needs: { what: string; fields: readonly string[]; kind: string }[] = [];
+    if (st.role === "compare" || (st.role === "assemble" && (st.product === "conformance-report" || st.tools.includes("propose_item" as never)))) needs.push({ what: "makes conformance reports", fields: REPORT_FIELDS, kind: "conformance-report" });
+    if (st.role === "assemble" && (st.product === "decision-record" || st.tools.includes("propose_options" as never))) needs.push({ what: "makes decision records", fields: RECORD_FIELDS, kind: "decision-record" });
+    if (st.tools.includes("propose_facts" as never)) needs.push({ what: "offers propose_facts", fields: FACT_FIELDS, kind: "" });
     for (const n of needs) {
-      const field = n.fields.find(refused);
+      const field = n.fields.find(refused(n.kind));
       if (field !== undefined) out.push(`stage ${st.id} ${n.what}, and ${where} refuses the field "${field}"; take the envelope's fields from ${ENVELOPE_SCHEMA}`);
     }
   }

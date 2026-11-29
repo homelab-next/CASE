@@ -1,0 +1,67 @@
+# Synthetic: the review-only loop design-review (roadmap #43, slice 17): a security review of a system's design (NICE DD-WRL-001 and DD-WRL-002). Review-only: frame, a decision-record assemble,
+# checks, and a decision gate. No plan, no research, no step, no pivot and no lake query: the package is the person's statements. The gate's
+# signers and options are fixed here; an org may strengthen the signers (never the options). A real root can copy this loop.
+kind: loop
+id: design-review
+title: Design review
+about: >-
+  Is a system's design sound enough to build? Read the design document, given as the person's statements, draft a decision record of the options, and let the architects decide at the gate.
+version: 1
+profile: review
+entry: frame
+case_type: design-review
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_cards, read_card]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-decision
+    on_fail: null
+  - assemble-decision
+  - id: checks
+    title: Checks
+    order: 3
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: decide
+    on_fail: assemble-decision
+  - id: decide
+    title: Decide
+    order: 4
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [security-architect, enterprise-architect], quorum: 1, sod: [not-author] }
+    decision:
+      variant: design
+      options:
+        - { id: approve, title: Approve, conditions: none, expiry: none }
+        - { id: approve-with-conditions, title: Approve with conditions, conditions: required, expiry: none }
+        - { id: reject, title: Reject, conditions: none, expiry: none }
+    on_pass: null
+    on_fail: assemble-decision
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

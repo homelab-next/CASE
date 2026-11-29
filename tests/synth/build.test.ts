@@ -19,8 +19,9 @@ import { startModelStandin } from "../helpers/model-standin";
 const REPO = join(import.meta.dir, "..", "..");
 const SAMPLE = join(REPO, "sample");
 const CASE_TYPES = ["cloud-activity", "large-transfer", "suspicious-process", "suspicious-signin", "unknown-device"];
-/** The case types of the root: the storylines' five, and source-gap (slice 16), the source-health tasks'. */
-const ROOT_CASE_TYPES = ["cloud-activity", "large-transfer", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device"];
+/** The case types of the root: the storylines' five, source-gap (slice 16), the source-health tasks', and the review loops' three (slice 17). */
+const ROOT_CASE_TYPES = ["authorization", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device"];
+const REVIEW_LOOPS = ["authorize-system", "design-review", "risk-decision"];
 
 let tmp: string;
 let scripted: Built;
@@ -81,7 +82,7 @@ afterAll(() => {
 
 test("the folder holds lake.sqlite, root, truth, data, config.yaml and synth.json, and nothing else", () => {
   for (const b of [scripted, modelled]) {
-    expect(readdirSync(b.dir).sort()).toEqual(["config.yaml", "data", "lake.sqlite", "root", "synth.json", "truth"]);
+    expect(readdirSync(b.dir).sort()).toEqual(["config.yaml", "data", "documents", "lake.sqlite", "root", "synth.json", "truth"]);
     expect(b.config).toBe(join(b.dir, "config.yaml"));
     expect(b.files).toBeGreaterThan(0);
     const setup = JSON.parse(readFileSync(join(b.dir, "synth.json"), "utf8"));
@@ -108,9 +109,11 @@ test("the configuration loads: its data folder and its one trusted root are insi
   expect(config.roots).toEqual([{ path: join(scripted.dir, "root"), trusted: true, credentials: [] }]);
   expect(config.server.port).toBe(4757);
   expect(config.research.parallel).toBe(1);
+  // slice 17: a new setup runs as the person synth-person of the synthetic org acme
+  expect([config.user, config.org, config.synthetic]).toEqual(["synth-person", "acme", true]);
 });
 
-test("the root loads with no problem: thirteen fakeathena sources, the pivots, the eleven types (pivot v0.4.0 adds source), the six case types, the loops investigation, improve, source-health and synth-seed", () => {
+test("the root loads with no problem: thirteen fakeathena sources, the pivots, the eleven types (pivot v0.4.0 adds source), the nine case types, the loops investigation, improve, source-health, synth-seed and the three review loops", () => {
   const registry = loadRegistry([{ path: join(scripted.dir, "root"), trusted: true, credentials: [] }]);
   expect(registry.problems).toEqual([]);
   expect(registry.sources().length).toBe(13);
@@ -119,17 +122,19 @@ test("the root loads with no problem: thirteen fakeathena sources, the pivots, t
   expect(registry.types().length).toBe(11);
   expect(loadCaseTypes(registry)).toEqual({ types: expect.any(Array), problems: [] });
   expect(loadCaseTypes(registry).types.map((t) => t.id)).toEqual(ROOT_CASE_TYPES);
-  expect(registry.all("loop").map((m) => m.id).sort()).toEqual(["improve", "investigation", "source-health", "synth-seed"]);
+  expect(registry.all("loop").map((m) => m.id).sort()).toEqual([...REVIEW_LOOPS, "improve", "investigation", "source-health", "synth-seed"].sort());
+  expect(registry.all("org").map((m) => m.id)).toEqual(["acme"]);
 });
 
 test("with --scripted every stage names the scripted model synth-run, and the only problems say that script is missing", () => {
   const root = join(scripted.dir, "root");
   const models = modelsOf(root);
   expect(models.length).toBeGreaterThan(5);
-  // the seed loop is on its own scripted model, whatever the setup's other loops use; its script is the only one in the root
+  // the seed loop is on its own scripted model, whatever the setup's other loops use; its script and the review script (made from the
+  // packages alone) are the only ones in the root
   for (const m of models) expect({ file: m.file, model: m.model }).toEqual({ file: m.file, model: { provider: "scripted", model: m.file === "loops/synth-seed.yaml" ? "synth-seed" : "synth-run", effort: null } });
   expect(readdirSync(join(root, "models"))).toEqual(["scripted.yaml"]);
-  expect(readdirSync(join(root, "scripts"))).toEqual(["synth-seed.yaml"]);
+  expect(readdirSync(join(root, "scripts")).sort()).toEqual(["synth-review.yaml", "synth-seed.yaml"]);
   for (const p of composeProblems(scripted)) expect(p).toMatch(/synth-run/);
 });
 
@@ -176,8 +181,8 @@ test("the sample's own files are untouched and none of its sources, scripts or d
     const root = join(b.dir, "root");
     for (const [f, h] of hashes(root)) expect({ f, sample: own.has(h) }).toEqual({ f, sample: false });
     for (const d of ["data", "fixture", "memory"]) expect(existsSync(join(root, d))).toBe(false);
-    expect(readdirSync(join(root, "scripts"))).toEqual(["synth-seed.yaml"]);
-    expect(readdirSync(join(root, "loops")).sort()).toEqual(["improve.yaml", "investigation.yaml", "source-health.yaml", "synth-seed.yaml"]);
+    expect(readdirSync(join(root, "scripts")).sort()).toEqual(["synth-review.yaml", "synth-seed.yaml"]);
+    expect(readdirSync(join(root, "loops")).sort()).toEqual([...REVIEW_LOOPS.map((l) => `${l}.yaml`), "improve.yaml", "investigation.yaml", "source-health.yaml", "synth-seed.yaml"].sort());
   }
 });
 
@@ -266,4 +271,59 @@ test("the investigation loop's assemble stage lists propose_facts in the setup; 
     expect(stage.tools.filter((t) => t !== "propose_facts")).toEqual((Bun.YAML.parse(readFileSync(join(SAMPLE, "stages", "assemble.yaml"), "utf8")) as { tools: string[] }).tools);
   }
   expect(readFileSync(join(SAMPLE, "stages", "assemble.yaml"), "utf8")).not.toContain("propose_facts");
+});
+
+test("the review loops load review-only: frame, a decision-record assemble, checks and a decision gate with its signers and options; no plan, step, pivot or query", () => {
+  const gates: Record<string, { signers: unknown; variant: string; options: [string, string, string][] }> = {
+    "authorize-system": {
+      signers: { seats: ["authorizing-official"], quorum: 1, sod: ["not-author", "not-requester"] }, variant: "authorization",
+      options: [["authorize", "none", "required"], ["authorize-with-conditions", "required", "required"], ["deny", "none", "none"]],
+    },
+    "risk-decision": {
+      signers: { seats: ["security-manager", "leader"], quorum: 1, sod: ["not-author", "not-requester"] }, variant: "risk",
+      options: [["accept", "none", "required"], ["mitigate", "required", "none"], ["transfer", "allowed", "none"], ["avoid", "none", "none"]],
+    },
+    "design-review": {
+      signers: { seats: ["security-architect", "enterprise-architect"], quorum: 1, sod: ["not-author"] }, variant: "design",
+      options: [["approve", "none", "none"], ["approve-with-conditions", "required", "none"], ["reject", "none", "none"]],
+    },
+  };
+  const config = loadConfig({ path: scripted.config, env: {}, home: join(tmp, "home") });
+  const wb = Workbench.open(config.data_dir, { synthetic: true, store: config.cases.store, memory: config.memory.store });
+  try {
+    const c = compose(config, wb);
+    try {
+      for (const id of REVIEW_LOOPS) {
+        const loop = c.deps.loops!.current(id);
+        expect({ id, problems: c.deps.loops!.problems(id) }).toEqual({ id, problems: [] });
+        const stages = loop!.pipeline.stages;
+        expect(stages.map((s) => [s.role, s.gate])).toEqual([["frame", null], ["assemble", null], ["checks", null], ["publish", "publish"]]);
+        const assemble = stages.find((s) => s.role === "assemble")!;
+        expect(assemble.product).toBe("decision-record");
+        expect(assemble.tools).toContain("propose_options");
+        for (const s of stages) for (const t of ["run_step", "run_pivot", "run_query", "list_sources", "describe_source", "find_routes", "request_research"]) expect(s.tools).not.toContain(t as never);
+        const decide = stages.find((s) => s.gate === "publish")!;
+        expect(decide.signers).toEqual(gates[id]!.signers as never);
+        expect(decide.decision!.variant).toBe(gates[id]!.variant as never);
+        expect(decide.decision!.options.map((o) => [o.id, o.conditions, o.expiry])).toEqual(gates[id]!.options);
+      }
+      expect(c.deps.loops!.current("authorize-system")!.manifest.case_type).toBe("authorization");
+      expect(c.deps.loops!.current("risk-decision")!.manifest.case_type).toBe("risk-exception");
+      expect(c.deps.loops!.current("design-review")!.manifest.case_type).toBe("design-review");
+    } finally {
+      c.close();
+    }
+  } finally {
+    wb.close();
+  }
+});
+
+test("the packages are synthetic: example domains and documentation ranges only, no truth, nothing set as a part", () => {
+  for (const f of readdirSync(join(REPO, "synth", "documents"))) {
+    const text = readFileSync(join(REPO, "synth", "documents", f), "utf8");
+    for (const d of text.match(/\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|net|org|io|local|internal|corp|example)\b/gi) ?? []) expect({ f, d }).toEqual({ f, d: expect.stringMatching(/\.example$/) });
+    for (const ip of text.match(/\b\d{1,3}(\.\d{1,3}){3}\b/g) ?? []) expect({ f, ip }).toEqual({ f, ip: expect.stringMatching(/^(192\.0\.2|198\.51\.100|203\.0\.113|127)\./) });
+    expect(text).toMatch(/^# /);
+    expect(text.toLowerCase()).toContain("synthetic");
+  }
 });

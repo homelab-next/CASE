@@ -12,6 +12,7 @@ import type { Config } from "../modules/config";
 import { synthAnswer } from "../synth/answer";
 import { ambientConfig, buildSetup, SYNTH_RUN } from "../synth/build";
 import type { BuildOptions } from "../synth/build";
+import { synthReviews, synthSign } from "../synth/reviews";
 import { synthSeed } from "../synth/seed";
 import { setupOf, storyLabels, SynthRefused } from "../synth/setup";
 import type { SynthContext, SynthSetup } from "../synth/setup";
@@ -26,27 +27,33 @@ const USAGE = [
   "  bun run synth tasks       --config <dir>/config.yaml [--only story-N,story-N] [--marking M]",
   "  bun run synth answer CASE-N --config <dir>/config.yaml [--product N]",
   "  bun run synth seed-tasks  --config <dir>/config.yaml [--only story-N,story-N] [--marking M]",
+  "  bun run synth reviews     --config <dir>/config.yaml [--marking M]",
+  "  bun run synth sign CASE-N --config <dir>/config.yaml --persona ID [--option X] [--condition TEXT]... [--expiry ISO] [--note TEXT]",
   "build writes only inside <dir>. Every other form needs --config and a synth.json beside it, and (but show) the server stopped.",
+  "reviews makes a case per review loop, its package added as your statements, run to its decision gate; sign makes a persona of the",
+  "setup's synthetic org sign the gate a case waits at (a simulated sign-off, never counted).",
   "Every form names a storyline by its neutral label (story-N); build --only takes storyline ids, as it places them.",
   "show --reveal maps each label to its storyline, verdict and truth summary: it spoils the synthetic cases.",
 ].join("\n");
 
 class UsageError extends Error {}
 
-type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks";
+type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign";
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
-interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | null }
+interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | null; many?: string[] }
 const SPECS: Record<Form, Spec> = {
   build: { values: ["base-url", "model", "provider", "where", ...INTS, "start", "volume", "only", "port"], flags: ["scripted"], positional: "dir" },
   show: { values: ["config"], flags: ["reveal"], positional: null },
   tasks: { values: ["config", "only", "marking"], flags: [], positional: null },
   answer: { values: ["config", "product"], flags: [], positional: "case" },
   "seed-tasks": { values: ["config", "only", "marking"], flags: [], positional: null },
+  reviews: { values: ["config", "marking"], flags: [], positional: null },
+  sign: { values: ["config", "persona", "option", "expiry", "note"], flags: [], positional: "case", many: ["condition"] },
 };
 const CASE_ID = /^CASE-[1-9][0-9]{0,8}$/;
 const WHOLE = /^(0|[1-9][0-9]*)$/;
 
-interface Parsed { form: Form; positional: string | null; one: Record<string, string>; flags: Set<string> }
+interface Parsed { form: Form; positional: string | null; one: Record<string, string>; flags: Set<string>; many: Record<string, string[]> }
 
 function parseArgs(argv: string[]): Parsed {
   if (argv.includes("--help") || argv.includes("-h")) throw new UsageError("");
@@ -55,12 +62,18 @@ function parseArgs(argv: string[]): Parsed {
   if (!Object.hasOwn(SPECS, name)) throw new UsageError(`unknown form: ${name}`);
   const form = name as Form;
   const spec = SPECS[form];
-  const out: Parsed = { form, positional: null, one: {}, flags: new Set() };
+  const out: Parsed = { form, positional: null, one: {}, flags: new Set(), many: {} };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     if (a.startsWith("--")) {
       const key = a.slice(2);
       if (spec.flags.includes(key)) { out.flags.add(key); continue; }
+      if (spec.many?.includes(key) === true) {
+        const v = rest[++i];
+        if (v === undefined || v.startsWith("--")) throw new UsageError(`${a} needs a value`);
+        (out.many[key] ??= []).push(v);
+        continue;
+      }
       if (!spec.values.includes(key)) throw new UsageError(`${form} takes no ${a}`);
       const v = rest[++i];
       if (v === undefined || v.startsWith("--")) throw new UsageError(`${a} needs a value`);
@@ -73,7 +86,8 @@ function parseArgs(argv: string[]): Parsed {
     out.positional = a;
   }
   if (spec.positional === "dir" && out.positional === null) throw new UsageError("build needs the folder to build in");
-  if (spec.positional === "case" && out.positional === null) throw new UsageError("answer needs the case");
+  if (spec.positional === "case" && out.positional === null) throw new UsageError(`${form} needs the case`);
+  if (form === "sign" && out.one.persona === undefined) throw new UsageError("sign needs --persona ID (a persona of the setup's synthetic org)");
   if (form !== "build" && out.one.config === undefined) throw new UsageError(`${form} needs --config <dir>/config.yaml (the setup's own; no other configuration is used)`);
   return out;
 }
@@ -267,6 +281,13 @@ async function main(argv: string[]): Promise<number> {
     };
     if (p.form === "tasks") return await synthTasks(ctx, { only: onlyOf(p.one.only), marking: markingOf(p.one.marking) });
     if (p.form === "seed-tasks") return await synthSeed(ctx, { only: onlyOf(p.one.only), marking: markingOf(p.one.marking) });
+    if (p.form === "reviews") return await synthReviews(ctx, { marking: markingOf(p.one.marking) });
+    if (p.form === "sign") {
+      return await synthSign(ctx, {
+        case: p.positional!, persona: p.one.persona!, ...(p.one.option === undefined ? {} : { option: p.one.option }),
+        conditions: p.many.condition ?? [], expiry: p.one.expiry ?? null, note: p.one.note ?? null,
+      });
+    }
     return await synthAnswer(ctx, { case: p.positional!, product: p.one.product === undefined ? null : Number(p.one.product) });
   } catch (err) {
     if (err instanceof SynthRefused || err instanceof ConfigError) {

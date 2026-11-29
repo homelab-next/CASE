@@ -1,0 +1,12 @@
+# Synthetic: the objective of a synthetic setup's review cases (slice 17; the fake company and its packages are invented).
+kind: objective
+id: review-objective
+title: Synthetic review
+chain:
+  strategic: Practise decisions that people sign, on an invented company's packages.
+  operational: Draft each decision record from its package alone, as a real one would be drafted.
+  tactical: Analyse the options a review loop's decision gate offers, from the package's own words.
+  task: Say what each option would mean and recommend one; the signers decide.
+measures:
+  - { id: checks_failed, kind: mop, title: Checks failed, target: 0 }
+  - { id: answered_the_question, kind: moe, title: The record answered the question, target: true }

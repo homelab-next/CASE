@@ -21,7 +21,7 @@ roles:
     skill: nice-dd-wrl-001
     loops:
       - { id: conformance-check, status: planned, slice: 21 }
-      - { id: design-review, status: planned, slice: 17 }
+      - { id: design-review, status: built }
       - { id: exposure-profile, status: planned, slice: 26 }
     seat: security-architect
     produces: [assessment, conformance-report, decision-record, action-request]
@@ -32,7 +32,7 @@ roles:
     skill: nice-dd-wrl-002
     loops:
       - { id: conformance-check, status: planned, slice: 21 }
-      - { id: design-review, status: planned, slice: 17 }
+      - { id: design-review, status: built }
     seat: enterprise-architect
     produces: [assessment, conformance-report, decision-record, action-request]
     consumes: [assessment]
@@ -41,7 +41,7 @@ roles:
     category: DD
     skill: nice-dd-wrl-003
     loops:
-      - { id: design-review, status: planned, slice: 17 }
+      - { id: design-review, status: built }
       - { id: capability-rnd, status: planned, slice: 22 }
       - { id: code-review, status: weak-fit }
     seat: software-developer
@@ -53,7 +53,7 @@ roles:
     skill: nice-dd-wrl-004
     loops:
       - { id: conformance-check, status: planned, slice: 21 }
-      - { id: design-review, status: planned, slice: 17 }
+      - { id: design-review, status: built }
       - { id: test-eval, status: planned }
       - { id: effect-verify, status: planned, slice: 25 }
     seat: systems-engineer
@@ -205,7 +205,7 @@ roles:
       - { id: vuln-exposure, status: planned }
       - { id: control-test, status: planned, slice: 19 }
       - { id: access-review, status: planned, slice: 21 }
-      - { id: risk-decision, status: planned, slice: 17 }
+      - { id: risk-decision, status: built }
       - { id: status-reporting, status: planned, slice: 20 }
       - { id: metric-question, status: planned }
       - { id: conformance-check, status: planned, slice: 21 }
@@ -293,7 +293,7 @@ roles:
     skill: nice-og-wrl-007
     loops:
       - { id: pir-register, status: planned, slice: 21 }
-      - { id: risk-decision, status: planned, slice: 17 }
+      - { id: risk-decision, status: built }
       - { id: policy-review, status: planned }
       - { id: breach-assessment, status: planned, slice: 23 }
       - { id: status-reporting, status: planned, slice: 20 }
@@ -363,7 +363,7 @@ roles:
     category: OG
     skill: nice-og-wrl-013
     loops:
-      - { id: authorize-system, status: planned, slice: 17 }
+      - { id: authorize-system, status: built }
     seat: authorizing-official
     produces: [assessment, decision-record]
     consumes: [assessment, conformance-report]
@@ -374,8 +374,8 @@ roles:
     loops:
       - { id: remediation-verify, status: planned, slice: 20 }
       - { id: control-assessment, status: planned, slice: 19 }
-      - { id: authorize-system, status: planned, slice: 17 }
-      - { id: risk-decision, status: planned, slice: 17 }
+      - { id: authorize-system, status: built }
+      - { id: risk-decision, status: built }
       - { id: status-reporting, status: planned, slice: 20 }
     seat: security-manager
     produces: [assessment, conformance-report, decision-record, action-request, status-report]

@@ -1,0 +1,26 @@
+# Synthetic: the review-only loops' profile (slice 17: authorize-system, risk-decision, design-review). No plan, no research, no lake: the
+# case's package is given as the person's statements, the analyst drafts a decision record from it, code checks it, and signers decide.
+kind: profile
+id: review
+title: Review
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: Read the package the person gave as statements and turn the question into the goals a decision rests on, over the case's window.
+  assemble-decision:
+    agent: analyst
+    persona: analyst
+    goal: Draft the decision record from the package alone. Analyse every option the gate offers, recommend one, name the risks, and cite the package's parts. You do not decide.
+    procedure: assemble-sop
+  decide:
+    agent: publisher
+    persona: publisher
+    goal: Give the reviewed decision record a title and a short note for its bundle.
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

@@ -205,6 +205,11 @@ async function healthRun(): Promise<Golden> {
   try {
     mkdirSync(join(tmp, "home"));
     const built = buildSetup(join(tmp, "setup"), { params: TINY_PARAMS, model: "scripted" }, null);
+    // a slice 16 setup, as it was built on 83e2b1f, run after the upgrade (a setup built before keeps its configuration and its root):
+    // slice 17's build adds `user: synth-person` and `org: acme` to the configuration, and its overlay's product schema admits the decision
+    // record's fields, which is in the source-health loop's lock. The pin is of the slice 16 setup, so both are put back as they were.
+    writeFileSync(built.config, readFileSync(built.config, "utf8").split("\n").filter((l) => !/^(user|org): /.test(l)).join("\n"));
+    writeFileSync(join(built.dir, "root", "context", "schemas", "product.yaml"), readFileSync(join(import.meta.dir, "..", "fixtures", "golden", "synth-product-83e2b1f.yaml")));
     const config = loadConfig({ path: built.config, env: {}, home: join(tmp, "home") });
     const human: Actor = { kind: "human", id: config.user };
     const errors: string[] = [];

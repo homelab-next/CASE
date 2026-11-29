@@ -44,7 +44,8 @@ test("a built loop is a loop manifest today; investigation serves Threat Analysi
     expect(existsSync(join(REPO, "sample", "loops", `${l.id}.yaml`)) || existsSync(join(REPO, "synth", "root", "loops", `${l.id}.yaml`))).toBe(true);
   }
   const ao = index.roles.find((r) => r.id === "OG-WRL-013")!;
-  expect(ao.loops).toContainEqual({ id: "authorize-system", status: "planned", slice: 17 });
+  // slice 17 built the three review-only decision loops, in the synthetic overlay
+  expect(ao.loops).toContainEqual({ id: "authorize-system", status: "built", slice: null });
 });
 
 test("an index that does not match the NICE file or the loops is refused with a sentence", () => {
@@ -79,8 +80,11 @@ test("coverage gives each role built, planned or none, with its loops and seat",
   expect(ta.built).toContain("investigation");
   expect(ta.planned).toContainEqual({ id: "warning-watch", slice: 20 });
   const ao = rows.find((r) => r.id === "OG-WRL-013")!;
-  expect(ao.status).toBe("planned");
-  expect(ao.built).toEqual([]);
+  expect(ao.status).toBe("built");
+  expect(ao.built).toEqual(["authorize-system"]);
+  const dt = rows.find((r) => r.id === "PD-WRL-002")!;
+  expect(dt.status).toBe("planned");
+  expect(dt.built).toEqual([]);
   // a role with only weak-fit loops has none; a role with no loop at all has none
   const weak = parseRoles({ ...raw(), roles: (raw().roles as Record<string, unknown>[]).map((r) => (r.id === "OG-WRL-013" ? { ...r, loops: [{ id: "strategy-plan", status: "weak-fit" }] } : r)) }, nice, always);
   expect(coverage(weak).find((r) => r.id === "OG-WRL-013")!.status).toBe("none");
@@ -126,7 +130,11 @@ test("bun run roles coverage prints the table, by category; skills writes a fold
     const all = run("coverage");
     expect(all.code).toBe(0);
     expect(all.out).toMatch(/PD-WRL-006\s+Threat Analysis\s+.*investigation/);
-    expect(all.out).toContain("authorize-system (17)");
+    // slice 17's three review loops are built, and no loop is planned for slice 17 any more
+    expect(all.out).toMatch(/OG-WRL-013\s+Systems Authorization\s+authorize-system\s/);
+    expect(all.out).toMatch(/OG-WRL-014\s+.*\sauthorize-system, risk-decision\s/);
+    expect(all.out).toMatch(/DD-WRL-001\s+Cybersecurity Architecture\s+design-review\s/);
+    expect(all.out).not.toContain("(17)");
     expect(all.out).toMatch(/built \d+, planned \d+, none \d+ of 42/);
     const pd = run("coverage", "--category", "pd");
     expect(pd.code).toBe(0);

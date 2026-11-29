@@ -18,6 +18,7 @@ import { loadRegistry } from "../modules/registry-record";
 import type { ProfileSpec } from "../pipeline/manifests";
 import { isProfilePivot, SOURCE_TYPE } from "../pipeline/plans";
 import { newRoot, pointLoop, pointStage } from "../../scripts/new-root";
+import { REVIEW_SCRIPT, REVIEWS, reviewScript } from "./review-script";
 import { SEED_SCRIPT, seedScript } from "./seed-script";
 import { placeProblem, SETUP_FILE, SETUP_FORMAT, SYNTH_PORT, SynthRefused } from "./setup";
 import type { SynthSetup } from "./setup";
@@ -25,14 +26,19 @@ import type { SynthSetup } from "./setup";
 const REPO = resolve(import.meta.dir, "..", "..");
 /** The scripted model every stage of a --scripted setup names; no script of that name is shipped. */
 export const SYNTH_RUN = "synth-run";
-const CASE_TYPES = ["cloud-activity", "large-transfer", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device"];
+const CASE_TYPES = ["authorization", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device"];
+/** The person a new setup runs as, and the synthetic org it names (slice 17): synth/root/orgs/acme.yaml. A setup built before keeps its configuration. */
+export const SYNTH_USER = "synth-person";
+export const SYNTH_ORG = "acme";
+/** The review loops' packages: Markdown, so outside the overlay (a Markdown file in a root must be a manifest); copied beside the root. */
+export const DOCUMENTS = "documents";
 /** The overlay's loop that stays on its own scripted model, whatever the setup's other loops use. */
 const OWN_MODEL_LOOPS = new Set(["loops/synth-seed.yaml"]);
 /** The investigation loop's assemble stage, which a setup's analyst may state an assessment's verdict, entities and window in (slice 16). */
 const FACTS_STAGE = "assemble.yaml";
 const FACTS_TOOL = "propose_facts";
 
-export interface BuildOptions { params: Partial<SynthParams>; model: "scripted" | { base_url: string; model: string; provider?: string; where?: Where }; port?: number; only?: string[]; sample?: string; overlay?: string }
+export interface BuildOptions { params: Partial<SynthParams>; model: "scripted" | { base_url: string; model: string; provider?: string; where?: Where }; port?: number; only?: string[]; sample?: string; overlay?: string; documents?: string }
 export interface Built { dir: string; config: string; setup: SynthSetup; tables: { name: string; rows: number; bytes: number }[]; files: number }
 
 /** A stage file's one `tools: [...]` line with `tool` added at its end, checked by parsing again; the sample's own file is not edited. */
@@ -117,6 +123,10 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
   for (const need of ["context", "checks", "stages"]) regularOnly(join(sample, need), "the sample");
   if (!existsSync(overlay) || !statSync(overlay).isDirectory()) throw new SynthRefused(`${overlay}: there is no overlay folder`);
   regularOnly(overlay, "the overlay");
+  const documents = resolve(opts.documents ?? join(REPO, "synth", DOCUMENTS));
+  if (!existsSync(documents) || !statSync(documents).isDirectory()) throw new SynthRefused(`${documents}: there is no folder of review packages`);
+  regularOnly(documents, "the review packages");
+  for (const r of REVIEWS) if (!existsSync(join(documents, `${r.document}.md`))) throw new SynthRefused(`${documents}: there is no package ${r.document}.md for the loop ${r.loop}`);
 
   const model = opts.model === "scripted" ? { provider: "scripted", model: SYNTH_RUN } : { provider: opts.model.provider ?? "local", model: opts.model.model };
   const made = !existsSync(dir);
@@ -177,10 +187,14 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     const placed = new Set(built.storylines.map((s) => s.id));
     const seed = healthSeedOf(pivots, root);
     const health = seed === null ? null : { ...seed, tasks: built.tasks.filter((t) => !placed.has(t.storyline)) };
+    // the review loops' packages, beside the root, and the review script made from them alone (slice 17)
+    cpSync(documents, join(dir, DOCUMENTS), { recursive: true });
+    const packages = REVIEWS.map((r) => ({ ...r, text: readFileSync(join(documents, `${r.document}.md`), "utf8") }));
+    writeFileSync(join(root, "scripts", `${REVIEW_SCRIPT}.yaml`), reviewScript(packages, built.params));
     writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(built.tasks.filter((t) => placed.has(t.storyline)), (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health));
 
     const config = join(dir, "config.yaml");
-    writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", ""].join("\n"));
+    writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", `user: ${SYNTH_USER}`, `org: ${SYNTH_ORG}`, ""].join("\n"));
     mkdirSync(join(dir, "data"));
     const setup: SynthSetup = {
       format: SETUP_FORMAT, params: built.params, pivot: PIVOT_VERSION, workbench: WORKBENCH_VERSION, digest: built.digest,
@@ -197,7 +211,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
   }
 }
 
-/** The root loads clean, has the five case types, and composes with no problem but, scripted, the ones that name the missing script. */
+/** The root loads clean, has its nine case types, and composes with no problem but, scripted, the ones that name the missing script. */
 function check(dir: string, configFile: string, scripted: boolean): void {
   const problems: string[] = [];
   const registry = loadRegistry([{ path: join(dir, "root"), trusted: true, credentials: [] }]);

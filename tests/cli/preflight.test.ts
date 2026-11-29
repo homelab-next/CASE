@@ -496,3 +496,47 @@ test("an assemble stage that makes conformance reports, over the sample's produc
     `investigation: stage assemble makes conformance reports, and the product schema "product" (context/schemas/product.yaml) refuses the field "kind"; take the envelope's fields from synth/root/context/schemas/product.yaml`,
   ]);
 });
+
+test("a review loop's decision record, over the sample's product schema, fails naming the field; with the overlay's schema the synthetic decision loop passes", async () => {
+  const tmp = tmpDir();
+  const root = join(tmp, "sample");
+  copySample(root);
+  makeSampleData(join(root, "data"));
+  // the overlay's authorize-system loop and its decision-record assemble stage, over the sample's own product schema
+  writeFileSync(join(root, "stages", "assemble-decision.yaml"), readFileSync(join(REPO, "synth", "root", "stages", "assemble-decision.yaml")));
+  writeFileSync(join(root, "context", "review-profile.yaml"), readFileSync(join(REPO, "synth", "root", "context", "review-profile.yaml")));
+  writeFileSync(join(root, "loops", "authorize-system.yaml"), readFileSync(join(REPO, "synth", "root", "loops", "authorize-system.yaml"), "utf8").replace(/^case_type: .*\n/m, ""));
+  const config = join(tmp, "config.yaml");
+  writeFileSync(config, [`data_dir: ${join(tmp, "data")}`, "roots:", `  - { path: ${JSON.stringify(root)}, trusted: true, credentials: [] }`, ""].join("\n"));
+  const r = await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO });
+  const failed = by(r, "loops").filter((c) => c.level === "fail").map((c) => c.detail);
+  expect(failed).toEqual([
+    `authorize-system: stage assemble-decision makes decision records, and the product schema "product" (context/schemas/product.yaml) refuses the field "kind"; take the envelope's fields from synth/root/context/schemas/product.yaml`,
+  ]);
+  // with the overlay's schema, which admits the decision record's fields, the loop passes
+  writeFileSync(join(root, "context", "schemas", "product.yaml"), readFileSync(join(REPO, "synth", "root", "context", "schemas", "product.yaml")));
+  const ok = await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO });
+  expect(by(ok, "loops").filter((c) => c.level === "fail")).toEqual([]);
+  expect(by(ok, "loops").map((c) => c.detail).join("\n")).toContain("authorize-system");
+});
+
+test("a product schema that admits the conformance report's kind but not the decision record's fails on kind for a decision-record stage", async () => {
+  const tmp = tmpDir();
+  const root = join(tmp, "sample");
+  copySample(root);
+  makeSampleData(join(root, "data"));
+  writeFileSync(join(root, "stages", "assemble-decision.yaml"), readFileSync(join(REPO, "synth", "root", "stages", "assemble-decision.yaml")));
+  writeFileSync(join(root, "context", "review-profile.yaml"), readFileSync(join(REPO, "synth", "root", "context", "review-profile.yaml")));
+  writeFileSync(join(root, "loops", "authorize-system.yaml"), readFileSync(join(REPO, "synth", "root", "loops", "authorize-system.yaml"), "utf8").replace(/^case_type: .*\n/m, ""));
+  // the overlay's schema, its kind narrowed back to the conformance report alone (slice 16's)
+  const text = readFileSync(join(REPO, "synth", "root", "context", "schemas", "product.yaml"), "utf8");
+  const narrowed = text.replace(/"kind": \{"type": "string", "enum": \[[^\]]*\]\}/, '"kind": {"type": "string", "enum": ["conformance-report"]}');
+  expect(narrowed).not.toBe(text);
+  writeFileSync(join(root, "context", "schemas", "product.yaml"), narrowed);
+  const config = join(tmp, "config.yaml");
+  writeFileSync(config, [`data_dir: ${join(tmp, "data")}`, "roots:", `  - { path: ${JSON.stringify(root)}, trusted: true, credentials: [] }`, ""].join("\n"));
+  const r = await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO });
+  expect(by(r, "loops").filter((c) => c.level === "fail").map((c) => c.detail)).toEqual([
+    `authorize-system: stage assemble-decision makes decision records, and the product schema "product" (context/schemas/product.yaml) refuses the field "kind"; take the envelope's fields from synth/root/context/schemas/product.yaml`,
+  ]);
+});

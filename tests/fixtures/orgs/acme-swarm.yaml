@@ -1,0 +1,58 @@
+# Synthetic, a test fixture (slice 17): the swarm variant of the synthetic org acme, with the same id, which a test copies over the tiered
+# file (synth/root/orgs/acme.yaml). The SOC works as two pods of peers, each seat a soc-analyst, instead of tiers; every other team is as in
+# the tiered file. Its investigation rule adds not-author: a peer, never the author, publishes. Never in a root.
+kind: org
+id: acme
+title: Acme (synthetic)
+about: A synthetic company's security org, its SOC as pods of peers, for the synthetic setups only.
+version: 1
+synthetic: true
+units:
+  - { id: security, title: Security }
+  - { id: company, title: The company }
+teams:
+  - { id: pod-identity, unit: security, title: "SOC pod: identity" }
+  - { id: pod-endpoint, unit: security, title: "SOC pod: endpoint" }
+  - { id: csirt, unit: security, title: Incident response team }
+  - { id: cti, unit: security, title: Threat intelligence }
+  - { id: grc, unit: security, title: "Governance, risk and compliance" }
+  - { id: arch, unit: security, title: Architecture }
+  - { id: exec, unit: company, title: Executive }
+  - { id: business, unit: company, title: The business }
+seats:
+  - { id: pod-identity-1, team: pod-identity, title: SOC pod identity analyst 1, work_roles: [PD-WRL-001], acts_as: [soc-analyst], views: [analyst] }
+  - { id: pod-identity-2, team: pod-identity, title: SOC pod identity analyst 2, work_roles: [PD-WRL-001], acts_as: [soc-analyst], views: [analyst] }
+  - { id: pod-endpoint-1, team: pod-endpoint, title: SOC pod endpoint analyst 1, work_roles: [PD-WRL-001], acts_as: [soc-analyst], views: [analyst] }
+  - { id: pod-endpoint-2, team: pod-endpoint, title: SOC pod endpoint analyst 2, work_roles: [PD-WRL-001], acts_as: [soc-analyst], views: [analyst] }
+  - { id: ir-lead, team: csirt, title: Incident response lead, work_roles: [PD-WRL-003], acts_as: [incident-commander], views: [analyst] }
+  - { id: forensics, team: csirt, title: Forensic examiner, work_roles: [PD-WRL-002], acts_as: [forensic-examiner], views: [analyst] }
+  - { id: cti-analyst, team: cti, title: Threat intelligence analyst, work_roles: [PD-WRL-006], acts_as: [threat-analyst], views: [analyst] }
+  - { id: assessor, team: grc, title: Control assessor, work_roles: [OG-WRL-012], acts_as: [assessor], views: [analyst] }
+  - { id: security-manager, team: grc, title: Security manager, work_roles: [OG-WRL-014], acts_as: [security-manager], views: [leader] }
+  - { id: ao, team: grc, title: Authorizing official, work_roles: [OG-WRL-013], acts_as: [authorizing-official], views: [leader] }
+  - { id: architect, team: arch, title: Security architect, work_roles: [DD-WRL-001], acts_as: [security-architect], views: [analyst] }
+  - { id: enterprise-architect, team: arch, title: Enterprise architect, work_roles: [DD-WRL-002], acts_as: [enterprise-architect], views: [analyst] }
+  - { id: ciso, team: exec, title: Chief information security officer, work_roles: [OG-WRL-007], acts_as: [leader], views: [leader] }
+  - { id: system-owner, team: business, title: System owner, work_roles: [], acts_as: [requester], views: [requester] }
+persons:
+  - id: synth-person
+    holds:
+      - { seat: pod-identity-1 }
+      - { seat: ir-lead }
+      - { seat: assessor }
+personas:
+  - { id: persona-pod-1, seat: pod-identity-2 }
+  - { id: persona-pod-2, seat: pod-endpoint-1 }
+  - { id: persona-forensics, seat: forensics }
+  - { id: persona-cti, seat: cti-analyst }
+  - { id: persona-secmgr, seat: security-manager }
+  - { id: persona-ao, seat: ao }
+  - { id: persona-architect, seat: architect }
+  - { id: persona-ea, seat: enterprise-architect }
+  - { id: persona-ciso, seat: ciso }
+  - { id: persona-sysowner, seat: system-owner }
+gates:
+  # the review board: both architects sign a design review
+  - { id: review-board, loop: design-review, stage: decide, signers: { quorum: 2 } }
+  # swarm: an investigation's product is published by a peer, a SOC analyst who is not its author
+  - { id: soc-publish, loop: investigation, stage: publish, signers: { seats: [soc-analyst], sod: [not-author] } }

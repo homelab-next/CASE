@@ -1,0 +1,18 @@
+# Synthetic: the review loops' assemble stage (slice 17). Its product is a decision record: the analyst analyses each option the loop's
+# decision gate offers, recommends one and names the risks, citing the package's parts; code adds the variant, the package's hashes and the
+# authority. The draft never holds the decision: the signers choose an option at the gate, and code records it.
+kind: stage
+id: assemble-decision
+title: Assemble the decision record
+order: 2
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: decision-record
+tools: [list_cards, read_card, propose_options, propose_narrative, propose_assessment, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: frame
