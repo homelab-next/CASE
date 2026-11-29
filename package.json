@@ -16,6 +16,7 @@
     "preflight": "bun run src/cli/preflight.ts",
     "new-root": "bun run scripts/new-root.ts",
     "synth": "bun run src/cli/synth.ts",
+    "nice": "bun run src/cli/nice.ts",
     "sample:data": "bun run scripts/make-sample-data.ts",
     "sample:fixture": "bun run sample/fixture/reputation-server.ts"
   },
