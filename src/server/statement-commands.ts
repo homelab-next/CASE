@@ -3,7 +3,7 @@ import type { Json } from "../core/canonical";
 import type { Schema } from "../core/schema";
 import { MARKINGS, PERSON_BASES } from "../core/types";
 import type { Marking, Observable, PersonBasis } from "../core/types";
-import { addStatement } from "../pipeline/person";
+import { addDocument, addStatement } from "../pipeline/person";
 import { defineCommand } from "./commands";
 
 const str: Schema = { type: "string" };
@@ -25,6 +25,17 @@ defineCommand("add_statement", {
     addStatement(session, deps.runner, {
       actor, statement: a.statement as string, basis: a.basis as PersonBasis, detail: a.detail === undefined ? "" : (a.detail as string),
       about: aboutArg(a), marking: a.marking === undefined ? null : (a.marking as Marking | null),
+    });
+  },
+});
+
+/** A document the person gives (slice 17): split at its headings into parts of at most 4000 characters, each their statement, in one commit. */
+defineCommand("add_document", {
+  args: obj({ name: str, version: str, text: str, marking: { enum: [...MARKINGS, null] } }, ["name", "version", "text"]),
+  then: "nothing",
+  perform: ({ session, deps, actor }, a) => {
+    addDocument(session, deps.runner, {
+      actor, name: a.name as string, version: a.version as string, text: a.text as string, marking: a.marking === undefined ? null : (a.marking as Marking | null),
     });
   },
 });
