@@ -7,7 +7,10 @@ import { CaseFileError } from "../core/casefile";
 import { CaseStoreFolder } from "../core/store";
 import type { Actor } from "../core/types";
 import { CaseNotFoundError, CaseRefused, Workbench, WorkbenchLockedError } from "../core/workbench";
-import { ConfigError, loadConfig } from "../modules/config";
+import { ConfigError, loadConfig, rootsOf } from "../modules/config";
+import { loadOrg } from "../modules/org";
+import { loadRegistry } from "../modules/registry-record";
+import { setupOf, SynthRefused } from "../synth/setup";
 
 export interface CasesIO {
   log(line: string): void;
@@ -97,6 +100,14 @@ export async function cases(argv: string[], io: CasesIO): Promise<number> {
     io.error(err.message);
     return 2;
   }
+  // a synthetic setup's configuration is held to its own folder before anything is read or made
+  try {
+    if (config.synthetic) setupOf(config);
+  } catch (err) {
+    if (!(err instanceof SynthRefused)) throw err;
+    io.error(err.message);
+    return 1;
+  }
   const person: Actor = { kind: "human", id: config.user };
   let wb: Workbench | null = null;
   try {
@@ -125,6 +136,12 @@ export async function cases(argv: string[], io: CasesIO): Promise<number> {
       await store.delete(found.file, typed, config.user, new Date().toISOString());
       io.log(`deleted ${id} (${found.file}) from ${store.dir}`);
       return 0;
+    }
+    // the org the configuration names must load before a case is loaded or unloaded under it (read here, recorded nowhere)
+    const org = config.org === null ? null : loadOrg(loadRegistry(rootsOf(config)), config);
+    if (org !== null && "problem" in org) {
+      io.error(org.problem);
+      return 1;
     }
     wb = Workbench.open(config.data_dir, {
       store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store,

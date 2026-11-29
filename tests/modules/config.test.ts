@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConfigError, loadConfig, rootsOf } from "../../src/modules/config";
+import { ConfigError, loadConfig, rootsOf, SYNTH_SETUP_FILE } from "../../src/modules/config";
 
 const dirs: string[] = [];
 const tmp = (): string => {
@@ -312,4 +312,33 @@ test("improve.staged that is the data folder, holds it, or is, holds or sits in 
   for (const ok of [join(d, "staged"), join(dir, "cache")]) {
     expect(loadConfig({ path: file(dir, "ok.yaml", `data_dir: ${d}\nimprove:\n  staged: ${ok}\n`), env: {}, home: "/h", repoRoot: "/repo" }).improve.staged).toBe(ok);
   }
+});
+
+test("with no org key the configuration is today's plus org: null and synthetic: false", () => {
+  const dir = tmp();
+  const p = file(dir, "config.yaml", "data_dir: /d\nuser: analyst\n");
+  const c = loadConfig({ path: p, env: {}, home: "/h", repoRoot: "/repo" });
+  expect(c.org).toBeNull();
+  expect(c.synthetic).toBe(false);
+  const { org: _org, synthetic: _synthetic, ...rest } = c;
+  expect(Object.keys(rest).sort()).toEqual(["cases", "data_dir", "glean", "improve", "loops", "marking_policy", "memory", "path", "questions", "research", "role", "roots", "secrets_file", "seeker", "server", "user", "write_path"]);
+  expect(loadConfig({ env: {}, home: "/h", repoRoot: "/repo" })).toMatchObject({ org: null, synthetic: false });
+});
+
+test("org names an org id; one that breaks the id pattern is refused", () => {
+  const dir = tmp();
+  expect(loadConfig({ path: file(dir, "a.yaml", "org: acme\n"), env: {}, home: "/h", repoRoot: "/repo" }).org).toBe("acme");
+  expect(() => loadConfig({ path: file(dir, "b.yaml", "org: Acme Corp\n"), env: {}, home: "/h", repoRoot: "/repo" })).toThrow(ConfigError);
+  expect(() => loadConfig({ path: file(dir, "c.yaml", "org: ''\n"), env: {}, home: "/h", repoRoot: "/repo" })).toThrow(ConfigError);
+});
+
+test("synthetic is true exactly when a synth.json lies beside the configuration file", () => {
+  const dir = tmp();
+  const p = file(dir, "setup/config.yaml", "data_dir: data\n");
+  expect(loadConfig({ path: p, env: {}, home: "/h", repoRoot: "/repo" }).synthetic).toBe(false);
+  file(dir, "synth.json", "{}\n"); // not beside it: one folder up
+  expect(loadConfig({ path: p, env: {}, home: "/h", repoRoot: "/repo" }).synthetic).toBe(false);
+  file(dir, `setup/${SYNTH_SETUP_FILE}`, "{}\n");
+  expect(SYNTH_SETUP_FILE).toBe("synth.json");
+  expect(loadConfig({ path: p, env: {}, home: "/h", repoRoot: "/repo" }).synthetic).toBe(true);
 });

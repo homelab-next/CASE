@@ -18,6 +18,7 @@ import type { ChildCases, ChildRef } from "../pipeline/subloop";
 import { FeedbackRefused } from "../pipeline/feedback";
 import { PlanRefused } from "../pipeline/plans";
 import { loopCaseType } from "../pipeline/memory";
+import { setupOf, SynthRefused } from "../synth/setup";
 import { PublishRefused } from "../pipeline/publish";
 import { ReviseRefused } from "../pipeline/revise";
 import { ensureSampleData } from "../../scripts/make-sample-data";
@@ -224,6 +225,14 @@ async function main(argv: string[]): Promise<number> {
     if (!(err instanceof ConfigError)) throw err;
     console.error(err.message);
     return 2;
+  }
+  // a synthetic setup's configuration is held to its own folder before anything is opened or made
+  try {
+    if (config.synthetic) setupOf(config);
+  } catch (err) {
+    if (!(err instanceof SynthRefused)) throw err;
+    console.error(err.message);
+    return 1;
   }
   const human: Actor = { kind: "human", id: config.user };
 

@@ -1,3 +1,4 @@
+import type { LoadedOrg } from "../modules/org";
 import { Refused } from "../core/refused";
 import type { Json } from "../core/canonical";
 import { canonical } from "../core/canonical";
@@ -74,6 +75,10 @@ export interface EngineDeps {
   case_types?: readonly CaseType[];
   /** How the improve loop reaches its tasks, its staging store and its probe children: the host's. A probe child's engine reads its staged version through it. */
   improve?: ImproveHost;
+  /** The org the configuration names, as loaded (loadOrg); null or absent: the small-org default. Set by compose. */
+  org?: LoadedOrg | null;
+  /** True when the configuration is a synthetic setup's (config.synthetic). Set by compose. */
+  synthetic?: boolean;
 }
 /** How the engine reaches the shared store: the host's. It reads at a bind and files proposals; it never accepts. */
 export interface MemoryHost {

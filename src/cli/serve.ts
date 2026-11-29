@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Workbench, WorkbenchLockedError } from "../core/workbench";
 import { ConfigError, loadConfig } from "../modules/config";
 import { startServer } from "../server/app";
+import { setupOf, SynthRefused } from "../synth/setup";
 import { buildInterface } from "../web/build";
 import { ensureSampleData } from "../../scripts/make-sample-data";
 import { startReputationFixture } from "../../sample/fixture/reputation-server";
@@ -70,7 +71,8 @@ export async function afterSignal(stop: () => Promise<void>, out: { error(line: 
 }
 
 /**
- * Resolves once the server is listening. Throws UsageError, ConfigError, WorkbenchLockedError or ComposeError, with nothing left open. A default
+ * Resolves once the server is listening. Throws UsageError, ConfigError, SynthRefused (a synthetic setup's configuration that is not one, or
+ * reaches outside its folder), WorkbenchLockedError or ComposeError (an org the configuration names that does not load), with nothing left open. A default
  * loop that is not usable does not stop it: it is printed as a problem, and the Loops page shows it.
  * `stop()` (and SIGINT or SIGTERM) stops the server, then closes the connector pool, the workbench and the fixture, each even if the one before failed;
  * several failures are thrown together as an AggregateError. On a signal, a failed shutdown prints every error and exits 1.
@@ -78,6 +80,8 @@ export async function afterSignal(stop: () => Promise<void>, out: { error(line: 
 export async function serve(argv: string[], out: { log(line: string): void; error(line: string): void }): Promise<{ origin: string; stop(): Promise<void> }> {
   const p = parseArgs(argv);
   const config = loadConfig(p.config === null ? {} : { path: p.config });
+  // a synthetic setup's configuration is held to its own folder before anything is opened or made
+  if (config.synthetic) setupOf(config);
   let fixture: { stop(): void } | null = null;
   let wb: Workbench | null = null;
   let composed: ReturnType<typeof compose> | null = null;
@@ -138,7 +142,7 @@ if (import.meta.main) {
       console.error(err.message);
       process.exit(2);
     }
-    if (err instanceof WorkbenchLockedError || err instanceof ComposeError) {
+    if (err instanceof WorkbenchLockedError || err instanceof ComposeError || err instanceof SynthRefused) {
       console.error(err.message);
       process.exit(1);
     }

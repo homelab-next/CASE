@@ -31,6 +31,10 @@ export interface Config {
   data_dir: string;
   user: string;
   role: "analyst" | "requester" | "leader";
+  /** The org the configuration names (`org: <id>`, a manifest of kind org in a trusted root), or null: the small-org default. */
+  org: string | null;
+  /** True when a synth.json (SYNTH_SETUP_FILE) lies beside the configuration file: the configuration is a synthetic setup's. */
+  synthetic: boolean;
   roots: RootConfig[];
   secrets_file: string | null;
   seeker: string;
@@ -103,6 +107,7 @@ const CONFIG_SCHEMA: Schema = {
     data_dir: { type: "string", minLength: 1 },
     user: { type: "string", minLength: 1 },
     role: { type: "string", enum: ["analyst", "requester", "leader"] },
+    org: { type: "string", pattern: "^[a-z][a-z0-9-]{0,47}$" },
     roots: {
       type: "array",
       items: {
@@ -178,6 +183,9 @@ const CONFIG_SCHEMA: Schema = {
 /** Least restrictive two markings may go anywhere; the next two stay off hosted models; the most restrictive stays on this machine. */
 const DEFAULT_POLICY = Object.fromEntries(MARKINGS.map((m, i): [Marking, Where[]] => [m, i < 2 ? ["machine", "network", "hosted"] : i < 4 ? ["machine", "network"] : ["machine"]])) as Record<Marking, Where[]>;
 
+/** The file beside a configuration that makes it a synthetic setup's (src/synth/setup.ts reads it; this module never imports src/synth). */
+export const SYNTH_SETUP_FILE = "synth.json";
+
 /** The default of questions.max_open (the same number as the tools' DEFAULT_MAX_OPEN; modules do not import the agents). */
 const DEFAULT_MAX_OPEN_QUESTIONS = 3;
 /** The default of glean.max_sendbacks (the same number as the pipeline's DEFAULT_GLEAN_SENDBACKS; modules do not import the pipeline). */
@@ -220,7 +228,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
   const errors = validate(CONFIG_SCHEMA, raw);
   if (errors.length > 0) throw new ConfigError(`${path}: ${errors.map(e => `${e.path} ${e.message}`).join("; ")}`);
   const given = raw as {
-    data_dir?: string; user?: string; role?: Config["role"]; roots?: { path: string; trusted?: boolean; credentials?: string[] }[];
+    data_dir?: string; user?: string; role?: Config["role"]; org?: string; roots?: { path: string; trusted?: boolean; credentials?: string[] }[];
     secrets_file?: string; seeker?: string; marking_policy?: Partial<Record<Marking, Where[]>>;
     server?: { port?: number }; research?: { parallel?: number }; questions?: { max_open?: number }; glean?: { max_sendbacks?: number };
     cases?: { store?: string; on_complete?: "keep" | "unload"; max_bytes?: number };
@@ -244,6 +252,8 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
     data_dir,
     user: given.user ?? (env.USER || "analyst"),
     role: given.role ?? "analyst",
+    org: given.org ?? null,
+    synthetic: path !== null && existsSync(join(dirname(path), SYNTH_SETUP_FILE)),
     roots: given.roots !== undefined
       ? given.roots.map(r => ({ path: place(r.path), trusted: r.trusted ?? false, credentials: [...(r.credentials ?? [])] }))
       : [{ path: join(repoRoot, "sample"), trusted: true, credentials: [] }],

@@ -7,10 +7,11 @@ import type { SynthParams } from "pivot/synth/params";
 import { Refused } from "../core/refused";
 import { isObj } from "../core/state/guards";
 import type { Actor } from "../core/types";
+import { SYNTH_SETUP_FILE } from "../modules/config";
 import type { Config } from "../modules/config";
 
 export const SETUP_FORMAT = 1;
-export const SETUP_FILE = "synth.json";
+export const SETUP_FILE = SYNTH_SETUP_FILE;
 export const SYNTH_PORT = 4757;
 export const SYNTHETIC_PREFIX = "[synthetic] ";
 

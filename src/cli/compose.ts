@@ -11,6 +11,7 @@ import { ConnectorPool } from "../modules/connectors";
 import { Observables } from "../modules/observables";
 import type { PivotManifest, Registry } from "../modules/registry";
 import { GuardError } from "../modules/sqlguard";
+import { loadOrg } from "../modules/org";
 import { loadRegistry } from "../modules/registry-record";
 import { Secrets } from "../modules/secrets";
 import { SEEKERS } from "../modules/seeker";
@@ -123,7 +124,7 @@ export function secretValues(config: Config, registry: Registry): string[] {
 }
 
 /** What compose builds from the roots, and reload builds again. */
-type Built = Pick<EngineDeps, "registry" | "runner" | "seeker" | "providers" | "loops" | "components" | "pipeline" | "profile" | "case_types">;
+type Built = Pick<EngineDeps, "registry" | "runner" | "seeker" | "providers" | "loops" | "components" | "pipeline" | "profile" | "case_types" | "org">;
 
 /**
  * Files the seeds of the roots' lesson-seeds manifests into the workbench's store, each once (fileSeeds); a seed that is not a lesson, or that
@@ -144,6 +145,9 @@ function build(config: Config, wb: Workbench, opts: { refuse_hosts?: () => reado
   const roots = rootsOf(config);
   const registry = loadRegistry(roots, { chain: wb.chain, content: wb.chainBlobs });
   const problems = registry.problems.map((p) => `${p.path}: ${p.error}`);
+  // the org the configuration names stops the command when it does not load: who may sign a gate is not guessed
+  const org = loadOrg(registry, config);
+  if (org !== null && "problem" in org) throw new ComposeError(org.problem);
   const makeSeeker = Object.hasOwn(SEEKERS, config.seeker) ? SEEKERS[config.seeker] : undefined;
   if (makeSeeker === undefined) throw new ComposeError(`the seeker "${config.seeker}" is not one this build has`);
   const secrets = new Secrets(process.env, config.secrets_file);
@@ -167,7 +171,7 @@ function build(config: Config, wb: Workbench, opts: { refuse_hosts?: () => reado
     recordLoops(loops, wb.chain, wb.chainBlobs);
     seedStore(config, wb, registry, caseTypes.types, problems);
     const built: Built = {
-      case_types: caseTypes.types,
+      case_types: caseTypes.types, org,
       registry, runner: { registry, pool, observables, secrets: () => secretValues(config, registry) }, seeker: makeSeeker(registry), providers: loaded.providers,
       pipeline: loop?.pipeline ?? unusablePipeline(id), profile: loop?.profile ?? UNUSABLE_PROFILE, loops, components: loop?.components ?? rootComponents(registry),
     };
@@ -231,7 +235,7 @@ export function compose(config: Config, wb: Workbench, opts: { refuse_hosts?: ()
   const holdingRunner = (built: Built, retain: () => () => void): Built => ({ ...built, runner: { ...built.runner, lease: retain } });
   let current = hold(first.pool);
   const deps: EngineDeps = {
-    config, ...holdingRunner(first.built, current.retain), content: wb.chainBlobs, retain: current.retain,
+    config, ...holdingRunner(first.built, current.retain), content: wb.chainBlobs, retain: current.retain, synthetic: config.synthetic,
     anchor: (a) => {
       wb.chain.append({ type: "case.anchored", actor: { kind: "system", id: "engine" }, payload: { case: a.case, seq: a.seq, hash: a.hash, why: a.why } });
     },

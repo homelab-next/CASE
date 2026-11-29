@@ -205,3 +205,41 @@ test("serve reads the memory store the configuration names, not <data>/memory", 
   expect(view.groups.flatMap((g) => g.lessons.map((l) => l.title))).toEqual(["Check the lobby access point first"]);
   expect(existsSync(join(e.data, "memory", "ledger.sqlite"))).toBe(false);
 });
+
+const ORG = [
+  "kind: org", "id: acme", "title: Acme", "version: 1",
+  "teams: [{ id: soc, title: SOC }]",
+  "seats: [{ id: soc-l2, team: soc, title: SOC L2, work_roles: [PD-WRL-001], acts_as: [soc-analyst], views: [analyst] }]",
+  "persons: [{ id: synth-person, holds: [{ seat: soc-l2 }] }]", "",
+].join("\n");
+
+test("serve with an org whose persons do not include the user does not start: the sentence, and nothing left open", async () => {
+  const e = setup();
+  const root = join(dirname(e.config), "sample");
+  writeFileSync(join(root, "orgs.yaml"), ORG);
+  writeFileSync(e.config, `${readFileSync(e.config, "utf8")}org: acme\n`);
+  const err = await serve(["--config", e.config, "--port", "0"], quiet).catch((x: unknown) => x);
+  expect(err).toBeInstanceOf(Error);
+  expect((err as Error).message).toBe('org "acme" does not list the configuration\'s user "analyst" as a person');
+  Workbench.open(e.data, { onError: () => {} }).close(); // the lock was released
+  const r = Bun.spawnSync(["bun", "run", join(REPO, "src", "cli", "serve.ts"), "--config", e.config, "--port", "0"], {
+    cwd: REPO, timeout: 60_000, stdout: "pipe", stderr: "pipe", env: cleanEnv(dirname(e.config)),
+  });
+  expect(r.exitCode).toBe(1);
+  expect(r.stderr.toString()).toContain('org "acme" does not list the configuration\'s user "analyst" as a person');
+  expect(r.stderr.toString()).not.toContain("unexpected error");
+  // the same org with the user it lists starts
+  writeFileSync(e.config, readFileSync(e.config, "utf8").replace("user: analyst", "user: synth-person"));
+  const running = await serve(["--config", e.config, "--port", "0"], quiet);
+  stops.push(() => running.stop());
+  expect((await fetch(`${running.origin}/`)).status).toBe(200);
+});
+
+test("serve in a folder with a synth.json that is not a setup's is refused before the data folder is made", async () => {
+  const e = setup();
+  writeFileSync(join(dirname(e.config), "synth.json"), "{}\n");
+  const err = await serve(["--config", e.config, "--port", "0"], quiet).catch((x: unknown) => x);
+  expect(err).toBeInstanceOf(Error);
+  expect((err as Error).message).toBe("this configuration is not a synthetic setup's (no synth.json beside it); give --config <synth>/config.yaml");
+  expect(existsSync(e.data)).toBe(false);
+});

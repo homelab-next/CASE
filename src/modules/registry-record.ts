@@ -13,10 +13,11 @@ const DEFAULT_ACTOR: Actor = { kind: "system", id: "registry" };
  * Kinds whose text or schema is put in front of a model or decides what a run does; an untrusted root may not supply them.
  * The workbench's full list, passed to pivot's Registry.load (whose own default holds every one but `loop`: pivot's
  * tests/catalogue/trusted-only.test.ts; Registry.load adds the caller's list to its own). A loop names every component its runs are given.
+ * An org says who may sign which gate; pivot checks no body of a kind it does not know, so the workbench checks it (src/modules/org.ts).
  */
 export const WORKBENCH_TRUSTED_ONLY: readonly string[] = [
   "model", "script", "check", "stage", "profile", "rules", "persona", "procedure", "skill", "gate", "playbook", "inventory", "reference", "objective", "framework", "standard", "schema",
-  "loop", "case-types", "lesson-seeds",
+  "loop", "case-types", "lesson-seeds", "org",
 ];
 
 const key = (kind: string, id: string): string => `${kind}\0${id}`;
