@@ -88,7 +88,7 @@ test("a signed case prints the seats line after the gates line and exits 0; a ha
   const dir = g.finish(tmp, "seats-ok");
   const ok = run(dir);
   const lines = ok.stdout.toString().split("\n").filter((l) => l !== "");
-  expect(lines.filter((l) => l.startsWith("seats:"))).toEqual(["seats: ok, 1 gates signed by seat (0 real, 1 simulated and not counted, 0 by policy)"]);
+  expect(lines.filter((l) => l.startsWith("seats:"))).toEqual(["seats: ok, 1 gate signed by seat (0 real, 1 simulated and not counted, 0 by policy)"]);
   expect(lines.some((l) => l.startsWith("gates:"))).toBe(false);
   expect(ok.exitCode).toBe(0);
   const bad = join(tmp, "seats-bad");

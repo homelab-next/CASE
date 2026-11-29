@@ -540,11 +540,18 @@ and the run keeps waiting. The browser shows, at the gate, the rule, the sign-of
 stops you, and the server takes the same fields on `accept_plan` and `approve`. `add_document` gives a document as your statements, part by part.
 
 **In a synthetic setup** a new setup's configuration names `user: synth-person` and `org: acme`, a tiered SOC and CSIRT company with
-personas. `bun run synth reviews --config <synth>/config.yaml` makes one case each of the review-only loops `authorize-system`,
-`risk-decision` and `design-review`, from synthetic package documents; `bun run synth sign CASE-N --persona persona-ao --option
-authorize --expiry 2027-06-01T00:00:00.000Z --config <synth>/config.yaml` (or `simulate_sign`, the browser's "Sign as persona") makes a
-persona sign. A persona's sign-off is `simulated`, never counted, and a real workbench refuses to load a case that holds one. The org file,
-the merge, the clauses, decision records, the fence and the verify lines are in [docs/seats.md](docs/seats.md).
+personas. `bun run synth reviews` makes one case each of the review-only loops `authorize-system`, `risk-decision` and `design-review`,
+from synthetic package documents, each run to its decision gate; `bun run synth sign` (or `simulate_sign`, the browser's "Sign as
+persona") makes a persona sign one, with the server stopped:
+
+```bash
+bun run synth reviews --config <synth>/config.yaml
+bun run synth sign CASE-1 --persona persona-ao --option authorize-with-conditions \
+  --condition "close F-7 by its plan of action's date" --expiry 2027-06-01T00:00:00.000Z --note "on the owner's plan" --config <synth>/config.yaml
+```
+
+A persona's sign-off is `simulated`, never counted, and a real workbench refuses to load a case that holds one. The org file, the merge,
+the clauses, decision records, the fence and the verify lines are in [docs/seats.md](docs/seats.md).
 
 ## A synthetic company
 

@@ -3,7 +3,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import type { Actor } from "../../src/core/types";
 import { SAMPLE_START, SAMPLE_WINDOW } from "../../scripts/make-sample-data";
+import { PublishRefused } from "../../src/pipeline/publish";
 import { served } from "../helpers/served";
+import { AO_GATE, AUTHORIZE, human as signer, loaded, ORG, persona, signing } from "../helpers/signed-case";
 import type { Served } from "../helpers/served";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -620,7 +622,8 @@ const PLANS = "src/pipeline/plans.ts";
 const GATE_WRITERS: Record<string, RegExp | null> = {
   [`${PLANS} writeAcceptance`]: null,
   [`${PLANS} requestReplan`]: /\bonlyAPerson\(input\.actor\)/,
-  ["src/pipeline/publish.ts approve"]: /\batGate\(session, actor\)/,
+  // a person's check; a persona's (slice 17) only on the branch simulateSign takes, when it hands approve the person who played it
+  ["src/pipeline/publish.ts approve"]: /\bif \(played_by === undefined\) atGate\(session, actor\);\s*else atGate\(session, actor, true\);/,
   [`${IMPROVE_SERVER} passAdopt`]: /\bactor:\s*ctx\.actor\b/,
 };
 /** The callers of writeAcceptance, and what each must hold: a person's check before it, or the probe child's policy and the probe's actor. */
@@ -669,7 +672,9 @@ test("gate.passed is written by a non-person in exactly one function, probeAccep
   expect(gatesArePassedByAPerson(PLANS, `export function autoAccept(session) {\n  writeAcceptance(session, plan, steps, {}, ENGINE);\n}\n`)).toEqual([`${PLANS} autoAccept calls writeAcceptance`]);
   expect(gatesArePassedByAPerson("src/pipeline/engine.ts", `function go() {\n  writeAcceptance(session, plan, steps, {}, PROBE_ACTOR);\n}\n`)).toEqual(["src/pipeline/engine.ts go calls writeAcceptance"]);
   expect(gatesArePassedByAPerson(PLANS, `export function probeAcceptPlan(session) {\n  writeAcceptance(session, plan, steps, {}, PROBE_ACTOR);\n}\n`)).toHaveLength(1);
-  expect(gatesArePassedByAPerson("src/pipeline/publish.ts", `export function approve(session, deps, input) {\n  atGate(session, actor);\n  const e = [{ type: "gate.passed", actor: PROBE_ACTOR, payload }];\n}\n`)).toEqual(["src/pipeline/publish.ts approve names the probe's actor"]);
+  expect(gatesArePassedByAPerson("src/pipeline/publish.ts", `export function approve(session, deps, input) {\n  if (played_by === undefined) atGate(session, actor);\n  else atGate(session, actor, true);\n  const e = [{ type: "gate.passed", actor: PROBE_ACTOR, payload }];\n}\n`)).toEqual(["src/pipeline/publish.ts approve names the probe's actor"]);
+  // the persona branch is no person's check on its own: an approve that lets any actor through on it is caught
+  expect(gatesArePassedByAPerson("src/pipeline/publish.ts", `export function approve(session, deps, input) {\n  atGate(session, actor, true);\n  const e = [{ type: "gate.passed", actor, payload }];\n}\n`)).toEqual(["src/pipeline/publish.ts approve writes gate.passed without a person's check"]);
   expect(gatesArePassedByAPerson(PLANS, `export function writeAcceptance() {}\n`)).toEqual([`${PLANS} exports writeAcceptance`]);
   expect(codePassers(PLANS, `function a() {\n  writeAcceptance(s, p, x, {}, PROBE_ACTOR);\n}\nfunction b() {\n  writeAcceptance(s, p, x, b, input.actor);\n}\n`)).toEqual([`${PLANS} a`]);
 });
@@ -753,3 +758,85 @@ test("the profile and compare stages issue no query and ask no model: neither na
   expect(codeStagesStayInside("src/pipeline/stages/compare.ts", `import { storedRows } from "../../modules/reuse";`)).toEqual([]);
   expect(codeStagesStayInside("src/pipeline/stages/research.ts", `import { runQuery } from "../../modules/runner";`)).toEqual([]);
 });
+
+// ---------- slice 17 (Task 12): a persona's gate.passed and gate.signed have one writer, simulateSign, and only in a synthetic setup ----------
+
+const PUBLISH = "src/pipeline/publish.ts";
+const ENGINE_FILE = "src/pipeline/engine.ts";
+/** The body of a method of the Engine class: from its name to the next line that closes it at two spaces. */
+const methodBody = (text: string, name: string): string | null => text.match(new RegExp(`\\n  ${name}\\([^]*?\\n  }\\n`))?.[0] ?? null;
+/** The writers of a sign-off and a decision, each with the check of signoff.ts before the entry (the boundaries guard, widened on purpose). */
+const SIGN_WRITERS: Record<string, RegExp> = {
+  [`${PLANS} acceptPlan gate.signed`]: /\bcheckSignoff\(session, [^\n]*\n[^\n]*type: "gate\.signed"/,
+  [`${PUBLISH} approve gate.signed`]: /\bcheckSignoff\(session, [^]*type: "gate\.signed"/,
+  [`${PUBLISH} approve decision.recorded`]: /\bquorumAfter\([^]*type: "decision\.recorded"/,
+};
+/**
+ * What may write a persona's entries: a persona actor is made only in Engine.simulateSign, which refuses outside a synthetic setup and a
+ * synthetic bound org before it hands approve the persona and the person who played it; approve's persona branch (atGate(..., true)) is
+ * taken only with that person; gate.signed and decision.recorded are written only after signoff.ts's check.
+ */
+const personasSignOnlyThroughSimulateSign: Rule = (path, text) => {
+  if (!/^src\//.test(path) || /^src\/(?:core|web)\//.test(path)) return [];
+  const found: string[] = [];
+  for (const m of text.matchAll(/\bkind:\s*["']persona["']/g)) {
+    const inSimulate = path === ENGINE_FILE && (methodBody(text, "simulateSign")?.includes(m[0]) ?? false) && text.lastIndexOf("simulateSign(input", m.index!) > text.lastIndexOf("\n  }\n", m.index!);
+    if (!inSimulate) found.push(`${path} makes a persona actor outside Engine.simulateSign`);
+  }
+  for (const m of text.matchAll(/\batGate\([^)]*,\s*true\)/g)) {
+    const fn = enclosing(text, m.index!);
+    if (path !== PUBLISH || fn?.name !== "approve" || !/\bif \(played_by === undefined\) atGate\(session, actor\);\s*else atGate\(session, actor, true\);/.test(fn.body)) found.push(`${path} ${fn?.name ?? "(top level)"} takes the persona branch of atGate`);
+  }
+  // approve with a fourth argument (the person who played the persona) only from simulateSign, after its checks
+  for (const m of text.matchAll(/\bapprove\(this\.session, this\.bound, [^\n]*\)/g)) {
+    if (!/,\s*actor\.id\)$/.test(m[0])) continue;
+    const body = path === ENGINE_FILE ? methodBody(text, "simulateSign") : null;
+    if (body === null || !body.includes(m[0])) { found.push(`${path} hands approve a persona's player outside simulateSign`); continue; }
+    for (const need of [/if \(this\.deps\.synthetic !== true\) throw new SignRefused\(/, /!org\.synthetic \|\| s\.org\.bound === null \|\| !s\.org\.bound\.synthetic\) throw/]) {
+      if (!need.test(body.slice(0, body.indexOf(m[0])))) found.push(`${path} simulateSign hands approve a persona without ${need.source}`);
+    }
+  }
+  for (const m of text.matchAll(/\btype:\s*["'](gate\.signed|decision\.recorded)["']/g)) {
+    const fn = enclosing(text, m.index!);
+    const key = `${path} ${fn?.name ?? "(top level)"} ${m[1]}`;
+    if (!Object.hasOwn(SIGN_WRITERS, key)) { found.push(`${key} is written outside the sign-off`); continue; }
+    if (!SIGN_WRITERS[key]!.test(fn!.body.slice(0, m.index! - text.indexOf(fn!.body) + m[0].length))) found.push(`${key} is written without signoff.ts's check before it`);
+  }
+  return found;
+};
+
+test("a persona's gate.passed and gate.signed are written only through Engine.simulateSign, which refuses outside a synthetic setup; no stage, tool or other path writes a sign-off or a decision", () => {
+  expect(sources.flatMap((x) => personasSignOnlyThroughSimulateSign(x.path, x.text))).toEqual([]);
+  // the table is not stale: each writer is there
+  const writers = sources.flatMap((x) => [...x.text.matchAll(/\btype:\s*["'](gate\.signed|decision\.recorded)["']/g)].map((m) => `${x.path} ${enclosing(x.text, m.index!)?.name} ${m[1]}`)).filter((k) => !/^src\/(?:core|web)\//.test(k));
+  expect([...new Set(writers)].sort()).toEqual(Object.keys(SIGN_WRITERS).sort());
+  expect(sources.filter((x) => /\bkind:\s*["']persona["']/.test(x.text) && !/^src\/(?:core|web)\//.test(x.path)).map((x) => x.path)).toEqual([ENGINE_FILE]);
+  // planted: a stage that signs, a persona made elsewhere, the persona branch taken elsewhere, approve handed a player elsewhere, simulateSign without the fence
+  const engine = sources.find((x) => x.path === ENGINE_FILE)!.text;
+  expect(personasSignOnlyThroughSimulateSign("src/pipeline/stages/x.ts", `export function sign(s) {\n  s.commit(() => [{ type: "gate.signed", actor, payload }]);\n}\n`)).toEqual(["src/pipeline/stages/x.ts sign gate.signed is written outside the sign-off"]);
+  expect(personasSignOnlyThroughSimulateSign("src/agents/tools/x.ts", `export const t = { actor: { kind: "persona", id: "persona-ao", seat: "ao" } };\n`)).toEqual(["src/agents/tools/x.ts makes a persona actor outside Engine.simulateSign"]);
+  expect(personasSignOnlyThroughSimulateSign("src/server/x.ts", `export function go(session, actor) {\n  atGate(session, actor, true);\n}\n`)).toEqual(["src/server/x.ts go takes the persona branch of atGate"]);
+  expect(personasSignOnlyThroughSimulateSign(ENGINE_FILE, engine.replace("  simulateSign(input", "  otherSign(input"))).toContain(`${ENGINE_FILE} hands approve a persona's player outside simulateSign`);
+  expect(personasSignOnlyThroughSimulateSign(ENGINE_FILE, engine.replace("if (this.deps.synthetic !== true) throw new SignRefused(", "if (false) throw new SignRefused("))).toEqual([`${ENGINE_FILE} simulateSign hands approve a persona without if \\(this\\.deps\\.synthetic !== true\\) throw new SignRefused\\(`]);
+  expect(personasSignOnlyThroughSimulateSign(PUBLISH, `export function approve(session, deps, input) {\n  const e = [{ type: "decision.recorded", actor, payload }];\n}\n`)).toEqual([`${PUBLISH} approve decision.recorded is written without signoff.ts's check before it`]);
+});
+
+test("the persona branch refuses outside a synthetic setup and writes nothing; a persona handed to approve directly is no person; in a synthetic setup it signs, simulated", async () => {
+  const g = signing();
+  try {
+    const real = g.rig({ publish: AO_GATE }, { org: loaded(ORG), synthetic: false, product: (n) => g.record(n, AUTHORIZE) });
+    await g.toPublishGate(real);
+    const n = g.s.entries().length;
+    expect(() => real.engine.simulateSign({ actor: signer, persona: "persona-ao", option: "deny" })).toThrow("a persona signs only in a synthetic setup; this configuration is not one");
+    expect(() => real.engine.approve({ actor: persona("persona-ao", "ao"), option: "deny" })).toThrow(PublishRefused);
+    expect(g.s.entries().length).toBe(n);
+    real.engine.close();
+    const synthetic = g.rig({ publish: AO_GATE }, { org: loaded(ORG), synthetic: true, product: (k) => g.record(k, AUTHORIZE) });
+    synthetic.engine.simulateSign({ actor: signer, persona: "persona-ao", option: "deny" });
+    const written = g.s.entries().slice(n);
+    expect(written.filter((e) => e.type === "gate.signed" || e.type === "gate.passed").map((e) => [e.type, e.actor.kind])).toEqual([["gate.signed", "persona"], ["gate.passed", "persona"]]);
+    expect(written.find((e) => e.type === "gate.signed")!.payload).toMatchObject({ simulated: true, played_by: "analyst" });
+  } finally {
+    g.close();
+  }
+}, 120000);

@@ -287,6 +287,7 @@ export class Engine {
       const { pipeline } = loop;
       // every gated stage's rule under the org the run will bind is usable, or the run does not start
       const org = this.orgBinding(pipeline, id, actor);
+      this.keepGateStages(state, loop, org.length > 0);
       const lock = this.session.blobs.put(canonical(loop.lock as unknown as Json));
       // what the run is given from the shared store, chosen in code and locked into the case: read once, here
       const memory = bindEntry(this.session, state, loop, this.deps, actor);
@@ -313,6 +314,24 @@ export class Engine {
     const blob = this.session.blobs.put(loaded.bytes);
     const { id, version, synthetic } = loaded.org;
     return [{ type: "org.bound", actor, payload: { org: id, version, hash: loaded.hash, blob, ...(synthetic ? { synthetic: true as const } : {}) } }];
+  }
+
+  /**
+   * The bytes of each gated stage's manifest the lock names (a plan or publish gate), put in the case's blobs under the hash the lock gives,
+   * when the run binds an org or a gate has a rule: verify recomputes the rule each gate.waiting records from them and the bound org, from
+   * the case alone. Read from a probe child's staging store first, then the content store. A run with neither keeps nothing, as before.
+   */
+  private keepGateStages(state: Readonly<CaseState>, loop: ResolvedLoop, orgBound: boolean): void {
+    const gated = loop.pipeline.stages.filter((st) => st.gate === "plan" || st.gate === "publish");
+    if (!orgBound && !gated.some((st) => st.signers !== undefined || st.decision !== undefined)) return;
+    const probe = state.improve.probe_of;
+    const host = this.deps.improve;
+    const stores = [...(probe !== null && host !== undefined ? [host.staged({ case: probe.improve, origin: probe.origin })] : []), ...(this.deps.content === undefined ? [] : [this.deps.content])];
+    for (const st of gated) {
+      const item = loop.lock.items.find((i) => i.kind === "stage" && i.id === st.id);
+      const store = item === undefined ? undefined : stores.find((b) => b.has(item.hash));
+      if (store !== undefined) this.session.blobs.put(store.get(item!.hash));
+    }
   }
 
   /**

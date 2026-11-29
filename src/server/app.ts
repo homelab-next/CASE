@@ -277,7 +277,7 @@ export function createApp(opts: AppOptions): App {
       handle: ({ params }) => blobResponse(hub.read(params[0]!), params[1]!),
     },
     {
-      method: "GET", path: /^\/api\/cases\/([^/]+)\/published\/([^/]+)\/([a-z.]+)$/, needs: { read: "bundle" }, kind: "download",
+      method: "GET", path: /^\/api\/cases\/([^/]+)\/published\/([^/]+)\/([a-z][a-z.-]*)$/, needs: { read: "bundle" }, kind: "download",
       handle: ({ params }) => bundleFile(hub.read(params[0]!), params[1]!, params[2]!),
     },
     {

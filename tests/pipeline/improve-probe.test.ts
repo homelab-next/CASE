@@ -14,7 +14,7 @@ import { fold, probeOutputOf, readProbeOutput } from "../../src/core/state";
 import type { TaskInputs } from "../../src/core/state";
 import type { Actor, Entry, EntryInput, Marking } from "../../src/core/types";
 import { Workbench } from "../../src/core/workbench";
-import { verifyCase } from "../../src/core/verify";
+import { seatLines, verifyCase, verifyGates, verifySeats } from "../../src/core/verify";
 import type { ChildLink, NewCase, ProbeMark } from "../../src/core/workbench";
 import { loadConfig } from "../../src/modules/config";
 import type { Config } from "../../src/modules/config";
@@ -320,6 +320,9 @@ test("Review Focus 9: a probe child of a loop whose plan gate names signers reco
   expect(ofType(c, "gate.signed")).toEqual([]);
   expect(ofType(c, "gate.passed").find((e) => e.payload.gate === "plan")!.actor).toEqual(PROBE);
   expect(verifyCase(c.dir).ok).toBe(true);
+  // through the seats check (slice 17, Task 12): the rule recomputed from the child's bound loop, the gate passed by improve-probe with none
+  expect(verifyGates(c.dir).ok).toBe(true);
+  expect(seatLines(verifySeats(c.dir))).toEqual(["seats: ok, 0 gates signed by seat (0 real, 0 simulated and not counted, 0 by policy)"]);
 });
 
 test("driveProbe passes no publish gate and writes nothing by a person", async () => {

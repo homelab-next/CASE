@@ -99,18 +99,18 @@ test("a person's decision and a signed plan gate: seats ok, counted as real; the
 
 test("a persona's sign-off is reported apart, simulated and not counted; its gate.passed is not code passing a gate", () => {
   const r = verifySeats(made.persona);
-  expect(seatLines(r)).toEqual(["seats: ok, 1 gates signed by seat (0 real, 1 simulated and not counted, 0 by policy)"]);
+  expect(seatLines(r)).toEqual(["seats: ok, 1 gate signed by seat (0 real, 1 simulated and not counted, 0 by policy)"]);
   const gates = verifyGates(made.persona);
   expect(gates.problems).toEqual([]);
   expect(gates.ok).toBe(true);
 });
 
 test("Review Focus 3: a by-policy sign-off verifies and is counted under by policy", () => {
-  expect(seatLines(verifySeats(made.policy))).toEqual(["seats: ok, 1 gates signed by seat (1 real, 0 simulated and not counted, 1 by policy)"]);
+  expect(seatLines(verifySeats(made.policy))).toEqual(["seats: ok, 1 gate signed by seat (1 real, 0 simulated and not counted, 1 by policy)"]);
 });
 
 test("a quorum-2 board whose members first disagreed: every sign-off counted, the decision recomputed", () => {
-  expect(seatLines(verifySeats(made.board))).toEqual(["seats: ok, 1 gates signed by seat (0 real, 3 simulated and not counted, 0 by policy)"]);
+  expect(seatLines(verifySeats(made.board))).toEqual(["seats: ok, 1 gate signed by seat (0 real, 3 simulated and not counted, 0 by policy)"]);
 });
 
 test("each run's sign-offs are judged against the org bound in that run's start commit, never the latest", () => {

@@ -167,8 +167,12 @@ seats: BROKEN at seq 41: not-author: synth-person accepted the plan at seq 14
 ```
 
 It recomputes each sign-off's seat, the clauses, the quorum and the decision at each entry's time, and says `seats: BROKEN at seq N` for
-any difference, for a simulated sign-off under an org that is not synthetic, and for a persona the bound org does not list. A case with no
-rule at any gate prints no seats line.
+any difference, for a simulated sign-off under an org that is not synthetic, and for a persona the bound org does not list ("1 gate
+signed", "2 gates signed"). It recomputes the rule each `gate.waiting` records from the stage manifest the run's lock names (a run that
+binds an org, or whose gate has a rule, keeps the gated stages' manifests in the case's blobs under the lock's hashes) and the bound org,
+so a ledger recording a weaker rule, or none, is BROKEN. A sign-off's commit is read by its bounds, not its time: every entry after the
+`gate.signed` in its commit names it as its `cause`, so a gate passed in another commit at the same instant is BROKEN. A case with no rule at
+any gate prints no seats line.
 
 ## A future direction: Hunt, Clear, Harden, Assess
 

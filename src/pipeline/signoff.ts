@@ -8,7 +8,7 @@ import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
 import type { CaseState, SignOffState } from "../core/state";
 import { latestDraft, signerOf, sodContextOf } from "../core/state";
-import type { Actor, Entry, Payloads } from "../core/types";
+import type { Actor, Entry, EntryInput, Payloads } from "../core/types";
 import { loadRoles } from "../reference/roles";
 import type { Pipeline } from "./manifests";
 
@@ -216,4 +216,13 @@ export function quorumAfter(state: Readonly<CaseState>, rule: EffectiveRule, add
   if ("problem" in d) throw new SignRefused(d.problem);
   const seqs = new Set(d.signed_by.map((x) => x.seq));
   return { complete: true, decision: d, counted: all.filter((x) => seqs.has(x.seq)) };
+}
+
+/**
+ * The entries of a sign-off's commit, the sign-off first: each entry after it names it as its cause (slice 17). The ledger records no commit
+ * of its own, and two commits at one instant (a frozen clock) are otherwise one run of equal times; this link is the commit's bounds, written
+ * only in a commit that holds a gate.signed, so every ledger before it reads as it did.
+ */
+export function signedCommit(entries: EntryInput[], signedSeq: number): EntryInput[] {
+  return entries.map((e, i) => (i === 0 ? e : { ...e, cause: signedSeq }));
 }

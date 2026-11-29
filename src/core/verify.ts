@@ -14,8 +14,8 @@ import { foldLessons, lessonHash } from "./lessons";
 import type { LessonDraft } from "./lessons";
 import { MEMORY_CHAIN } from "./memstore";
 import { rescore } from "./score";
-import { decisionOf, latestSignOffs, qualifies, quorumOf, sameSigner, signerId, signoffProblem, smallOrg, sodVerdict } from "./org";
-import type { Decision, EffectiveRule, Org, SignOff, Signer } from "./org";
+import { decisionOf, effectiveRule, latestSignOffs, qualifies, quorumOf, sameSigner, signerId, signoffProblem, smallOrg, sodVerdict } from "./org";
+import type { Decision, EffectiveRule, Org, SignOff, Signer, StageGate } from "./org";
 import { apply, fold, initial, latestDraft, probeOutputOf, seatsShapeProblem, signerOf, sodContextOf } from "./state";
 import { PROBE_ACTOR_ID } from "./state/improve";
 import { isObj } from "./state/guards";
@@ -1028,9 +1028,55 @@ function orgsOfRuns(caseDir: string, entries: readonly Entry[]): Map<number, Org
   return out;
 }
 
+/** The loop each run bound: for each run.started, the loop.bound of its start commit, its loop id and its lock read from its blob. */
+function loopsOfRuns(caseDir: string, entries: readonly Entry[]): Map<number, { loop: string; lock: unknown }> {
+  const out = new Map<number, { loop: string; lock: unknown }>();
+  entries.forEach((e, i) => {
+    if (e.type !== "run.started") return;
+    for (let j = i - 1; j >= 0 && entries[j]!.ts === e.ts && SEAT_START.has(entries[j]!.type); j--) {
+      const b = entries[j]!;
+      if (b.type !== "loop.bound") continue;
+      const bytes = blobOf(caseDir, b.payload.lock);
+      out.set(e.seq, { loop: b.payload.loop, lock: bytes === null ? null : parseJson(new TextDecoder().decode(bytes))?.value ?? null });
+    }
+  });
+  return out;
+}
+
+/**
+ * The rule a gate.waiting of a bound run must record, recomputed as the engine computes it: the stage manifest the run's lock names (its
+ * bytes, kept in the case's blobs under the lock's hash when the run bound an org or a gate has a rule), its signers and decision,
+ * strengthened by the run's bound org. Null for a gate with no rule; a string for why it cannot be recomputed.
+ */
+function ruleOfBoundStage(caseDir: string, bound: { loop: string; lock: unknown }, stageId: string, org: Org | null): EffectiveRule | null | string {
+  const items = isObj(bound.lock) && Array.isArray(bound.lock.items) ? bound.lock.items : null;
+  if (items === null) return "the lock its run bound is missing or is not a lock";
+  const item = items.find((x) => isObj(x) && x.kind === "stage" && x.id === stageId);
+  if (!isObj(item) || typeof item.hash !== "string") return `the lock its run bound names no stage ${stageId}`;
+  const bytes = blobOf(caseDir, { blob: item.hash });
+  if (bytes === null) return `the stage manifest of ${stageId} its run bound (${item.hash}) is not in the case`;
+  let body: unknown = null;
+  try { body = Bun.YAML.parse(new TextDecoder().decode(bytes)); } catch { body = null; }
+  if (!isObj(body)) return `the stage manifest of ${stageId} its run bound cannot be read`;
+  const gate = body.gate === "plan" || body.gate === "publish" || body.gate === "adopt" ? body.gate : null;
+  const stage: StageGate = { gate, ...(body.signers === undefined ? {} : { signers: body.signers as StageGate["signers"] }), ...(body.decision === undefined ? {} : { decision: body.decision as StageGate["decision"] }) };
+  const rule = effectiveRule(stage, org, bound.loop, stageId);
+  return rule !== null && "problem" in rule ? rule.problem : rule;
+}
+
 /** Whether every entry from index `from` to index `to` is of one commit: consecutive, at one instant (a commit is stamped once). */
 const oneCommit = (entries: readonly Entry[], from: number, to: number): boolean => {
   for (let i = from + 1; i <= to; i++) if (entries[i]!.ts !== entries[from]!.ts) return false;
+  return true;
+};
+/**
+ * Whether the entries after the sign-off at index `from`, to index `to`, are of its commit: consecutive, at its instant, and each naming it
+ * as its cause, which the sign-off's commit writes (signedCommit) and no other commit does. Equal times alone would join two commits made at
+ * one instant (a frozen clock).
+ */
+const inSignedCommit = (entries: readonly Entry[], from: number, to: number): boolean => {
+  const signed = entries[from]!;
+  for (let i = from + 1; i <= to; i++) if (entries[i]!.ts !== signed.ts || entries[i]!.cause !== signed.seq) return false;
   return true;
 };
 
@@ -1055,14 +1101,16 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
   let checked = false;
   try {
     const orgs = orgsOfRuns(caseDir, entries);
+    const loops = loopsOfRuns(caseDir, entries);
     let org: Org | null = null;
+    let loop: { loop: string; lock: unknown } | null = null;
     let wait: (SeatWait & { signed: boolean }) | null = null;
     /** The commit of a gate passed by a sign-off: its time, its actor, whether it decides and whether its decision was seen, and what counted. */
-    let passed: { index: number; ts: string; actor: unknown; decision: Decision | null; decided: boolean; counted: SignOff[]; rule: EffectiveRule; draft: string | null } | null = null;
+    let passed: { index: number; ts: string; signed: number; actor: unknown; decision: Decision | null; decided: boolean; counted: SignOff[]; rule: EffectiveRule; draft: string | null } | null = null;
     let s = initial();
     const closeCommit = (i: number): void => {
       if (passed === null) return;
-      if (i < entries.length && entries[i]!.ts === passed.ts) return;
+      if (i < entries.length && entries[i]!.ts === passed.ts && entries[i]!.cause === passed.signed) return;
       if (passed.decision !== null && !passed.decided) throw new SeatBroken(entries[passed.index]!.seq, "a decision gate was passed and no decision.recorded is in its commit");
       passed = null;
     };
@@ -1073,7 +1121,7 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
       if (!isObj(a)) { s = apply(s, e); continue; }
       const shape = seatsShapeProblem(e);
       if (shape !== null && (e.type === "gate.signed" || e.type === "decision.recorded" || e.type === "org.bound" || e.type === "gate.waiting")) throw new SeatBroken(e.seq, shape);
-      if (e.type === "run.started") org = orgs.get(e.seq) ?? null;
+      if (e.type === "run.started") { org = orgs.get(e.seq) ?? null; loop = loops.get(e.seq) ?? null; }
       const theOrg = (who: string): Org => org ?? smallOrg(who);
       // a persona: listed by a synthetic bound org, and only on its sign-off, the gate it passes and that commit's decision and publication
       if (a.kind === "persona") {
@@ -1089,6 +1137,16 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
       switch (e.type) {
         case "gate.waiting": {
           const rule = e.payload.signers;
+          // a bound run's recorded rule is the one its loop and org make: a forged weaker rule (or none) does not verify. A run that bound no
+          // loop (a legacy pipeline) names no stage manifest, and a run with no org and no rule recorded keeps none unless a stage names one
+          if (e.payload.gate !== "adopt" && loop !== null && s.run.current !== null) {
+            const want = ruleOfBoundStage(caseDir, loop, s.run.current, org);
+            const kept = org !== null || rule !== undefined;
+            if (typeof want === "string") { if (kept) throw new SeatBroken(e.seq, want); }
+            else if (canonical((want ?? null) as unknown as Json) !== canonical((rule ?? null) as unknown as Json)) {
+              throw new SeatBroken(e.seq, "the rule this gate.waiting records is not the one the run's bound loop and org make");
+            }
+          }
           if (rule === undefined || e.payload.gate === "adopt") { wait = null; break; }
           checked = true;
           wait = { gate: e.payload.gate, rule, seq: e.seq, signoffs: [], draft: e.payload.gate === "publish" ? latestDraft(s)?.hash ?? null : null, done: null, signed: false };
@@ -1158,10 +1216,10 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
           if (gate === "plan" && a.kind === "human" && i > 0 && entries[i - 1]!.type === "plan.replan_requested" && oneCommit(entries, i - 1, i) && w.signoffs.length === 0) break;
           if (w.done === null) throw new SeatBroken(e.seq, `the ${gate} gate was passed before its quorum was complete (${latestSignOffs(w.signoffs).length} of ${w.rule.quorum})`);
           const from = entries.findIndex((x) => x.seq === w.done!.seq);
-          if (!oneCommit(entries, from, i)) throw new SeatBroken(e.seq, `the ${gate} gate was passed outside the commit of the sign-off that completed its quorum`);
+          if (!inSignedCommit(entries, from, i)) throw new SeatBroken(e.seq, `the ${gate} gate was passed outside the commit of the sign-off that completed its quorum`);
           if (canonical(a as unknown as Json) !== canonical(w.done.actor as Json)) throw new SeatBroken(e.seq, "the gate.passed is not by the signer who completed the quorum");
           if (a.kind === "persona") personaPasses.add(e.seq);
-          passed = { index: i, ts: e.ts, actor: a, decision: w.done.decision, decided: false, counted: w.done.counted, rule: w.rule, draft: w.draft };
+          passed = { index: i, ts: e.ts, signed: w.done.seq, actor: a, decision: w.done.decision, decided: false, counted: w.done.counted, rule: w.rule, draft: w.draft };
           break;
         }
         case "decision.recorded": {
@@ -1227,5 +1285,5 @@ export function verifySeats(caseDir: string): SeatsReport {
 export function seatLines(r: SeatsReport): string[] {
   if (!r.checked) return [];
   if (!r.ok) return [`seats: BROKEN at seq ${r.problem!.seq}: ${r.problem!.reason}`];
-  return [`seats: ok, ${r.gates} gates signed by seat (${r.real} real, ${r.simulated} simulated and not counted, ${r.by_policy} by policy)`];
+  return [`seats: ok, ${r.gates} ${r.gates === 1 ? "gate" : "gates"} signed by seat (${r.real} real, ${r.simulated} simulated and not counted, ${r.by_policy} by policy)`];
 }

@@ -10,7 +10,7 @@ import type { RunnerDeps, RunQueryResult } from "../modules/runner";
 import type { Hop, SeekLimits } from "../modules/seeker";
 import type { EngineDeps } from "./engine";
 import type { ProfileSpec } from "./manifests";
-import { checkSignoff, NO_SEATS, orgAt, ruleAtGate, signedPayload, signsAnything } from "./signoff";
+import { checkSignoff, NO_SEATS, orgAt, ruleAtGate, signedCommit, signedPayload, signsAnything } from "./signoff";
 import { pivotWeight } from "../modules/manifests";
 import type { PivotManifest } from "../modules/manifests";
 
@@ -258,7 +258,7 @@ export function acceptPlan(session: CaseSession, input: { steps?: string[]; budg
  */
 function writeAcceptance(session: CaseSession, plan: Plan, steps: string[], budgets: Record<string, number>, actor: Actor, sign?: { signed: EntryInput; at: string }): void {
   const ordered = plan.steps.map((s) => s.id).filter((s) => steps.includes(s));
-  session.commit((_state, ids) => {
+  session.commit((state, ids) => {
     const out: EntryInput[] = [...(sign === undefined ? [] : [sign.signed]), { type: "plan.accepted", actor, ...link(session), payload: { plan: plan.id, steps: ordered, budgets } }];
     for (const g of plan.subgoals) {
       if (!g.steps.some((s) => steps.includes(s))) continue;
@@ -266,7 +266,7 @@ function writeAcceptance(session: CaseSession, plan: Plan, steps: string[], budg
       out.push({ type: "lane.created", actor, ...link(session), payload: { lane: ids.next("lane"), title: g.title, subgoal: g.id } });
     }
     out.push({ type: "gate.passed", actor, ...link(session), payload: { gate: "plan" } });
-    return out;
+    return sign === undefined ? out : signedCommit(out, state.seq + 1);
   }, sign === undefined ? {} : { at: sign.at });
 }
 

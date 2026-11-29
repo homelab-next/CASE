@@ -16,7 +16,7 @@ import type { EngineDeps } from "./engine";
 import type { Pipeline } from "./manifests";
 import type { Decision, EffectiveRule } from "../core/org";
 import type { SignOffState } from "../core/state";
-import { checkSignoff, NO_SEATS, orgAt, quorumAfter, ruleAtGate, signedPayload, signOffOf, signsAnything } from "./signoff";
+import { checkSignoff, NO_SEATS, orgAt, quorumAfter, ruleAtGate, signedCommit, signedPayload, signOffOf, signsAnything } from "./signoff";
 import type { SignInput } from "./signoff";
 
 export class PublishRefused extends Refused {
@@ -384,7 +384,8 @@ export function approve(session: CaseSession, deps: EngineDeps, input: ApproveIn
         }
         const simulated = bundle.manifest.simulated === true ? { simulated: true as const } : {};
         entries.push({ type: "product.published", actor, ...link, payload: { n, draft_hash: d.hash, head_hash: head.hash, dir: rel, bundle: blob, ...simulated } });
-        return entries;
+        // the commit of a sign-off: every entry after it names it (cause), so verify reads the commit's bounds, not its time
+        return signed === null ? entries : signedCommit(entries, s.seq + 1);
       }, at === undefined ? {} : { at });
     } catch (err) {
       rmSync(tmp, { recursive: true, force: true });
