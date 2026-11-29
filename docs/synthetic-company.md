@@ -161,8 +161,9 @@ host, account, address, domain, path, signature (`SYNTH …`) and CVE (`CVE-2099
 
 **Its storylines and case types.** Eleven storylines. Seven keep their generic ids and stories on the stack's tables; `ssh-key` (a leaked
 deploy key used over SSH from outside) and `travel-ssh` (an administrator signing in over SSH from a hotel address) take the places of
-`cloud-key` and `vpn-travel`, as the stack has no cloud audit and no VPN log; and two are new, of two new case types: `web-attack` (a
-WAF and a web front's answers) and `blocked-connection` (a host trying to reach what the firewall stops). As in the generic layout they are
+`cloud-key` and `vpn-travel`, as the stack has no cloud audit and no VPN log; and two are new, of two new case types: `waf-burst`, of
+case type `web-attack` (a WAF and a web front's answers) and `firewall-beacon`, of `blocked-connection` (a host trying to reach what the firewall stops). No storyline id is a case
+type, so a case record, which names its type, names no storyline. As in the generic layout they are
 listed by id only, and every command but `show --reveal` names them by label.
 
 | Storyline | Case type |
@@ -171,7 +172,7 @@ listed by id only, and every command but `show --reveal` names them by label.
 | `phish-chain`, `crypto-miner`, `it-admin` | `suspicious-process` |
 | `insider-exfil`, `backup-job` | `large-transfer` |
 | `smart-tv` | `unknown-device` |
-| `web-attack` | `web-attack` |
+| `waf-burst` | `web-attack` |
 | `firewall-beacon` | `blocked-connection` |
 
 **Its mess and its source health.** The seven mess rules keep their names with the stack's effects: a six-hour sensor outage (no Zeek or
@@ -179,13 +180,25 @@ Suricata row; declared by `wazuh-archive` and `ocsf`, with its hours), the last 
 minutes ahead, a renamed workstation, a wireless client with a new randomised MAC each day, partial guest DNS (inventories `zeek-dns-corp`
 and `zeek-dns-guest`), and a re-sent sensor buffer whose copies differ from their originals only in `ingested_at`. The health week's case
 (`health-<k>`, of the type `source-gap`) is worked by the same loop `source-health`, whose compare rules in a stack setup are the stack's:
-a gap rule per profile pivot at its source's cadence (the archive by decoder, the alert index, each OCSF table, the honeypot, the WAF's
-events and requests, a day with no row being the gap; the vulnerability scan by the week), coverage of `ocsf_network_sensor_daily`'s sites
-against `wazuh_agents_sites` (a site with agents and no network activity), and duplicates from `wazuh_events_duplicate_keys`, which counts
-rows equal but for `ingested_at`. The outage leaves the archive's other decoders writing, so no row count shows it; the sources declare it,
-and compare copies their notes in with their hours, so the known answer's gap-hours and skew-minutes are scored from them.
+a gap rule per profile pivot that reads the pivot's `row_count` at its source's cadence (the archive's every row of every decoder, the
+alert index, each OCSF table, the honeypot, the WAF's events and requests, a day with no row being the gap; the vulnerability scan by the
+week), coverage of `ocsf_network_sensor_daily`'s sites against `wazuh_agents_sites` (a site with agents and no network activity), and
+duplicates from `wazuh_events_duplicate_keys`, which counts rows equal but for `ingested_at`. The sensor outage is declared, not measured:
+it leaves the archive's other decoders writing, so no row count shows it; `wazuh-archive` and `ocsf` declare it in their notes, and compare
+copies those in with their hours, so the known answer's gap-hours and skew-minutes are scored from them. The re-sent buffer is declared by
+both sources too (`sensor-resend-duplicates` and `ocsf-sensor-resend-duplicates`, over the same window), so `ocsf|duplicate` is found as
+`wazuh-archive|duplicate` is. Partial guest DNS (declared by inventories, which no compare rule reads) and the renamed workstation are
+left for the analyst to state.
 
-**Seeding a stack setup.** `synth seed-tasks` seeds each stack storyline on its seed route as it does a generic one, but most stack routes
+**A known limit: weekly buckets.** compare counts buckets on UTC boundaries from the epoch, so a week bucket starts on a Thursday, not on
+the setup's `--start`, while the stack's vulnerability scan runs every seventh day from the start. A setup whose `--start` falls on a
+Monday, Tuesday or Wednesday can therefore have a week bucket at the edge of the window that holds no scan day: a false weekly gap on
+`ocsf_vulnerability_finding`, though the scan never missed a week. The bucket
+alignment is kept as it is, as the generic setup's pinned answers depend on it; read a lone weekly vulnerability gap against the scan's
+own days before calling it one.
+
+**Seeding a stack setup.** A stack setup's seed loop is the stack layout's own (`synth/layouts/stack/loops/synth-seed.yaml`), naming the
+stack sources its seed routes read rather than the generic ones. `synth seed-tasks` seeds each stack storyline on its seed route as it does a generic one, but most stack routes
 read a costly source (the archive or OCSF), so a seed's costly step is accepted with a budget of 1 USD, as you give one at the plan gate; a
 seeded lookup over a task's window costs a small part of it. The health week is seeded in its free steps only, as before.
 

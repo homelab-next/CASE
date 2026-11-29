@@ -1,5 +1,5 @@
-// The stack setup's acceptance (pivot v0.6.1's --layout stack): a TINY stack setup built in a fresh temporary folder; synth tasks makes a case
-// for each of its eleven storylines and its health week; the web-attack case and the health week are run on the scripted model to their gates,
+// The stack setup's acceptance (pivot v0.6.2's --layout stack): a TINY stack setup built in a fresh temporary folder; synth tasks makes a case
+// for each of its eleven storylines and its health week; the waf-burst case (of case type web-attack) and the health week are run on the scripted model to their gates,
 // approved by the person and scored by synth answer; the documents describe the layout; nothing is left running. The generic setup's slice 15
 // to 17 goldens run in the same bun test run, unchanged. Synthetic only; every folder is removed by its exact path.
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -33,9 +33,9 @@ import { readIndex, synthTasks } from "../../src/synth/tasks";
 
 const REPO = join(import.meta.dir, "..", "..");
 const STACK: Partial<SynthParams> = { ...TINY_PARAMS, layout: "stack" };
-const STORY = "web-attack";
+const STORY = "waf-burst";
 const HEALTH = "source-health-1";
-const STORYLINES = ["backup-job", "crypto-miner", "firewall-beacon", "insider-exfil", "it-admin", "password-spray", "phish-chain", "smart-tv", "ssh-key", "travel-ssh", "web-attack"];
+const STORYLINES = ["backup-job", "crypto-miner", "firewall-beacon", "insider-exfil", "it-admin", "password-spray", "phish-chain", "smart-tv", "ssh-key", "travel-ssh", "waf-burst"];
 const SOURCES = ["honeypot", "ocsf", "safeline", "wazuh-agents", "wazuh-alerts", "wazuh-archive"];
 
 let tmp: string;
@@ -56,7 +56,7 @@ const registryOf = () => loadRegistry([{ path: join(built.dir, "root"), trusted:
 const scriptOf = (title: string, turns: Turn[]): string => ["kind: script", `id: ${SYNTH_RUN}`, `title: ${title}`, "context: 65536",
   "# Synthetic. Written by a test from the setup's build; never shipped in a root.", "turns:", ...turns.map((t) => `  - ${JSON.stringify(t)}`), ""].join("\n");
 
-/** The scripted investigation of the web-attack case: the WAF's attack events, the honeypot and the web front's answers, from the scanner's address. */
+/** The scripted investigation of the waf-burst case: the WAF's attack events, the honeypot and the web front's answers, from the scanner's address. */
 function webAttackTurns(truth: GroundTruth): Turn[] {
   const role = (r: string): string => truth.entities.find((e) => e.role === r)!.value;
   const address = role("scanner"), event = role("attack-event"), site = role("site"), passed = role("passed-url");
@@ -252,7 +252,7 @@ afterAll(() => {
 test("a TINY stack setup records its layout and this workbench's version, and synth tasks makes a case for each storyline and the health week", () => {
   expect(WORKBENCH_VERSION).toBe("0.18.0");
   const setup = JSON.parse(readFileSync(join(built.dir, "synth.json"), "utf8")) as { params: SynthParams; pivot: string; workbench: string };
-  expect({ layout: setup.params.layout, pivot: setup.pivot, workbench: setup.workbench }).toEqual({ layout: "stack", pivot: "0.6.1", workbench: "0.18.0" });
+  expect({ layout: setup.params.layout, pivot: setup.pivot, workbench: setup.workbench }).toEqual({ layout: "stack", pivot: "0.6.2", workbench: "0.18.0" });
   expect(tasksCode).toBe(0);
   expect(built.setup.storylines.map((s) => s.id).sort()).toEqual(STORYLINES);
   const made = readIndex(config).cases.filter((c) => c.made_by === "tasks");
@@ -261,7 +261,7 @@ test("a TINY stack setup records its layout and this workbench's version, and sy
   expect(types).toEqual({ [STORY]: "web-attack", "firewall-beacon": "blocked-connection", [HEALTH]: "source-gap" });
 });
 
-test("the web-attack case runs on the scripted model to its gates, is published, and synth answer scores it", async () => {
+test("the waf-burst case (case type web-attack) runs on the scripted model to its gates, is published, and synth answer scores it", async () => {
   const truth = truthOf(STORY);
   const id = caseOf(STORY);
   const { steps } = await workToPublished(id, webAttackTurns(truth), "Scripted web-attack investigation of a synthetic stack setup");
@@ -296,7 +296,7 @@ test("the README and docs/synthetic-company.md describe the stack layout: the bu
   const readme = readFileSync(join(REPO, "README.md"), "utf8");
   const doc = readFileSync(join(REPO, "docs", "synthetic-company.md"), "utf8");
   expect(readme).toContain("bun run synth build <synth> --scripted --layout stack");
-  expect(readme).toContain("pinned to the tag `v0.6.1`");
+  expect(readme).toContain("pinned to the tag `v0.6.2`");
   for (const s of SOURCES) expect({ s, named: doc.includes(`\`${s}\``) }).toEqual({ s, named: true });
   for (const t of ["wazuh_events", "wazuh_alerts", "ocsf_authentication", "ocsf_network_activity", "ocsf_dns_activity", "ocsf_http_activity", "ocsf_file_activity",
     "ocsf_detection_finding", "ocsf_vulnerability_finding", "honeypot_events", "safeline_attack_events", "waf_requests", "wazuh_agents"]) {

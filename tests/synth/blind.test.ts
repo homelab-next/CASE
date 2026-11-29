@@ -27,6 +27,10 @@ let dir: string;
 let config: Config;
 let setup: SynthSetup;
 const said: Record<string, { code: number; out: string }> = {};
+let stackDir: string;
+let stackConfig: Config;
+let stackSetup: SynthSetup;
+const stackSaid: Record<string, { code: number; out: string }> = {};
 
 function synth(args: string[]): { code: number; out: string } {
   const p = Bun.spawnSync([process.execPath, "run", "synth", ...args], { cwd: REPO, env: cleanEnv(home), stdout: "pipe", stderr: "pipe", timeout: 240_000 });
@@ -47,24 +51,34 @@ beforeAll(() => {
   said.tasks = synth(["tasks", "--config", cfg]);
   said["seed-tasks"] = synth(["seed-tasks", "--config", cfg]);
   said.reveal = synth(["show", "--config", cfg, "--reveal"]);
-}, 600_000);
+  // the same checks over a tiny stack setup (pivot's --layout stack), its own folder
+  stackDir = join(tmp, "stack");
+  stackSaid.build = synth(["build", stackDir, "--scripted", ...TINY, "--layout", "stack"]);
+  if (stackSaid.build.code !== 0) throw new Error(`the stack build failed: ${stackSaid.build.out}`);
+  const stackCfg = join(stackDir, "config.yaml");
+  stackConfig = loadConfig({ path: stackCfg, env: {}, home });
+  stackSetup = JSON.parse(readFileSync(join(stackDir, "synth.json"), "utf8")) as SynthSetup;
+  stackSaid.show = synth(["show", "--config", stackCfg]);
+  stackSaid.tasks = synth(["tasks", "--config", stackCfg]);
+  stackSaid["seed-tasks"] = synth(["seed-tasks", "--config", stackCfg]);
+}, 900_000);
 afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
 /** The words that would give a storyline away: each id, each title, and the two verdicts. */
-function tells(): { what: string; test: (text: string) => boolean }[] {
+function tells(of: SynthSetup = setup): { what: string; test: (text: string) => boolean }[] {
   return [
-    ...setup.storylines.flatMap((s) => [
+    ...of.storylines.flatMap((s) => [
       { what: s.id, test: (t: string) => t.includes(s.id) },
       { what: s.title, test: (t: string) => t.includes(s.title) },
     ]),
     { what: "malicious or benign", test: (t: string) => /\b(?:malicious|benign)\b/i.test(t) },
   ];
 }
-const told = (text: string): string[] => tells().filter((x) => x.test(text)).map((x) => x.what);
+const told = (text: string, of: SynthSetup = setup): string[] => tells(of).filter((x) => x.test(text)).map((x) => x.what);
 
 /** Every case of the setup, read in a workbench closed again. */
-function withCases<T>(fn: (cases: CaseSession[]) => T): T {
-  const wb = Workbench.open(config.data_dir, { store: config.cases.store, memory: config.memory.store, onError: () => {} });
+function withCases<T>(fn: (cases: CaseSession[]) => T, cfg: Config = config): T {
+  const wb = Workbench.open(cfg.data_dir, { store: config.cases.store, memory: config.memory.store, onError: () => {} });
   try {
     return fn(wb.listCases().map((c) => wb.session(c.id)));
   } finally {
@@ -113,7 +127,7 @@ test("no request a model was sent (Frame's among them) and no entry of any case 
         const texts = [JSON.stringify(e.payload), ...(e.type === "model.request" ? [...blobsOf(e.payload)].map((b) => new TextDecoder().decode(s.blobs.get(b))) : [])];
         if (e.type === "model.request") requests++;
         // a source's field notes may speak of malicious documents or a feed's benign verdicts; what is held here is that no storyline is named
-        const named = texts.flatMap(told).filter((w) => w !== "malicious or benign");
+        const named = texts.flatMap((t) => told(t)).filter((w) => w !== "malicious or benign");
         expect({ case: s.id, seq: e.seq, type: e.type, named }).toEqual({ case: s.id, seq: e.seq, type: e.type, named: [] });
       }
     }
@@ -173,4 +187,46 @@ test("--only takes a label; an id is refused in the sentence an unknown label ge
   // what the command said, but the id the person typed (bun echoes the command line, and the sentence repeats what was asked for)
   const line = refused.out.split("\n").find((l) => l.startsWith("no storyline "))!;
   expect(told(line.replace(`no storyline ${id} `, ""))).toEqual([]);
+});
+
+// ---- the stack layout: no storyline id is a case type, so no case record, pack text or printed line names one.
+
+test("stack: the commands ran, eleven storylines each with a task case and a seeded case", () => {
+  for (const f of ["build", "show", "tasks", "seed-tasks"]) expect({ f, code: stackSaid[f]!.code }).toEqual({ f, code: 0 });
+  expect(stackSetup.params.layout).toBe("stack");
+  expect(stackSetup.storylines.length).toBe(11);
+  const index = readIndex(stackConfig).cases;
+  expect(index.filter((c) => c.made_by === "tasks").length).toBe(12);
+  expect(index.filter((c) => c.made_by === "seed-tasks").length).toBe(12);
+});
+
+test("stack: no case's record, nor the case part of its pack, names a storyline or a verdict", () => {
+  withCases((cases) => {
+    expect(cases.length).toBe(24);
+    for (const s of cases) {
+      const m = s.state.meta!;
+      const record = JSON.stringify({ title: m.title, asked: m.asked, why: m.why, starting: m.starting, window: m.window, objective: m.objective, type: s.entries().filter((e) => e.type === "case.type_set").map((e) => e.payload) });
+      expect({ case: s.id, told: told(record, stackSetup) }).toEqual({ case: s.id, told: [] });
+      expect({ case: s.id, told: told(casePart(s.state).text, stackSetup) }).toEqual({ case: s.id, told: [] });
+    }
+  }, stackConfig);
+});
+
+test("stack: no request a model was sent and no entry of any case names a storyline or its title", () => {
+  withCases((cases) => {
+    let requests = 0;
+    for (const s of cases) {
+      for (const e of s.entries()) {
+        const texts = [JSON.stringify(e.payload), ...(e.type === "model.request" ? [...blobsOf(e.payload)].map((b) => new TextDecoder().decode(s.blobs.get(b))) : [])];
+        if (e.type === "model.request") requests++;
+        const named = texts.flatMap((t) => told(t, stackSetup)).filter((w) => w !== "malicious or benign");
+        expect({ case: s.id, seq: e.seq, type: e.type, named }).toEqual({ case: s.id, seq: e.seq, type: e.type, named: [] });
+      }
+    }
+    expect(requests).toBeGreaterThan(11);
+  }, stackConfig);
+});
+
+test("stack: build, show, tasks and seed-tasks print no storyline id, title or verdict", () => {
+  for (const f of ["build", "show", "tasks", "seed-tasks"]) expect({ f, told: told(stackSaid[f]!.out, stackSetup) }).toEqual({ f, told: [] });
 });

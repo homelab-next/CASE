@@ -177,6 +177,19 @@ test("the stack's source-health profile names the stack's sources, and the profi
   expect(healthSeedOf(registryOf(built), join(built.dir, "root"))).toEqual({ subgoals: STACK_SOURCES.length });
 });
 
+test("the stack root's seed loop is the stack layout's and names only sources the root has, each a stack storyline's seed route reads", () => {
+  const registry = registryOf(built);
+  const file = join(built.dir, "root", "loops", "synth-seed.yaml");
+  expect(readFileSync(file, "utf8")).toBe(readFileSync(join(REPO, "synth", "layouts", "stack", "loops", "synth-seed.yaml"), "utf8"));
+  const named = (Bun.YAML.parse(readFileSync(file, "utf8")) as { uses: { sources: string[] } }).uses.sources;
+  for (const s of named) expect({ s, loaded: registry.source(s) !== null }).toEqual({ s, loaded: true });
+  // what seeding reads: the source of each stack storyline's seed route
+  const read = [...new Set(truths.filter((t) => t.storyline !== STORY).flatMap((t) => t.task.seed_route.map((id) => registry.pivot(id)!.source)))].sort();
+  expect([...named].sort()).toEqual(read);
+  // the generic overlay's seed loop is left as it was
+  expect((Bun.YAML.parse(readFileSync(join(REPO, "synth", "root", "loops", "synth-seed.yaml"), "utf8")) as { uses: { sources: string[] } }).uses.sources).toEqual(["assets", "groups", "vulns"]);
+});
+
 test("a stack setup whose compare rules name a pivot its root lacks is refused at build, naming the pivot, and leaves no folder", () => {
   // no stack layout folder at all: refused, naming the folder
   const none = join(tmp, "layouts-none");
@@ -302,7 +315,14 @@ test("a person works the stack health week to a published report; synth answer s
     expect(scores["skew-minutes"]).toBe(1000);
     expect(truth.parts!.some((x) => x.id === "gap-hours")).toBe(true);
     expect(scores["gap-hours"]).toBe(1000);
-    expect(scores.items).toBeGreaterThan(0);
+    // the items: ocsf|duplicate is declared by OCSF's own note (pivot v0.6.2) over the truth's interval, so code finds 7 of the week's 11
+    // and the analyst states the randomised MAC: 8 of 11, none wrong. The 3 left are not a note's: partial guest DNS (declared by inventories,
+    // which no compare rule reads) on the archive and OCSF, and the renamed workstation, left to find. F (beta 1) = 16/19, the best this
+    // script can earn; 778 (7 of 11) before OCSF declared the re-sent window.
+    expect(items.filter((i) => i.basis === "declared" && itemKey(i.entity, i.cause) === "ocsf|duplicate").map((i) => i.interval)).toEqual([part.truth.find((t) => t.key === "ocsf|duplicate")!.interval!]);
+    const found = keys.filter((k) => items.some((i) => i.verdict === "deviate" && itemKey(i.entity, i.cause) === k));
+    expect(keys.filter((k) => !found.includes(k))).toEqual(["ocsf|partial", "wazuh-agents|rename", "wazuh-archive|partial"]);
+    expect(scores.items).toBe(842);
     expect(ofType(run, "answer.known").map((e) => e.payload.parts)).toEqual([truth.parts as never]);
     expect(verifyCase(run.dir).ok).toBe(true);
     expect(compareLines(verifyCompare(run.dir))).toEqual(["compare: ok, 1 card recomputed"]);
