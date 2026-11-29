@@ -41,6 +41,8 @@ import { recordFeedback } from "./feedback";
 import { feedbackRunner } from "./stages/feedback";
 import { publishRunner } from "./stages/publish";
 import { subloopRunner } from "./stages/subloop";
+import { profileRunner } from "./stages/profile";
+import { compareRunner } from "./stages/compare";
 import { childRefOf, childWaitReason, outputsOf } from "./subloop";
 import type { ChildCases } from "./subloop";
 import { improveOf } from "./improve/host";
@@ -139,7 +141,7 @@ export class Engine {
 
   /** Builds an engine and writes nothing: a read (a status, a replay) can use one. A command that acts opens it with Engine.open. */
   constructor(private readonly session: CaseSession, private readonly deps: EngineDeps, opts: { runners?: Partial<Record<Role, StageRunner>> } = {}) {
-    this.runners = { frame: frameRunner, plan: planRunner, research: researchRunner, assemble: assembleRunner, checks: checksRunner, evaluate: evaluateRunner, challenge: challengeRunner, publish: publishRunner, feedback: feedbackRunner, subloop: subloopRunner, ...IMPROVE_RUNNERS, ...opts.runners };
+    this.runners = { frame: frameRunner, plan: planRunner, research: researchRunner, assemble: assembleRunner, checks: checksRunner, evaluate: evaluateRunner, challenge: challengeRunner, publish: publishRunner, feedback: feedbackRunner, subloop: subloopRunner, profile: profileRunner, compare: compareRunner, ...IMPROVE_RUNNERS, ...opts.runners };
     this.bind();
   }
 

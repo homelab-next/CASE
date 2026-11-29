@@ -16,12 +16,14 @@ import type { ToolName } from "../agents/tools";
 import { SAMPLING_SCHEMA } from "../agents/providers/sampling";
 import type { Sampling } from "../agents/providers/types";
 import { requestExtraProblem } from "../agents/providers/extra";
+import { compareRulesProblem } from "../core/compare";
+import type { CompareRule } from "../core/compare";
 import type { RequestExtra } from "../agents/providers/extra";
 
 /** The improve loop's seven roles, in the order its stages run. */
 export const IMPROVE_ROLES = ["select", "propose", "probe", "compose", "judge", "reflect", "adopt"] as const;
 export type ImproveRole = (typeof IMPROVE_ROLES)[number];
-export const ROLES = ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback", "subloop", ...IMPROVE_ROLES] as const;
+export const ROLES = ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback", "subloop", "profile", "compare", ...IMPROVE_ROLES] as const;
 export type Role = (typeof ROLES)[number];
 const isImproveRole = (role: string): role is ImproveRole => (IMPROVE_ROLES as readonly string[]).includes(role);
 /** The builder tools a stage of role propose may list. */
@@ -34,6 +36,15 @@ export const INPUT_SELECTORS: Record<InputSelector, "question" | "observables" |
 };
 export type ReturnSpec = { as: "cards" } | { as: "draft_section"; section: Section };
 export interface SubloopSpec { loop: string; inputs: Record<string, InputSelector>; returns: Record<string, ReturnSpec> }
+/**
+ * What a profile stage profiles (slice 16): the sources (or all), and, while the pinned pivot cannot mark a pivot `profile: true`, the profile
+ * pivots by id. A pivot the registry marks is profiled whether or not it is listed here.
+ */
+export interface ProfileSpec { sources: string[] | "all"; pivots?: string[] }
+/** What a compare stage compares (slice 16): its rules, whether the profiled sources' declared quality notes become items, and the report's variant. */
+export interface CompareSpec { rules: CompareRule[]; declared: boolean; variant?: string }
+/** The product kinds an assemble stage may say it makes; with none it makes an assessment. */
+export const STAGE_PRODUCTS = ["conformance-report"] as const;
 
 export interface StageManifest extends StageDef { hash: string; order: number; role: Role; tools: ToolName[]; schema: string | null; on_pass: string | null; on_fail: string | null;
   /** This stage's own sampling and output limit; each wins over the model manifest's. */
@@ -49,7 +60,13 @@ export interface StageManifest extends StageDef { hash: string; order: number; r
   /** Set exactly on a stage of role probe. */
   probe?: { plan_gate: "accept" } | null;
   /** True for a stage written in the loop manifest. */
-  inline?: boolean }
+  inline?: boolean;
+  /** Set exactly on a stage of role profile (slice 16). */
+  profile?: ProfileSpec;
+  /** Set exactly on a stage of role compare (slice 16). */
+  compare?: CompareSpec;
+  /** Only on a stage of role assemble, and only when written: the kind of product it makes (absent: an assessment). */
+  product?: (typeof STAGE_PRODUCTS)[number] }
 export interface Pipeline { id: string; hash: string; stages: StageManifest[];
   /** The pre-slice-12 hash of these stages; absent or null: no ledger from before slice 12 can have run this pipeline. */
   legacy_hash?: string | null }
@@ -98,6 +115,18 @@ const STAGE_SCHEMA: Schema = {
     inputs: { type: "object", additionalProperties: { type: "string" } },
     returns: { type: "object", additionalProperties: { type: "object" } },
     probe: { anyOf: [{ type: "null" }, { type: "object", additionalProperties: false, properties: { plan_gate: { type: "string" } } }] },
+    profile: {
+      type: "object", additionalProperties: false, required: ["sources"],
+      properties: {
+        sources: { anyOf: [{ type: "string", enum: ["all"] }, { type: "array", items: { type: "string", minLength: 1 } }] },
+        pivots: { type: "array", items: { type: "string", minLength: 1 } },
+      },
+    },
+    compare: {
+      type: "object", additionalProperties: false, required: ["rules", "declared"],
+      properties: { rules: { type: "array" }, declared: { type: "boolean" }, variant: { type: "string", minLength: 1, maxLength: 64 } },
+    },
+    product: { type: "string", enum: [...STAGE_PRODUCTS] },
   },
 };
 
@@ -108,6 +137,7 @@ type Body = {
   fast_model?: { provider: string; model: string; effort?: string | null } | null;
   loop?: string; inputs?: Record<string, string>; returns?: Record<string, Record<string, Json>>;
   probe?: { plan_gate?: string } | null;
+  profile?: { sources?: string[] | "all"; pivots?: string[] }; compare?: { rules?: unknown; declared?: boolean; variant?: string }; product?: (typeof STAGE_PRODUCTS)[number];
 };
 
 /** Why a stage of an improve role cannot run as it says, or null: Select, Probe and Adopt are code or a person's; Propose, Compose and Reflect an agent; Judge either code or an agent. */
@@ -119,6 +149,29 @@ function improveRunsProblem(b: Body): string | null {
     if (b.runs !== "script" && b.runs !== "agent") return "a stage of role judge runs a script or an agent";
   } else if (b.runs !== "agent") return `a stage of role ${b.role} runs an agent`;
   return null;
+}
+
+/** The sentence a profile stage without what it profiles gets. */
+const PROFILE_NEEDS = "a profile stage says what it profiles: profile: { sources: [source ids] or all }";
+const COMPARE_NEEDS = "a compare stage says what it compares: compare: { rules: [...], declared: true or false }";
+
+/** Why a stage of role profile or compare, or one carrying their fields or product, cannot run as it says; null when it can (or has none of them). */
+function profileCompareProblem(b: Body): string | null {
+  if (b.profile !== undefined && b.role !== "profile") return "only a profile stage has profile";
+  if (b.compare !== undefined && b.role !== "compare") return "only a compare stage has compare";
+  if (b.product !== undefined && b.role !== "assemble") return "only an assemble stage has product";
+  if (b.role !== "profile" && b.role !== "compare") return null;
+  // code alone: no model reads what these stages read, and no tool or schema has anything to do
+  if (b.runs !== "script" || b.model != null || b.fast_model != null || (b.tools ?? []).length > 0 || b.schema != null) return `a stage of role ${b.role} runs a script, with no model, tools or schema`;
+  if (b.role === "profile") {
+    if (b.gate !== "plan") return "a profile stage has gate: plan";
+    if (b.profile === undefined || b.profile.sources === undefined || b.profile.sources.length === 0) return PROFILE_NEEDS;
+    return null;
+  }
+  if (b.gate != null) return "a compare stage has no gate";
+  if (b.compare === undefined) return COMPARE_NEEDS;
+  const rules = compareRulesProblem(b.compare.rules);
+  return rules === null ? null : `compare.rules: ${rules}`;
 }
 
 /** A sub-loop stage's returns, or why they cannot be used. */
@@ -168,7 +221,7 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
   } else if (b.probe != null) return "only a probe stage has probe";
   if (b.gate === "adopt" && b.role !== "adopt") return "only an adopt stage has gate adopt";
   if (b.role === "adopt" && b.gate !== "adopt") return "an adopt stage has gate: adopt";
-  const runsProblem = improveRunsProblem(b);
+  const runsProblem = improveRunsProblem(b) ?? profileCompareProblem(b);
   if (runsProblem !== null) return runsProblem;
   const tools = b.tools ?? [];
   // the Judge is shown the known answers: a tool would let it write them where a later stage's pack reads (a question, a note, memory)
@@ -197,6 +250,13 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
   };
   if (subloop !== null) stage.subloop = subloop;
   if (probe !== null) stage.probe = probe;
+  // each only when written, so a stage manifest of today is the object it was
+  if (b.profile !== undefined) stage.profile = { sources: b.profile.sources === "all" ? "all" : [...b.profile.sources!], ...(b.profile.pivots === undefined ? {} : { pivots: [...b.profile.pivots] }) };
+  if (b.compare !== undefined) {
+    const rules = (b.compare.rules as CompareRule[]).map((r) => ({ ...r }));
+    stage.compare = { rules, declared: b.compare.declared!, ...(b.compare.variant === undefined ? {} : { variant: b.compare.variant }) };
+  }
+  if (b.product !== undefined) stage.product = b.product;
   return stage;
 }
 

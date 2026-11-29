@@ -9,6 +9,9 @@ import { runProposal } from "../modules/proposals";
 import type { RunnerDeps, RunQueryResult } from "../modules/runner";
 import type { Hop, SeekLimits } from "../modules/seeker";
 import type { EngineDeps } from "./engine";
+import type { ProfileSpec } from "./manifests";
+import { pivotWeight } from "../modules/manifests";
+import type { PivotManifest } from "../modules/manifests";
 
 /**
  * What the planner's output says: sub-goals with a starting set, a wanted type and either a route of pivot ids or a playbook (with an
@@ -86,22 +89,84 @@ export function buildPlan(
     offered.hops.forEach((hop: Hop, n) => {
       const stepId = `s${steps.length + 1}`;
       ids.push(stepId);
-      const warnings: string[] = [];
-      if (!hop.confirmed) warnings.push("unconfirmed source");
-      if (research !== null && !mayGo(hop.marking, research.where, deps.config.marking_policy)) {
-        warnings.push(`this source is marked ${hop.marking}, which the Research stage's model may not receive`);
-      }
-      steps.push({
-        id: stepId, subgoal: goalId, pivot: hop.pivot, source: hop.source,
-        from: { type: hop.from, value: n === 0 ? sg.have.find((h) => h.type === hop.from)!.value : "" }, to: hop.to,
-        window: { ...frame.window }, needs_window: hop.needs_window, free: hop.free, weight: hop.weight, estimate: null, empty_means: hop.empty_means, warnings,
-        // the seeker offers only loaded pivots, so the pins can be computed
-        pins: stepPins(deps.registry, { pivot: hop.pivot })!,
-      });
+      steps.push(hopStep(stepId, goalId, hop, n === 0 ? sg.have.find((h) => h.type === hop.from)!.value : "", deps, frame.window, research));
     });
     subgoals.push({ id: goalId, title: sg.title, question: sg.question, steps: ids });
   }
   return errors.length > 0 ? { errors } : { id, goal: output.goal, window: { ...frame.window }, subgoals, steps };
+}
+
+/** The plan step for one hop of a route: its value (empty when an earlier step finds it), the window, the registry's free and weight, no estimate yet, and its pins. */
+function hopStep(id: string, subgoal: string, hop: Hop, value: string, deps: Pick<EngineDeps, "registry" | "config">, window: TimeWindow, research: { where: Where } | null): PlanStep {
+  const warnings: string[] = [];
+  if (!hop.confirmed) warnings.push("unconfirmed source");
+  if (research !== null && !mayGo(hop.marking, research.where, deps.config.marking_policy)) {
+    warnings.push(`this source is marked ${hop.marking}, which the Research stage's model may not receive`);
+  }
+  return {
+    id, subgoal, pivot: hop.pivot, source: hop.source, from: { type: hop.from, value }, to: hop.to,
+    window: { ...window }, needs_window: hop.needs_window, free: hop.free, weight: hop.weight, estimate: null, empty_means: hop.empty_means, warnings,
+    // a hop names a loaded pivot, so the pins can be computed
+    pins: stepPins(deps.registry, { pivot: hop.pivot })!,
+  };
+}
+
+/** The observable type a profile step starts from: the source it profiles. */
+export const SOURCE_TYPE = "source";
+
+/**
+ * True for a pivot a profile stage profiles: one the registry marks `profile: true` (pivot v0.4.0), or one the stage's spec names (the pinned
+ * pivot before v0.4.0 cannot mark one).
+ */
+export function isProfilePivot(p: PivotManifest, spec: ProfileSpec): boolean {
+  return (p as PivotManifest & { profile?: unknown }).profile === true || (spec.pivots ?? []).includes(p.id);
+}
+
+/**
+ * The plan a profile stage proposes, built in code (slice 16): one sub-goal per profiled source ("Profile <source title>"), one step per profile
+ * pivot of that source from { type: source, value: <source id> } over the window, with the registry's free and weight and no estimate, through
+ * the same step builder as the planner's routes. Every reason it cannot be built otherwise. It is only a proposal: a person accepts it.
+ */
+export function proposeProfilePlan(
+  id: string, spec: ProfileSpec, deps: Pick<EngineDeps, "registry" | "config" | "runner">, frame: { window: TimeWindow }, research: { where: Where } | null,
+): Plan | { errors: string[] } {
+  const { registry } = deps;
+  if (frame.window.from === null || frame.window.to === null) return { errors: ["a profile runs over a bounded window; the case's window is open"] };
+  const errors: string[] = [];
+  for (const named of spec.pivots ?? []) {
+    const p = registry.pivot(named);
+    if (p === null) errors.push(`there is no pivot ${named}`);
+    else if (p.from !== SOURCE_TYPE || p.to !== SOURCE_TYPE) errors.push(`the pivot ${named} is not a profile pivot: it does not go from a source to a source`);
+  }
+  if (errors.length > 0) return { errors };
+  const profiled = registry.pivots().filter((p) => isProfilePivot(p, spec) && p.from === SOURCE_TYPE && p.to === SOURCE_TYPE);
+  const ids = spec.sources === "all"
+    ? [...new Set(profiled.map((p) => p.source))].filter((s) => registry.source(s) !== null).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    : [...new Set(spec.sources)];
+  if (ids.length === 0) return { errors: ["no source has a profile pivot"] };
+  const subgoals: Plan["subgoals"] = [];
+  const steps: PlanStep[] = [];
+  ids.forEach((sourceId) => {
+    const source = registry.source(sourceId);
+    if (source === null) { errors.push(`there is no source ${sourceId}`); return; }
+    const pivots = profiled.filter((p) => p.source === sourceId);
+    if (pivots.length === 0) { errors.push(`the source ${sourceId} has no profile pivot`); return; }
+    if (!deps.runner.observables.matches(SOURCE_TYPE, sourceId)) { errors.push(`"${sourceId}" is not a ${SOURCE_TYPE}`); return; }
+    const goalId = `g${subgoals.length + 1}`;
+    const made = pivots.map((p) => {
+      const weight = pivotWeight(p, source);
+      const hop: Hop = {
+        pivot: p.id, title: p.title, source: source.id, from: p.from, to: p.to, free: weight === 0, weight, needs_window: p.needs_window,
+        empty_means: p.empty_means, confirmed: source.confirmed, marking: source.marking, unit: source.cost.unit, inventory: p.inventory,
+      };
+      const step = hopStep(`s${steps.length + 1}`, goalId, hop, sourceId, deps, frame.window, research);
+      steps.push(step);
+      return step.id;
+    });
+    subgoals.push({ id: goalId, title: `Profile ${source.title}`, question: `Is ${source.title} complete, unique and on time over the window, and where is it not?`, steps: made });
+  });
+  if (errors.length > 0) return { errors };
+  return { id, goal: "Profile the sources over the case's window", window: { ...frame.window }, subgoals, steps };
 }
 
 /**

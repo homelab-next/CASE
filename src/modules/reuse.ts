@@ -1,4 +1,5 @@
 import { canonical } from "../core/canonical";
+import type { Json } from "../core/canonical";
 import type { CaseSession } from "../core/session";
 import { isAnswerPurpose } from "../core/types";
 import type { Payloads, TimeWindow } from "../core/types";
@@ -57,4 +58,25 @@ export function answeredBefore(session: CaseSession, deps: RunnerDeps, pivot: Pi
     };
   }
   return null;
+}
+
+/**
+ * The full columns and rows of a stored result blob (slice 16, for compare and verify), read back by the connector's own reader for the
+ * finished query whose result it is. Null when no finished query of the case has that blob, its source is not loaded, or the rows do not
+ * hash to what the query recorded. Never a card's preview.
+ */
+export function storedRows(session: CaseSession, registry: Pick<RunnerDeps["registry"], "source">, blob: string): { columns: string[]; rows: Json[][] } | null {
+  const q = Object.values(session.state.queries).find((x) => x.status === "done" && x.result?.blob === blob && x.rows_hash !== null);
+  if (q === undefined) return null;
+  const entry = session.entries(q.issued_seq - 1, 1)[0];
+  if (entry === undefined || entry.seq !== q.issued_seq || entry.type !== "query.issued") return null;
+  const was = entry.payload as Payloads["query.issued"];
+  const source = registry.source(was.source);
+  if (source === null) return null;
+  try {
+    const back = rowsOfBlob(source, was, session.blobs.get(blob), q.rows);
+    return back !== null && rowsHash(back.columns, back.rows) === q.rows_hash ? back : null;
+  } catch {
+    return null;
+  }
 }

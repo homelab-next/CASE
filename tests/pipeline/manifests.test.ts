@@ -366,3 +366,77 @@ test("a judge stage has no tools: a Judge that runs an agent is shown answers, a
   }
   expect(typeof stageFrom(improveBody("judge", { runs: "agent", model: MODEL, tools: [] }), H64, "judge", true)).toBe("object");
 });
+
+// ---------- slice 16: the profile and compare roles, and the stage fields profile, compare and product ----------
+
+const GAP_RULE = { rule: "gap", pivot: "proxy_profile_hourly", entity: "proxy", bucket: "hour", count: "row_count", bucket_ms: 3_600_000, min: 1 };
+const profileBody = (over: Record<string, Json> = {}): Record<string, Json> => ({
+  kind: "stage", id: "profile", title: "Profile", order: 1, runs: "script", role: "profile", gate: "plan", on_pass: "research", on_fail: null,
+  profile: { sources: ["proxy", "wifi"] }, ...over,
+});
+const compareBody = (over: Record<string, Json> = {}): Record<string, Json> => ({
+  kind: "stage", id: "compare", title: "Compare", order: 3, runs: "script", role: "compare", on_pass: null, on_fail: null,
+  compare: { rules: [GAP_RULE], declared: true }, ...over,
+});
+const SCRIPT_ONLY = (role: string): string => `a stage of role ${role} runs a script, with no model, tools or schema`;
+
+test("profile and compare are roles; a profile stage is a script at the plan gate, a compare stage a script with no gate, and each carries its field", () => {
+  expect(ROLES).toContain("profile");
+  expect(ROLES).toContain("compare");
+  const p = stageFrom(profileBody(), H64, "Profile", true) as StageManifest;
+  expect(typeof p).toBe("object");
+  expect(p.profile).toEqual({ sources: ["proxy", "wifi"] });
+  expect(p.gate).toBe("plan");
+  expect(Object.hasOwn(p, "compare")).toBe(false);
+  expect(Object.hasOwn(p, "product")).toBe(false);
+  const all = stageFrom(profileBody({ profile: { sources: "all", pivots: ["proxy_profile_hourly"] } }), H64, "Profile", true) as StageManifest;
+  expect(all.profile).toEqual({ sources: "all", pivots: ["proxy_profile_hourly"] });
+  const c = stageFrom(compareBody(), H64, "Compare", true) as StageManifest;
+  expect(c.compare).toEqual({ rules: [GAP_RULE], declared: true } as unknown as StageManifest["compare"]);
+  expect(Object.hasOwn(c, "profile")).toBe(false);
+  const v = stageFrom(compareBody({ compare: { rules: [GAP_RULE], declared: false, variant: "coverage" } }), H64, "Compare", true) as StageManifest;
+  expect(v.compare).toEqual({ rules: [GAP_RULE], declared: false, variant: "coverage" } as unknown as StageManifest["compare"]);
+});
+
+test("a profile stage with a model is refused, and so is a compare stage with tools, a schema or an agent", () => {
+  expect(stageFrom(profileBody({ model: MODEL }), H64, "Profile", true)).toBe(SCRIPT_ONLY("profile"));
+  expect(stageFrom(profileBody({ runs: "agent", model: MODEL }), H64, "Profile", true)).toBe(SCRIPT_ONLY("profile"));
+  expect(stageFrom(profileBody({ fast_model: MODEL }), H64, "Profile", true)).toBe(SCRIPT_ONLY("profile"));
+  expect(stageFrom(compareBody({ tools: ["list_cards"] }), H64, "Compare", true)).toBe(SCRIPT_ONLY("compare"));
+  expect(stageFrom(compareBody({ schema: "research-output" }), H64, "Compare", true)).toBe(SCRIPT_ONLY("compare"));
+  expect(stageFrom(compareBody({ runs: "human" }), H64, "Compare", true)).toBe(SCRIPT_ONLY("compare"));
+});
+
+test("a profile stage has the plan gate and says what it profiles; a compare stage has no gate and checked rules", () => {
+  expect(stageFrom(profileBody({ gate: null }), H64, "Profile", true)).toBe("a profile stage has gate: plan");
+  const without = (body: Record<string, Json>, key: string): Record<string, Json> => { const { [key]: _gone, ...rest } = body; return rest; };
+  expect(stageFrom(without(profileBody(), "profile"), H64, "Profile", true)).toBe("a profile stage says what it profiles: profile: { sources: [source ids] or all }");
+  expect(stageFrom(profileBody({ profile: { sources: [] } }), H64, "Profile", true)).toBe("a profile stage says what it profiles: profile: { sources: [source ids] or all }");
+  expect(typeof stageFrom(profileBody({ profile: { sources: "some" } }), H64, "Profile", true)).toBe("string");
+  expect(stageFrom(compareBody({ gate: "plan" }), H64, "Compare", true)).toBe("a compare stage has no gate");
+  expect(stageFrom(without(compareBody(), "compare"), H64, "Compare", true)).toBe("a compare stage says what it compares: compare: { rules: [...], declared: true or false }");
+  expect(stageFrom(compareBody({ compare: { rules: [{ ...GAP_RULE, min: 0 }], declared: true } }), H64, "Compare", true)).toBe("compare.rules: rule 1's min is a whole number of at least 1");
+  expect(stageFrom(compareBody({ compare: { rules: [{ rule: "nope" }], declared: true } }), H64, "Compare", true)).toBe("compare.rules: rule 1's kind is not one of gap, coverage, duplicate");
+});
+
+test("profile, compare and product belong to their own roles: product only on an assemble stage, and only conformance-report", () => {
+  const assemble = { kind: "stage", id: "assemble", title: "Assemble", order: 4, runs: "agent", role: "assemble", model: MODEL, schema: "assemble-output", tools: [] };
+  const a = stageFrom({ ...assemble, product: "conformance-report" }, H64, "Assemble", true) as StageManifest;
+  expect(a.product).toBe("conformance-report");
+  expect(Object.hasOwn(stageFrom(assemble, H64, "Assemble", true) as StageManifest, "product")).toBe(false);
+  expect(typeof stageFrom({ ...assemble, product: "assessment" }, H64, "Assemble", true)).toBe("string");
+  expect(stageFrom(compareBody({ product: "conformance-report" }), H64, "Compare", true)).toBe("only an assemble stage has product");
+  expect(stageFrom({ ...assemble, profile: { sources: "all" } }, H64, "Assemble", true)).toBe("only a profile stage has profile");
+  expect(stageFrom({ ...assemble, compare: { rules: [], declared: true } }, H64, "Assemble", true)).toBe("only a compare stage has compare");
+  expect(stageFrom(profileBody({ compare: { rules: [], declared: true } }), H64, "Profile", true)).toBe("only a compare stage has compare");
+});
+
+test("the sample's stage manifests keep their hashes and gain no field: profile, compare and product are present only when written", () => {
+  const { pipeline } = load();
+  expect(pipeline!.hash).toBe("19f7829f3f9c97faf5c149c0eddc4b047471ca3b2119f168abe2cbef93761329");
+  expect(pipeline!.stages.map((s) => [s.id, s.hash.slice(0, 12)])).toEqual([
+    ["frame", "1e8d2ab1cc3b"], ["plan", "f4c06e1b229a"], ["research", "29f8d5a7b41e"], ["assemble", "4b5c27daf3c9"], ["checks", "66a423727b08"],
+    ["evaluate", "7002d1e87d70"], ["challenge", "5cbad1727111"], ["publish", "be8b71e08445"], ["feedback", "b3b8120a5655"],
+  ]);
+  for (const s of pipeline!.stages) for (const k of ["profile", "compare", "product"]) expect(Object.hasOwn(s, k)).toBe(false);
+});
