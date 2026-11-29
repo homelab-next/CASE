@@ -1,0 +1,46 @@
+# Synthetic, the stack layout: the source-health loop's compare stage over the stack's sources. It replaces the generic overlay's
+# stages/compare.yaml in a setup built with --layout stack, whose root has the stack catalogue's profile pivots and none of the generic ones.
+# Code turns the profile steps' stored results and the profiled sources' declared quality notes into conform, deviate and unknown items, in
+# one card. A rule whose step did not run (a costly step left out) gives unknown.
+kind: stage
+id: compare
+title: Compare
+order: 3
+phase: processing
+runs: script
+role: compare
+gate: null
+reviews: false
+tools: []
+schema: null
+model: null
+compare:
+  variant: source-health
+  declared: true
+  # Each source's gap rule is over its own cadence, as the stack-shaped company writes it. The archive, the alert index, the honeypot, the
+  # WAF and every OCSF table but one write rows on every day at every size, yet each may have empty hours (a tiny setup's sensors write a few
+  # rows an hour at most, and the WAF's requests come in bursts), so their cadence is a day: a day with no row is the gap. The vulnerability
+  # scan runs once a week, so its table is checked by the week (weeks on UTC boundaries from the epoch, a Thursday, as the generic vulns
+  # rule is). The sensor outage (no Zeek or Suricata row for six hours) leaves the archive's other decoders writing, so no row count shows
+  # it: the sources declare it (sensor-gap, ocsf-sensor-gap), and compare copies those notes in as declared items over their times.
+  # Coverage reads ocsf_network_sensor_daily's sites (from the sensor's agent name) against the agent list's sites: a site whose sensor never
+  # connected has agents and no network activity. The duplicate rule reads wazuh_events_duplicate_keys' hour buckets (one row per hour with
+  # its count of rows written more than once, counted without ingested_at, as a re-sent copy differs only there), so the re-sent window is
+  # the run of hours with a count over 0, whole at every size.
+  rules:
+    - { rule: gap, pivot: wazuh_events_decoder_hourly, entity: wazuh-archive, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: wazuh_alerts_profile_hourly, entity: wazuh-alerts, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: ocsf_authentication_profile_hourly, entity: ocsf, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: ocsf_detection_finding_profile_hourly, entity: ocsf, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: ocsf_dns_activity_profile_hourly, entity: ocsf, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: ocsf_file_activity_profile_hourly, entity: ocsf, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: ocsf_http_activity_profile_hourly, entity: ocsf, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: ocsf_network_activity_profile_hourly, entity: ocsf, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: ocsf_vulnerability_finding_profile_hourly, entity: ocsf, bucket: hour, count: row_count, bucket_ms: 604800000, min: 1 }
+    - { rule: gap, pivot: honeypot_profile_hourly, entity: honeypot, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: safeline_profile_hourly, entity: safeline, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: gap, pivot: waf_requests_profile_hourly, entity: safeline, bucket: hour, count: row_count, bucket_ms: 86400000, min: 1 }
+    - { rule: coverage, pivot: ocsf_network_sensor_daily, entity: ocsf, key: site, count: row_count, expected_pivot: wazuh_agents_sites, expected_key: site }
+    - { rule: duplicate, pivot: wazuh_events_duplicate_keys, entity: wazuh-archive, bucket: bucket, count: dup_groups, bucket_ms: 3600000 }
+on_pass: assemble-report
+on_fail: null

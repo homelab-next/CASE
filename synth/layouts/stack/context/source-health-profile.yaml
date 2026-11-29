@@ -1,0 +1,28 @@
+# Synthetic, the stack layout: the source-health loop's profile over the stack's sources (wazuh-archive, wazuh-alerts, ocsf, honeypot,
+# safeline, wazuh-agents). It replaces the generic overlay's context/source-health-profile.yaml in a setup built with --layout stack.
+# Profile, Compare and Checks are code; the agents research, assemble the report and publish.
+kind: profile
+id: source-health
+title: Source health
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  research:
+    agent: researcher
+    persona: researcher
+    goal: Run the accepted profile steps and say, for each source (wazuh-archive, wazuh-alerts, ocsf, honeypot, safeline, wazuh-agents), what its profile returned and what was not run.
+    procedure: research-sop
+  assemble-report:
+    agent: analyst
+    persona: analyst
+    goal: Write the conformance report from the compare card and the profile cards, add what code could not measure as stated items (the archive's decoders, the OCSF tables mapped from it, the agent list against what the sensors saw), and name the gaps.
+    procedure: assemble-sop
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: Give the reviewed report a title and a short note for its bundle.
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

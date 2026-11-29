@@ -1,0 +1,312 @@
+// A stack setup (pivot v0.6.0's --layout stack): the overlay copies synth/root, then synth/layouts/stack over it, so the source-health loop
+// compares the stack's sources with their own profile pivots; a compare rule naming a pivot the root lacks is refused at build, naming it;
+// synth tasks makes a case for every stack storyline and the health week; seed-tasks seeds every storyline on its seed route; and a health
+// week worked by the person on the scripted model is scored against what the stack's mess did. TINY_PARAMS with layout stack, built under a
+// fresh temporary folder; every folder is removed by its exact path.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { TINY_PARAMS } from "pivot/synth/params";
+import type { SynthParams } from "pivot/synth/params";
+import { readGroundTruth } from "pivot/synth/truth";
+import type { GroundTruth } from "pivot/synth/truth";
+import { compose } from "../../src/cli/compose";
+import type { CompareRule } from "../../src/core/compare";
+import { ITEMS_MAX } from "../../src/core/envelope";
+import { itemKey, scorePart } from "../../src/core/parts";
+import type { AnswerPart } from "../../src/core/parts";
+import type { CaseSession } from "../../src/core/session";
+import { blockers } from "../../src/core/state";
+import type { Actor, Entry } from "../../src/core/types";
+import { compareLines, verifyCase, verifyCompare } from "../../src/core/verify";
+import { Workbench } from "../../src/core/workbench";
+import { loadConfig } from "../../src/modules/config";
+import type { Config } from "../../src/modules/config";
+import { loadRegistry } from "../../src/modules/registry-record";
+import { Engine } from "../../src/pipeline/engine";
+import { COMPARE_CARD_TITLE } from "../../src/pipeline/stages/compare";
+import { answerFromTruth } from "../../src/synth/answer";
+import { buildSetup, healthSeedOf, SYNTH_RUN } from "../../src/synth/build";
+import type { Built } from "../../src/synth/build";
+import { synthSeed } from "../../src/synth/seed";
+import { setupOf, SynthRefused } from "../../src/synth/setup";
+import type { SynthContext } from "../../src/synth/setup";
+import { readIndex, synthTasks } from "../../src/synth/tasks";
+
+const REPO = join(import.meta.dir, "..", "..");
+const STACK: Partial<SynthParams> = { ...TINY_PARAMS, layout: "stack" };
+const STORY = "source-health-1";
+const STACK_SOURCES = ["honeypot", "ocsf", "safeline", "wazuh-agents", "wazuh-alerts", "wazuh-archive"];
+/** The item the scripted analyst states: a randomised MAC on the UniFi client events, which no rule measures and no note declares. */
+const STATED = { entity: "wazuh-archive", cause: "random-mac" } as const;
+const DAY = 86_400_000, WEEK = 7 * DAY, HOUR = 3_600_000;
+
+let tmp: string;
+let built: Built;
+let config: Config;
+let human: Actor;
+let truths: GroundTruth[];
+let truth: GroundTruth;
+const errors: unknown[] = [];
+const logs: string[] = [];
+
+type Reply = { content: string } | { tool_calls: { tool: string; args: Record<string, unknown> }[] };
+const content = (x: unknown): Reply => ({ content: JSON.stringify(x) });
+const call = (tool: string, args: Record<string, unknown>): Reply => ({ tool_calls: [{ tool, args }] });
+
+/** The scripted model synth-run for the health week, written from the setup's root alone (never a truth). */
+function healthRunScript(b: Built): string {
+  const root = join(b.dir, "root");
+  const registry = loadRegistry([{ path: root, trusted: true, credentials: [] }]);
+  const seed = healthSeedOf(registry, root);
+  if (seed === null) throw new Error("the setup has no loop source-health");
+  const compare = `{{card:${COMPARE_CARD_TITLE}}}`;
+  const decoders = `{{card:${registry.pivot("wazuh_events_decoder_hourly")!.title}: wazuh-archive}}`;
+  const said = "The profile steps that were accepted ran, and code compared them and the declared notes";
+  const narrative = (section: string, text: string, cites: string[]) => ({ tool: "propose_narrative", args: { why: `Write the ${section}.`, section, text, cites } });
+  const turns: { actor: string; reply: Reply }[] = [
+    ...Array.from({ length: seed.subgoals }, (_, i) => ({ actor: `researcher-g${i + 1}`, reply: content({ outcome: "answered", found: [], note: "The accepted profile steps ran; their cards hold what each returned." }) })),
+    { actor: "analyst", reply: call("list_cards", { why: "See what the profile steps and compare made." }) },
+    {
+      actor: "analyst",
+      reply: {
+        tool_calls: [
+          {
+            tool: "propose_item",
+            args: {
+              why: "A wireless client with a new locally administered MAC each day is not a rule code measures.", entity: STATED.entity, cause: STATED.cause,
+              check: "the unifi-cef rows read by hand", expected: "one MAC per client", observed: "a client shows a new locally administered MAC each day", verdict: "deviate", cites: [decoders],
+            },
+          },
+          {
+            tool: "propose_assessment",
+            args: {
+              why: "Record what the report holds.", claim: "The sources were profiled over the window and compared in code; the report lists the items code made and one stated item.",
+              likelihood: "roughly even chance", confidence: "low", confidence_basis: `${said}.`, cites: [compare], assumptions: [], reasoning: `${said}; the compare card holds the items.`,
+            },
+          },
+          narrative("summary", `${said}.`, [compare]),
+          narrative("gaps_and_limits", `${said}; a step that was not run is an unknown item.`, [compare]),
+          narrative("alternatives", `${said}; no other explanation was weighed.`, [compare]),
+          narrative("assessment", `${said}; the stated item rests on the archive's decoder card.`, [decoders]),
+        ],
+      },
+    },
+    { actor: "analyst", reply: content({ done: true, change_kind: "first judgment", change_detail: "on this question", assumptions: ["The profile steps cover the window."], note: "First report." }) },
+    { actor: "publisher", reply: content({ title: "[synthetic] Source health", note: "Synthetic run." }) },
+  ];
+  return ["kind: script", `id: ${SYNTH_RUN}`, "title: Scripted source-health runs of a synthetic stack setup", "context: 65536",
+    "# Synthetic. Written by a test from the setup's root; never shipped in a root.", "turns:", ...turns.map((t) => `  - ${JSON.stringify(t)}`), ""].join("\n");
+}
+
+function ctxOf(): SynthContext {
+  const { dir, setup } = setupOf(config);
+  return { config, dir, setup, human, io: { log: (l) => logs.push(l), error: (l) => errors.push(l) } };
+}
+
+let tasksCode: number;
+let seedCode: number;
+
+beforeAll(async () => {
+  tmp = mkdtempSync(join(tmpdir(), "stack-setup-"));
+  mkdirSync(join(tmp, "home"));
+  built = buildSetup(join(tmp, "setup"), { params: STACK, model: "scripted" }, null);
+  writeFileSync(join(built.dir, "root", "scripts", `${SYNTH_RUN}.yaml`), healthRunScript(built));
+  config = loadConfig({ path: built.config, env: {}, home: join(tmp, "home") });
+  human = { kind: "human", id: config.user };
+  const ids = [...built.setup.storylines.map((s) => s.id), STORY];
+  truths = ids.map((id) => readGroundTruth(readFileSync(join(built.dir, "truth", `${id}.json`)))!);
+  truth = truths.find((t) => t.storyline === STORY)!;
+  tasksCode = await synthTasks(ctxOf(), { only: null, marking: "TLP:GREEN" });
+  seedCode = await synthSeed(ctxOf(), { only: null, marking: "TLP:GREEN" });
+}, 600_000);
+afterAll(() => {
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+const rulesOf = (file: string): CompareRule[] => (Bun.YAML.parse(readFileSync(file, "utf8")) as { compare: { rules: CompareRule[] } }).compare.rules;
+const pivotsOf = (rules: CompareRule[]): string[] => [...new Set(rules.flatMap((r) => (r.rule === "coverage" ? [r.pivot, r.expected_pivot] : [r.pivot])))];
+const registryOf = (b: Built) => loadRegistry([{ path: join(b.dir, "root"), trusted: true, credentials: [] }]);
+const ofType = <T extends Entry["type"]>(s: CaseSession, t: T): Extract<Entry, { type: T }>[] => s.entries().filter((e): e is Extract<Entry, { type: T }> => e.type === t);
+
+// ---------- the overlay by layout ----------
+
+test("a stack setup's compare stage is the stack layout's: a gap rule per profile pivot at its cadence, coverage by site, duplicates by hour", () => {
+  const rules = rulesOf(join(built.dir, "root", "stages", "compare.yaml"));
+  const shape = rules.map((r) => (r.rule === "coverage"
+    ? [r.rule, r.pivot, r.entity, r.key, r.count, r.expected_pivot, r.expected_key]
+    : [r.rule, r.pivot, r.entity, r.bucket, r.count, r.bucket_ms]));
+  const gap = (pivot: string, entity: string, ms = DAY) => ["gap", pivot, entity, "hour", "row_count", ms];
+  expect(shape).toEqual([
+    gap("wazuh_events_decoder_hourly", "wazuh-archive"),
+    gap("wazuh_alerts_profile_hourly", "wazuh-alerts"),
+    gap("ocsf_authentication_profile_hourly", "ocsf"),
+    gap("ocsf_detection_finding_profile_hourly", "ocsf"),
+    gap("ocsf_dns_activity_profile_hourly", "ocsf"),
+    gap("ocsf_file_activity_profile_hourly", "ocsf"),
+    gap("ocsf_http_activity_profile_hourly", "ocsf"),
+    gap("ocsf_network_activity_profile_hourly", "ocsf"),
+    gap("ocsf_vulnerability_finding_profile_hourly", "ocsf", WEEK),
+    gap("honeypot_profile_hourly", "honeypot"),
+    gap("safeline_profile_hourly", "safeline"),
+    gap("waf_requests_profile_hourly", "safeline"),
+    ["coverage", "ocsf_network_sensor_daily", "ocsf", "site", "row_count", "wazuh_agents_sites", "site"],
+    ["duplicate", "wazuh_events_duplicate_keys", "wazuh-archive", "bucket", "dup_groups", HOUR],
+  ]);
+  // every pivot a rule names is a profile pivot of the stack root, from and to a source; none is a generic one
+  const registry = registryOf(built);
+  for (const id of pivotsOf(rules)) {
+    const p = registry.pivot(id);
+    expect({ id, loaded: p !== null, from: p?.from, to: p?.to }).toEqual({ id, loaded: true, from: "source", to: "source" });
+  }
+  expect(registry.pivot("cloud_profile_hourly")).toBeNull();
+  // the rules cover every stack source that writes rows by time (the agent list is the coverage rule's expected side)
+  expect([...new Set(rules.map((r) => r.entity))].sort()).toEqual(STACK_SOURCES.filter((s) => s !== "wazuh-agents"));
+  // the files are the stack layout's, and the generic overlay's file is left as it was
+  for (const f of ["stages/compare.yaml", "context/source-health-profile.yaml"]) {
+    expect(readFileSync(join(built.dir, "root", f), "utf8")).toBe(readFileSync(join(REPO, "synth", "layouts", "stack", f), "utf8"));
+  }
+  expect(rulesOf(join(REPO, "synth", "root", "stages", "compare.yaml")).map((r) => r.pivot)).toContain("cloud_profile_hourly");
+});
+
+test("the stack's source-health profile names the stack's sources, and the profile stage profiles all six", () => {
+  const text = readFileSync(join(built.dir, "root", "context", "source-health-profile.yaml"), "utf8");
+  for (const s of STACK_SOURCES) expect({ s, named: text.includes(s) }).toEqual({ s, named: true });
+  for (const s of ["dhcp", "proxy", "signins", "flows"]) expect({ s, named: new RegExp(`\\b${s}\\b`).test(text) }).toEqual({ s, named: false });
+  expect(healthSeedOf(registryOf(built), join(built.dir, "root"))).toEqual({ subgoals: STACK_SOURCES.length });
+});
+
+test("a stack setup whose compare rules name a pivot its root lacks is refused at build, naming the pivot, and leaves no folder", () => {
+  // no stack layout folder at all: refused, naming the folder
+  const none = join(tmp, "layouts-none");
+  mkdirSync(none);
+  const noneDir = join(tmp, "refused-none");
+  expect(() => buildSetup(noneDir, { params: STACK, model: "scripted", layouts: none }, null)).toThrow(`${join(none, "stack")}: there is no overlay folder for the layout stack`);
+  expect(existsSync(noneDir)).toBe(false);
+  // a stack layout without its compare stage: the generic overlay's compare rules stay, and they name generic pivots
+  const bare = join(tmp, "layouts-bare");
+  mkdirSync(join(bare, "stack", "context"), { recursive: true });
+  cpSync(join(REPO, "synth", "layouts", "stack", "context"), join(bare, "stack", "context"), { recursive: true });
+  const bareDir = join(tmp, "refused-bare");
+  let said = "";
+  try { buildSetup(bareDir, { params: STACK, model: "scripted", layouts: bare }, null); } catch (err) { expect(err).toBeInstanceOf(SynthRefused); said = (err as Error).message; }
+  expect(said).toContain("the compare stage's rule 1 names the pivot cloud_profile_hourly, which the root does not have");
+  expect(existsSync(bareDir)).toBe(false);
+  // a coverage rule whose expected side names a pivot the root lacks
+  const odd = join(tmp, "layouts-odd");
+  cpSync(join(REPO, "synth", "layouts"), odd, { recursive: true });
+  const file = join(odd, "stack", "stages", "compare.yaml");
+  writeFileSync(file, readFileSync(file, "utf8").replace("expected_pivot: wazuh_agents_sites", "expected_pivot: assets_sites"));
+  expect(() => buildSetup(join(tmp, "refused-odd"), { params: STACK, model: "scripted", layouts: odd }, null))
+    .toThrow("the compare stage's rule 13 names the pivot assets_sites, which the root does not have");
+  expect(existsSync(join(tmp, "refused-odd"))).toBe(false);
+}, 240_000);
+
+// ---------- tasks and seeds ----------
+
+test("synth tasks makes a case for every stack storyline and the health week, of its case type", () => {
+  expect(tasksCode).toBe(0);
+  const made = readIndex(config).cases.filter((c) => c.made_by === "tasks");
+  expect(made.map((c) => c.storyline).sort()).toEqual(truths.map((t) => t.storyline).sort());
+  expect(built.setup.storylines.length).toBe(11);
+  const wb = Workbench.open(config.data_dir, { store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store });
+  try {
+    for (const c of made) {
+      const t = truths.find((x) => x.storyline === c.storyline)!;
+      expect({ storyline: c.storyline, type: wb.session(c.case).state.memory.type }).toEqual({ storyline: c.storyline, type: t.task.case_type });
+    }
+  } finally {
+    wb.close();
+  }
+  expect([...new Set(truths.map((t) => t.task.case_type))]).toEqual(expect.arrayContaining(["web-attack", "blocked-connection", "source-gap"]));
+});
+
+test("seed-tasks seeds every stack storyline on its seed route, a costly step with the person's budget, and the health week on its free steps", () => {
+  expect({ code: seedCode, errors }).toEqual({ code: 0, errors: [] });
+  const registry = registryOf(built);
+  const seeded = readIndex(config).cases.filter((c) => c.made_by === "seed-tasks");
+  expect(seeded.map((c) => c.storyline).sort()).toEqual(truths.map((t) => t.storyline).sort());
+  const wb = Workbench.open(config.data_dir, { store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store });
+  let costly = 0;
+  try {
+    for (const t of truths.filter((x) => x.storyline !== STORY)) {
+      const route = t.task.seed_route;
+      expect({ storyline: t.storyline, loaded: route.map((id) => registry.pivot(id) !== null) }).toEqual({ storyline: t.storyline, loaded: route.map(() => true) });
+      const s = wb.session(seeded.find((c) => c.storyline === t.storyline)!.case);
+      expect({ storyline: t.storyline, outcome: s.state.run.outcome, known: ofType(s, "answer.known").length }).toEqual({ storyline: t.storyline, outcome: "published", known: 1 });
+      // the plan's one step is the route's pivot from the starting value, and it ran as a result
+      const steps = s.state.plan.current!.steps;
+      expect(steps.map((x) => [x.pivot, x.from.value])).toEqual([[route[0], t.task.starting[0]!.value]]);
+      const issued = ofType(s, "query.issued").filter((e) => e.payload.purpose === "result");
+      expect(issued.map((e) => e.payload.pivot)).toEqual([route[0]]);
+      const accepted = ofType(s, "plan.accepted").at(-1)!.payload;
+      const step = steps[0]!;
+      if (!step.free) costly++;
+      expect({ storyline: t.storyline, budget: Object.keys(accepted.budgets) }).toEqual({ storyline: t.storyline, budget: step.free ? [] : [step.id] });
+      expect(s.state.skipped).toEqual([]);
+    }
+    // the health week: free steps only, so no query of a costly source
+    const h = wb.session(seeded.find((c) => c.storyline === STORY)!.case);
+    expect(h.state.run.outcome).toBe("published");
+    const sources = ofType(h, "query.issued").map((e) => e.payload.source);
+    for (const s of sources) expect({ s, weight: registry.source(s)!.cost.weight }).toEqual({ s, weight: 0 });
+  } finally {
+    wb.close();
+  }
+  // most stack seed routes read a costly source (the archive or OCSF)
+  expect(costly).toBeGreaterThan(0);
+});
+
+// ---------- a health week, worked by the person ----------
+
+test("a person works the stack health week to a published report; synth answer scores it against the stack's mess", async () => {
+  const wb = Workbench.open(config.data_dir, { store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => errors.push(e) });
+  const composed = compose(config, wb);
+  try {
+    const run = wb.session(readIndex(config).cases.find((c) => c.storyline === STORY && c.made_by === "tasks")!.case);
+    const engine = Engine.open(run, composed.deps);
+    try {
+      engine.start(human);
+      expect(await engine.advance()).toMatchObject({ status: "waiting", waiting: "plan" });
+      const plan = run.state.plan.current!;
+      expect([...new Set(plan.steps.map((s) => s.source))].sort()).toEqual(STACK_SOURCES);
+      const budgets = Object.fromEntries(plan.steps.filter((s) => !s.free).map((s) => [s.id, 1]));
+      engine.acceptPlan({ budgets, actor: human });
+      expect(await engine.advance()).toMatchObject({ status: "waiting", waiting: "publish" });
+      expect(blockers(run.state, run.state.drafts.at(-1)!.hash)).toEqual([]);
+      engine.approve({ actor: human, unload_after: false });
+      await engine.advance();
+      expect(run.state.run).toMatchObject({ status: "finished", outcome: "published" });
+      expect(answerFromTruth(run, engine.bound, config, human, null).product).toBe(1);
+    } finally {
+      engine.close();
+    }
+    const p = run.state.drafts.find((d) => d.hash === run.state.published.at(-1)!.draft_hash)!.product;
+    const items = p.items!;
+    expect(items.length).toBeLessThanOrEqual(ITEMS_MAX);
+    expect(items.filter((i) => i.verdict === "unknown")).toEqual([]);
+    const part = truth.parts!.find((x) => x.id === "items") as Extract<AnswerPart, { scorer: "set" }>;
+    const keys = part.truth.map((t) => t.key);
+    // every deviate item is one the truth holds: no day of any stack source is a gap but the sensors' declared one
+    for (const i of items.filter((x) => x.verdict === "deviate")) expect({ key: itemKey(i.entity, i.cause), held: keys.includes(itemKey(i.entity, i.cause)) }).toEqual({ key: itemKey(i.entity, i.cause), held: true });
+    // coverage: the last site's sensor never connected, measured against the agent list
+    expect(items.filter((i) => i.basis === "measured" && i.verdict === "deviate").map((i) => [itemKey(i.entity, i.cause), i.observed])).toContainEqual(["ocsf|coverage", "no row for site site-b"]);
+    // the sensor outage, declared by both sources over the truth's interval
+    for (const key of ["wazuh-archive|gap", "ocsf|gap"]) {
+      const want = part.truth.find((t) => t.key === key)!.interval;
+      expect(items.filter((i) => i.basis === "declared" && itemKey(i.entity, i.cause) === key).map((i) => i.interval)).toEqual([want!]);
+    }
+    // scored: the skew's minutes come from the declared note; the set earns a share
+    const scores = Object.fromEntries(truth.parts!.map((x) => [x.id, scorePart(x as AnswerPart, p).score]));
+    expect(scores["skew-minutes"]).toBe(1000);
+    expect(scores.items).toBeGreaterThan(0);
+    expect(ofType(run, "answer.known").map((e) => e.payload.parts)).toEqual([truth.parts as never]);
+    expect(verifyCase(run.dir).ok).toBe(true);
+    expect(compareLines(verifyCompare(run.dir))).toEqual(["compare: ok, 1 card recomputed"]);
+    expect(run.state.skipped).toEqual([]);
+  } finally {
+    composed.close();
+    wb.close();
+  }
+}, 300_000);

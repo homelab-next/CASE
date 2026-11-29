@@ -38,7 +38,11 @@ const OWN_MODEL_LOOPS = new Set(["loops/synth-seed.yaml"]);
 const FACTS_STAGE = "assemble.yaml";
 const FACTS_TOOL = "propose_facts";
 
-export interface BuildOptions { params: Partial<SynthParams>; model: "scripted" | { base_url: string; model: string; provider?: string; where?: Where }; port?: number; only?: string[]; sample?: string; overlay?: string; documents?: string }
+/**
+ * `layouts` is the folder of the layouts' own overlays (synth/layouts): a setup of a layout other than generic copies the overlay, then each
+ * file of `<layouts>/<layout>/` over it (a stack setup's compare rules and source-health profile name the stack's sources and pivots).
+ */
+export interface BuildOptions { params: Partial<SynthParams>; model: "scripted" | { base_url: string; model: string; provider?: string; where?: Where }; port?: number; only?: string[]; sample?: string; overlay?: string; layouts?: string; documents?: string }
 export interface Built { dir: string; config: string; setup: SynthSetup; tables: { name: string; rows: number; bytes: number }[]; files: number }
 
 /** A stage file's one `tools: [...]` line with `tool` added at its end, checked by parsing again; the sample's own file is not edited. */
@@ -71,6 +75,23 @@ export function healthSeedOf(registry: ReturnType<typeof loadRegistry>, root: st
   const pivots = registry.pivots().filter((p) => isProfilePivot(p, spec) && p.from === SOURCE_TYPE && p.to === SOURCE_TYPE && registry.source(p.source) !== null)
     .filter((p) => spec.sources === "all" || spec.sources.includes(p.source));
   return { subgoals: new Set(pivots.map((p) => p.source)).size };
+}
+
+/**
+ * The sentence that refuses a root whose compare stage names a pivot the root does not have (a stack setup given the generic overlay's
+ * rules, which name the generic catalogue's profile pivots), naming the first such rule and pivot; null when every pivot is loaded or the
+ * root has no compare stage.
+ */
+export function compareLacking(registry: ReturnType<typeof loadRegistry>): string | null {
+  const rules = (registry.get("stage", "compare")?.body as { compare?: { rules?: unknown } } | undefined)?.compare?.rules;
+  if (!Array.isArray(rules)) return null;
+  for (const [i, r] of rules.entries()) {
+    const rule = r as { rule?: unknown; pivot?: unknown; expected_pivot?: unknown };
+    for (const id of [rule.pivot, ...(rule.rule === "coverage" ? [rule.expected_pivot] : [])]) {
+      if (typeof id === "string" && registry.pivot(id) === null) return `the compare stage's rule ${i + 1} names the pivot ${id}, which the root does not have`;
+    }
+  }
+  return null;
 }
 
 function walk(dir: string, base = dir): string[] {
@@ -123,6 +144,15 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
   for (const need of ["context", "checks", "stages"]) regularOnly(join(sample, need), "the sample");
   if (!existsSync(overlay) || !statSync(overlay).isDirectory()) throw new SynthRefused(`${overlay}: there is no overlay folder`);
   regularOnly(overlay, "the overlay");
+  // the layout's own overlay, over the overlay; a generic setup has none, so it is built as before
+  const layout = opts.params.layout ?? "generic";
+  const overlays = [overlay];
+  if (layout !== "generic") {
+    const own = join(resolve(opts.layouts ?? join(REPO, "synth", "layouts")), layout);
+    if (!existsSync(own) || !statSync(own).isDirectory()) throw new SynthRefused(`${own}: there is no overlay folder for the layout ${layout}`);
+    regularOnly(own, `the overlay of the layout ${layout}`);
+    overlays.push(own);
+  }
   const documents = resolve(opts.documents ?? join(REPO, "synth", DOCUMENTS));
   if (!existsSync(documents) || !statSync(documents).isDirectory()) throw new SynthRefused(`${documents}: there is no folder of review packages`);
   regularOnly(documents, "the review packages");
@@ -171,18 +201,23 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
         rmSync(scratch, { recursive: true, force: true });
       }
     }
-    // this repository's overlay, over it: its stages and loops pointed at the setup's model, but the seed loop, which keeps its own
-    for (const f of walk(overlay)) {
-      mkdirSync(join(root, f, ".."), { recursive: true });
-      const p = join(overlay, f);
-      const text = readFileSync(p, "utf8");
-      const stage = f.startsWith("stages/") && f.endsWith(".yaml");
-      const loop = f.startsWith("loops/") && f.endsWith(".yaml") && !OWN_MODEL_LOOPS.has(f);
-      writeFileSync(join(root, f), stage ? pointStage(p, text, model) : loop ? pointLoop(p, text, model) : readFileSync(p));
+    // this repository's overlay, over it, then the layout's own over that: their stages and loops pointed at the setup's model, but the
+    // seed loop, which keeps its own
+    for (const from of overlays) {
+      for (const f of walk(from)) {
+        mkdirSync(join(root, f, ".."), { recursive: true });
+        const p = join(from, f);
+        const text = readFileSync(p, "utf8");
+        const stage = f.startsWith("stages/") && f.endsWith(".yaml");
+        const loop = f.startsWith("loops/") && f.endsWith(".yaml") && !OWN_MODEL_LOOPS.has(f);
+        writeFileSync(join(root, f), stage ? pointStage(p, text, model) : loop ? pointLoop(p, text, model) : readFileSync(p));
+      }
     }
     // the seed script, from public tasks alone (never a ground truth): the storylines' on the loop synth-seed, and pivot v0.4.0's
     // source-health tasks, which start from nothing, on the loop source-health
     const pivots = loadRegistry([{ path: root, trusted: true, credentials: [] }]);
+    const lacking = compareLacking(pivots);
+    if (lacking !== null) throw new SynthRefused(lacking);
     mkdirSync(join(root, "scripts"), { recursive: true });
     const placed = new Set(built.storylines.map((s) => s.id));
     const seed = healthSeedOf(pivots, root);

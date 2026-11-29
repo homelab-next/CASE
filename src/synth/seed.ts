@@ -1,6 +1,7 @@
 // `bun run synth seed-tasks`: for each storyline, a case of the scripted seed loop synth-seed, run as the person who runs the command: the plan
-// accepted with no budget and the product approved, through the engine calls `investigate accept-plan` and `investigate approve` use, then the
-// known answer set from the ground truth. The product judges nothing (it is not the answer); only the known answer holds the truth.
+// accepted (a stack route's costly step with SEED_BUDGET) and the product approved, through the engine calls `investigate accept-plan` and
+// `investigate approve` use, then the known answer set from the ground truth. The product judges nothing (it is not the answer); only the
+// known answer holds the truth.
 // A source-health week (slice 16) is seeded on the loop source-health, not synth-seed: the person sets its agent stages to the scripted model
 // synth-seed, accepts the plan code proposed with no budget (so only its free steps run) and approves the report, which holds code's measured
 // and declared items and one finding that judges nothing.
@@ -20,6 +21,8 @@ import { badLine, caseInput, isHealthId, onlyTruths, readIndex, readTruths, reco
 export const SEED_LOOP = "synth-seed";
 /** The objective of a seeded case, the overlay's: the checks ask that a product state one. */
 export const SEED_OBJECTIVE = "synth-objective";
+/** The budget a seed's costly step is accepted with, in its source's unit: a seeded lookup over a task's window costs a small part of it. */
+export const SEED_BUDGET = 1;
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
@@ -47,10 +50,14 @@ async function seedOne(engine: Engine, session: CaseSession, ctx: SynthContext, 
   await engine.advance();
   const atPlan = notAt(session, "plan");
   if (atPlan !== null) return atPlan;
-  // no budget: the seed's one step is free, so nothing costly runs; a source-health plan is accepted in its free steps only, so no query of
-  // a costly source is made, not even an estimate (its rules give unknown items)
+  // a seed's one step is accepted whole: free on a generic setup's route, so no budget is given and nothing costly runs; a stack setup's
+  // route mostly reads a costly source (the archive, OCSF), and its step gets SEED_BUDGET, in its source's unit, as a person gives one at
+  // the plan gate. A source-health plan is accepted in its free steps only, so no query of a costly source is made, not even an estimate
+  // (its rules give unknown items)
   const plan = session.state.plan.current;
-  engine.acceptPlan(freeOnly && plan !== null ? { actor: human, steps: plan.steps.filter((x) => x.free).map((x) => x.id) } : { actor: human });
+  const costly = freeOnly || plan === null ? [] : plan.steps.filter((x) => !x.free).map((x) => x.id);
+  engine.acceptPlan(freeOnly && plan !== null ? { actor: human, steps: plan.steps.filter((x) => x.free).map((x) => x.id) }
+    : costly.length === 0 ? { actor: human } : { actor: human, budgets: Object.fromEntries(costly.map((id) => [id, SEED_BUDGET])) });
   await engine.advance();
   const atPublish = notAt(session, "publish");
   if (atPublish !== null) return atPublish;
