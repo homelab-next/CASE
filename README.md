@@ -6,7 +6,7 @@ A workbench for an analyst who investigates on their own network. You ask a ques
 
 Every action is written to an append-only ledger, and each entry is chained to the one before by a hash. The exact queries, the sources, the models' answers and your own decisions are all in it. Any finding can be traced to the bytes behind it, re-run, and replayed one action at a time. That chain of custody is the point.
 
-The catalogue of sources and pivots, the query guard, the connectors and the route search come from [pivot](https://github.com/homelab-next/pivot), the workbench's one first-party dependency, pinned to the tag `v0.4.1` in `package.json` (the lock file pins the hash of the annotated tag object, which names exactly one commit). pivot only plans and reaches sources; the workbench keeps its own custody. Every query it sends goes through its runner and into the case's ledger, never through pivot's run endpoint or log. There is no third-party runtime dependency.
+The catalogue of sources and pivots, the query guard, the connectors and the route search come from [pivot](https://github.com/homelab-next/pivot), the workbench's one first-party dependency, pinned to the tag `v0.6.1` in `package.json` (the lock file pins the hash of the annotated tag object, which names exactly one commit). pivot only plans and reaches sources; the workbench keeps its own custody. Every query it sends goes through its runner and into the case's ledger, never through pivot's run endpoint or log. There is no third-party runtime dependency.
 
 This first slice is one investigation, end to end, on one machine, for one person. What it leaves out is listed in section 2 of [the design spec](docs/superpowers/specs/2026-11-23-investigation-slice-design.md).
 
@@ -568,6 +568,20 @@ Build one in a new or empty folder `<synth>` outside `<repo>`, on the scripted m
 bun run synth build <synth> --scripted
 bun run synth build <synth> --base-url http://127.0.0.1:1234/v1 --model example/model-a
 ```
+
+`--layout stack` builds the same company in pivot's second shape, a security stack's: a Wazuh archive (`wazuh_events`, with the UniFi
+firewall's CEF lines in it), the OpenSearch alert index (`wazuh_alerts`), seven OCSF tables, a SafeLine-style WAF (`safeline_attack_events`
+and a modelled `waf_requests`), a honeypot (`honeypot_events`) and Wazuh's agent list (`wazuh_agents`), six sources in all, with eleven
+storylines, two of them of the case types `web-attack` and `blocked-connection`. With no flag, or `--layout generic`, the build is the one
+above, unchanged:
+
+```bash
+bun run synth build <synth> --scripted --layout stack
+```
+
+Its pivots read the tools' JSON with SQLite's `json_extract` (Trino spells it `json_extract_scalar`), its health week is compared over the
+stack's own profile pivots, and a stack seed's costly step is accepted with a budget; what each table mirrors, its storylines, its mess and
+three worked pivots are in [docs/synthetic-company.md](docs/synthetic-company.md#the-stack-layout-the-same-company-in-a-security-stacks-shape).
 
 The build refuses a folder that is not empty, a folder inside this repository, and a folder that is, holds or sits inside the data folder, a
 root or a store of the configuration the workbench would load with no `--config`, and it fails closed: when that configuration is named
