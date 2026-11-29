@@ -30,3 +30,9 @@ types:
   - id: design-review
     title: Design review
     about: "Whether a system's design is sound enough to build (a decision record)"
+  - id: web-attack
+    title: Web attack
+    about: "Requests a WAF or web server saw that try to break an application"
+  - id: blocked-connection
+    title: Blocked connection
+    about: "A host trying to reach something the firewall stops"

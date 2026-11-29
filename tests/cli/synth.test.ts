@@ -13,6 +13,7 @@ let tmp: string;
 let home: string;
 let setup: string;
 let built: { code: number | null; out: string; err: string };
+let stack: { code: number | null; out: string; err: string };
 
 function run(args: string[]): { code: number | null; out: string; err: string } {
   const r = Bun.spawnSync(["bun", "run", CLI, ...args], { cwd: REPO, timeout: 120_000, env: cleanEnv(home), stdout: "pipe", stderr: "pipe" });
@@ -25,6 +26,7 @@ beforeAll(() => {
   mkdirSync(home);
   setup = join(tmp, "setup");
   built = run(["build", setup, "--scripted", ...TINY]);
+  stack = run(["build", join(tmp, "stack"), "--scripted", ...TINY, "--layout", "stack"]);
 });
 afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
@@ -185,4 +187,38 @@ test("reviews makes the review cases and sign makes a persona sign one, with the
   const again = run(["sign", id!, "--config", cfg, "--persona", "persona-ao", "--option", "deny"]);
   expect(again.code).toBe(1);
   expect(again.err).toContain("not waiting");
+});
+
+test("build --layout stack writes a setup whose params hold layout stack, and show prints the layout", () => {
+  expect(stack.err).toBe("");
+  expect(stack.code).toBe(0);
+  const s = JSON.parse(readFileSync(join(tmp, "stack", "synth.json"), "utf8")) as { params: Record<string, unknown>; pivot: string };
+  expect(s.params).toEqual({ seed: 15, start: "2026-10-01", days: 4, users: 12, hosts: 16, sites: 2, volume: 0.05, scale: 50000, layout: "stack" });
+  expect(s.pivot).toBe("0.6.0");
+  expect(stack.out).toContain("layout: stack");
+  expect(stack.out).toContain("wazuh_events");
+  const shown = run(["show", "--config", join(tmp, "stack", "config.yaml")]);
+  expect(shown.code).toBe(0);
+  expect(shown.out).toContain("layout: stack");
+  // the generic setup says its layout too, and its params hold none
+  const generic = run(["show", "--config", join(setup, "config.yaml")]);
+  expect(generic.out).toContain("layout: generic");
+  expect(built.out).toContain("layout: generic");
+});
+
+test("build --layout generic writes the very setup no --layout writes; --layout nope and a second --layout are usage errors", () => {
+  const again = join(tmp, "generic");
+  const r = run(["build", again, "--scripted", ...TINY, "--layout", "generic"]);
+  expect(r.code).toBe(0);
+  expect(readFileSync(join(again, "synth.json"), "utf8")).toBe(readFileSync(join(setup, "synth.json"), "utf8"));
+  expect(new Bun.CryptoHasher("sha256").update(readFileSync(join(again, "lake.sqlite"))).digest("hex"))
+    .toBe(new Bun.CryptoHasher("sha256").update(readFileSync(join(setup, "lake.sqlite"))).digest("hex"));
+  for (const bad of [["--layout", "nope"], ["--layout", "stack", "--layout", "generic"], ["--layout"]]) {
+    const n = run(["build", join(tmp, "never-layout"), "--scripted", ...TINY, ...bad]);
+    expect({ bad, code: n.code }).toEqual({ bad, code: 2 });
+    expect(n.err).toContain("usage:");
+  }
+  expect(run(["build", join(tmp, "never-layout"), "--scripted", "--layout", "nope"]).err).toContain("--layout is generic or stack, not nope");
+  expect(run(["--help"]).err).toContain("[--layout generic|stack]");
+  expect(existsSync(join(tmp, "never-layout"))).toBe(false);
 });

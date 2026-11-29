@@ -26,7 +26,7 @@ import type { SynthSetup } from "./setup";
 const REPO = resolve(import.meta.dir, "..", "..");
 /** The scripted model every stage of a --scripted setup names; no script of that name is shipped. */
 export const SYNTH_RUN = "synth-run";
-const CASE_TYPES = ["authorization", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device"];
+const CASE_TYPES = ["authorization", "blocked-connection", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device", "web-attack"];
 /** The person a new setup runs as, and the synthetic org it names (slice 17): synth/root/orgs/acme.yaml. A setup built before keeps its configuration. */
 export const SYNTH_USER = "synth-person";
 export const SYNTH_ORG = "acme";
@@ -211,7 +211,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
   }
 }
 
-/** The root loads clean, has its nine case types, and composes with no problem but, scripted, the ones that name the missing script. */
+/** The root loads clean, has its eleven case types, and composes with no problem but, scripted, the ones that name the missing script. */
 function check(dir: string, configFile: string, scripted: boolean): void {
   const problems: string[] = [];
   const registry = loadRegistry([{ path: join(dir, "root"), trusted: true, credentials: [] }]);

@@ -91,4 +91,13 @@ test("setupOf refuses the defaults, a configuration with no synth.json beside it
   };
   writeFileSync(join(other, SETUP_FILE), JSON.stringify(setup) + "\n");
   expect(setupOf(cfg)).toEqual({ dir: other, setup: setup as never });
+
+  // pivot v0.6.0: a setup's params may hold layout stack; generic is the key's absence, and any other layout is no setup of this format
+  const stack = { ...setup, params: { ...setup.params, layout: "stack" } };
+  writeFileSync(join(other, SETUP_FILE), JSON.stringify(stack) + "\n");
+  expect(setupOf(cfg)).toEqual({ dir: other, setup: stack as never });
+  for (const layout of ["generic", "nope", 1, null]) {
+    writeFileSync(join(other, SETUP_FILE), JSON.stringify({ ...setup, params: { ...setup.params, layout } }) + "\n");
+    expect(() => setupOf(cfg)).toThrow(sentence);
+  }
 });

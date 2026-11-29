@@ -4,6 +4,7 @@
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { readLakeCatalog } from "pivot/synth/format";
+import { LAYOUTS, layoutOf } from "pivot/synth/params";
 import type { SynthParams } from "pivot/synth/params";
 import { MARKINGS, WHERES, isMarking } from "../core/types";
 import type { Actor, Marking, Where } from "../core/types";
@@ -23,6 +24,7 @@ const USAGE = [
   "usage:",
   "  bun run synth build <dir> (--scripted | --base-url URL --model ID [--provider ID] [--where machine|network|hosted])",
   "                            [--seed N] [--start YYYY-MM-DD] [--days N] [--users N] [--hosts N] [--sites N] [--volume X] [--scale N] [--only id,id] [--port N]",
+  "                            [--layout generic|stack]",
   "  bun run synth show        --config <dir>/config.yaml [--reveal]",
   "  bun run synth tasks       --config <dir>/config.yaml [--only story-N,story-N] [--marking M]",
   "  bun run synth answer CASE-N --config <dir>/config.yaml [--product N]",
@@ -34,6 +36,7 @@ const USAGE = [
   "setup's synthetic org sign the gate a case waits at (a simulated sign-off, never counted).",
   "Every form names a storyline by its neutral label (story-N); build --only takes storyline ids, as it places them.",
   "show --reveal maps each label to its storyline, verdict and truth summary: it spoils the synthetic cases.",
+  "--layout stack builds pivot's stack-shaped company (an archive, alerts, OCSF, a WAF, a honeypot); generic, the default, today's.",
 ].join("\n");
 
 class UsageError extends Error {}
@@ -42,7 +45,7 @@ type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | null; many?: string[] }
 const SPECS: Record<Form, Spec> = {
-  build: { values: ["base-url", "model", "provider", "where", ...INTS, "start", "volume", "only", "port"], flags: ["scripted"], positional: "dir" },
+  build: { values: ["base-url", "model", "provider", "where", ...INTS, "start", "volume", "only", "port", "layout"], flags: ["scripted"], positional: "dir" },
   show: { values: ["config"], flags: ["reveal"], positional: null },
   tasks: { values: ["config", "only", "marking"], flags: [], positional: null },
   answer: { values: ["config", "product"], flags: [], positional: "case" },
@@ -126,6 +129,11 @@ function buildOptions(p: Parsed): BuildOptions {
     if (!/^[0-9]+(\.[0-9]+)?$/.test(p.one.volume)) throw new UsageError(`--volume wants a number, not ${p.one.volume}`);
     params.volume = Number(p.one.volume);
   }
+  if (p.one.layout !== undefined) {
+    if (!(LAYOUTS as readonly string[]).includes(p.one.layout)) throw new UsageError(`--layout is ${LAYOUTS.join(" or ")}, not ${p.one.layout}`);
+    // generic is the key's absence, as pivot records it
+    if (p.one.layout === "stack") params.layout = "stack";
+  }
   let port: number | undefined;
   if (p.one.port !== undefined) {
     if (!WHOLE.test(p.one.port)) throw new UsageError(`--port wants a whole number, not ${p.one.port}`);
@@ -190,6 +198,7 @@ function build(p: Parsed): number {
   const cfg = `${typed}/config.yaml`;
   const lines = [
     `built a synthetic setup in ${typed}: lake.sqlite, root/ (${b.files} files), truth/, data/, config.yaml, synth.json`,
+    `layout: ${layoutOf(b.setup.params)}`,
     `parameters: ${paramsLine(b.setup.params)}`,
     `digest: ${b.setup.digest}`,
     "tables (simulated sizes):",
@@ -243,6 +252,7 @@ function show(config: Config, reveal: boolean): number {
   const index = readIndex(config);
   const lines = [
     `synthetic setup ${dir} (pivot ${setup.pivot}, workbench ${setup.workbench})`,
+    `layout: ${layoutOf(setup.params)}`,
     `parameters: ${paramsLine(setup.params)}`,
     `digest: ${setup.digest}`,
     "tables (simulated sizes):",

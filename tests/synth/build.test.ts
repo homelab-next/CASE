@@ -19,8 +19,8 @@ import { startModelStandin } from "../helpers/model-standin";
 const REPO = join(import.meta.dir, "..", "..");
 const SAMPLE = join(REPO, "sample");
 const CASE_TYPES = ["cloud-activity", "large-transfer", "suspicious-process", "suspicious-signin", "unknown-device"];
-/** The case types of the root: the storylines' five, source-gap (slice 16), the source-health tasks', and the review loops' three (slice 17). */
-const ROOT_CASE_TYPES = ["authorization", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device"];
+/** The case types of the root: the storylines' five, source-gap (slice 16), the source-health tasks', the review loops' three (slice 17), and the stack layout's two (pivot v0.6.0). */
+const ROOT_CASE_TYPES = ["authorization", "blocked-connection", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device", "web-attack"];
 const REVIEW_LOOPS = ["authorize-system", "design-review", "risk-decision"];
 
 let tmp: string;
@@ -90,7 +90,7 @@ test("the folder holds lake.sqlite, root, truth, data, config.yaml and synth.jso
     expect(setup).toEqual(b.setup);
     expect(setup.format).toBe(1);
     expect(setup.params).toEqual(TINY_PARAMS);
-    expect(setup.pivot).toBe("0.4.1");
+    expect(setup.pivot).toBe("0.6.0");
     expect(setup.workbench).toBe("0.17.0");
     expect(setup.digest).toMatch(/^[0-9a-f]{64}$/);
     expect(setup.storylines.length).toBe(9);
@@ -113,7 +113,7 @@ test("the configuration loads: its data folder and its one trusted root are insi
   expect([config.user, config.org, config.synthetic]).toEqual(["synth-person", "acme", true]);
 });
 
-test("the root loads with no problem: thirteen fakeathena sources, the pivots, the eleven types (pivot v0.4.0 adds source), the nine case types, the loops investigation, improve, source-health, synth-seed and the three review loops", () => {
+test("the root loads with no problem: thirteen fakeathena sources, the pivots, the eleven types (pivot v0.4.0 adds source), the eleven case types, the loops investigation, improve, source-health, synth-seed and the three review loops", () => {
   const registry = loadRegistry([{ path: join(scripted.dir, "root"), trusted: true, credentials: [] }]);
   expect(registry.problems).toEqual([]);
   expect(registry.sources().length).toBe(13);
@@ -326,4 +326,13 @@ test("the packages are synthetic: example domains and documentation ranges only,
     expect(text).toMatch(/^# /);
     expect(text.toLowerCase()).toContain("synthetic");
   }
+});
+
+test("the stack layout's two case types (pivot v0.6.0): web-attack and blocked-connection, with their titles and what they are", () => {
+  const registry = loadRegistry([{ path: join(scripted.dir, "root"), trusted: true, credentials: [] }]);
+  const types = loadCaseTypes(registry).types as unknown as { id: string; title: string; about?: string }[];
+  expect(types.filter((t) => t.id === "web-attack" || t.id === "blocked-connection").map((t) => ({ id: t.id, title: t.title, about: t.about }))).toEqual([
+    { id: "blocked-connection", title: "Blocked connection", about: "A host trying to reach something the firewall stops" },
+    { id: "web-attack", title: "Web attack", about: "Requests a WAF or web server saw that try to break an application" },
+  ]);
 });

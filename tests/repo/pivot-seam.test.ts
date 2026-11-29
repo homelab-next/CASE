@@ -184,9 +184,9 @@ test("the workbench's canonical, hash and schema agree with pivot's on the vecto
 
 test("the installed pivot is the tag the lock file pins (by the tag object's hash)", () => {
   const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
-  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/pivot#v0.4.1" });
+  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/pivot#v0.6.0" });
   const installed = JSON.parse(readFileSync(join(PIVOT, "package.json"), "utf8")) as { name: string; version: string };
-  expect(installed).toMatchObject({ name: "pivot", version: "0.4.1" });
+  expect(installed).toMatchObject({ name: "pivot", version: "0.6.0" });
   const lock = readFileSync(join(REPO, "bun.lock"), "utf8");
   const pinned = lock.match(/"pivot": \["pivot@github:homelab-next\/pivot#([0-9a-f]{7,40})"/);
   expect(pinned).not.toBeNull();
@@ -211,8 +211,8 @@ const PARTS: TruthPart[] = [
   { id: "not-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
 ];
 
-test("pivot v0.4.1: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
-  expect(PIVOT_VERSION).toBe("0.4.1");
+test("pivot v0.6.0: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
+  expect(PIVOT_VERSION).toBe("0.6.0");
   expect(GROUND_TRUTH_FORMAT).toBe(2);
   const enc = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
   const one = readGroundTruth(enc(TRUTH_ONE));
@@ -228,7 +228,7 @@ test("pivot v0.4.1: its version, GroundTruth format 2 read beside format 1, sour
   expect(marked.profile).toBe(true);
 });
 
-test("pivot v0.4.1: the synthetic dns duplicate profile gives hour buckets with a count, the columns the overlay's duplicate rule reads", () => {
+test("pivot v0.6.0 (the generic layout, as v0.4.1 made it): the synthetic dns duplicate profile gives hour buckets with a count, the columns the overlay's duplicate rule reads", () => {
   const doc = Bun.YAML.parse(readFileSync(join(PIVOT, "synth", "catalogue", "pivots.yaml"), "utf8")) as { pivots: { id: string; query: string; columns?: Record<string, unknown> }[] };
   const dup = doc.pivots.find((p) => p.id === "dns_duplicate_keys")!;
   expect(dup.query).toStartWith("select distinct substr(ts, 1, 13) as bucket, count(*) over (partition by substr(ts, 1, 13)) as dup_groups from dns ");
@@ -317,4 +317,51 @@ test("the workbench's does-it-belong playbook is pivot's, hashed by the workbenc
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/** Each value a file of src/ imports by name from pivot, as "spec name". */
+function pivotValueImports(): { spec: string; name: string; where: string }[] {
+  const SRC = join(REPO, "src");
+  const out: { spec: string; name: string; where: string }[] = [];
+  for (const f of files(SRC)) {
+    const text = readFileSync(f, "utf8");
+    for (const m of text.matchAll(/\b(?:import|export)\s+(type\s+)?\{([^}]*)\}\s*from\s*"(pivot(?:\/[^"]*)?)"/g)) {
+      if (m[1] !== undefined) continue;
+      for (const part of m[2]!.split(",")) {
+        const p = part.trim();
+        if (p === "" || p.startsWith("type ")) continue;
+        out.push({ spec: m[3]!, name: p.split(/\s+as\s+/)[0]!, where: relative(REPO, f) });
+      }
+    }
+  }
+  return out;
+}
+
+test("pivot v0.6.0: every value the workbench imports by name from pivot is still there, of the same kind; explore (v0.5.0) is exported and not yet used", async () => {
+  const imports = pivotValueImports();
+  expect(imports.length).toBeGreaterThan(20);
+  const missing: string[] = [];
+  for (const { spec, name, where } of imports) {
+    const mod = (await import(spec)) as Record<string, unknown>;
+    if (!(name in mod) || mod[name] === undefined) missing.push(`${where}: ${name} from ${spec}`);
+  }
+  expect(missing).toEqual([]);
+  // the planner the workbench uses keeps its functions and their arity
+  const search = await import("pivot/plan/search");
+  const seeker = await import("pivot/plan/seeker");
+  const follow = await import("pivot/plan/follow");
+  expect([typeof search.planRoutes, typeof seeker.cheapestSeeker, typeof follow.followRoute]).toEqual(["function", "function", "function"]);
+  expect(search.DEFAULT_SEARCH).toEqual(expect.objectContaining({}));
+  expect(typeof follow.MAX_PIVOT_RUNS).toBe("number");
+  // the synthetic company's build, parameters and truth
+  const params = await import("pivot/synth/params");
+  expect(params.LAYOUTS).toEqual(["generic", "stack"]);
+  expect(params.layoutOf(params.TINY_PARAMS)).toBe("generic");
+  expect(params.checkParams({ ...params.TINY_PARAMS, layout: "generic" } as never)).toEqual(params.TINY_PARAMS);
+  expect(params.checkParams({ ...params.TINY_PARAMS, layout: "stack" })).toEqual({ ...params.TINY_PARAMS, layout: "stack" });
+  const build = await import("pivot/synth/build");
+  expect(typeof build.buildSynth).toBe("function");
+  const explore = await import("pivot/plan/explore");
+  expect(typeof explore.explore).toBe("function");
+  expect(where(/\bexplore\b.*from "pivot|from "pivot\/plan\/explore"/g)).toEqual([]);
 });
