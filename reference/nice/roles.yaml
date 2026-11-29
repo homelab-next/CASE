@@ -1,0 +1,510 @@
+# SPDX-License-Identifier: Apache-2.0
+# The NICE Framework v2.2.0 work roles as the workbench means them: a role is its skill (the role's NICE tasks, knowledge and skills, written
+# by niceSkill into sample/context/skills/nice/), the loops that perform it, the seat that holds it (proposed; seats come in slice 17) and
+# the report kinds it produces and consumes. Ids, titles and categories are the NICE file's; src/reference/roles.ts checks them, and checks
+# that every built loop is a loop manifest today. A loop is built (it runs today), planned (with the slice it is planned for, when it has
+# one) or weak-fit (worth building only on demand). Read it with `bun run roles coverage`.
+kind: nice-roles
+version: 2.2.0
+report_kinds: [triage-note, assessment, sitrep, conformance-report, decision-record, action-request, plan, status-report, after-action, advisory]
+dcwf_track: >-
+  The Cyberspace Intelligence (CI) and Cyberspace Effects (CE) roles were removed from the NICE Framework in v2.0.0 and are kept in the
+  DoD Cyber Workforce Framework (DCWF). They are outside v2.2.0 and outside this index; their loops are an optional track (slice 28).
+# loops that serve the workbench itself, not a NICE role
+platform_loops:
+  - { id: improve, status: built, note: improves a loop against known answers }
+  - { id: synth-seed, status: built, note: seeds the tasks of a synthetic setup }
+roles:
+  - id: DD-WRL-001
+    title: "Cybersecurity Architecture"
+    category: DD
+    skill: nice-dd-wrl-001
+    loops:
+      - { id: conformance-check, status: planned, slice: 21 }
+      - { id: design-review, status: planned, slice: 17 }
+      - { id: exposure-profile, status: planned, slice: 26 }
+    seat: security-architect
+    produces: [assessment, conformance-report, decision-record, action-request]
+    consumes: [assessment]
+  - id: DD-WRL-002
+    title: "Enterprise Architecture"
+    category: DD
+    skill: nice-dd-wrl-002
+    loops:
+      - { id: conformance-check, status: planned, slice: 21 }
+      - { id: design-review, status: planned, slice: 17 }
+    seat: enterprise-architect
+    produces: [assessment, conformance-report, decision-record, action-request]
+    consumes: [assessment]
+  - id: DD-WRL-003
+    title: "Secure Software Development"
+    category: DD
+    skill: nice-dd-wrl-003
+    loops:
+      - { id: design-review, status: planned, slice: 17 }
+      - { id: capability-rnd, status: planned, slice: 22 }
+      - { id: code-review, status: weak-fit }
+    seat: software-developer
+    produces: [assessment, conformance-report, decision-record, action-request]
+    consumes: [assessment]
+  - id: DD-WRL-004
+    title: "Secure Systems Development"
+    category: DD
+    skill: nice-dd-wrl-004
+    loops:
+      - { id: conformance-check, status: planned, slice: 21 }
+      - { id: design-review, status: planned, slice: 17 }
+      - { id: test-eval, status: planned }
+      - { id: effect-verify, status: planned, slice: 25 }
+    seat: systems-engineer
+    produces: [assessment, conformance-report, decision-record, action-request]
+    consumes: [assessment, action-request]
+  - id: DD-WRL-005
+    title: "Software Security Assessment"
+    category: DD
+    skill: nice-dd-wrl-005
+    loops:
+      - { id: vuln-exposure, status: planned }
+      - { id: code-review, status: weak-fit }
+      - { id: psirt-intake, status: weak-fit }
+    seat: product-security-owner
+    produces: [assessment, action-request, advisory]
+    consumes: [assessment]
+  - id: DD-WRL-006
+    title: "Systems Requirements Planning"
+    category: DD
+    skill: nice-dd-wrl-006
+    loops:
+      - { id: requirements-trace, status: planned }
+    seat: requirements-owner
+    produces: [plan]
+    consumes: [assessment]
+  - id: DD-WRL-007
+    title: "Systems Testing and Evaluation"
+    category: DD
+    skill: nice-dd-wrl-007
+    loops:
+      - { id: test-eval, status: planned }
+    seat: test-director
+    produces: [conformance-report]
+    consumes: [assessment]
+  - id: DD-WRL-008
+    title: "Technology Research and Development"
+    category: DD
+    skill: nice-dd-wrl-008
+    loops:
+      - { id: capability-rnd, status: planned, slice: 22 }
+    seat: research-lead
+    produces: [conformance-report, action-request]
+    consumes: [assessment]
+  - id: DD-WRL-009
+    title: "Operational Technology (OT) Cybersecurity Engineering"
+    category: DD
+    skill: nice-dd-wrl-009
+    loops:
+      - { id: conformance-check, status: planned, slice: 21 }
+      - { id: ot-change-review, status: planned }
+    seat: ot-engineer
+    produces: [conformance-report, decision-record, action-request]
+    consumes: [assessment]
+    note: "safety is always the plant owner's to say"
+  - id: IN-WRL-001
+    title: "Cybercrime Investigation"
+    category: IN
+    skill: nice-in-wrl-001
+    loops:
+      - { id: evidence-intake, status: planned, slice: 24 }
+      - { id: cybercrime-investigation, status: planned, slice: 24 }
+      - { id: interview-prep, status: planned, slice: 24 }
+      - { id: legal-package, status: planned, slice: 24 }
+      - { id: deconfliction-check, status: planned, slice: 23 }
+    seat: investigator
+    produces: [assessment, sitrep, decision-record]
+    consumes: [assessment]
+    note: "needs evidence objects and an authority gate (slice 24)"
+  - id: IN-WRL-002
+    title: "Digital Evidence Analysis"
+    category: IN
+    skill: nice-in-wrl-002
+    loops:
+      - { id: forensic-examination, status: planned, slice: 24 }
+      - { id: evidence-intake, status: planned, slice: 24 }
+      - { id: cybercrime-investigation, status: planned, slice: 24 }
+      - { id: legal-package, status: planned, slice: 24 }
+    seat: evidence-examiner
+    produces: [assessment, decision-record]
+    consumes: [assessment]
+    note: "cites only a frozen evidence set"
+  - id: IO-WRL-001
+    title: "Data Analysis"
+    category: IO
+    skill: nice-io-wrl-001
+    loops:
+      - { id: threat-hunt, status: planned }
+      - { id: source-health, status: built }
+      - { id: metric-question, status: planned }
+    seat: data-analyst
+    produces: [triage-note, assessment, conformance-report, status-report]
+    consumes: [assessment]
+    note: "source-health is a data-quality loop, so this role is partly served"
+  - id: IO-WRL-002
+    title: "Database Administration"
+    category: IO
+    skill: nice-io-wrl-002
+    loops:
+      - { id: access-review, status: planned, slice: 21 }
+      - { id: conformance-check, status: planned, slice: 21 }
+      - { id: change-request, status: planned, slice: 25 }
+      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: recovery-evidence, status: planned }
+    seat: database-administrator
+    produces: [conformance-report, decision-record, action-request]
+    consumes: [assessment, conformance-report, action-request]
+  - id: IO-WRL-003
+    title: "Knowledge Management"
+    category: IO
+    skill: nice-io-wrl-003
+    loops:
+      - { id: knowledge-curation, status: planned }
+    seat: knowledge-curator
+    produces: [status-report, advisory]
+    consumes: [assessment]
+    note: "today's lessons and memory are the nearest piece"
+  - id: IO-WRL-004
+    title: "Network Operations"
+    category: IO
+    skill: nice-io-wrl-004
+    loops:
+      - { id: conformance-check, status: planned, slice: 21 }
+      - { id: change-request, status: planned, slice: 25 }
+      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: connectivity-diagnose, status: planned, slice: 22 }
+    seat: network-operator
+    produces: [assessment, conformance-report, decision-record, action-request]
+    consumes: [triage-note, assessment, conformance-report, action-request]
+  - id: IO-WRL-005
+    title: "Systems Administration"
+    category: IO
+    skill: nice-io-wrl-005
+    loops:
+      - { id: control-test, status: planned, slice: 19 }
+      - { id: access-review, status: planned, slice: 21 }
+      - { id: conformance-check, status: planned, slice: 21 }
+      - { id: change-request, status: planned, slice: 25 }
+      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: recovery-evidence, status: planned }
+    seat: system-administrator
+    produces: [conformance-report, decision-record, action-request]
+    consumes: [assessment, conformance-report, action-request]
+    note: "carries out action requests by hand; the workbench never acts"
+  - id: IO-WRL-006
+    title: "Systems Security Analysis"
+    category: IO
+    skill: nice-io-wrl-006
+    loops:
+      - { id: vuln-exposure, status: planned }
+      - { id: control-test, status: planned, slice: 19 }
+      - { id: access-review, status: planned, slice: 21 }
+      - { id: risk-decision, status: planned, slice: 17 }
+      - { id: status-reporting, status: planned, slice: 20 }
+      - { id: metric-question, status: planned }
+      - { id: conformance-check, status: planned, slice: 21 }
+      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: recovery-evidence, status: planned }
+    seat: systems-security-analyst
+    produces: [assessment, conformance-report, decision-record, action-request, status-report]
+    consumes: [assessment, conformance-report, action-request, status-report]
+  - id: IO-WRL-007
+    title: "Technical Support"
+    category: IO
+    skill: nice-io-wrl-007
+    loops:
+      - { id: intake-triage, status: planned, slice: 18 }
+      - { id: metric-question, status: planned }
+      - { id: connectivity-diagnose, status: planned, slice: 22 }
+    seat: support-technician
+    produces: [triage-note, assessment, action-request, status-report]
+    consumes: [triage-note, assessment]
+  - id: OG-WRL-001
+    title: "Communications Security (COMSEC) Management"
+    category: OG
+    skill: nice-og-wrl-001
+    loops:
+      - { id: control-test, status: planned, slice: 19 }
+    seat: comsec-custodian
+    produces: [conformance-report]
+    consumes: [assessment]
+    note: "key custody as a control test"
+  - id: OG-WRL-002
+    title: "Cybersecurity Policy and Planning"
+    category: OG
+    skill: nice-og-wrl-002
+    loops:
+      - { id: policy-review, status: planned }
+    seat: policy-owner
+    produces: [decision-record, advisory]
+    consumes: [assessment]
+  - id: OG-WRL-003
+    title: "Cybersecurity Workforce Management"
+    category: OG
+    skill: nice-og-wrl-003
+    loops:
+      - { id: workforce-assessment, status: weak-fit }
+      - { id: exercise-run, status: planned, slice: 26 }
+    seat: workforce-manager
+    produces: [plan, after-action]
+    consumes: [assessment, plan, status-report]
+  - id: OG-WRL-004
+    title: "Cybersecurity Curriculum Development"
+    category: OG
+    skill: nice-og-wrl-004
+    loops:
+      - { id: exercise-plan, status: planned, slice: 26 }
+    seat: curriculum-developer
+    produces: [plan]
+    consumes: [assessment]
+  - id: OG-WRL-005
+    title: "Cybersecurity Instruction"
+    category: OG
+    skill: nice-og-wrl-005
+    loops:
+      - { id: exercise-plan, status: planned, slice: 26 }
+      - { id: exercise-run, status: planned, slice: 26 }
+      - { id: after-action, status: planned, slice: 19 }
+    seat: instructor
+    produces: [plan, after-action]
+    consumes: [assessment, plan]
+  - id: OG-WRL-006
+    title: "Cybersecurity Legal Advice"
+    category: OG
+    skill: nice-og-wrl-006
+    loops:
+      - { id: legal-package, status: planned, slice: 24 }
+      - { id: release-review, status: planned, slice: 28 }
+      - { id: legal-review, status: planned, slice: 23 }
+      - { id: breach-assessment, status: planned, slice: 23 }
+    seat: counsel
+    produces: [assessment, decision-record, advisory]
+    consumes: [assessment, advisory]
+    note: "drafting aid only, against a synthetic rule set"
+  - id: OG-WRL-007
+    title: "Executive Cybersecurity Leadership"
+    category: OG
+    skill: nice-og-wrl-007
+    loops:
+      - { id: pir-register, status: planned, slice: 21 }
+      - { id: risk-decision, status: planned, slice: 17 }
+      - { id: policy-review, status: planned }
+      - { id: breach-assessment, status: planned, slice: 23 }
+      - { id: status-reporting, status: planned, slice: 20 }
+      - { id: workforce-assessment, status: weak-fit }
+      - { id: strategy-plan, status: weak-fit }
+    seat: leader
+    produces: [assessment, decision-record, plan, status-report, advisory]
+    consumes: [assessment, conformance-report, status-report]
+  - id: OG-WRL-008
+    title: "Privacy Compliance"
+    category: OG
+    skill: nice-og-wrl-008
+    loops:
+      - { id: privacy-impact, status: planned }
+      - { id: breach-assessment, status: planned, slice: 23 }
+      - { id: dsr-fulfilment, status: weak-fit }
+    seat: privacy-officer
+    produces: [assessment, decision-record, plan, advisory]
+    consumes: [assessment]
+  - id: OG-WRL-009
+    title: "Product Support Management"
+    category: OG
+    skill: nice-og-wrl-009
+    loops:
+      - { id: supplier-risk, status: planned }
+      - { id: status-reporting, status: planned, slice: 20 }
+      - { id: strategy-plan, status: weak-fit }
+    seat: product-support-manager
+    produces: [assessment, decision-record, plan, status-report]
+    consumes: [assessment, conformance-report, status-report]
+  - id: OG-WRL-010
+    title: "Program Management"
+    category: OG
+    skill: nice-og-wrl-010
+    loops:
+      - { id: supplier-risk, status: planned }
+      - { id: project-security-review, status: planned }
+      - { id: strategy-plan, status: weak-fit }
+    seat: programme-manager
+    produces: [assessment, conformance-report, decision-record, plan]
+    consumes: [assessment, status-report]
+  - id: OG-WRL-011
+    title: "Secure Project Management"
+    category: OG
+    skill: nice-og-wrl-011
+    loops:
+      - { id: supplier-risk, status: planned }
+      - { id: project-security-review, status: planned }
+      - { id: deconfliction-review, status: planned, slice: 26 }
+    seat: project-manager
+    produces: [assessment, sitrep, conformance-report, decision-record]
+    consumes: [assessment]
+  - id: OG-WRL-012
+    title: "Security Control Assessment"
+    category: OG
+    skill: nice-og-wrl-012
+    loops:
+      - { id: remediation-verify, status: planned, slice: 20 }
+      - { id: control-test, status: planned, slice: 19 }
+      - { id: control-assessment, status: planned, slice: 19 }
+    seat: assessor
+    produces: [conformance-report, action-request, status-report]
+    consumes: [assessment, conformance-report, decision-record, plan]
+    note: "never the system owner (separation of duties)"
+  - id: OG-WRL-013
+    title: "Systems Authorization"
+    category: OG
+    skill: nice-og-wrl-013
+    loops:
+      - { id: authorize-system, status: planned, slice: 17 }
+    seat: authorizing-official
+    produces: [assessment, decision-record]
+    consumes: [assessment, conformance-report]
+  - id: OG-WRL-014
+    title: "Systems Security Management"
+    category: OG
+    skill: nice-og-wrl-014
+    loops:
+      - { id: remediation-verify, status: planned, slice: 20 }
+      - { id: control-assessment, status: planned, slice: 19 }
+      - { id: authorize-system, status: planned, slice: 17 }
+      - { id: risk-decision, status: planned, slice: 17 }
+      - { id: status-reporting, status: planned, slice: 20 }
+    seat: security-manager
+    produces: [assessment, conformance-report, decision-record, action-request, status-report]
+    consumes: [assessment, conformance-report, decision-record, plan, status-report]
+  - id: OG-WRL-015
+    title: "Technology Portfolio Management"
+    category: OG
+    skill: nice-og-wrl-015
+    loops:
+      - { id: supplier-risk, status: planned }
+      - { id: status-reporting, status: planned, slice: 20 }
+      - { id: strategy-plan, status: weak-fit }
+    seat: portfolio-manager
+    produces: [assessment, decision-record, plan, status-report]
+    consumes: [assessment, conformance-report, status-report]
+  - id: OG-WRL-016
+    title: "Technology Program Auditing"
+    category: OG
+    skill: nice-og-wrl-016
+    loops:
+      - { id: control-assessment, status: planned, slice: 19 }
+    seat: auditor
+    produces: [conformance-report, action-request]
+    consumes: [assessment]
+  - id: OG-WRL-017
+    title: "Cybersecurity Supply Chain Risk Management"
+    category: OG
+    skill: nice-og-wrl-017
+    loops:
+      - { id: control-test, status: planned, slice: 19 }
+      - { id: supplier-risk, status: planned }
+    seat: supplier-risk-manager
+    produces: [assessment, conformance-report, decision-record]
+    consumes: [assessment]
+  - id: PD-WRL-001
+    title: "Defensive Cybersecurity"
+    category: PD
+    skill: nice-pd-wrl-001
+    loops:
+      - { id: triage, status: built }
+      - { id: device-check, status: built }
+      - { id: unknown-device, status: built }
+      - { id: intake-triage, status: planned, slice: 18 }
+      - { id: investigation, status: built }
+      - { id: threat-hunt, status: planned }
+      - { id: incident-response, status: planned, slice: 19 }
+      - { id: deconfliction-check, status: planned, slice: 23 }
+      - { id: detection-engineering, status: planned, slice: 25 }
+      - { id: source-health, status: built }
+      - { id: vuln-prioritisation, status: planned, slice: 20 }
+      - { id: status-reporting, status: planned, slice: 20 }
+      - { id: provider-correlation, status: planned, slice: 27 }
+    seat: soc-analyst
+    produces: [triage-note, assessment, sitrep, conformance-report, action-request, status-report, after-action]
+    consumes: [triage-note, assessment, sitrep, conformance-report]
+    note: "today's analyst seat: triage, investigation and source health run now"
+  - id: PD-WRL-002
+    title: "Digital Forensics"
+    category: PD
+    skill: nice-pd-wrl-002
+    loops:
+      - { id: forensic-examination, status: planned, slice: 24 }
+    seat: forensic-examiner
+    produces: [assessment]
+    consumes: [assessment]
+  - id: PD-WRL-003
+    title: "Incident Response"
+    category: PD
+    skill: nice-pd-wrl-003
+    loops:
+      - { id: investigation, status: built }
+      - { id: incident-response, status: planned, slice: 19 }
+      - { id: psirt-intake, status: weak-fit }
+      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: after-action, status: planned, slice: 19 }
+    seat: incident-commander
+    produces: [assessment, sitrep, conformance-report, action-request, after-action, advisory]
+    consumes: [triage-note, assessment, sitrep, action-request]
+    note: "investigation answers its questions today; the incident hub needs handoffs (slice 19)"
+  - id: PD-WRL-004
+    title: "Infrastructure Support"
+    category: PD
+    skill: nice-pd-wrl-004
+    loops:
+      - { id: detection-engineering, status: planned, slice: 25 }
+      - { id: source-health, status: built }
+      - { id: change-request, status: planned, slice: 25 }
+    seat: infrastructure-engineer
+    produces: [conformance-report, decision-record, action-request, status-report]
+    consumes: [triage-note, assessment, conformance-report, action-request]
+    note: "source-health covers sensor and feed health"
+  - id: PD-WRL-005
+    title: "Insider Threat Analysis"
+    category: PD
+    skill: nice-pd-wrl-005
+    loops:
+      - { id: insider-inquiry, status: planned, slice: 23 }
+      - { id: insider-programme, status: weak-fit }
+    seat: insider-threat-analyst
+    produces: [assessment, action-request]
+    consumes: [triage-note, assessment]
+    note: "no query before the scope gate (slice 23)"
+  - id: PD-WRL-006
+    title: "Threat Analysis"
+    category: PD
+    skill: nice-pd-wrl-006
+    loops:
+      - { id: intake-triage, status: planned, slice: 18 }
+      - { id: investigation, status: built }
+      - { id: threat-hunt, status: planned }
+      - { id: threat-assessment, status: planned }
+      - { id: fusion-attribution, status: planned, slice: 28 }
+      - { id: warning-watch, status: planned, slice: 20 }
+      - { id: pir-register, status: planned, slice: 21 }
+      - { id: collection-review, status: planned, slice: 28 }
+      - { id: release-review, status: planned, slice: 28 }
+      - { id: provider-correlation, status: planned, slice: 27 }
+    seat: threat-analyst
+    produces: [triage-note, assessment, sitrep, decision-record, plan, status-report, advisory]
+    consumes: [triage-note, assessment, plan, advisory]
+    note: "today's threat-intelligence questions run as investigations"
+  - id: PD-WRL-007
+    title: "Vulnerability Analysis"
+    category: PD
+    skill: nice-pd-wrl-007
+    loops:
+      - { id: vuln-exposure, status: planned }
+      - { id: vuln-prioritisation, status: planned, slice: 20 }
+      - { id: remediation-verify, status: planned, slice: 20 }
+    seat: vulnerability-analyst
+    produces: [assessment, conformance-report, action-request, status-report]
+    consumes: [assessment, conformance-report, decision-record, plan]

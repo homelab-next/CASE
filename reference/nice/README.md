@@ -9,5 +9,13 @@ It holds 5 categories, 42 work roles, 11 competency areas, and the tasks, knowle
 Version 2.0.0 removed the Cyberspace Intelligence and Cyberspace Effects categories; their roles are in the DoD Cyber Workforce
 Framework, not here.
 
-Read it with `src/reference/nice.ts`, or from the command line with `bun run roles` (`list`, `show`, `search`, `skill`). To move to a
-newer release, add its file beside this one and change `NICE_FILE` in `src/reference/nice.ts`; the test pins the counts and the hash.
+Read it with `src/reference/nice.ts`, or from the command line with `bun run roles` (`list`, `show`, `search`, `skill`, `coverage`,
+`skills`).
+
+`roles.yaml` is the workbench's own index over those roles: for each of the 42, its skill (`nice-<id>`), the loops that perform it
+(built, planned with a slice, or weak-fit), a proposed seat and the report kinds it produces and consumes. `src/reference/roles.ts`
+checks it against this file and the loop manifests, and `bun run roles coverage` prints it. The skill files it names are in
+`sample/context/skills/nice/`, written by `bun run roles skills sample/context/skills/nice`.
+
+To move to a newer release, add its file beside this one and change `NICE_FILE` in `src/reference/nice.ts`; the test pins the counts and
+the hash. Then bring `roles.yaml` to the new roles (it refuses to load until it matches) and write the skill files again.

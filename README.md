@@ -583,6 +583,34 @@ scale, as a few terabytes. The tests build a tiny one (4 days, 12 people, 16 hos
 whose tables read as about 13 GB. A build is projected first (the rows of each table at their width, times 1.8 for SQLite's overhead), and one
 projected over 2 GB is refused before a file is made; take fewer days, hosts, people or less volume.
 
+## NICE work roles
+
+The workbench reads the NICE Workforce Framework v2.2.0 (NIST SP 800-181 Rev. 1) from `reference/nice/`. A work role, as the workbench
+means it, is four things: its **skill** (the role's NICE tasks, knowledge and skills, written as a skill manifest), the **loops** that
+perform it, the **seat** that holds it (proposed now; seats come with role-signed gates), and the **report kinds** it produces and
+consumes (ten kinds, from `triage-note` to `advisory`).
+
+`reference/nice/roles.yaml` is that index, one entry for each of the 42 roles. Its ids, titles and categories are the NICE file's, and
+`src/reference/roles.ts` refuses it if they differ, if a role is missing or listed twice, or if a loop it calls built is not a loop
+manifest in `sample/` or `synth/root/`. Each loop is `built` (it runs today), `planned` (with the build slice it is planned for, when it
+has one) or `weak-fit`. The CI and CE roles that v2.0.0 moved to the DoD Cyber Workforce Framework are outside the index.
+
+```bash
+bun run roles list [--category PD]        # the roles
+bun run roles show PD-WRL-006             # a role with its tasks, knowledge and skills
+bun run roles search incident response    # the roles whose words match best
+bun run roles coverage [--category PD]    # per role: loops built, loops planned (slice), seat
+bun run roles skills <empty-dir>          # all 42 skill files into a folder
+```
+
+**Coverage today:** 5 of the 42 roles have a built loop: Defensive Cybersecurity (triage, investigation, device-check, unknown-device,
+source-health), Incident Response and Threat Analysis (investigation), Infrastructure Support and Data Analysis (source-health, in part).
+The other 37 have planned loops; none has only weak-fit loops or nothing. `improve` and `synth-seed` serve the workbench itself, not a role.
+
+The 42 skill files are committed in `sample/context/skills/nice/` (`nice-pd-wrl-006.md` and so on), written by `bun run roles skills
+sample/context/skills/nice`; a test fails if any differs from what the code writes. No sample profile names them, so the sample loops'
+hashes are unchanged; a profile names one as `skills: [nice-pd-wrl-006]`.
+
 ## Known limits
 
 - Build with help offers the models that the loops' stages name, so in the interface a builder conversation cannot be given the sample's scripted builder (`scripted / sample-builder`); the tests above set it through the conversation's model route.
