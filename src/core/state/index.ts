@@ -5,6 +5,7 @@ import { initialBuilder } from "./builder";
 import { initialImprove } from "./improve";
 import { initialLoop } from "./loops";
 import { initialMemory } from "./memory";
+import { initialOrg } from "./org";
 import type { CaseState, IdKind } from "./types";
 
 export { apply, applyCase, countedKind, REDUCERS } from "./apply";
@@ -27,6 +28,8 @@ export {
 export type { GateChange } from "./person";
 export { cardFields, caseFields, isCard, isCardOrigin, isCaseCreated, isCoverage, isExtractedValue, isObservable, isObserved, isPersonStatement, isTimeWindow } from "./shapes";
 export * from "./observed";
+export { applyOrg, initialOrg, isEffectiveRule, isSigner, seatsShapeProblem, signerOf, sodContextOf } from "./org";
+export type { OrgState, SignOffState } from "./org";
 export * from "./types";
 
 export function initial(): CaseState {
@@ -74,6 +77,7 @@ export function initial(): CaseState {
     memory: initialMemory(),
     answers: {},
     improve: initialImprove(),
+    org: initialOrg(),
   };
 }
 

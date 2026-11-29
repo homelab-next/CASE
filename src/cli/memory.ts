@@ -137,7 +137,7 @@ function showLines(l: LessonState, entries: { seq: number; type: string; ts: str
   lines.push("history:");
   for (const seq of l.history) {
     const e = entries.find((x) => x.seq === seq);
-    if (e !== undefined) lines.push(`  ${e.seq}  ${e.ts}  ${e.type}  ${e.actor.kind === "human" || e.actor.kind === "agent" || e.actor.kind === "system" ? (e.actor as { id?: string }).id ?? e.actor.kind : "?"}`);
+    if (e !== undefined) lines.push(`  ${e.seq}  ${e.ts}  ${e.type}  ${e.actor.kind === "human" || e.actor.kind === "agent" || e.actor.kind === "system" || e.actor.kind === "persona" ? (e.actor as { id?: string }).id ?? e.actor.kind : "?"}`);
   }
   return lines;
 }

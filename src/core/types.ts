@@ -1,6 +1,7 @@
 import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
-import type { CrCoverage, CrItem, Entity, FactWindow, Verdict } from "./envelope";
+import type { CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, Verdict } from "./envelope";
+import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
 
 // ---------- primitives ----------
@@ -13,7 +14,9 @@ export type { Coverage, Cost, EmptyMeans, Marking, Observable, Observed, Sightin
 export type Actor =
   | { kind: "human"; id: string }
   | { kind: "system"; id: string }
-  | { kind: "agent"; id: string; stage: string; profile: string; model: string; effort: string | null; where: Where };
+  | { kind: "agent"; id: string; stage: string; profile: string; model: string; effort: string | null; where: Where }
+  /** A synthetic org's seat player (slice 17): it signs a seat's gate in a synthetic setup only, and is never a person. */
+  | { kind: "persona"; id: string; seat: string };
 
 export interface BlobRef { blob: string; bytes: number; media?: string }
 export type Place = "incoming" | "lane" | "discarded";
@@ -120,9 +123,12 @@ export interface Product {
    * written only when it holds something, so a product of today keeps its hash. An assessment may state `verdict`, `entities` and `window`;
    * a conformance report must carry `items`, `coverage` and `method`.
    */
-  kind?: "conformance-report"; variant?: string;
+  kind?: "conformance-report" | "decision-record"; variant?: string;
   verdict?: Verdict; entities?: Entity[]; window?: FactWindow;
   items?: CrItem[]; coverage?: CrCoverage; method?: string;
+  /** A decision record's (slice 17): the gate's options analysed, a recommendation among them, the statements it rests on and the seats that
+   *  decide. Never the decision itself, its conditions, expiry or signers: code records those at the gate (`decision.recorded`). */
+  options?: DrOption[]; recommendation?: string; package?: PackageItem[]; authority_ref?: string; risk?: DrRisk[];
 }
 /** `hash` is sha256Hex(canonical(product)). */
 /**
@@ -180,7 +186,9 @@ export interface Payloads {
    * `loop` (slice 12, optional): the loop the case was made for, recorded at creation (the configuration's loops.default when the person named
    * none), so a later change of the default does not re-home it. A ledger without it is a case of whatever the default is when its run starts.
    */
-  "case.created": { id: string; title: string; asked: string; why: string; starting: Observable[]; window: TimeWindow; objective: string | null; marking: Marking; loop?: string };
+  "case.created": { id: string; title: string; asked: string; why: string; starting: Observable[]; window: TimeWindow; objective: string | null; marking: Marking; loop?: string;
+    /** Slice 17, optional: who asked for the case (a person of the bound org, or, in a synthetic setup, a persona), when not its creator. */
+    requested_by?: Signer };
   "case.phase_changed": { phase: string };
   "run.started": { run: string; pipeline: string; pipeline_hash: string; stages: StageDef[] };
   /** `hold`: what a person's resume of this pause does besides resuming (see RunHold). */
@@ -194,7 +202,8 @@ export interface Payloads {
   "stage.started": { stage: string; attempt: number };
   "stage.finished": { stage: string; attempt: number; outcome: "pass" | "fail" | "declined"; draft_hash: string | null; output: BlobRef | null; reason: string | null };
   "stage.sent_back": { from: string; to: string; reason: string; count: number };
-  "gate.waiting": { gate: NonNullable<StageDef["gate"]> };
+  /** `signers` (slice 17): the gate's effective rule, written only when it has one. */
+  "gate.waiting": { gate: NonNullable<StageDef["gate"]>; signers?: EffectiveRule };
   "gate.passed": { gate: NonNullable<StageDef["gate"]>;
     /** The person's choice at the publish gate: unload the case once this run has published. */
     unload_after?: boolean };
@@ -283,7 +292,8 @@ export interface Payloads {
   "finding.overruled": { finding: string; draft_hash: string; likelihood: string | null; confidence: Finding["confidence"] | null; stays: boolean | null; note: string };
   // product and feedback
   "publish.rejected": { draft_hash: string; reason: string; stop: boolean };
-  "product.published": { n: number; draft_hash: string; head_hash: string; dir: string; bundle: BlobRef };
+  /** `simulated` (slice 17): a persona's sign-off counted toward the gate; written only then. */
+  "product.published": { n: number; draft_hash: string; head_hash: string; dir: string; bundle: BlobRef; simulated?: true };
   "feedback.recorded": { measure: string; kind: "mop" | "moe"; value: number | string; note: string };
   // your agent (the Agent lens)
   "agent.asked": { turn: string; text: string; left_out: string[]; added: string[] };
@@ -398,6 +408,19 @@ export interface Payloads {
   "compose.chosen": { candidate: string | null; why: string; contrasts: BlobRef };
   /** Judge: the answers it read and the scores code gave, both blobs of the improve case. */
   "judge.scored": { answers: BlobRef; scores: BlobRef; matcher: "code" | "code+model"; summary: ScoreRow[] };
+  // seats (slice 17)
+  /** The org a run uses, its canonical bytes as a blob; in the run-start commit after memory.bound, only when the configuration names an org. */
+  "org.bound": { org: string; version: number; hash: string; blob: BlobRef; synthetic?: true };
+  /**
+   * One sign-off of a gate with a rule, in a seat's name: by a person, or (`simulated`, synthetic setups only) a persona the person made act
+   * (`played_by`). `draft_hash` at a publish gate, `plan` at a plan gate. `by_policy`: the clauses the org's single-signer policy waived.
+   */
+  "gate.signed": {
+    gate: "plan" | "publish"; stage: string; seat: string; draft_hash: string | null; plan: string | null; option?: string; conditions?: string[]; expiry?: string;
+    note?: string; simulated?: true; played_by?: string; by_policy?: SodClause[];
+  };
+  /** What a decision gate's signers decided, computed by code from their sign-offs; written before product.published. */
+  "decision.recorded": { stage: string; draft_hash: string; option: string; conditions: string[]; expiry: string | null; authority: string[]; signed_by: SignedBy[] };
 }
 /**
  * A candidate's row of a score sheet's summary: its score, how many of its outputs drafted, and how many tasks it was probed on. In a run of more
@@ -451,6 +474,7 @@ export const BLOB_FIELDS: { readonly [T in EntryType as BlobField<Payloads[T]> e
   "probe.finished": ["output"],
   "compose.chosen": ["contrasts"],
   "judge.scored": ["answers", "scores"],
+  "org.bound": ["blob"],
 };
 
 /**
@@ -504,6 +528,7 @@ export const BLOB_NULLABLE: { readonly [T in keyof typeof BLOB_FIELDS]: { readon
   "probe.finished": { output: false },
   "compose.chosen": { contrasts: false },
   "judge.scored": { answers: false, scores: false },
+  "org.bound": { blob: false },
 };
 
 /** True when the typed blob position `field` of entry type `type` may hold null (or is not a typed position at all). */
@@ -586,17 +611,19 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "lesson.proposed": true, "lesson.accepted": true, "lesson.rejected": true, "lesson.retired": true, "memory.exported": true, "memory.loaded": true,
   "answer.known": true, "answer.withdrawn": true, "improve.requested": true, "improve.selected": true, "improve.task": true, "improve.candidate": true,
   "probe.child": true, "probe.started": true, "probe.finished": true, "compose.chosen": true, "judge.scored": true,
+  "org.bound": true, "gate.signed": true, "decision.recorded": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);
 export const isEntryType = (x: unknown): x is EntryType => typeof x === "string" && ENTRY_TYPE_SET.has(x);
 
 const AGENT_KEYS = ["effort", "id", "kind", "model", "profile", "stage", "where"].join();
 
-/** A well-formed Actor: one of the three kinds, with exactly the fields that kind has, each of the right type. */
+/** A well-formed Actor: one of the four kinds, with exactly the fields that kind has, each of the right type. */
 export function isActor(x: unknown): x is Actor {
   if (!isPlainObject(x)) return false;
   const keys = Object.keys(x).sort().join();
   if (x.kind === "human" || x.kind === "system") return keys === "id,kind" && typeof x.id === "string";
+  if (x.kind === "persona") return keys === "id,kind,seat" && typeof x.id === "string" && typeof x.seat === "string";
   if (x.kind !== "agent" || keys !== AGENT_KEYS) return false;
   return typeof x.id === "string" && typeof x.stage === "string" && typeof x.profile === "string" && typeof x.model === "string"
     && (x.effort === null || typeof x.effort === "string") && (WHERES as readonly unknown[]).includes(x.where);

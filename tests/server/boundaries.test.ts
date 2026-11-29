@@ -720,10 +720,10 @@ test("a ground-truth file is read only by src/synth/tasks.ts, answer.ts and seed
   expect(sources.some((s) => s.path === "src/synth/tasks.ts" && /\breadGroundTruth\b/.test(s.text) && s.text.includes("synth-truth"))).toBe(true);
 });
 
-test("src/modules/runner.ts is the file it was at 0.14.0", () => {
-  /* its hash, held as a literal taken from git before this branch */
+test("src/modules/runner.ts is the file it was at 0.14.0, but for slice 17's refusal of a persona", () => {
+  /* its hash, held as a literal: 0.14.0's file plus only slice 17, Task 2's lines that refuse a persona actor (a persona signs; it runs no query) */
   const bytes = readFileSync(join(SRC, "modules", "runner.ts"));
-  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("580051c2e11809a33f08f8be63e5b61cb3d7ca741d1346578769d61eb65532db");
+  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("93df62d8a0d02a47b06c0fee797b84028f3edf81036e67b220fe08054d2cc4b7");
 });
 
 test("src/synth names no network API", () => {

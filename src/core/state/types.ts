@@ -3,6 +3,7 @@ import type {
   Place, Plan, ProposedFile, Proposal, Question, QueryPurpose, ReviewConflict, RunHold, ScoreRow, StageDef, StepOutcome, TimeWindow,
 } from "../types";
 import type { AnswerPart } from "../parts";
+import type { OrgState } from "./org";
 
 export type IdKind = "card" | "lane" | "query" | "job" | "proposal" | "challenge" | "request" | "call" | "turn" | "run" | "plan" | "conflict" | "question" | "change" | "probe" | "memory";
 export const ID_PREFIX: Record<IdKind, string> = {
@@ -296,4 +297,6 @@ export interface CaseState {
   answers: Record<string, KnownAnswerState>;
   /** An improve case's request and run, or a probe child's mark (slice 14); empty in every other case. */
   improve: ImproveState;
+  /** The bound org, the sign-offs of the gate the run waits at, the decisions and the requester (slice 17); empty with no org and no rule. */
+  org: OrgState;
 }

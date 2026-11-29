@@ -14,6 +14,7 @@ import { compose } from "../../src/cli/compose";
 import { hostsFor } from "../../src/cli/improve";
 import type { CaseSession } from "../../src/core/session";
 import { fold } from "../../src/core/state";
+import type { CaseState } from "../../src/core/state";
 import type { Actor } from "../../src/core/types";
 import { compareLines, formatReport, gateLines, linkLines, probeLines, scoreLines, verifyCompare, verifyGates, verifyLedger, verifyLinks, verifyProbes, verifyPublished, verifyScores } from "../../src/core/verify";
 import { Workbench } from "../../src/core/workbench";
@@ -35,6 +36,8 @@ export interface Golden {
   skipped: unknown[];
   /** Exactly what `bun run src/cli/verify.ts <case-dir>` prints, line by line. */
   verify: string[];
+  /** The fold of every entry (slice 17, Task 2: the state of today's ledgers is pinned too). */
+  state: CaseState;
 }
 
 /** 2026-11-25T00:00:00.000Z, after the sample's window. */
@@ -69,7 +72,8 @@ export function verifyLines(caseDir: string): string[] {
 
 export function goldenOf(s: CaseSession): Golden {
   const all = s.entries();
-  return { entries: all.map((e) => [e.seq, e.type, e.hash]), head: s.head().hash, skipped: fold(all).skipped, verify: verifyLines(s.dir) };
+  const state = fold(all);
+  return { entries: all.map((e) => [e.seq, e.type, e.hash]), head: s.head().hash, skipped: state.skipped, verify: verifyLines(s.dir), state };
 }
 
 /** The improve loop the sample has no copy of: one stage of each role in order, its agent stages on the scripted model improve-golden. */

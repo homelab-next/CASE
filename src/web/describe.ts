@@ -162,6 +162,9 @@ const TABLE: Record<EntryType, [string | ((p: Loose) => string), Say]> = {
   "probe.finished": ["probe ended", (p) => join(str(p.probe), str(p.outcome), str(p.reason))],
   "compose.chosen": [(p) => (p.candidate === null ? "no candidate chosen" : "candidate chosen"), (p) => join(str(p.candidate), str(p.why))],
   // the scores are the whole candidate's, each from 0 to 1000
+  "org.bound": ["org bound", (p) => join(str(p.org), typeof p.version === "number" ? `version ${p.version}` : "", p.synthetic === true ? "synthetic" : "")],
+  "gate.signed": ["gate signed", (p) => join(str(p.gate), str(p.seat), str(p.option), p.simulated === true ? "simulated" : "")],
+  "decision.recorded": ["decision recorded", (p) => join(str(p.stage), str(p.option))],
   "judge.scored": ["scored", (p) => (Array.isArray(p.summary) ? p.summary.map(loose).filter((r) => typeof r.score === "number").map((r) => `${str(r.candidate)} ${str(r.score)}`).join(", ") : "")],
 };
 

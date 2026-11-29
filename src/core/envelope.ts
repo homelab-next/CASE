@@ -7,7 +7,7 @@ import type { Product } from "./types";
 import { isObj, isOneOf, isStr } from "./state/guards";
 import { isCount } from "./state/shapes";
 
-export const PRODUCT_KINDS = ["assessment", "conformance-report"] as const;
+export const PRODUCT_KINDS = ["assessment", "conformance-report", "decision-record"] as const;
 export type ProductKind = (typeof PRODUCT_KINDS)[number];
 /** The investigation's answer, not a triage disposition. */
 export const VERDICTS = ["hostile", "benign", "undetermined"] as const;
@@ -23,6 +23,12 @@ export const CAUSES = ["gap", "duplicate", "coverage", "skew", "rename", "random
 export type Cause = (typeof CAUSES)[number];
 /** Envelope names later slices define; refused now, so no old product is in their way. (`from` is in backquotes so the browser-safety scan does not read it as an import.) */
 export const RESERVED_ENVELOPE = ["version", "supersedes", "compartments", "tenant", `from`, "to", "audience", "case_refs", "derived_from", "requirement_refs", "asks", "deadline_clock", "criterion", "signed_by"] as const;
+/** A decision record's variants (slice 17): an authorization (#30), a risk decision (#31), a design review (#43). */
+export const DR_VARIANTS = ["authorization", "risk", "design"] as const;
+export type DrVariant = (typeof DR_VARIANTS)[number];
+export const DR_IMPACTS = ["low", "moderate", "high"] as const;
+export const DR_RISKS_MAX = 32;
+export const DR_PACKAGE_MAX = 32;
 export const ITEMS_MAX = 64;
 export const ENTITIES_MAX = 32;
 
@@ -36,6 +42,11 @@ export interface CrItem {
   interval: Interval | null; amount: Amount | null; cites: string[];
 }
 export interface CrCoverage { checked: number; in_scope: number }
+/** One option of a decision gate, as the analyst analysed it: its id and title are the gate's, in the gate's order. */
+export interface DrOption { id: string; title: string; analysis: string; cites: string[] }
+export interface DrRisk { id: string; statement: string; likelihood: string; impact: (typeof DR_IMPACTS)[number]; cites: string[] }
+/** One statement card a decision record rests on, with the sha256 of its canonical body (filled by code, not the analyst). */
+export interface PackageItem { card: string; sha256: string }
 
 const ASSESSMENT_FIELDS = ["verdict", "entities", "window"] as const;
 const REPORT_FIELDS = ["items", "coverage", "method"] as const;
@@ -51,7 +62,7 @@ function isInterval(x: unknown): x is Interval {
 
 /** A product's kind: absent is an assessment. */
 export function kindOf(p: Product): ProductKind {
-  return p.kind === "conformance-report" ? "conformance-report" : "assessment";
+  return p.kind === "conformance-report" ? "conformance-report" : p.kind === "decision-record" ? "decision-record" : "assessment";
 }
 
 function entityProblem(x: unknown, i: number): string | null {
@@ -85,6 +96,7 @@ export function envelopeProblem(p: Product): string | null {
   const x = p as unknown as Record<string, unknown>;
   for (const name of RESERVED_ENVELOPE) if (Object.hasOwn(x, name)) return `a product may not hold "${name}" yet: it is a reserved envelope name`;
   if (Object.hasOwn(x, "kind")) {
+    // a decision record (slice 17) is typed and folded, but refused here until its checks are written (Task 3): no draft may hold one yet
     if (x.kind === "assessment") return `kind "assessment" is never written: a product with no kind is an assessment`;
     if (x.kind !== "conformance-report") return `a product's kind is "conformance-report" or absent`;
   }

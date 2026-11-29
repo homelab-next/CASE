@@ -31,7 +31,7 @@ const report = (over: Record<string, unknown> = {}): Product =>
 const without = (p: Product, key: string): Product => { const q = { ...p } as Record<string, unknown>; delete q[key]; return q as unknown as Product; };
 
 test("the vocabularies are the slice's", () => {
-  expect([...PRODUCT_KINDS]).toEqual(["assessment", "conformance-report"]);
+  expect([...PRODUCT_KINDS]).toEqual(["assessment", "conformance-report", "decision-record"]);
   expect([...VERDICTS]).toEqual(["hostile", "benign", "undetermined"]);
   expect([...ENTITY_ROLES]).toEqual(["actor", "affected", "infrastructure", "context"]);
   expect([...ITEM_VERDICTS]).toEqual(["conform", "deviate", "unknown"]);
@@ -138,4 +138,8 @@ test("a conformance report's items are checked", () => {
     expect(isProduct(report({ coverage }))).toBe(false);
   }
   expect(isProduct(report({ method: 7 }))).toBe(false);
+});
+
+test("a decision record is typed but still refused, until its checks are written (slice 17, Task 3)", () => {
+  expect(envelopeProblem({ ...today, kind: "decision-record" } as Product)).toBe(`a product's kind is "conformance-report" or absent`);
 });

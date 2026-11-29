@@ -86,7 +86,7 @@ export function applyMemory(s: CaseState, entry: Entry): CaseState {
     case "memory.noted": {
       const p = entry.payload as unknown;
       if (!isNoted(p)) return malformed(s, entry);
-      if (entry.actor.kind === "system") return recordSkip(s, entry, "a note is written by an agent or a person");
+      if (entry.actor.kind === "system" || entry.actor.kind === "persona") return recordSkip(s, entry, "a note is written by an agent or a person");
       if (has(s.memory.notes, p.item)) return recordSkip(s, entry, "a note's id is used once");
       const note: NoteState = {
         id: p.item, kind: p.kind, text: p.text, cards: [...p.cards], by: entry.actor.kind, author: entry.actor.id,

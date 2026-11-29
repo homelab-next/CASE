@@ -114,6 +114,8 @@ function refusedBy(err: unknown): RunQueryResult {
  * a costly_query proposal (an open one for the same request is reused), which a person runs with runProposal.
  */
 export async function runQuery(session: CaseSession, deps: RunnerDeps, input: RunQueryInput): Promise<RunQueryResult> {
+  // A persona (slice 17) only signs a seat's gate: it never runs a query.
+  if (input.actor.kind === "persona") return { status: "refused", reasons: ["a persona signs a seat's gate; it runs no query"] };
   // A probe child's lookups are capped before anything else is looked at.
   const capped = lookupCap(session);
   if (capped !== null) return capped;
@@ -303,6 +305,8 @@ interface Issue {
  */
 async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Promise<{ result: RunQueryResult; out: QueryOutcome | null; resultSeq: number | null }> {
   const { source, connector, req, pivot, link } = q;
+  const actor = q.actor;
+  if (actor.kind === "persona") throw new Error("a persona runs no query");
   // the inventory the pivot asks, as the registry has it now: its completeness is what an empty answer from it proves
   const inv = pivot?.inventory == null ? null : deps.registry.inventory(pivot.inventory);
   const issuedAt = session.commit((_state, ids) => {
@@ -363,7 +367,7 @@ async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Pr
         const extracted = extractedOf(deps, source, pivot, out.columns, out.rows);
         const card: Card = {
           id: cardId, title: q.title, body: readingOf(rows, out.coverage, empty, inv), kind: "result",
-          made_by: q.actor.kind, query, columns: out.columns, column_types: deps.observables.columnTypes(out.columns, hints, out.rows),
+          made_by: actor.kind, query, columns: out.columns, column_types: deps.observables.columnTypes(out.columns, hints, out.rows),
           rows: out.rows.slice(0, CARD_PREVIEW_ROWS).map((row) => row.map(previewCell)), row_count: rows, coverage: out.coverage, empty, marking: source.marking,
           source: source.id, step: q.step, subgoal: q.subgoal, why: q.why, event_time: observed?.span.first ?? null,
           quality_notes: source.quality_notes.filter((n) => overlaps(n, req.window)).map((n) => n.id),

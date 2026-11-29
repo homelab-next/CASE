@@ -7,6 +7,7 @@ import { applyImprove, probeVeto } from "./improve";
 import { isObj, isStr, malformed, recordSkip } from "./guards";
 import { applyLoops } from "./loops";
 import { applyMemory } from "./memory";
+import { applyOrg, seatsShapeProblem } from "./org";
 import { applyPerson } from "./person";
 import { applyPlaybooks } from "./playbooks";
 import { applyRun } from "./run";
@@ -46,7 +47,7 @@ export function applyCase(s: CaseState, entry: Entry): CaseState {
     if (!isCaseCreated(entry.payload)) return malformed(s, entry);
     const loop = entry.payload.loop;
     // the loop recorded at creation is the case's loop, as a case.loop_set would make it; one an agent wrote decides nothing
-    const withLoop = loop !== undefined && entry.actor.kind !== "agent" && s.run.status === "none" ? { loop: { ...s.loop, id: loop } } : {};
+    const withLoop = loop !== undefined && entry.actor.kind !== "agent" && entry.actor.kind !== "persona" && s.run.status === "none" ? { loop: { ...s.loop, id: loop } } : {};
     return { ...s, meta: caseFields(entry.payload), ...withLoop };
   }
   if (entry.type === "case.phase_changed") return isStr(entry.payload.phase) ? { ...s, phase: entry.payload.phase } : malformed(s, entry);
@@ -59,9 +60,9 @@ export function applyCase(s: CaseState, entry: Entry): CaseState {
  * applyLoops comes before applyRun too: it reads run.started to move a pending loop.bound to the run it binds, and the run as it was before.
  * applyMemory comes before applyRun for the same reason: it moves a pending memory.bound to the run that starts right after it.
  * applyBuilder reads only its own four entries. applyImprove is last: it reads the published products, the drafts, the run and the builder's
- * changes as this entry left them.
+ * changes as this entry left them. applyOrg (slice 17) reads only its own state and the entries that open, fill and close a gate's wait.
  */
-export const REDUCERS: readonly Reducer[] = [applyCase, applyArchive, applyLoops, applyMemory, applyCards, applyPerson, applyRun, applyAnalysis, applyPlaybooks, applyBuilder, applyImprove];
+export const REDUCERS: readonly Reducer[] = [applyCase, applyOrg, applyArchive, applyLoops, applyMemory, applyCards, applyPerson, applyRun, applyAnalysis, applyPlaybooks, applyBuilder, applyImprove];
 
 /** Leaves everything as it was except seq, head_ts and the record of what was skipped. */
 function skip(state: CaseState, entry: Entry, reason: string): CaseState {
@@ -77,6 +78,9 @@ export function applyWith(state: CaseState, entry: Entry, reducers: readonly Red
     // an entry the improve loop's rules refuse whoever reads it (slice 14); none can be in a ledger written before it
     const veto = probeVeto(state, entry);
     if (veto !== null) return skip(state, entry, veto);
+    // a seats field of the wrong shape (slice 17) skips the whole entry, so no reducer reads the rest of it
+    const shape = seatsShapeProblem(entry);
+    if (shape !== null) return skip(state, entry, shape);
     let next: CaseState = { ...state, seq: entry.seq, head_ts: entry.ts };
     const kind = countedKind(entry.type);
     if (kind) next.counters = { ...state.counters, [kind]: state.counters[kind] + 1 };
