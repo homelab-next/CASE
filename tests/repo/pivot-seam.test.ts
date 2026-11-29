@@ -184,9 +184,9 @@ test("the workbench's canonical, hash and schema agree with pivot's on the vecto
 
 test("the installed pivot is the tag the lock file pins (by the tag object's hash)", () => {
   const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
-  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/pivot#v0.6.0" });
+  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/pivot#v0.6.1" });
   const installed = JSON.parse(readFileSync(join(PIVOT, "package.json"), "utf8")) as { name: string; version: string };
-  expect(installed).toMatchObject({ name: "pivot", version: "0.6.0" });
+  expect(installed).toMatchObject({ name: "pivot", version: "0.6.1" });
   const lock = readFileSync(join(REPO, "bun.lock"), "utf8");
   const pinned = lock.match(/"pivot": \["pivot@github:homelab-next\/pivot#([0-9a-f]{7,40})"/);
   expect(pinned).not.toBeNull();
@@ -211,8 +211,8 @@ const PARTS: TruthPart[] = [
   { id: "not-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
 ];
 
-test("pivot v0.6.0: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
-  expect(PIVOT_VERSION).toBe("0.6.0");
+test("pivot v0.6.1: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
+  expect(PIVOT_VERSION).toBe("0.6.1");
   expect(GROUND_TRUTH_FORMAT).toBe(2);
   const enc = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
   const one = readGroundTruth(enc(TRUTH_ONE));

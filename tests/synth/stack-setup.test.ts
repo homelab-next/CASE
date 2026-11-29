@@ -297,9 +297,11 @@ test("a person works the stack health week to a published report; synth answer s
       const want = part.truth.find((t) => t.key === key)!.interval;
       expect(items.filter((i) => i.basis === "declared" && itemKey(i.entity, i.cause) === key).map((i) => i.interval)).toEqual([want!]);
     }
-    // scored: the skew's minutes come from the declared note; the set earns a share
+    // scored: the skew's minutes and the sensor gap's hours come from the declared notes (pivot v0.6.1 gives the gap its amount); the set earns a share
     const scores = Object.fromEntries(truth.parts!.map((x) => [x.id, scorePart(x as AnswerPart, p).score]));
     expect(scores["skew-minutes"]).toBe(1000);
+    expect(truth.parts!.some((x) => x.id === "gap-hours")).toBe(true);
+    expect(scores["gap-hours"]).toBe(1000);
     expect(scores.items).toBeGreaterThan(0);
     expect(ofType(run, "answer.known").map((e) => e.payload.parts)).toEqual([truth.parts as never]);
     expect(verifyCase(run.dir).ok).toBe(true);
