@@ -3,25 +3,17 @@
 import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
-import { orgOf, orgProblem, REQUESTER } from "../core/org";
+import { orgOf, orgProblem } from "../core/org";
 import type { Org, OrgContext } from "../core/org";
-import { loadRoles } from "../reference/roles";
+import { orgKinds } from "../reference/roles";
 import type { Config } from "./config";
 import type { Registry } from "./registry";
 
 /** An org as a run binds it: the org with every default filled, its canonical bytes and their sha256. */
 export interface LoadedOrg { org: Org; bytes: string; hash: string }
 
-let kinds: Pick<OrgContext, "seatKinds" | "roleSeat"> | null = null;
-/** The seat kinds (each role's seat in the roles index, and requester) and each NICE work role's seat, read once. */
-function seatKinds(): Pick<OrgContext, "seatKinds" | "roleSeat"> {
-  if (kinds === null) {
-    const index = loadRoles();
-    const roleSeat = new Map(index.roles.map((r): [string, string] => [r.id, r.seat]));
-    kinds = { seatKinds: new Set([...roleSeat.values(), REQUESTER]), roleSeat };
-  }
-  return kinds;
-}
+/** The seat kinds (each role's seat in the roles index, and requester) and each NICE work role's seat, read once (the roles index's). */
+const seatKinds = (): Pick<OrgContext, "seatKinds" | "roleSeat"> => orgKinds();
 
 /**
  * The org `config.org` names, or null when it names none. A problem when no trusted root holds an org manifest of that id (a refused org

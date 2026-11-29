@@ -9,13 +9,14 @@ import { canonical } from "../../src/core/canonical";
 import { BlobStore } from "../../src/core/blobs";
 import { sha256Hex } from "../../src/core/hash";
 import { orgOf } from "../../src/core/org";
+import { latestDraft } from "../../src/core/state";
 import type { Entry } from "../../src/core/types";
 import { seatLines, verifyGates, verifyLedger, verifySeats } from "../../src/core/verify";
 import { AO_GATE, AUTHORIZE, BOARD, DESIGN, EXPIRY, human, loaded, ORG, readEntries, rewrite, signing, SOLO, tempDir } from "../helpers/signed-case";
 
 let tmp: string;
 /** The signed cases, built once: a person's decision, a persona's, one by policy, a quorum-2 board, and two runs under two orgs. */
-const made: Record<"person" | "persona" | "policy" | "board" | "two" | "plain", string> = { person: "", persona: "", policy: "", board: "", two: "", plain: "" };
+const made: Record<"person" | "persona" | "policy" | "board" | "two" | "plain" | "revisit", string> = { person: "", persona: "", policy: "", board: "", two: "", plain: "", revisit: "" };
 
 beforeAll(async () => {
   tmp = tempDir("verify-seats-");
@@ -68,6 +69,20 @@ beforeAll(async () => {
     await g.toPublishGate(r);
     r.engine.approve({ actor: human });
     made.plain = g.finish(tmp, "plain");
+  }
+  {
+    // final review 2: quorum 2 under the small-org default; the draft edited A -> B (reviewed again), then B -> A (A was reviewed: the run
+    // stays at the gate), then two persons sign A
+    const g = signing();
+    const r = g.rig({ publish: { signers: { seats: ["soc-analyst"], quorum: 2, sod: [] } } });
+    await g.toPublishGate(r);
+    const a = latestDraft(g.s.state)!;
+    r.engine.revise({ product: { ...a.product, summary: "edited" }, reason: "clearer", actor: human });
+    await r.engine.advance();
+    r.engine.revise({ product: a.product, reason: "back as it was", actor: human });
+    r.engine.approve({ actor: human });
+    r.engine.approve({ actor: { kind: "human", id: "second" } });
+    made.revisit = g.finish(tmp, "revisit");
   }
 }, 120_000);
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -195,7 +210,8 @@ test("Review Focus 5: a persona's sign-off whose simulated mark is gone, or whos
   const real = copy(made.persona);
   const notSynthetic = canonical({ ...orgOf(ORG), synthetic: false } as unknown as Json);
   rebind(real, notSynthetic, sha256Hex(notSynthetic), (p) => { delete p.synthetic; });
-  expect(broken(real).reason).toContain("a persona signs only under a synthetic org; acme-test is not one");
+  // a real org lists no personas: the blob is not an org the loader would bind (final review 4), before any persona is judged under it
+  expect(broken(real).reason).toContain("the org blob org.bound names does not load: a real org lists no personas");
   const marked = copy(made.person);
   rewrite(marked, (xs) => { Object.assign(at(xs, "gate.signed", 1).payload as object, { simulated: true, played_by: "analyst" }); return xs; });
   expect(broken(marked).reason).toContain("a person's sign-off is never simulated");
@@ -266,4 +282,48 @@ test("a malformed sign-off, and a sign-off by code", () => {
   const code = copy(made.person);
   rewrite(code, (xs) => { at(xs, "gate.signed", 1).actor = { kind: "system", id: "engine" }; return xs; });
   expect(broken(code).reason).toContain("a sign-off is a person's or a persona's, not system engine's");
+});
+
+// ---------- final review ----------
+
+test("final review 2: an edit back to a reviewed draft keeps the wait: the live case verifies, and its gate passed with its sign-offs gone does not", () => {
+  expect(seatLines(verifySeats(made.revisit))).toEqual(["seats: ok, 1 gate signed by seat (2 real, 0 simulated and not counted, 0 by policy)"]);
+  const forged = copy(made.revisit);
+  rewrite(forged, (xs) => {
+    const first = at(xs, "gate.signed", 0).seq;
+    return xs.filter((x) => x.type !== "gate.signed").map((x) => (x.cause !== null && x.cause >= first ? { ...x, cause: null } : x));
+  });
+  expect(broken(forged).reason).toContain("the publish gate was passed before its quorum was complete (0 of 2)");
+});
+
+test("final review 4: an org blob that is not an org the loader would load (the single-signer policy with two persons) is refused", () => {
+  const dir = copy(made.policy);
+  const solo = orgOf(SOLO);
+  expect(solo.policy.single_signer_sod).toBe(true);
+  const bytes = canonical({ ...solo, persons: [...solo.persons, { id: "other", holds: [{ seat: "soc", from: null, to: null }] }] } as unknown as Json);
+  rebind(dir, bytes, sha256Hex(bytes));
+  const p = broken(dir);
+  expect(p.seq).toBe(at(readEntries(dir), "org.bound").seq);
+  expect(p.reason).toContain("single_signer_sod is allowed only in an org of one person and no persona");
+});
+
+test("final review 6: a request for another plan passes a plan gate with a rule only in its own commit, and no plan is accepted before a new one is proposed", () => {
+  const forge = (cause: boolean): string => {
+    const dir = copy(made.person);
+    rewrite(dir, (xs) => {
+      const i = xs.indexOf(at(xs, "gate.signed", 0));
+      const signed = xs[i]!;
+      const plan = (at(xs, "plan.accepted").payload as { plan: string }).plan;
+      const commit = xs.filter((x) => x.ts === signed.ts && x.seq >= signed.seq);
+      const passed = commit.find((x) => x.type === "gate.passed")!;
+      const rest = commit.filter((x) => x !== signed && x !== passed).map((x) => ({ ...x, cause: null }));
+      const replan = { ...signed, type: "plan.replan_requested", payload: { plan, note: "another" } } as unknown as Entry;
+      return [...xs.slice(0, i), replan, { ...passed, cause: cause ? signed.seq : null }, ...rest, ...xs.slice(i + commit.length)];
+    });
+    return dir;
+  };
+  // the forger's [replan_requested, gate.passed, plan.accepted] at one instant, even with the cause set
+  expect(broken(forge(true)).reason).toContain("a plan was accepted after a request for another plan, before a new plan was proposed");
+  // with no cause, the gate.passed is not of the request's commit
+  expect(broken(forge(false)).reason).toContain("the plan gate was passed before its quorum was complete (0 of 1)");
 });

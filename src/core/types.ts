@@ -203,7 +203,11 @@ export interface Payloads {
   "stage.finished": { stage: string; attempt: number; outcome: "pass" | "fail" | "declined"; draft_hash: string | null; output: BlobRef | null; reason: string | null };
   "stage.sent_back": { from: string; to: string; reason: string; count: number };
   /** `signers` (slice 17): the gate's effective rule, written only when it has one. */
-  "gate.waiting": { gate: NonNullable<StageDef["gate"]>; signers?: EffectiveRule };
+  /**
+   * `manifest` (slice 17, final review): the bytes of the gated stage's manifest its run's lock names, kept in the case, so the gate's rule is
+   * recomputable from the case alone; written on every plan and publish gate of a run that bound a loop, absent in a ledger from before it.
+   */
+  "gate.waiting": { gate: NonNullable<StageDef["gate"]>; signers?: EffectiveRule; manifest?: BlobRef };
   "gate.passed": { gate: NonNullable<StageDef["gate"]>;
     /** The person's choice at the publish gate: unload the case once this run has published. */
     unload_after?: boolean };
@@ -484,6 +488,7 @@ export const BLOB_FIELDS: { readonly [T in EntryType as BlobField<Payloads[T]> e
  */
 export const NESTED_BLOB_PATHS: { readonly [T in EntryType]?: readonly (readonly string[])[] } = {
   "card.created": [["card", "derived", "inputs"], ["card", "derived", "manifest"]],
+  "gate.waiting": [["manifest"]],
 };
 
 /** The values at the nested blob positions of a payload that are present, each with the payload field it sits under. */

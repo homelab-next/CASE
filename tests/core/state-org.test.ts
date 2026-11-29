@@ -1,12 +1,17 @@
 // Slice 17, Task 2: the fold of the bound org, the sign-offs of the current wait and the decisions, and sodContextOf.
-import { beforeAll, expect, test } from "bun:test";
+import { beforeAll, expect, setSystemTime, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fold } from "../../src/core/state";
 import type { CaseState, OrgState } from "../../src/core/state";
 import { sodContextOf } from "../../src/core/state/org";
 import type { DecisionOption, EffectiveRule } from "../../src/core/org";
 import type { Actor, Payloads, Product, StageDef } from "../../src/core/types";
+import { currentSignOffs } from "../../src/pipeline/signoff";
 import { card, EntryBuilder } from "../helpers/entries";
+import { readEntries } from "../helpers/signed-case";
 import { healthGolden, sampleGoldens } from "../helpers/golden-runs";
 import type { Golden } from "../helpers/golden-runs";
 
@@ -30,21 +35,48 @@ beforeAll(async () => {
   goldens = { ...sample, health: await healthGolden() };
 }, 600_000);
 
-/** The hash of each golden's fold, recorded on 80062f5 (before the fold had an `org`). */
+/**
+ * Re-pinned once (slice 17 final review 5): each gated run's gate.waiting names its kept stage manifest, so the entries' hashes the fold
+ * records (heads, drafts' and products' links) are new. The fold itself reads nothing new. Recorded on 80062f5, before the fold had an `org`,
+ * these were: investigation 6f93c1ba..., improve 4c9283f1..., health 900d95a7...; a ledger from before folds as it did (FIXTURE_83E2B1F).
+ */
 const PINNED: Record<"investigation" | "improve" | "health", string> = {
-  investigation: "6f93c1babad63416a187f7e3183896082fb82738c06f559a41eb4db40ae79f4d",
-  improve: "4c9283f1291184a51800e4de4eaed76e5e3e3651f85ec89fabea0ff83f967d5b",
-  health: "900d95a744ab5f35af0f353850a288f9c6b88d05f0f244ea984a5ead88727702",
+  investigation: "b9ccb6e1834d9d040a52699561b2050d78f59b72216edcffde755a891683b665",
+  improve: "e4280a5fd9d5e567212635ba73b95888ffb9c75eced0a740c79130581e376448",
+  health: "0e3ffc8c80db20818bd4a2203e6e7e1a6733917f72778db1c8ba2869a52cc800",
 };
 
 for (const name of ["investigation", "improve", "health"] as const) {
-  test(`Task 0's ${name} ledger folds to the state it folded to before, nothing skipped`, () => {
+  test(`Task 0's ${name} ledger folds to its pinned state, nothing skipped`, () => {
     const g = goldens[name];
     expect(g.state.skipped).toEqual([]);
     expect(stateHash(withoutOrg(g.state))).toBe(PINNED[name]);
     expect(g.state.org).toEqual(EMPTY_ORG);
   });
 }
+
+/**
+ * The fold of tests/fixtures/golden/investigation-83e2b1f.tar.gz, a case 83e2b1f's own code wrote (with the reputation fixture on port
+ * 47801, so not 80062f5's investigation hash, which is of a run on 47802): recorded with 83e2b1f's fold, and the same with 510cb5d's.
+ */
+const FIXTURE_83E2B1F = "d297c08ce56caab5738305e5802a2df983fe66c708859323fd2eb61d8a3ae851";
+
+test("a ledger 83e2b1f's own code wrote (the investigation) folds to the state 83e2b1f's fold gave it, nothing skipped", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "state-83e2b1f-"));
+  try {
+    const r = Bun.spawnSync(["tar", "-xzf", join(import.meta.dir, "..", "fixtures", "golden", "investigation-83e2b1f.tar.gz"), "-C", tmp]);
+    expect(r.exitCode).toBe(0);
+    // folded at the goldens' held time (tests/helpers/golden-runs.ts holds the system time at T0 while it folds)
+    setSystemTime(new Date(Date.UTC(2026, 10, 25)));
+    let s: CaseState;
+    try { s = fold(readEntries(join(tmp, "CASE-1"))); } finally { setSystemTime(); }
+    expect(s.skipped).toEqual([]);
+    expect(stateHash(withoutOrg(s))).toBe(FIXTURE_83E2B1F);
+    expect(s.org).toEqual(EMPTY_ORG);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
 
 // ---------- hand-made ledgers ----------
 const EMPTY_ORG: OrgState = { bound: null, wait: null, decisions: [], requested_by: null };
@@ -130,19 +162,21 @@ test("sign-offs fold to the latest of each signer, in the order they were last g
   ]);
 });
 
-test("a new draft at the publish gate clears the wait: the count starts again", () => {
+test("a new draft at the publish gate keeps the wait, and the count starts again: no sign-off is on the new draft (final review 2)", () => {
   const b = waiting();
   b.add("gate.signed", signed({ option: "approve" }), { actor: BOARD_A });
   b.add("draft.revised", { draft: { n: 1, hash: "d2", author: PERSON, product: product("new"), reason: "edit" } }, { actor: PERSON, run: "run-1" });
   const s = fold(b.entries);
   expect(s.skipped).toEqual([]);
-  expect(s.org.wait).toBeNull();
+  expect(s.org.wait).not.toBeNull();
+  expect(currentSignOffs(s)).toEqual([]);
 });
 
 for (const [name, end] of [
   ["gate.passed", (b: EntryBuilder) => b.add("gate.passed", { gate: "publish" }, { actor: BOARD_B })],
   ["run.finished", (b: EntryBuilder) => b.add("run.finished", { outcome: "stopped" }, { actor: PERSON })],
   ["a new gate.waiting", (b: EntryBuilder) => b.add("gate.waiting", { gate: "publish", signers: RULE })],
+  ["a stage started (the run leaves the gate)", (b: EntryBuilder) => b.add("stage.started", { stage: "checks", attempt: 2 }, { run: "run-1", stage: "checks" })],
 ] as const) {
   test(`${name} clears the wait`, () => {
     const b = waiting();

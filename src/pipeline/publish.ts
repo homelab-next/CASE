@@ -16,7 +16,8 @@ import type { EngineDeps } from "./engine";
 import type { Pipeline } from "./manifests";
 import type { Decision, EffectiveRule } from "../core/org";
 import type { SignOffState } from "../core/state";
-import { checkSignoff, NO_SEATS, orgAt, quorumAfter, ruleAtGate, signedCommit, signedPayload, signOffOf, signsAnything } from "./signoff";
+import { ClockBehindError } from "../core/ledger";
+import { checkSignoff, gateRule, NO_SEATS, orgAt, quorumAfter, signedCommit, signedPayload, signOffOf, signsAnything } from "./signoff";
 import type { SignInput } from "./signoff";
 
 export class PublishRefused extends Refused {
@@ -317,7 +318,8 @@ export function approve(session: CaseSession, deps: EngineDeps, input: ApproveIn
     // a person's approval; a persona's only when simulateSign made it sign (played_by), which approve() never does by itself
     if (played_by === undefined) atGate(session, actor);
     else atGate(session, actor, true);
-    const rule = ruleAtGate(session.state);
+    // the rule from the run's bound stage and org, whatever the run's status: a paused gate keeps its rule, and a wait the fold lost is not trusted
+    const rule = gateRule(session, deps);
     if (rule === null && signsAnything(sign)) throw new PublishRefused([NO_SEATS]);
     // a sign-off: checked, then counted with the wait's others; its entry will be the next one
     let at: string | undefined;
@@ -325,7 +327,7 @@ export function approve(session: CaseSession, deps: EngineDeps, input: ApproveIn
     let signed: EntryInput | null = null;
     if (rule !== null) {
       at = session.now();
-      const checked = checkSignoff(session, orgAt(session, actor.id), actor, sign, at);
+      const checked = checkSignoff(session, orgAt(session, actor.id), actor, sign, at, rule);
       const d0 = latestDraft(session.state);
       if (d0 === null) throw new PublishRefused(["there is no draft to publish"]);
       const payload = signedPayload(checked, sign, { draft_hash: d0.hash, plan: null }, played_by);
@@ -341,7 +343,7 @@ export function approve(session: CaseSession, deps: EngineDeps, input: ApproveIn
             return [signed!];
           }, { at });
         } catch (err) {
-          if (err instanceof Stale) continue;
+          if (err instanceof Stale || err instanceof ClockBehindError) continue;
           throw err;
         }
         return { signed: true, complete: false, draft_hash: d0.hash };
@@ -389,7 +391,8 @@ export function approve(session: CaseSession, deps: EngineDeps, input: ApproveIn
       }, at === undefined ? {} : { at });
     } catch (err) {
       rmSync(tmp, { recursive: true, force: true });
-      if (err instanceof Stale) continue;
+      // another writer appended after the sign-off's time was read: judged again at a later time
+      if (err instanceof Stale || err instanceof ClockBehindError) continue;
       throw err;
     }
     // recorded: the folder takes its place. A folder under this number with no entry is a leftover.

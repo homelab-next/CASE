@@ -14,7 +14,8 @@ import { foldLessons, lessonHash } from "./lessons";
 import type { LessonDraft } from "./lessons";
 import { MEMORY_CHAIN } from "./memstore";
 import { rescore } from "./score";
-import { decisionOf, effectiveRule, latestSignOffs, qualifies, quorumOf, sameSigner, signerId, signoffProblem, smallOrg, sodVerdict } from "./org";
+import { decisionOf, effectiveRule, latestSignOffs, orgOf, orgProblem, qualifies, quorumOf, sameSigner, signerId, signoffProblem, smallOrg, sodVerdict } from "./org";
+import { orgKinds } from "../reference/roles";
 import type { Decision, EffectiveRule, Org, SignOff, Signer, StageGate } from "./org";
 import { apply, fold, initial, latestDraft, probeOutputOf, seatsShapeProblem, signerOf, sodContextOf } from "./state";
 import { PROBE_ACTOR_ID } from "./state/improve";
@@ -991,7 +992,8 @@ class SeatBroken extends Error {
 }
 
 interface SeatWait {
-  gate: "plan" | "publish"; rule: EffectiveRule; seq: number; signoffs: SignOff[]; draft: string | null;
+  /** Each signer's latest sign-off in this wait, with the draft it signs (at a publish gate only those on the latest draft count). */
+  gate: "plan" | "publish"; rule: EffectiveRule; seq: number; signoffs: (SignOff & { on: string | null })[]; draft: string | null;
   /** The sign-off that completed the quorum, and the decision it made at a decision gate. */
   done: { seq: number; ts: string; actor: unknown; decision: Decision | null; counted: SignOff[] } | null;
 }
@@ -1021,6 +1023,10 @@ function orgsOfRuns(caseDir: string, entries: readonly Entry[]): Map<number, Org
       if (body.id !== p.org || body.version !== p.version || (body.synthetic === true) !== (p.synthetic === true)) {
         throw new SeatBroken(b.seq, "org.bound does not name the org its blob holds (its id, version and synthetic mark)");
       }
+      // the org the loader would load, and exactly the bytes it binds: a forged org (a policy its persons forbid, a seat no role justifies) is not one
+      const problem = orgProblem(body, { synthetic: body.synthetic === true, ...orgKinds() });
+      if (problem !== null) throw new SeatBroken(b.seq, `the org blob org.bound names does not load: ${problem}`);
+      if (canonical(orgOf(body) as unknown as Json) !== new TextDecoder().decode(bytes)) throw new SeatBroken(b.seq, "the org blob org.bound names is not the org as the loader binds it");
       out.set(e.seq, body as unknown as Org);
     }
   });
@@ -1062,6 +1068,13 @@ function ruleOfBoundStage(caseDir: string, bound: { loop: string; lock: unknown 
   const stage: StageGate = { gate, ...(body.signers === undefined ? {} : { signers: body.signers as StageGate["signers"] }), ...(body.decision === undefined ? {} : { decision: body.decision as StageGate["decision"] }) };
   const rule = effectiveRule(stage, org, bound.loop, stageId);
   return rule !== null && "problem" in rule ? rule.problem : rule;
+}
+
+/** The hash of the stage manifest a run's lock names for `stageId`, or null. */
+function lockStage(bound: { lock: unknown }, stageId: string): string | null {
+  const items = isObj(bound.lock) && Array.isArray(bound.lock.items) ? bound.lock.items : [];
+  const item = items.find((x) => isObj(x) && x.kind === "stage" && x.id === stageId);
+  return isObj(item) && typeof item.hash === "string" ? item.hash : null;
 }
 
 /** Whether every entry from index `from` to index `to` is of one commit: consecutive, at one instant (a commit is stamped once). */
@@ -1108,6 +1121,12 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
     /** The commit of a gate passed by a sign-off: its time, its actor, whether it decides and whether its decision was seen, and what counted. */
     let passed: { index: number; ts: string; signed: number; actor: unknown; decision: Decision | null; decided: boolean; counted: SignOff[]; rule: EffectiveRule; draft: string | null } | null = null;
     let s = initial();
+    /** Whether a gate.waiting of this case named its stage's kept manifest: from then on every gate of a bound run does (final review 5). */
+    let marked = false;
+    /** Whether the run in progress bound an org, recorded a rule or named a kept manifest: its gates' rules must then be recomputable. */
+    let kept = false;
+    /** A request for another plan passed a plan gate with a rule: no plan is accepted until a new one is proposed (final review 6). */
+    let replanned = false;
     const closeCommit = (i: number): void => {
       if (passed === null) return;
       if (i < entries.length && entries[i]!.ts === passed.ts && entries[i]!.cause === passed.signed) return;
@@ -1121,7 +1140,7 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
       if (!isObj(a)) { s = apply(s, e); continue; }
       const shape = seatsShapeProblem(e);
       if (shape !== null && (e.type === "gate.signed" || e.type === "decision.recorded" || e.type === "org.bound" || e.type === "gate.waiting")) throw new SeatBroken(e.seq, shape);
-      if (e.type === "run.started") { org = orgs.get(e.seq) ?? null; loop = loops.get(e.seq) ?? null; }
+      if (e.type === "run.started") { org = orgs.get(e.seq) ?? null; loop = loops.get(e.seq) ?? null; kept = org !== null; replanned = false; }
       const theOrg = (who: string): Org => org ?? smallOrg(who);
       // a persona: listed by a synthetic bound org, and only on its sign-off, the gate it passes and that commit's decision and publication
       if (a.kind === "persona") {
@@ -1139,9 +1158,17 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
           const rule = e.payload.signers;
           // a bound run's recorded rule is the one its loop and org make: a forged weaker rule (or none) does not verify. A run that bound no
           // loop (a legacy pipeline) names no stage manifest, and a run with no org and no rule recorded keeps none unless a stage names one
+          const manifest = e.payload.manifest;
+          if (manifest !== undefined) {
+            const named = loop === null || s.run.current === null ? null : lockStage(loop, s.run.current);
+            if (named === null || manifest.blob !== named) throw new SeatBroken(e.seq, "the stage manifest this gate.waiting names is not the one its run's lock names");
+            marked = true;
+          } else if (marked && e.payload.gate !== "adopt" && loop !== null) {
+            throw new SeatBroken(e.seq, "a gate.waiting names no kept stage manifest, after this case's gates named theirs");
+          }
+          if (rule !== undefined || manifest !== undefined) kept = true;
           if (e.payload.gate !== "adopt" && loop !== null && s.run.current !== null) {
             const want = ruleOfBoundStage(caseDir, loop, s.run.current, org);
-            const kept = org !== null || rule !== undefined;
             if (typeof want === "string") { if (kept) throw new SeatBroken(e.seq, want); }
             else if (canonical((want ?? null) as unknown as Json) !== canonical((rule ?? null) as unknown as Json)) {
               throw new SeatBroken(e.seq, "the rule this gate.waiting records is not the one the run's bound loop and org make");
@@ -1184,36 +1211,51 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
           if (canonical(recorded as unknown as Json) !== canonical(verdict.by_policy as unknown as Json)) {
             throw new SeatBroken(e.seq, `by_policy is ${listText(recorded)} and the policy waives ${verdict.by_policy.length === 0 ? "nothing" : verdict.by_policy.join(", ")}`);
           }
-          const mine = signOffOfEntry(e, signer);
+          const mine = { ...signOffOfEntry(e, signer), on: p.draft_hash };
           wait.signoffs = [...wait.signoffs.filter((x) => !sameSigner(x.signer, signer)), mine];
+          // as the command counts them (currentSignOffs): at a publish gate, the sign-offs on the draft it waits on
+          const counting = (wait.gate === "publish" ? wait.signoffs.filter((x) => x.on === where.draft_hash) : wait.signoffs).map(({ on: _on, ...x }) => x as SignOff);
           if (!wait.signed) { wait.signed = true; counts.gates += 1; }
           if (p.simulated === true) counts.simulated += 1;
           else { counts.real += 1; if (recorded.length > 0) counts.by_policy += 1; }
           if (wait.rule.options === null) {
-            const qd = quorumOf(wait.rule, wait.signoffs);
+            const qd = quorumOf(wait.rule, counting);
             if (qd.met) wait.done = { seq: e.seq, ts: e.ts, actor: a, decision: null, counted: qd.counted };
           } else {
-            const d = decisionOf(wait.rule, wait.signoffs);
+            const d = decisionOf(wait.rule, counting);
             if (d !== null && "problem" in d) throw new SeatBroken(e.seq, d.problem);
             if (d !== null) {
               const seqs = new Set(d.signed_by.map((x) => x.seq));
-              wait.done = { seq: e.seq, ts: e.ts, actor: a, decision: d, counted: latestSignOffs(wait.signoffs).filter((x) => seqs.has(x.seq)) };
+              wait.done = { seq: e.seq, ts: e.ts, actor: a, decision: d, counted: latestSignOffs(counting).filter((x) => seqs.has(x.seq)) };
             }
           }
           break;
         }
         case "gate.passed": {
           const gate = e.payload.gate;
-          if (wait === null || wait.gate !== gate) {
+          const recorded = wait !== null && wait.gate === gate ? wait : null;
+          wait = null;
+          const unsigned = recorded === null || recorded.signoffs.length === 0;
+          // the one gate code passes: a probe child's plan gate, by improve-probe, with no sign-off (Task 6, plan §6)
+          const byProbe = gate === "plan" && s.improve.probe_of !== null && a.kind === "system" && a.id === PROBE_ACTOR_ID && unsigned;
+          // a person's request for another plan passes the plan gate as a send-back, not a sign-off: in the request's own commit, which names it
+          // as its cause (a frozen clock makes equal times no bound), and no plan is accepted after it until a new one is proposed
+          const prev = i > 0 ? entries[i - 1]! : null;
+          const byReplan = gate === "plan" && a.kind === "human" && prev !== null && prev.type === "plan.replan_requested" && oneCommit(entries, i - 1, i) && e.cause === prev.seq && unsigned;
+          if (recorded === null) {
             if (a.kind === "persona") throw new SeatBroken(e.seq, `a persona passed the ${gate} gate, which names no seats`);
+            // whatever the waits said: the gate's rule, recomputed from the run's bound stage and org, is met or there is none (final review 2)
+            if (gate !== "adopt" && loop !== null && s.run.current !== null && !byProbe) {
+              const want = ruleOfBoundStage(caseDir, loop, s.run.current, org);
+              if (typeof want === "string") { if (kept) throw new SeatBroken(e.seq, want); }
+              else if (want !== null && byReplan) replanned = true;
+              else if (want !== null) throw new SeatBroken(e.seq, `the ${gate} gate's rule (${want.seats.join(" or ")}, quorum ${want.quorum}) was passed with no wait that records it and no sign-off`);
+            }
             break;
           }
-          const w = wait;
-          wait = null;
-          // the one gate code passes: a probe child's plan gate, by improve-probe, with no sign-off (Task 6, plan §6)
-          if (gate === "plan" && s.improve.probe_of !== null && a.kind === "system" && a.id === PROBE_ACTOR_ID && w.signoffs.length === 0) break;
-          // a person's request for another plan passes the plan gate as a send-back, not a sign-off
-          if (gate === "plan" && a.kind === "human" && i > 0 && entries[i - 1]!.type === "plan.replan_requested" && oneCommit(entries, i - 1, i) && w.signoffs.length === 0) break;
+          const w = recorded;
+          if (byProbe) break;
+          if (byReplan) { replanned = true; break; }
           if (w.done === null) throw new SeatBroken(e.seq, `the ${gate} gate was passed before its quorum was complete (${latestSignOffs(w.signoffs).length} of ${w.rule.quorum})`);
           const from = entries.findIndex((x) => x.seq === w.done!.seq);
           if (!inSignedCommit(entries, from, i)) throw new SeatBroken(e.seq, `the ${gate} gate was passed outside the commit of the sign-off that completed its quorum`);
@@ -1247,9 +1289,14 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
           }
           break;
         }
-        case "draft.revised":
-          if (wait !== null && wait.gate === "publish") wait = null;
+        // a new draft at a publish gate keeps the wait: only the sign-offs on the latest draft count. A stage started leaves the gate.
+        case "plan.proposed":
+          replanned = false;
           break;
+        case "plan.accepted":
+          if (replanned) throw new SeatBroken(e.seq, "a plan was accepted after a request for another plan, before a new plan was proposed");
+          break;
+        case "stage.started":
         case "publish.rejected":
         case "plan.denied":
         case "run.finished":

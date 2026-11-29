@@ -11,7 +11,7 @@ import { fold, initial } from "../../src/core/state";
 import type { CaseState } from "../../src/core/state";
 import type { Actor, StageDef } from "../../src/core/types";
 import { verifyCase } from "../../src/core/verify";
-import { CaseNotFoundError, CaseRefused, unloadProblem, Workbench } from "../../src/core/workbench";
+import { CaseNotFoundError, CaseRefused, SIMULATED_CASE, unloadProblem, Workbench } from "../../src/core/workbench";
 import type { NewCase, UnloadStep } from "../../src/core/workbench";
 import { served } from "../helpers/served";
 import { rawCaseFile } from "../helpers/tar";
@@ -740,13 +740,15 @@ test("a case file with a simulated sign-off, or a synthetic org.bound, is refuse
   }
 });
 
-test("the same file loads into a synthetic workbench, and a case with no simulated mark loads into a real one as before", async () => {
+test("a synthetic workbench passes the fence but still checks the seats; a case with no simulated mark loads into a real one as before", async () => {
+  // this hand-made sign-off has no gate.waiting: a synthetic workbench reads past the fence and refuses it for its seats (final review 3).
+  // A synthetic case that verifies loads into a synthetic workbench in tests/synth/seats.acceptance.test.ts.
   const { file } = await markedFile("signed");
   const synth = Workbench.open(join(dir, "synth"), { store: join(dir, "synth-store"), now, onError, synthetic: true });
   try {
-    const { id, session } = await synth.loadCase(file, { actor: person });
-    expect(id).toBe("CASE-1");
-    expect(session.entries().at(-1)!.type).toBe("case.loaded");
+    const err = await refusedLoad(synth, file);
+    expect(err).toBeInstanceOf(CaseFileError);
+    expect((err as Error).message).toContain("seats: BROKEN at seq 2: a sign-off at a gate whose gate.waiting names no seats");
   } finally {
     synth.close();
   }
@@ -757,4 +759,26 @@ test("the same file loads into a synthetic workbench, and a case with no simulat
   } finally {
     real.close();
   }
+});
+
+// ---------- slice 17 final review 3: a persona anywhere, and seats that do not verify ----------
+test("a case with a persona actor on any entry, with no synthetic or simulated mark, is refused by a real workbench before anything is written", async () => {
+  const s = newCase();
+  s.commit(() => [{ type: "feedback.recorded", payload: { measure: "m", kind: "mop", value: 1, note: "a persona's" }, actor: { kind: "persona", id: "persona-x", seat: "ao" } }]);
+  const { path } = await unloadOk(s.id, { to: join(dir, "files") });
+  const before = ls(cases());
+  await expect(wb.loadCase(path, { actor: person })).rejects.toThrow(SIMULATED_CASE);
+  expect(ls(cases())).toEqual(before);
+});
+
+test("a case whose seats do not verify is refused by loadCase", async () => {
+  const s = newCase();
+  startRun(s);
+  // a sign-off at a gate whose gate.waiting names no seats: seats BROKEN
+  s.commit(() => [{ type: "gate.signed", payload: { gate: "publish", stage: "publish", seat: "me", draft_hash: null, plan: null }, actor: person }]);
+  s.commit((st) => [{ type: "run.finished", payload: { outcome: "stopped" }, actor: code, run: st.run.id! }]);
+  const { path } = await unloadOk(s.id, { to: join(dir, "files") });
+  const before = ls(cases());
+  await expect(wb.loadCase(path, { actor: person })).rejects.toThrow(/seats: BROKEN at seq \d+: a sign-off at a gate whose gate.waiting names no seats/);
+  expect(ls(cases())).toEqual(before);
 });

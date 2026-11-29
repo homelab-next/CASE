@@ -5,7 +5,7 @@ import { canonical } from "../core/canonical";
 import type { CaseSession } from "../core/session";
 import type { CaseState, RunState } from "../core/state";
 import { CASE_TYPE_ID, gateChanges, latestDraft, loopOf, runQuestions, waitingOn } from "../core/state";
-import type { Actor, Draft, EntryInput, LessonOrigin, Marking, ModelChoice, Product, RunHold } from "../core/types";
+import type { Actor, BlobRef, Draft, EntryInput, LessonOrigin, Marking, ModelChoice, Product, RunHold } from "../core/types";
 import type { LessonDraft, StoreState } from "../core/lessons";
 import type { CaseType } from "../modules/case-types";
 import { termsOf } from "../agents/draft";
@@ -39,7 +39,7 @@ import { recoverSession } from "./recover";
 import { logToStderr } from "../core/deliver";
 import { approve, reject, removeTempBundles } from "./publish";
 import type { Approved, ApproveInput } from "./publish";
-import { boundOrg, NO_SEATS, ruleAtGate, ruleOfStage, rulesProblem, SignRefused } from "./signoff";
+import { boundOrg, gateRule, NO_SEATS, ruleOfStage, rulesProblem, SignRefused } from "./signoff";
 import type { SignInput } from "./signoff";
 import { recordFeedback } from "./feedback";
 import { feedbackRunner } from "./stages/feedback";
@@ -287,7 +287,7 @@ export class Engine {
       const { pipeline } = loop;
       // every gated stage's rule under the org the run will bind is usable, or the run does not start
       const org = this.orgBinding(pipeline, id, actor);
-      this.keepGateStages(state, loop, org.length > 0);
+      this.keepGateStages(state, loop);
       const lock = this.session.blobs.put(canonical(loop.lock as unknown as Json));
       // what the run is given from the shared store, chosen in code and locked into the case: read once, here
       const memory = bindEntry(this.session, state, loop, this.deps, actor);
@@ -318,19 +318,23 @@ export class Engine {
 
   /**
    * The bytes of each gated stage's manifest the lock names (a plan or publish gate), put in the case's blobs under the hash the lock gives,
-   * when the run binds an org or a gate has a rule: verify recomputes the rule each gate.waiting records from them and the bound org, from
-   * the case alone. Read from a probe child's staging store first, then the content store. A run with neither keeps nothing, as before.
+   * for every run that binds a loop (final review: whether or not it binds an org or names a rule), and named by each gate.waiting
+   * (`manifest`): verify recomputes every gate's rule from them and the bound org, from the case alone, so a forged ledger cannot strip a
+   * rule and the bytes it is read from. Read from a probe child's staging store first, then the content store.
    */
-  private keepGateStages(state: Readonly<CaseState>, loop: ResolvedLoop, orgBound: boolean): void {
+  private keepGateStages(state: Readonly<CaseState>, loop: ResolvedLoop): void {
     const gated = loop.pipeline.stages.filter((st) => st.gate === "plan" || st.gate === "publish");
-    if (!orgBound && !gated.some((st) => st.signers !== undefined || st.decision !== undefined)) return;
     const probe = state.improve.probe_of;
     const host = this.deps.improve;
-    const stores = [...(probe !== null && host !== undefined ? [host.staged({ case: probe.improve, origin: probe.origin })] : []), ...(this.deps.content === undefined ? [] : [this.deps.content])];
+    // the bytes are addressed by hash, so either store gives the same ones: the content store first, the staging store only when asked for
+    let staging: BlobStore | null | undefined;
+    const staged = (): BlobStore | null => (staging ??= probe !== null && host !== undefined ? host.staged({ case: probe.improve, origin: probe.origin }) : null);
     for (const st of gated) {
       const item = loop.lock.items.find((i) => i.kind === "stage" && i.id === st.id);
-      const store = item === undefined ? undefined : stores.find((b) => b.has(item.hash));
-      if (store !== undefined) this.session.blobs.put(store.get(item!.hash));
+      if (item === undefined || this.session.blobs.has(item.hash)) continue;
+      const content = this.deps.content;
+      const store = content !== undefined && content.has(item.hash) ? content : staged();
+      if (store !== null && store.has(item.hash)) this.session.blobs.put(store.get(item.hash));
     }
   }
 
@@ -346,7 +350,18 @@ export class Engine {
       this.session.commit(() => [this.paused(ENGINE, rule.problem)]);
       return;
     }
-    this.session.commit((s) => [{ type: "gate.waiting", actor: ENGINE, payload: rule === null || gate === "adopt" ? { gate } : { gate, signers: rule }, run: s.run.id }]);
+    const manifest = gate === "adopt" ? null : this.keptStage(s0.run.current);
+    this.session.commit((s) => [{
+      type: "gate.waiting", actor: ENGINE, run: s.run.id,
+      payload: { gate, ...(rule === null || gate === "adopt" ? {} : { signers: rule }), ...(manifest === null ? {} : { manifest }) },
+    }]);
+  }
+
+  /** The reference to the kept bytes of a stage manifest the run's lock names, when the case holds them (keepGateStages); else null. */
+  private keptStage(stageId: string | null): BlobRef | null {
+    const item = stageId === null ? undefined : this.loop?.lock.items.find((i) => i.kind === "stage" && i.id === stageId);
+    if (item === undefined || !this.session.blobs.has(item.hash)) return null;
+    return this.session.blobs.put(this.session.blobs.get(item.hash));
   }
 
   /**
@@ -539,7 +554,7 @@ export class Engine {
    * (slice 17). Throws PlanRefused or SignRefused; advances nothing.
    */
   acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string }): void {
-    acceptPlan(this.session, input);
+    acceptPlan(this.session, input, this.bound);
   }
 
   denyPlan(input: { reason: string; actor: Actor }): void {
@@ -631,7 +646,7 @@ export class Engine {
     const s = this.session.state;
     if (s.run.status !== "waiting" || s.run.waiting === null) throw new SignRefused("the run is not waiting at a gate");
     if (s.run.waiting !== "publish") throw new SignRefused("a persona signs only a publish gate");
-    if (ruleAtGate(s) === null) throw new SignRefused(NO_SEATS);
+    if (gateRule(this.session, this.bound) === null) throw new SignRefused(NO_SEATS);
     if (this.deps.synthetic !== true) throw new SignRefused("a persona signs only in a synthetic setup; this configuration is not one");
     const org = boundOrg(this.session);
     if (org === null || !org.synthetic || s.org.bound === null || !s.org.bound.synthetic) throw new SignRefused("the org this run bound is not synthetic; a persona signs only in a synthetic org");

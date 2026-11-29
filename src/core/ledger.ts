@@ -14,6 +14,17 @@ export class LedgerCaseMismatchError extends Error {
   }
 }
 
+/**
+ * A commit stamped with a time read before another writer appended a later entry (slice 17): appending it would put an entry's ts before its
+ * predecessor's. Nothing is written; the caller reads the clock again and judges again.
+ */
+export class ClockBehindError extends Error {
+  constructor(at: string, head: string) {
+    super(`the commit's time ${at} is before the newest entry's ${head}; another writer appended first`);
+    this.name = "ClockBehindError";
+  }
+}
+
 export class PayloadTooLargeError extends Error {
   constructor(message: string) {
     super(message);
@@ -294,6 +305,11 @@ export class Ledger {
       // that turns between two of them would stamp one commit with two times).
       const ts = at ?? this.now();
       if (typeof ts !== "string" || !isWellFormed(ts)) throw new InvalidEntryError("clock must return a well-formed string");
+      // a time read before this transaction (a sign-off judged at it) is never earlier than the entry it would follow
+      if (at !== undefined && start.seq > 0) {
+        const last = (this.db.query("SELECT ts FROM entries WHERE seq = ?").get(start.seq) as { ts: string } | null)?.ts;
+        if (last !== undefined && Date.parse(at) < Date.parse(last)) throw new ClockBehindError(at, last);
+      }
       for (const p of prepared) {
         seq += 1;
         const { input } = p;

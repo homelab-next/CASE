@@ -4,8 +4,21 @@
 // repeat, to its adopt gate, (c) a tiny synthetic setup's source-health week, seeded and published. With no org configured and no stage naming
 // signers or a decision, every later task of the slice must leave these exactly as they are: no new entry, no new payload field, the same hashes.
 // This is the guard, not a RED: it passes on 83e2b1f by design.
-import { beforeAll, expect, test } from "bun:test";
-import { healthGolden, sampleGoldens } from "../helpers/golden-runs";
+//
+// Re-pinned once, for one stated reason (slice 17 final review, finding 5, security: every gate's rule recomputable from the case): each
+// plan and publish gate.waiting of a run that bound a loop now names the stage manifest the run's lock names (`manifest`), kept in the case's
+// blobs, so a forged ledger cannot strip a rule together with the bytes it is recomputed from. The new pins are *_83E2B1F's but for that: the
+// same entries of the same types in the same order, the same hashes up to the first gate.waiting (the improve run's, up to its first
+// improve.task, which reads the investigation case's head), and two more blobs referenced per gated run. The 83e2b1f pins stay, and a case
+// made by 83e2b1f's own code (tests/fixtures/golden/investigation-83e2b1f.tar.gz, head a2a0dc39...) must still fold and verify as they say.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fold } from "../../src/core/state";
+import { seatLines, verifyCase, verifySeats } from "../../src/core/verify";
+import { healthGolden, sampleGoldens, verifyLines } from "../helpers/golden-runs";
+import { readEntries } from "../helpers/signed-case";
 import type { Golden } from "../helpers/golden-runs";
 
 /** The reputation fixture's port, written in the sample's source manifest; the manifest's bytes reach the ledger, so it is fixed. */
@@ -21,12 +34,13 @@ beforeAll(async () => {
   health = await healthGolden();
 }, 600_000);
 
-for (const [name, got, want] of [
-  ["the sample investigation", () => sample.investigation, () => INVESTIGATION],
-  ["the sample's improve run", () => sample.improve, () => IMPROVE],
-  ["the synthetic source-health week, seeded", () => health, () => HEALTH],
+// the improve case's only gate is adopt, which names no manifest: its probe children (other cases) keep theirs
+for (const [name, got, want, was, from, more] of [
+  ["the sample investigation", () => sample.investigation, () => INVESTIGATION, () => INVESTIGATION_83E2B1F, "gate.waiting", 2],
+  ["the sample's improve run", () => sample.improve, () => IMPROVE, () => IMPROVE_83E2B1F, "improve.task", 0],
+  ["the synthetic source-health week, seeded", () => health, () => HEALTH, () => HEALTH_83E2B1F, "gate.waiting", 2],
 ] as const) {
-  test(`${name} writes exactly the entries it wrote on 83e2b1f, folds with nothing skipped, and verifies with the same lines`, () => {
+  test(`${name} writes exactly its re-pinned entries, folds with nothing skipped, and verifies with the re-pinned lines`, () => {
     const g = got();
     const w = want();
     expect(g.skipped).toEqual([]);
@@ -34,9 +48,47 @@ for (const [name, got, want] of [
     expect(g.head).toBe(w.head);
     expect(g.verify).toEqual(w.verify);
   });
+
+  test(`${name} differs from 83e2b1f's only from its first ${from}: the same entries of the same types, ${more} more blobs referenced`, () => {
+    const now = want().entries.map((l) => l.split(" "));
+    const then = was().entries.map((l) => l.split(" "));
+    expect(now.map(([seq, type]) => `${seq} ${type}`)).toEqual(then.map(([seq, type]) => `${seq} ${type}`));
+    const first = then.findIndex(([, type]) => type === from);
+    expect(now.slice(0, first)).toEqual(then.slice(0, first));
+    expect(now[first]![2]).not.toBe(then[first]![2]);
+    const blobs = (v: string[]): number => Number(/blobs: (\d+) referenced/.exec(v.join("\n"))![1]);
+    expect(blobs(want().verify) - blobs(was().verify)).toBe(more);
+  });
 }
 
-const INVESTIGATION: Pinned = {
+// ---------- a ledger 83e2b1f's own code wrote ----------
+// tests/fixtures/golden/investigation-83e2b1f.tar.gz: the case folder of (a), made by 83e2b1f's code (git archive 83e2b1f) with the same clock,
+// port and steps as tests/helpers/golden-runs.ts. No gate.waiting of it names a manifest, and no stage manifest is kept in its blobs.
+let old = "";
+const oldDirs: string[] = [];
+beforeAll(() => {
+  const tmp = mkdtempSync(join(tmpdir(), "golden-83e2b1f-"));
+  oldDirs.push(tmp);
+  const r = Bun.spawnSync(["tar", "-xzf", join(import.meta.dir, "..", "fixtures", "golden", "investigation-83e2b1f.tar.gz"), "-C", tmp]);
+  if (r.exitCode !== 0) throw new Error(`tar: ${r.stderr.toString()}`);
+  old = join(tmp, "CASE-1");
+});
+afterAll(() => { for (const d of oldDirs) rmSync(d, { recursive: true, force: true }); });
+
+test("a pre-slice-17 ledger (83e2b1f's investigation case) still folds with nothing skipped and verifies with exactly 83e2b1f's lines, seats saying nothing", () => {
+  const es = readEntries(old);
+  expect(es.map((e) => `${e.seq} ${e.type} ${e.hash}`)).toEqual(INVESTIGATION_83E2B1F.entries);
+  expect(es.at(-1)!.hash).toBe(INVESTIGATION_83E2B1F.head);
+  expect(es.filter((e) => e.type === "gate.waiting").every((e) => !Object.hasOwn(e.payload, "manifest"))).toBe(true);
+  expect(fold(es).skipped).toEqual([]);
+  expect(verifyLines(old)).toEqual(INVESTIGATION_83E2B1F.verify);
+  const seats = verifySeats(old);
+  expect(seats).toMatchObject({ ok: true, checked: false });
+  expect(seatLines(seats)).toEqual([]);
+  expect(verifyCase(old).ok).toBe(true);
+});
+
+const INVESTIGATION_83E2B1F: Pinned = {
   head: "a2a0dc3900385dccd352400909feede8a8cb5b8ba729c1be502e0f311e9db023",
   verify: [
     "case CASE-1: chain intact · 228 entries · head a2a0dc3900385dccd352400909feede8a8cb5b8ba729c1be502e0f311e9db023",
@@ -275,7 +327,7 @@ const INVESTIGATION: Pinned = {
   ],
 };
 
-const IMPROVE: Pinned = {
+const IMPROVE_83E2B1F: Pinned = {
   head: "8fee8996b625432485cd675e0cd0c860f6cdea8aedab082069728a54eb3de478",
   verify: [
     "case CASE-2: chain intact · 42 entries · head 8fee8996b625432485cd675e0cd0c860f6cdea8aedab082069728a54eb3de478",
@@ -332,7 +384,7 @@ const IMPROVE: Pinned = {
   ],
 };
 
-const HEALTH: Pinned = {
+const HEALTH_83E2B1F: Pinned = {
   head: "895490e977f1335e31c4bb12b3e4862bf79755a372e65ac91e9f26af468af7e1",
   verify: [
     "case CASE-1: chain intact · 110 entries · head 895490e977f1335e31c4bb12b3e4862bf79755a372e65ac91e9f26af468af7e1",
@@ -451,5 +503,425 @@ const HEALTH: Pinned = {
     "108 product.published dd11fc477b4b6af8e369fe29bf5ca767f8cc0c1d354ebb56239d79a797b3658c",
     "109 run.finished b5b18bdd78dc78a75668e011d1db6fbcef24ac27ad4d0599a3d1e1df0292e2d4",
     "110 answer.known 895490e977f1335e31c4bb12b3e4862bf79755a372e65ac91e9f26af468af7e1",
+  ],
+};
+
+// ---------- re-pinned (slice 17, final review 5): each gate.waiting of a run that bound a loop names its kept stage manifest ----------
+
+const INVESTIGATION: Pinned = {
+  head: "e686923f6af0a6ef1ab6120eff72544943aeb8394cc520e817d695e705b2569e",
+  verify: [
+    "case CASE-1: chain intact · 228 entries · head e686923f6af0a6ef1ab6120eff72544943aeb8394cc520e817d695e705b2569e",
+    "blobs: 118 referenced · 0 missing · 0 corrupt",
+    "compare the head with one recorded elsewhere: removing the newest entries cannot be detected from this file alone",
+  ],
+  entries: [
+    "1 case.created 7ce71d16135d1da6a0962a467921a1d4581689d785eb992f0f561fce71bed1be",
+    "2 case.loop_set e2cff9acbb6f5c6cbb4e65b3ea5dbec01b64876563c8be2b97b54c4048b09fcd",
+    "3 case.type_set 93e4d90a2b0ba865290898917aad4d5394ce0b41c1f514e3f95e6408375efaa4",
+    "4 loop.bound a88a2a0b54303ffefaa76c40171f94e7cc9c780c2d51b7665f3aea1e8fa53ffe",
+    "5 run.started 8fdd4dd8e5d183a3aa7fa864274f9ae87b6d4fb1fdf64f43385a4df05c6fddaf",
+    "6 case.phase_changed 6ff20e5613cc67e507dc3bd98411d6a254a4ffa25816ceb0cdf3e640c6006b26",
+    "7 stage.started e7ec789ad3cb9bff7175fc30d016efb8aeaba69f2de1467e73462fdf07dfa0d1",
+    "8 model.request d8f5d891eb9cbdbfe94a6f8a09bb3ed2fd28846fa856e96d6d223b75e3a6f9e4",
+    "9 model.response 62cf6ae20bbc73b7d681f8325b29c798003a0ab24e6fbcb27bc6d22d726aa510",
+    "10 tool.called e4bbffebc9c5fa111424fc9ed7dddcc06ebe5ec8919d0e804e5e8cd91bb3885e",
+    "11 tool.returned 5336be29c549ce6b4a6d87212d2166aad4e44f40f645d6834311daa879233f69",
+    "12 model.request 3599115c3d398a6196768b17237144bf1d19e7e68f35d0bc011ebd1b9cd1f5c8",
+    "13 model.response ba4b9b4cbec5f9bd988961c358313d6f695a17e1bc6769e1fc47cdf6320cf1fc",
+    "14 stage.finished 1b457e7d639db6ce1ddb30434350143094f41112406765418ffe699ba026b2e5",
+    "15 stage.started ae52cebcf15923496a35ce224df4ef16b0991d7aa6a6ef031dbe0ca5693297cd",
+    "16 model.request 636f1a8eec08dc928a7c913038f594997d489409bd019cd64a24e1ba7978ac47",
+    "17 model.response 9a3b42d81e2f770af9c9b56e2b1f779110491bc2207877f0f7e99d9d3e96afae",
+    "18 tool.called 9abcaf324af67bec62b2a93183ce5bb9aa6e4fd44fbd3a1c4137c9ba84ac47d7",
+    "19 tool.returned 161e14b66c6fbc5ce456ec7de9c56bd0c5e49e967d1cba2ee82c4c4c7f92287e",
+    "20 model.request d20db1e87a9d08a3dd0a125dc79802b885a78a2f1e425737bb73593b21598fee",
+    "21 model.response b1b6088f5f0a3882ad6e16cf9e70ab2a870aee258d331c6f1ba33e20fd340131",
+    "22 tool.called 3a908f2c56d1a4c5516c3947f77a351a9a3716a4d538a7d6810d5f6e4b8ca3f1",
+    "23 tool.returned 56bcc77d8dc95acdc3e14e7304724a74f3ff7730ea7d281deea1c4e3abbee0a5",
+    "24 model.request bd5fe584cb976e35c1ed73e7599c924faaf48485f7c1a8b52865c7366e6db343",
+    "25 model.response 8d32de799997f772b680cb8b78d8c95f3654cf8d5d5680679373d541bfb1ec71",
+    "26 plan.proposed 16fcc3272459d19829eee2113b6a65847e06a597f75e2245453f0109e3ac9055",
+    "27 stage.finished 6d80ae9c7fb92f7dbac960904526735a1c3cea4745842c32a6cef726eb48f996",
+    "28 gate.waiting 6ab9a1eb44612b61540f5a697d1befa237e641103e3ffd3accc96a17f2e53427",
+    "29 plan.accepted 9af88bc76214f0c964395eb078ada0b380baa68e7ccbe7db94c47faa378c5740",
+    "30 lane.created a7efe7ed1bd5607389b8be3edd855dfa5e77acd7c79271b09fdfe10d8a87c801",
+    "31 lane.created 811857165aba16847e169dc4467b0010a6bbb151bceaaa7cbd83ba57d38b3441",
+    "32 gate.passed 5468365367f8e7299a8b335ea39847a2260f677cb2f8da3492714ebedff2c5e5",
+    "33 case.phase_changed 48c8f8a08abe721151e8c56d590e01fb40044b0f9f108c125ddee784dc527680",
+    "34 stage.started d9aef6a8837518469837849f33e4f26349e33f4de667f306dd922cb753761d08",
+    "35 job.started 018ad0ca11e5a3e579597dd54dbd050bf157c49462f56f4e361cf683f2413701",
+    "36 job.started 804f2700df965f5a622022ce71c7eebbf2c09d16f0ea0c7e2cbe5541961b9596",
+    "37 step.started 62b17a0984dd4f100b6db0fa4a66e04be86ff13f7a6386e56f9d18dbcf7f6c45",
+    "38 query.issued 250af6d668a8815957939a5a047011e5cfd826706c2446760003ee9043816538",
+    "39 step.started 56c5cb86336b582ae4b8887f63fef861458b3b2b0bcb9074e775444cf2dd37c7",
+    "40 proposal.created 80b2e0d86696b02c78fda8d9b4443a8a1b8d7a32e9965cce717d1c0eee84e4b3",
+    "41 proposal.accepted c7c6f9b3d559be7151e73d3d8816b3724a084016479053ce87c1f0af2135f9c6",
+    "42 query.issued 0bb7ad9f0bf41988f53b563b42e60b7869179dae407b0f27d1781c947d8ca9c3",
+    "43 query.result dd623750f4958e8a0c1ca97933b98149e1d0e3083d67e701ad18cbf8462dcb8f",
+    "44 card.created bcc1c74b9cdf2802e812e55d4c9d5d704ded4bd71d31d032d66e78c11b56ebc1",
+    "45 step.finished 5b70e3ee341147c7afe224079e720fa173ee5b4ae1511519ecc08210fb8b5d8a",
+    "46 model.request ee48d698a3f15d58d6354d8662134e14182e7dc4de499f9746159c8562413f1b",
+    "47 model.response 39357234934e16c628e3a4896171cfeda35cc01f3283078fc98abf3f349e3f9a",
+    "48 tool.called aaa0133392adf56a2fe4704ac4102a6c17161d399123ff51ca23fb4daa4036a6",
+    "49 tool.returned 351fddd9b71e649fa477a360ec00d350ce164849f74f3702228de23891eb437a",
+    "50 model.request a182da0b71cc8fd75005cbdd7c3aa57f7bc2149cd93a9256cf503100b0dfe49d",
+    "51 model.response e35a03581bb84d8995c5e1af838afa9ecba97a2460c7e4f742579f5480daa927",
+    "52 job.finished 209ca969581937266de6f6365b79e65986c853d3bdbe22be6f4a8b3df373ac98",
+    "53 query.result 2073a5c1a97505072be08cd825e4c6c4a3745e029bdebf63ad9ea26c7c6f422d",
+    "54 card.created 83b878d24adcf41a0c965031b33ad7b74d027a5973bded0bd2f4b0b40908e3f0",
+    "55 step.finished 4337c6def215ef9c60a9efb73708a12138bdded1ad7c441ee7b4105f54919b80",
+    "56 model.request 1a459b7b68c4b9087b405ede1382accf19c3be3ae4138a3f031adba8d4a8049c",
+    "57 model.response 71f724c73fe9da78a7e99d6532bcb0c39f5b57c56e899b58efd867ebbc98c534",
+    "58 tool.called 1713a641c1a1a198cec19f75e37fc0b29c5a1b33bf42f50d441be9f234ce8995",
+    "59 tool.returned c9b40e944b77634a912817548e47bf710796e10078e97fe8108ce28df8e6ccac",
+    "60 model.request 198cfb47568788636591cb00793550e78775858e2014ca14021f912c70f9deaf",
+    "61 model.response 9a7a6329c7ad0c470612f2b5aad647581a18ab3ae3f08b1b146d82116f4b16fa",
+    "62 tool.called b5b04912d4fa6684b7a17620b1506009f1d7468e16654fac7482f8684caf063e",
+    "63 tool.returned 6b655c617d8a551b4926b909a28d0af7991af925748531230aa1b859fce9c61c",
+    "64 model.request d0098d7b5f1b5174f37cd5b46a1e30ba976fb3f46a8201af30985d12bfd60155",
+    "65 model.response fbb1b4ab8bb2dab50bb85dca40bdff9abe48a13020a50fda4d4f0aed7d7ee5c6",
+    "66 tool.called c79fcae4b20bed6bdbb97488644741d7e7a0b95196bd93fde35cedf33d7fd843",
+    "67 query.issued 57eb797af993b527993d168fcb349db8cf85b2ee2b0a5fca3783133e6d5bd18f",
+    "68 query.result df80162c40297096ec1e15fd4ef8a6e95b912157a740962d06363f7e1d384d6e",
+    "69 card.created 09870df6a25d3ae2268c997dafc15c7893fe0c8e947dc0cac1daa6381d1076ab",
+    "70 tool.returned d616d64754baa6adee3af12d6887c674fae2368bc63f2ed08fa1182adeb7ea96",
+    "71 model.request a26d064fde6447e1a55a420029502f6619539d4e0ff906e4c753b9f264381135",
+    "72 model.response 53fbbda8c5e097a9f13ef86633480454850992e40756133c8e874990e2614972",
+    "73 tool.called 8e61c91b3b71c60499b2e995cba6a9e8bd169850766ca51719125a1c9eb121a3",
+    "74 query.issued 92de6869beed5ff3a05216c702506d38c8789c73ad64eff3f59d53d56b2985be",
+    "75 query.result c8e798429099a888ed7a7ac5688dd27b3d9a377f330180cc18ed29c762f34855",
+    "76 card.created 94957788501242aa92cbbdd95592d70f4998b7a74eb55d23fe766dd27d80bbe4",
+    "77 tool.returned ac2805dc48429cb01918a825301c1f581fe510925942f2f21bdd08eb1a00203c",
+    "78 model.request fcb94d7e3021394da1f3ea254573ce42f1586dc897285f72776591d31f650788",
+    "79 model.response 60a2e49d742c14f9bed4387d67a7ecef0be0cb12869ba62db98ed5fd57e733ec",
+    "80 tool.called 6cfedb12edfc51704f3b26e54ce5dd95d8517274f6e50d754be2267ecdf721c4",
+    "81 step.started 5d6bb40edbbb9c4cd045b46a17a548ac43d431b2ec56f311407692d029b08212",
+    "82 query.issued dbb964d6cb9f0fce97cc644305c0c479ddb97a89d9f0b4ac06378fc548bfbf7f",
+    "83 query.result 255f168deba97db56d919de4231600eae0ae4d9490260c1a359aaafc001eda48",
+    "84 card.created 0e2e398ecccb78b897fd7809b908c98fee4b2c8353d576bc08a520a2bc3243a8",
+    "85 step.finished a4715ff09273a731d5e42c6e74f24a5dbfdd92d8c20c4dff562a29b02fb1561a",
+    "86 tool.returned fe1f7241dc22fc236b0a4ccaaa0023777bb1e282b6a7ae660abf2cb84183a9bf",
+    "87 model.request 290373fcb2b15de12f5b5e8dcc706057c6125605c5fd738ea2622433db956cae",
+    "88 model.response 284cbd5cc084fdbfc2844cd4b01d656af6c15cccf024d99c3a8a3c7227c81663",
+    "89 tool.called 7f3df429d6e05b2d19ecc3f761181a2e89c39ba5186b5ec87bd183686df5b061",
+    "90 query.issued de4409d8db04fea0ea168f83afd1a8dd02e43fdf148ef05b1271b6a9c98fdb10",
+    "91 query.result c4d8c3c99a823b07c374b85bee19f6b6b9b9cac3ad5897b11b0e2d34e8734517",
+    "92 card.created 0ade32bfe4e8682be7e9d69720fef39e4f372088f091633877b1de9b4bbd66e7",
+    "93 tool.returned b9fd164b5f864b717279965cad71d137c48be7795dc719c02586a5f1e61c02cb",
+    "94 model.request 08656d5be648c36c6b013d575f40e060fdfdb18db8e9649ba515b1ff7a28adf9",
+    "95 model.response 76db4aa9c9e645adb2b1129f876a050262db71fa6e4f07833c922c97c0e453b1",
+    "96 job.finished b1034a90eafdd16a1c1cfcd48ddc2305116bd6807b69725cbff8812a59ec9bd9",
+    "97 stage.finished 045abdaf2299139d214a3a44fa82f50d90a5f29928c315e26161bccd88d7c39d",
+    "98 case.phase_changed ab7d7fe80526f0c0528795e06d603f70cab591837885a33d86f85501d2410e5c",
+    "99 stage.started 6fba85db133757150ca8bb6af5c6582773a042f363185ca3ba7de8d5f932aad5",
+    "100 model.request 34f32c730d0d31403b1b40dc263ead00855b2adbfed252ec7a0b52eddf0683bb",
+    "101 model.response 142f4193949798a378e09ed79ced4bea65b90721f04b01a1ba5a3f916a564be2",
+    "102 tool.called bb9a340cee1f2803fc80cdc50073d3aaf4883b1f7b4f877a05e55427b186a121",
+    "103 tool.returned a6237ec489a69e1852428edc70efc41e110730e933b3bdb1b62e13b7dd436bf1",
+    "104 model.request 9e199436ccd818db6bb66cb30a86940c6885ab74b11b7079b296d69260ffd587",
+    "105 model.response bc24defcf0c70f612cf795200da29bb3f2e3a439382d59d102326ffb8228f918",
+    "106 tool.called b6cc00f23e742ab3767560549c2d9571fadf21ddb107d471c5b91c1a1c364087",
+    "107 tool.returned 1ecd2851a1f308ca2e740639e93806445da41f10caacf01606c7c37199135e72",
+    "108 tool.called f948997dec76b71eaea75fdd5ac361e0329a1c247fa8ec9134dda99d6b7bcb1e",
+    "109 tool.returned 33d153f9cb2953ac9965e02ae5e184bcdd6d02d520a28ea089a6c2e4b83db26d",
+    "110 tool.called 21005daf4ae65271a4f789c37d3f75ea37e86c3669f6774133488484aa4276a0",
+    "111 tool.returned 6bca3582435ebac5407daf41585ae6146b75b41a3d07ad58e1a5de49a508923b",
+    "112 tool.called 5314435777a3ed772f987859425b9c6d3230f4500ceb6d38a1662bf3e087facf",
+    "113 tool.returned d418a449093fb49f6042ee4c769812e68a3980318fc8a301c2b426b42937cecc",
+    "114 tool.called ce30c143ac0973d157ea72a6fca2109618773a0c5e07e831cbc1116e7d08f97a",
+    "115 tool.returned 845c4abe28036d01d4a10030dddacf6a4766796f4c974bfd6b2a794861c8d1f9",
+    "116 tool.called 1dd3ae684a0a8e8317c1c4788b37b396f18cc477d01404d53b4c0811bd57e1b0",
+    "117 tool.returned 9d3405a39fc3f3d2981e0e13b1e3c6a47c9ed6eec093865bd16bbf8de3aa5114",
+    "118 model.request bbee9614879fe429f7dd9922525da0cc2d0cd939839299405465c8627d418c13",
+    "119 model.response 776eaaac6a6d5d4cdf3f7789d6864c61065ad6691a1c17c94ef71ee4907c4b24",
+    "120 draft.revised e1798ee86cc8eb1a74ac06a1acfb35cdf08c51765ac878d210141bb5fe74e75c",
+    "121 assessment.made abfa169717659ab456fb647774b0885d28620bb2b184dfc559ddc51b1a0c17bc",
+    "122 assessment.made 972157d622285bf2d63e13d900d6d9c557ce8b076fcb2f0b075a0422ec685b37",
+    "123 stage.finished f09469e3c5444f914a528b354e30c3927dd7690d4dd2c4d923ce2f38370ed949",
+    "124 case.phase_changed 1b3d226c00a07994d219be3929036b1e0300738f80d07d89f3f9072148c861c1",
+    "125 stage.started 8b31bbf77276f94c00c62a54d22d0ff81c6b9bce667e1c03a483b553d4625b72",
+    "126 check.run e9464ee5839b0241105a8f53f24e13da8bab06faf486526fb097936aa7b0a898",
+    "127 check.run 6fbd8f59bf813c33f600aaf317bb686d43d353ea1d1b134234a6b925aecd4185",
+    "128 check.run cdc452fe8fa05c5a67abcd15581c27ac28d6dadca688c556820bf65eedf532f6",
+    "129 check.run 47588bd297826e3f65b9b2d84f02cbc55f0755ad48a3ddb8ab31ee518414390c",
+    "130 check.run 2e2354f576cdeae0c448dea12e516cda3349e58317f55291e272e18bb6955b24",
+    "131 check.run f8db6551de9ea58f4546131269bb24741959e54fc053853af74e8fae0bdb5def",
+    "132 check.run 8f0ab72e2e8832d06e64e28ee34be81508c86e24f3dfb66d0346772e19b008bb",
+    "133 check.run e60931bdf3fbddb989480a2293a5c4c26444a2269d4885e2da0acb82e658efbc",
+    "134 check.run 73388dc30ff81707ba26560885e90e40e102c3d1fe1ad9ab73c51c5f85aeb8be",
+    "135 check.run 46961ad92660b1508ffd4e767670ff179dd32f59c7cb7fe96d7109ef46187ceb",
+    "136 check.run a6237feaa013217fe9c0e37a93ac52e3cc102a7e1243e167f1b9d7ce58d4af98",
+    "137 stage.finished 0f586ee563e03da08460212f015f0bff4c4a748edbbb7373544fb8e68dedef4c",
+    "138 stage.sent_back 0b2312a82fc6abfacc1afcb20742e83f27694cff28924116a65ca0237de69866",
+    "139 case.phase_changed 92f427ecfee32e5ac8f055069fb001459858efa4039e7cbe4ae4c80680283f12",
+    "140 stage.started a45aa77249e6f071706da6e7fb436ee6d2a5e812d7af4fde8b27745e5de239ba",
+    "141 model.request afbebe6b62ec0873d22e4dc57febdd734fbb53cac79b5640524a71767976a819",
+    "142 model.response 86d64a52d2b7f193929b122f402659a136f0e21839471309793b9903abf8508b",
+    "143 tool.called a1ac1026a2a82dc89aa4c9c8ee162b5c489f623791d94b0637d4086d65922e78",
+    "144 tool.returned a739f7eba027b0675a42edd761a111dbf081a6f50ad514866fef172e91c71bbc",
+    "145 model.request 2e3a61cace610c8b23588f7f514371f2caa6a73135dd02c453f533e856a9aaf1",
+    "146 model.response 42eedec67d16754f989da1fb44d36c6f84ff6e9914152990f6d57aa9904ebe67",
+    "147 tool.called c504ca0421b38f2ae55988ae0a24285f0e2a40470f9338ae6c79f214c3c62958",
+    "148 tool.returned 7efec3a753ba5134ba0935a0a4c2d14a20ca469ca2bb732147b4f44d14515ae8",
+    "149 tool.called 7f969d47ccd3ae6f0f5bddbefc4324d65a4178594e74cac42a70354457e59be9",
+    "150 tool.returned d60fa9ef1c0314d7090c1419685ff390b21461a02fbd540bc8251601749f8619",
+    "151 model.request 2b191c4d8766796625142f488c24fd1228939849ed8949b84b9ceda90a4ad2da",
+    "152 model.response 5fa75a8c7df1f8219786e26c45c3f630309e78aed27d604e114bfcaf03663545",
+    "153 draft.revised 71ccf764d3797f3f5399e5bf1301d0553747319fd9d3c428bc55c5008f2138b1",
+    "154 assessment.made df5b348241234b326e1aeb57206f8c777f5e2b7692075e559334fae68e057d00",
+    "155 assessment.made e34234a440765925bcc59db129af2f37ac920888586611bba086627f8c83878e",
+    "156 stage.finished 2c967a7e66db13012015c95050366feb59c3ee6eeb9d50c90c681ac0846a66c6",
+    "157 case.phase_changed 00aa9fe06a8f2c67623abf0983a24f13594df3f7a6e20e87f85d25d94c47dd02",
+    "158 stage.started f5fba27f9b629b0db75dd1306db073ba9fe0705d6c822417da60e079040bef62",
+    "159 check.run 75bd10f73af31c4a36207fa056c4c99f5f19fb0e466b89e7b93a1d61d22db3da",
+    "160 check.run 13839ef3f620989099265be3552c034b220988b9b082cc97c045b02a816f4267",
+    "161 check.run 17590dc3ae1165a033d0279b02d7e5050da4cfb201bbfc844ae5cf8cf8e9b7ea",
+    "162 check.run cfb9e7da3276402c6425a538b55cab1c1f7bb9d902504e795a47e7673f1ba842",
+    "163 check.run 300885d4e785a6830797d4f1e0c509832ab2901175f158cb010fe7bab7e29928",
+    "164 check.run 688c2b5f9c37f06c0ca558a4fd2f5a21826b3128c6e45f018d22950f1d3e8e15",
+    "165 check.run 9014f8631a8c26e9215e0061f66c040e0a336984eaf4e2d3eab864c96a1d5fc4",
+    "166 check.run a2b608f930eb8db110e84be2efe732cb9477a26b6f90ae9a071451da0767d262",
+    "167 check.run 9f892d9e93ac668bcece002cb694ec6ca5060da287121b5222cb34ab13eae47c",
+    "168 check.run 1dd5501f780e587fe96b42f42bc1425a3a0eb84e7c730806ccba169730a9e82d",
+    "169 check.run 942a2769206a76680bf72368a69889b919b08a52d3ff0f84b2d0e1b3108e7a65",
+    "170 stage.finished 73db0b151d407a68d98dff1961f30e0f9fc83c462c391ed20a4da886b9278a55",
+    "171 case.phase_changed 873d4a1477f5e3f00376d88357a8b9d8ab04285a2d4338a70af8133d23c15a81",
+    "172 stage.started 58e81418b461265c510bc607ed45af931f2b53f825074ff440442e413a0e9090",
+    "173 model.request a09d59d8bf3404d15360957584034d0f2e0eb68ef723e8fd5a9148618d11b874",
+    "174 model.response 73821c721fc76821cd7aea6370082aa7821121e447a6d08e60056c0f84a0ea6e",
+    "175 tool.called c48c68e4f861747790971ae72ed443e417c00d7105146ea9915477b318800883",
+    "176 tool.returned 6139fb2e64ae44f31b977ac0ea75c900e67c0f5c88ec19583daa53d85a3652cd",
+    "177 model.request 30513e7b6ab243bf93f8d602fee88b1b436c2f34cb7cb648b85b8d0a3970145f",
+    "178 model.response 26eb3c9f8bf16ec345476b89c447e232a3a7d28a19b75cdc8851425b1845aa2f",
+    "179 tool.called 9c546582833e08c11711c1e6b27d80c1a0740d10a639ab60bd79d2e13327af92",
+    "180 tool.returned bf7587fe42a096ede0e1129a82ebfe474ba9cd93066f850c8e2d39a8047e040f",
+    "181 model.request 0176ece8d95233032cd30f66c2c09e5c8e575f805f8c4206edf35571218f752b",
+    "182 model.response f18adff792473abc6448f1e76aeb8bbc8c32a462619d684022986ea2bc1507f7",
+    "183 tool.called 01502d6bd298a5736f6a5af0b6c0e3c4b2d933be3922011f0290f01ea215dfcd",
+    "184 query.issued e7a367354e4cd10833cd4b56b3e8c2b1a0d314bf633f2c8355de86153d4df9a6",
+    "185 query.result 2285a9355199bfa68b0551e92b8d767500c97f8784a93acd5bf030e38f2dedac",
+    "186 verify.run 5b93a16e9eecf9d65ca3349a8114d44bc34dae17c58aed39c6fa89e39c73ffe4",
+    "187 tool.returned 961c00abc703bce81c57b3c09d9984009c59b10008fb02ad7bd31ff39b8eb1df",
+    "188 model.request 48207ec6d74bc55b27ba1899fdbd2afe4104efe0c6b70e357bec1d72f059464d",
+    "189 model.response f8e1ce8c5e13e4930e3f625858a847fae36a8329c0b683e76a3f2ac98f28ce49",
+    "190 evaluation.made 76db37a9987c1b74a52a0f1fe9f45c54fe7f159e9790ee877abccf299262a8e7",
+    "191 stage.finished d25a51657ee0ca0be3fc3cf52f880d4efdbf6854a98ba856793f465cd01f8fa9",
+    "192 stage.started 9a562fa738d40561b88f2bac7c2ce9935a941aeb277fb58f5b4763fe46a1c971",
+    "193 model.request 5d5f1b714a7c8d5c3ea338a91c9699918ae5aa068a783b35245ec58cc9ff6f19",
+    "194 model.response 705bbd9233aa25df28824da3eae7a1b395a2c5fd05ae7f2c92b66aeb4a0cc611",
+    "195 tool.called 7eeee668fdbc066efe162eb119c27f0f889a5d0ef312340e3b2f7c2873346099",
+    "196 tool.returned 4da95859cf29341b204b3239753bc25c6302ef9abf903c9259ee68927a3d51fc",
+    "197 model.request b735f4c73a623cf03658857faecfd936ea26d06faa7f0506d98ef18642440379",
+    "198 model.response 1ae81a0014c803cda272a1738685f219ca36201c7b5f5418bc1b67b6e7483ebe",
+    "199 tool.called b9fcc247d7eea4a9db9668b6e5331480195f4c81ac85afbf6e7633e490c9a530",
+    "200 challenge.raised 6b17113f5be2f107fa45d62a21040b1a048333a922fa33798535c9a2975b5311",
+    "201 tool.returned c419089be4eb2e117aff256e1ae4f6a3832d8aa6ac79543039a449f2b7bddf54",
+    "202 model.request 9a96885c18da3b5f79b84166885b6f21886a07f110ed0bff1494da1114c3df15",
+    "203 model.response 47d242330c3742a77b4ee5d2723592fd5f3bc26c8738ad9693ab54297931f9e7",
+    "204 stage.finished 863456ad4a1f90bcc92f4079a21d893f8570037d14e34d02d0df8968b54dab69",
+    "205 case.phase_changed 251c84baa296ab143744f95b22d39d027a4440caa5ec0d744765ff1a371ea2d6",
+    "206 stage.started 3668303f7dc6824eb55c5bfc7f6c9c3c5fd0b846bdeff48c9ef422193401239f",
+    "207 model.request b70391af3b1a294e2792fb1b0b30539f5d61d528c59cd8703212297596d9d113",
+    "208 model.response 584685971bc484b87e5ea62f2a51d790683f1d3815b96f54f8085e4f7b674e86",
+    "209 stage.finished 9d7a7981c890f0a3269defcec9813654cb3a21e22b06e605ef72a698f73a68f8",
+    "210 gate.waiting a41e1585828c79cd274264d7992fb069c43a5ddca6f34b740ffc0bcab5c8b9b7",
+    "211 gate.passed a18d2bb32925aa1aaf64375cbe73582fa2ed696a4b9d388733c4d7209226a847",
+    "212 card.kept 4382c4e693f1a3e2a0176e4f263eca65388248d6152726dab0a99b07099cc21e",
+    "213 card.kept c507e5c83334873ae256f983c5da306f8f3eb589480a9b7a0b555633633bb838",
+    "214 card.kept dada1f8c48abaec9fb6f56a319c13d8112b6998e67fed667dee4edc06809f2b5",
+    "215 card.kept 3c0cc9fb80fb7fd8a480c27eb30fbd06e8c3fb0be31ab0cd7ad4aff4c9d3337d",
+    "216 product.published f253b237779bd93744459dd99c140cf3402d23da294467ce1076715fc6da29da",
+    "217 case.phase_changed 890aae979c4aa0067fcac987097a94cb1e08bc9859ad43e56fb084c1541f1a75",
+    "218 stage.started 85a5d9cfa0e5371bcc09fbdae8362246ab159ea52ab937e35a8ead4c70efd9b7",
+    "219 feedback.recorded a37d778c2303aedaea494a8c1819952745ba2bf0e0def60f6ef35850261d62fc",
+    "220 feedback.recorded c8df9b86ecf9afec77b62e7a457e3571eda6a45b20946b5bf80f39e09fe7d419",
+    "221 feedback.recorded 82016e0bb93bf15a4d0e0a1765ab93f9a1c4205ce575a6ad3778a4dd029c6335",
+    "222 feedback.recorded aa2ee0f2c49a76e545eb44d9e48febc2dd34695d7923d5357f45ba8ea02952df",
+    "223 feedback.recorded e54da357efd3beacc741f73c5b998c1739b0a4f25cb9cfb91a900e56f7e262cc",
+    "224 feedback.recorded cc7b71ab3241a10e34dd29f7275ad74035fe372981ec2672c8477cf8192192c8",
+    "225 feedback.recorded e71ae39206726a3630df2975e0f3cd9f746b43050d026f484342b44d9d3cefb7",
+    "226 stage.finished cb0267d927dfe0c71b009e3fd0d9766fbdc207a897cd7a105413e186f8d67406",
+    "227 run.finished 743fc4413f7c8e9051a12c7acb8a436c554368222be9c7fca1b0a962819aadce",
+    "228 answer.known e686923f6af0a6ef1ab6120eff72544943aeb8394cc520e817d695e705b2569e",
+  ],
+};
+
+const IMPROVE: Pinned = {
+  head: "aa903daaf0e8ff0a29620d6b72e93c92b2a7421dee8663c4a4434777eb94c570",
+  verify: [
+    "case CASE-2: chain intact · 42 entries · head aa903daaf0e8ff0a29620d6b72e93c92b2a7421dee8663c4a4434777eb94c570",
+    "blobs: 27 referenced · 0 missing · 0 corrupt",
+    "compare the head with one recorded elsewhere: removing the newest entries cannot be detected from this file alone",
+    "probe base/T1: CASE-3 matches",
+    "probe K1/T1: CASE-4 matches",
+    "scores: ok, recomputed from the case's own blobs",
+    "gates: ok, every gate a person's but a probe child's plan gate and its questions passed over, and every adopted file the probed version's",
+  ],
+  entries: [
+    "1 case.created a50360a58fce58c91b9e3e9fee78095bdb34646f4ffe902974f4f3bb299e4cca",
+    "2 case.loop_set 2fd485d2932e7017464dab0ac0b21f40342c08b131b05bd86bf566f436e2cf2f",
+    "3 improve.requested 141fa3c280cfefbade6d96226ef5a7de91a1074c4465f6ebf814b132fd61eeed",
+    "4 case.type_set 866f0c652917a8d7f6bb2256678234d66345b341066bf020c7bcce31eb9c5869",
+    "5 loop.bound edfc695ba7c60f11ecdf7bfe04ee7dfa6686206dd60be0b723b6b5e1a160e15d",
+    "6 run.started 2c269d01b4d36a119b541135c4918ba739db36bd1166baf0f64e84794754bdf0",
+    "7 stage.started b719eab9bc05c103b1c50659e9b8ad119841fbad9316528c7669bbb246e25dfb",
+    "8 budget.set 042bdb8e9f25d344da860832bdd240e8e60e345034b6b37e0c7365ade0f95667",
+    "9 improve.selected 67cc0fdb85e2b8fd851eda1962878dc5bb64034640ea28407ac3ed561860e02c",
+    "10 improve.task c1cf938c8a41a75297bd6772dd3e7cb89abab6c7d7490ba6dd36c9c714f550f7",
+    "11 stage.finished b2729505895cf3aec90c4ad10b7ee539ccfb604ace96992695c87759d3f52b11",
+    "12 stage.started 9a817fdfcd3fc8d602943dde307f20006aaaec13e4e56668f3a8a5ced42fe8f1",
+    "13 model.request 77734b676e52a032bcf4eae993e1d1a57ccafdb736ae6f5b817bab740c2a7e4c",
+    "14 model.response 727d26ebb7334a1943c1f3882ae61350ba8995c1b875e78fb85d9d0757cddf4c",
+    "15 tool.called 8563fddda350ae8497e6e66964f015277824e3d6a2c2a9307a956e263390f743",
+    "16 builder.proposed f04e2487f51531922e25f1e59852ed64fd8b634aa42c24767d393629612282ae",
+    "17 tool.returned 457d7cb562089cf3cf0077d1b256b6feb5575617f9902722fbe2baef137900e9",
+    "18 model.request 3f11c673f4cd6a6f7a31dbccf338b5ce52f787bcdc7fcd3cdb7369686bf28880",
+    "19 model.response 3f87d47230c61e1c46d2f1a3e82c08b3f9cac574f576d316a92c3ecb2dfbae44",
+    "20 improve.candidate ea7f7f7bfe8c660f38d748f367b77338df62182f3b18f8dbdee2fa56c1b956a2",
+    "21 stage.finished 6a06a32c9d08387fbbae2f0799a5d221027f2cd47ab07faebf8773ba5b31b068",
+    "22 stage.started 34bea428916f85499697f19dbecbcf82f4d435a68982c872c4703b7e896ccbb2",
+    "23 probe.started 2d99bdd4be33b63b09633307d8efd869c7dfcc0d308db3432b115a419dc06c48",
+    "24 probe.finished c977a9df3c7d3ce6aea232d4eb97bd4b81f55d4479a6c4215fbf4d7abf947cc2",
+    "25 probe.started a4e0340a41e4a9947283e1097e1f1cb7a6b75e5cdadf6f151724c69ab1db43cf",
+    "26 probe.finished c9d2146b3badbab4ac73fad50b98f03441eb0dea3ced3fefa22822df223ceb4a",
+    "27 stage.finished cad2bfe38181c2c8dc318c0266b63fa61af9e0fb29b43a3e7f0af18b5834b0ec",
+    "28 stage.started f4090f1a3bc251f238b748e938498079cc52f160015022dd47658ab8e1ca71a0",
+    "29 model.request c8afe410535f5b252aa6aabee93f075b5c208e5561fb943ca85c895d4ead2c89",
+    "30 model.response 92ba469a996d483cf82834ef5d9e9e24a78756d2d43d2c9be608aa7ca9316416",
+    "31 compose.chosen 0988ba99c28946821b69965ce03ca7ce73054e3b2c17c532df447cc4f2a5105e",
+    "32 stage.finished 17d6552a91d01817eb0e6a9591532b40433cbc86b71f9716e7ea1eaed00ce05d",
+    "33 stage.started ec9ac18b406f2533620493f58e99bf35992d3b536422a49004994b0e09e6961b",
+    "34 judge.scored b36f36e9570eba2dfb3099775646f2ae6f100e60bd034cc7cb50340e006939c7",
+    "35 stage.finished 404b5b356a5307c4a39f48b5b9eafc0b665e5ac8506c6b8015ead2a068070fbd",
+    "36 stage.started 0b2d219aebbeb4c3af15c91c1300a56c5a0b24751582aeda043c6ccba2655483",
+    "37 model.request 4df42229c6bd5f253e4c2e5e9ac2762ac2e529d2f76e84e12bda93cbb6128b4d",
+    "38 model.response 1fb6f12e0753b8a42a4a37c0a5bfcee4cc39928663d9647ce4646d83f9252482",
+    "39 stage.finished afa43bdca0b735b0fd5290cc1b904719bf6fb372ed6a3d88e2f4bca87bfb583a",
+    "40 stage.started f9791ca6388a0f455045970dbd7fae30a486485a88e6d9de1971efa95bc6e733",
+    "41 stage.finished f00b02ddc7130277780efb7d7d9abab3f9d8e39152e8aa4bc88c3f8aec82dbe5",
+    "42 gate.waiting aa903daaf0e8ff0a29620d6b72e93c92b2a7421dee8663c4a4434777eb94c570",
+  ],
+};
+
+const HEALTH: Pinned = {
+  head: "908f397b72d96f91721a28ac65cfe952e81eafb735a807055bd3ba28f9c35bed",
+  verify: [
+    "case CASE-1: chain intact · 110 entries · head 908f397b72d96f91721a28ac65cfe952e81eafb735a807055bd3ba28f9c35bed",
+    "blobs: 47 referenced · 0 missing · 0 corrupt",
+    "compare the head with one recorded elsewhere: removing the newest entries cannot be detected from this file alone",
+    "compare: ok, 1 card recomputed",
+  ],
+  entries: [
+    "1 case.created d9fd9fbade053817c841dccea5c0433785b2b09d883889702a93601daa0b8b41",
+    "2 case.loop_set 6832af981f5ae700ba4fe7b837dee9e4ee9d435fc3f40cbfefef05ecccc9d775",
+    "3 case.type_set 7293c3f5b7324e4d52413ba83aefcfad63d64fd6e828050199be81c18dff0f87",
+    "4 stage.model_set 9b7344aa937b29c7206379d961f13b95328aefbed360b7d136061a86255b82f8",
+    "5 stage.model_set cf2b2090e0d9a98d0ac8da8116f241916b50fbe1fe692dfb2294c6befc7cd735",
+    "6 stage.model_set d19e728cff3f9a8f020ed1e5a4bc68f326828e7491198c8314525557e4a3ea4b",
+    "7 loop.bound 1d9143535dfc621cbb11987a9138d0016b3c0db799b9eba6fde52a3083d08d8f",
+    "8 run.started 419b894634357b2800ac269e924f51da6d1ee0008b833e36566cc39f32fbea9e",
+    "9 case.phase_changed 6583bcb09ba2af9b11052c0866db36b2d1c2eab2c184c3d5a20165c87ba6dac7",
+    "10 stage.started 20f4c7819dfd1c4ad3a93ffdbfdff866fd21e88ddfaddaf78cb589f7779dec4f",
+    "11 plan.proposed 71057b27d3c633493d512fde22785008d962ef15a0981d27b1267954f70895a2",
+    "12 stage.finished 92dc5c04cb78c92d7085083ca928623a31f41178f05ab8491e1e47bc22487772",
+    "13 gate.waiting 390e27ae4ddfc53eb3b68bfa0af0fa69d7cdbb7a84ebbe04434b0f878a06a65c",
+    "14 plan.accepted 78632753443249eb59ce197a96af041cdccf5e1db4976ae071c1a8b8a1ce0796",
+    "15 lane.created 10a6a5287d2347ff582bdf6fe5b6fe4cf1c0ac093d273b39f7ad6d39807c3051",
+    "16 lane.created 5b55d826194962c825048ceefcfdeb7e9f53298314d27513922f10d0d98eb73a",
+    "17 lane.created 55022101cb61e5cd3806174cc5c417fe63dd6a85180ecb15e04898bf34ead353",
+    "18 lane.created f7e1410e01c0943d154a47eeaf1bdd45f0248b5bc22a44198af944830b1409b6",
+    "19 gate.passed 708e672a318f5893b7d7f4573609a454e66ef718207371c525a9d1efec6e4538",
+    "20 case.phase_changed 8cbac0ca8e19cb5a5d2cc55cf6686615120509bccb0cd3eead75fddf11b93ec6",
+    "21 stage.started 246dba212ac8af2d6328d880c9228e0a0dd6f868e7c4cc58701cef937b3b01f1",
+    "22 job.started a857afd9a7a93f92c0cce9f2bc1c197041724be9989094c9fab61b4135cb08c2",
+    "23 step.started ec42015fd12d3a01076f691d93261c1f4fbf6590e7be30a0be93431d8f5d9dce",
+    "24 query.issued 0caa1790e35db72eef29acfa277ba85c4c3921d6b25f1bee388852c1252a818a",
+    "25 query.result 229a3bef1301c504606d61d7a1a33a1b0f582dce5f39923c05725d7fdb38ee07",
+    "26 card.created 62e1fbe62bce2485c13c85f7a7fdf9295e717c7d3daf73eb6a2c4058f1c64f20",
+    "27 step.finished 29e5f30d45a081ec4404417389500cfa7d8dcd7dbf63e0959c2df06e03a98f2e",
+    "28 model.request c464d6556992aadb8e5269865be1917935fe3ada04cd522bb00663c883133ca5",
+    "29 model.response 81fc22bc6b3f54993a62f9f0c0972bc2e0c3097f2361d0ad5e224910aa64007f",
+    "30 job.finished d52a2b02c82240fe55573d066f5a1d2187d7fdaa66da129e11e2d325bd53088b",
+    "31 job.started 295dda642bde7e01a1b9edc08660048fdd313f7f1af33b7d9f2a40b3097b0232",
+    "32 step.started 67f814795c088e5a31c2d0c8e83d92fd072b52c509b37326e5436237c5e4e971",
+    "33 query.issued 418a19cf5a565d902d8f73065854b5f3a495b8d94403b37a3f528cd90806a44e",
+    "34 query.result 481d75fb241fcbf7889651330dd0bcc50834a34f3189dfd4f8e4dde56b6fe8b7",
+    "35 card.created 5ddfac3d24ed5303100c2e6ace7934c26101b204f241d6c5772c175a75d539f2",
+    "36 step.finished 9e46048cac60b3b2c47616233b444dc92afa5327aad2555d660e41468c789d85",
+    "37 model.request 2c007a4a98e84d81cc2995b052a2e5487a5b2933f5a6dfdf833c25e6c347d4a1",
+    "38 model.response 2cdaef0c2634f39cc54bd8fb1a56fdf0741a277bc67ac908a53be2cd76dc5dd1",
+    "39 job.finished 590acd6b781c0950485b45254e84526d7139f07d8bc13c9af193d39edeb7d69e",
+    "40 job.started a68d803e44b381ecb87e8b4a1b3d95e38697cde01de428c59d4b7d248516cdab",
+    "41 step.started 428c6380bcd13777139c6dca54a4219e946922b616f31f9dafff84385d41291e",
+    "42 query.issued 7f3b28df3e2c148ddcec028cae894ed35fffa0297f978ccf3d5a0fa0fae932cf",
+    "43 query.result 557eaedcab058666fec2896c5743854649a18b3005d9039d3d3c393074d4948d",
+    "44 card.created be89a20e729e3e5c450dc430ca9bbface83c1e48dcf7bb24cd8c801eb0ebd4d6",
+    "45 step.finished d77ee4fed51aace46f713854cfc6bb75cf169ccc4559de983772550a0fe41516",
+    "46 model.request 5b95e1fa3abd21b2457f102c5a88becc8d3ceb5355ba618decac38e617d76412",
+    "47 model.response 6b6707582fe947ac3ad46c19567cb5cda43c6c4844431f6380c6d1c0137396a8",
+    "48 job.finished 9d5de3b5706f5fb81d2e454f829a0d62f2a17243758003be6069f71bb123ce3e",
+    "49 job.started d4c7953fb2af1895cfcf22713933e14b9829514a5665332bce8cbf02c94d8e74",
+    "50 step.started f9b95ebfae465337e3490bcc763ce7722d190d109b241153d50e8fbc36fb1619",
+    "51 query.issued 4875adfd95d9c0166332dd078e4aaf4d20625d77bdf03e2a5da2c6c812676976",
+    "52 query.result ef350d18d34b2b3f77dbf0a21c6a930c41eb694997e75923d9b5a268031b5f21",
+    "53 card.created 5a9a8237a1cf3570d27fe5c01322e91e0a7d1bc8bfc2249937553a180f985bb6",
+    "54 step.finished d2aaa581bd320505fe595ca5dca85dea4548efe82f415708aedf78ef244d46b5",
+    "55 model.request 28e81686462803295a2d9c16168a00a0efb17b1b70e82912c8bcf7311c63e5b2",
+    "56 model.response d20244900af71b6eeb1e828d5c1a97ffdc3e3d64e204567fb0c1a2b0ab0eedbc",
+    "57 job.finished beb4084f2d8b9b5f233f4d4129569b8fcc0ae95768b653141715cec4a2e0e3dc",
+    "58 stage.finished 1d7bdb70fe7ff5fd0f39b7d9cbaa96186d2d1048fbc738a63e50a81dae18d579",
+    "59 case.phase_changed 7343cb497edbc04de1fe3aa7aa47d18c3384a394dd7007879c45fed4cb98f520",
+    "60 stage.started 9c1373d7cc46898b31d1f4cd8c38c0888089ffeadd8d4c088a93280f0f3f5262",
+    "61 card.created bf45629801f63d72e293ae36a78a4dd5aee4fd33c192e30b9381bac3cced2c45",
+    "62 stage.finished f5131628db2b123336cb6fcd6a66fd17aa2e5f9da5dfaa1194e5d00a48ef9f86",
+    "63 case.phase_changed 3f06105772c6a35fb178a901c068229d0f155d62c111a9c84b80d3fe27890156",
+    "64 stage.started f3826632a693f589bcac8bbc89dbeb81e43facab02249c451c0bcfe1bbeb0601",
+    "65 model.request d9e61d3200becbb64901bdc48acafcf83912473e033df41eee46f8a9afbfa220",
+    "66 model.response 16d385078bc886becced086f3f3a5fb234068ddfc4fd4c233a28d81a6f3c4b1b",
+    "67 tool.called b238e1c417be52606c574b1061e4a9dc268e106c11f2fb92418990e4f58d0a79",
+    "68 tool.returned 71eb34a42ca951c346ff416ee9fa901db3182a985982a8c74147e3074549ccb1",
+    "69 model.request cb3a6db71fe1c7638698476b69652d5a311baa120ed78ecb1e47c98019fab19d",
+    "70 model.response fe1526f419ebd881ee35abd8fc5b6a69356667a0fe70fff33ba003bc3898bdfd",
+    "71 tool.called 1ea2ff2b4ad487d77780dbed1cd264b3808d8be944ceef7148acc974fb169448",
+    "72 tool.returned e95903cc7a548406e98ab6c7377e156f992ce63cb03fe5e1ca2c2fe1bc86c6e7",
+    "73 tool.called ba412a3d2d28b42d9495aee352f61d839485c091deb52486427401ed000d8abb",
+    "74 tool.returned b11e52792cb5304f49df819c7f533ab79318399ecf9317d59201fafeba83290c",
+    "75 tool.called a9e1ebdbfc85ee863b49c0289cabf782284126504b025a508d3baaec5be455ca",
+    "76 tool.returned 09411aad10af04a8c8ca94d19b7f9cccce6dc01c8fce31058b64d9d9e3ecef1d",
+    "77 tool.called 2cab64bd529e225e2aad22f78396c189236a942e5494f42e1aae7b146671c859",
+    "78 tool.returned 77e1a07dc8c014262c313f975cef0378f51713518946a6bef8db2b0d2d18a0e2",
+    "79 tool.called 2c84c5e528f95242994fccfdd6fafc861ddbbcc798a93bb447500c133a6a7ee9",
+    "80 tool.returned ed3d54f60ed7c5c385ffa63cb0ef5272921ba5996bdf1613982210eded57a25c",
+    "81 model.request 5b0224fa80a7d819050dc82108ddc2ef61d5caab5237a722381a63cdab4cdcf2",
+    "82 model.response f8bd2dddcca5d2b3e3d0c651ba61bcb275768cea473af05226ac8f2783a06985",
+    "83 draft.revised d061908278434be7485bce6731cc031f6ca2a25bff806f7e69e12582cb486746",
+    "84 assessment.made 8bf5201d2f65f1ca5b0f88c3f97488f12a5a565aa415f487cbb8d722ed84264b",
+    "85 stage.finished f8abef2739ced9ba487ccfc804a5fd22f8bafb35bdf074b5e58238669f429b76",
+    "86 case.phase_changed a5435fa1ba01961233d83c829d8c095a198d7002e1c9645d9419b81e108c2b85",
+    "87 stage.started 4638f2eee466dbc2d37348b3a661446ffadcaf060836da7f97d1294f16c89878",
+    "88 check.run d46691ea174a280719d13ba098c5d8c0ed13458e34312e9668208a22266258a6",
+    "89 check.run 084c9bb1caf9d6b7482250a50cbdeca4d86b8205676e27c592e3f9b4c5426e8a",
+    "90 check.run 117f5583b2f3af4dd1a4483d53fdc3844b3f02481f882ac2e9b0aae3f8c7002b",
+    "91 check.run 6cb6d10664ecb63941c9984d471b0b88c72f7a0cc50b0dc6f372d9f9cd0f43a4",
+    "92 check.run 5797a2a94913be6814231a0f5b19350f74079278f5551031c981d6c6fe9e527c",
+    "93 check.run 6bdda0fc078b5064fd353d69112f08e874b19b35f1f9a748a5db15580e311704",
+    "94 check.run 912029fd97e430528c8d58e5140488b533723403e07648ae8600ebe107fa7cd0",
+    "95 check.run d78b6bb6dc2a0c575d641f6a5975fcf05cbcb1c2fa4974fa939fdad9c6758fa2",
+    "96 check.run c7c9d46203038cccefc290c7971bbf3bce7cba0ce527f89ea6cd6a0ae1b75983",
+    "97 check.run 01f0169541dfe4ad419d06c2fd1c4ca9d3137bc9a7123f04e3ec141581561eaf",
+    "98 check.run 48bb330b8698e52a5e22d70a1168d7b80ff5dfe58f6b938ef6d0714c1eb56cc1",
+    "99 stage.finished d9494ccdba515d08f09f6f48b21b5732ccad162b986fe52c34d05945696a9f62",
+    "100 case.phase_changed 4e8a22b12df0ebd6381c1081b39476f7412eaf6602ffcc7d61e3e2e623bf4c3d",
+    "101 stage.started 931511bb051b2223b11282ab43cb2e7b3d10ea4af761e26a88e7a6f162faa0e2",
+    "102 model.request 277a2e9402f170c43f289c26ff9c021248c2a685ab90b8b6faddc9d85f9f7c6b",
+    "103 model.response ab7ac72fc3e13f143c9fea832d093acf4f9f5bb552c603a220410ed23f552707",
+    "104 stage.finished ed79f53a3ce64de64b371a469749b68d1557fa773da7e199b56804c907a653ee",
+    "105 gate.waiting 0d02af1fed3048234e8f399b38346815caec3821a4f383d25fcb8cc82d29fb46",
+    "106 gate.passed 71df4ed5ba07a552dc880979f834e7224d430fb371d3a935709f6018ac4abb84",
+    "107 card.kept 4724c93d123fca06222d4e6a3680b24ad506871c36dbc1c7e0faea0918326226",
+    "108 product.published eee4450864475ee3b17d23725b6c2d0bc678477d1fc52680001d6513d5f9231a",
+    "109 run.finished 0f180ebb3bad2784ab84bae9f5f4c5018d41b495777b8551c3ad2dd09c803e2c",
+    "110 answer.known 908f397b72d96f91721a28ac65cfe952e81eafb735a807055bd3ba28f9c35bed",
   ],
 };

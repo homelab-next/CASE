@@ -30,6 +30,8 @@ import { feedbackRunner } from "../../src/pipeline/stages/feedback";
 import { addStatement } from "../../src/pipeline/person";
 import { PublishRefused } from "../../src/pipeline/publish";
 import { SignRefused } from "../../src/pipeline/signoff";
+import { Ledger } from "../../src/core/ledger";
+import { verifySeats } from "../../src/core/verify";
 import { card } from "../helpers/entries";
 import { PLAN, START, WINDOW } from "../helpers/tools-fixture";
 import { sampleRoot } from "../helpers/sample-root";
@@ -487,4 +489,111 @@ test("the replay of a signed case folds to the live state at every seq", async (
     expect(fold(entries.slice(0, seq))).toEqual(st);
   });
   expect(s.state.org.wait).toBeNull();
+});
+
+// ---------- final review (slice 17) ----------
+
+test("final review 1: a paused run at a publish gate with a rule is not passed without its sign-offs (plain and decision gates)", async () => {
+  // a plain gate of quorum 2: the person is one qualifying signer, so a pass by them alone is a pass without the quorum
+  const plain = rig({ publish: { signers: { seats: ["soc-analyst"], quorum: 2, sod: [] } } }, { org: loaded(ORG), synthetic: true });
+  await toPublishGate(plain);
+  plain.engine.pause(human);
+  expect(s.state.run).toMatchObject({ status: "paused", waiting: "publish" });
+  const before = s.state.seq;
+  expect(() => plain.engine.approve({ actor: human })).toThrow(SignRefused);
+  expect(s.state.seq).toBe(before);
+  expect(ofType("product.published")).toEqual([]);
+  expect(ofType("gate.passed").filter((e) => e.payload.gate === "publish")).toEqual([]);
+  plain.engine.stop(human, "next");
+  // a decision gate the person holds no seat of
+  const board = rig({ publish: BOARD }, { org: loaded(ORG), synthetic: true, product: (n) => record(n, DESIGN) });
+  await toPublishGate(board);
+  board.engine.pause(human);
+  const at = s.state.seq;
+  expect(() => board.engine.approve({ actor: human })).toThrow(SignRefused);
+  expect(() => board.engine.approve({ actor: human, option: "approve" })).toThrow(SignRefused);
+  expect(s.state.seq).toBe(at);
+  expect(ofType("product.published")).toEqual([]);
+});
+
+test("final review 1: a paused run at a plan gate with a rule is not accepted without its sign-off", async () => {
+  const r = rig({ plan: { signers: { seats: ["security-architect"], quorum: 1, sod: [] } } }, { org: loaded(ORG), synthetic: true });
+  await toPlanGate(r);
+  r.engine.pause(human);
+  expect(s.state.run).toMatchObject({ status: "paused", waiting: "plan" });
+  const before = s.state.seq;
+  expect(() => r.engine.acceptPlan({ actor: human, steps: ["s1"] })).toThrow(SignRefused);
+  expect(s.state.seq).toBe(before);
+  expect(ofType("plan.accepted")).toEqual([]);
+});
+
+test("final review 1: the command reads the rule from the bound stage, not the fold's wait: a wait the fold dropped still needs its sign-offs", async () => {
+  const r = rig({ publish: { signers: { seats: ["soc-analyst"], quorum: 2, sod: [] } } }, { org: loaded(ORG), synthetic: true });
+  await toPublishGate(r);
+  // the fold's wait, gone (as a draft.revised dropped it before final review 2): the gate still has its rule
+  const state = s.state as { org: { wait: unknown } };
+  const kept = state.org.wait;
+  state.org.wait = null;
+  try {
+    const res = r.engine.approve({ actor: human });
+    expect(res).toMatchObject({ signed: true, complete: false });
+  } finally {
+    state.org.wait = kept;
+  }
+  expect(ofType("product.published")).toEqual([]);
+});
+
+test("final review 2: an edit back to a reviewed draft keeps the wait and restarts the count (quorum 2, small-org default)", async () => {
+  const r = rig({ publish: { signers: { seats: ["soc-analyst"], quorum: 2, sod: [] } } });
+  await toPublishGate(r);
+  const a = latestDraft(s.state)!;
+  // A -> B: B was never reviewed, so review starts again; back at the gate
+  r.engine.revise({ product: { ...a.product, summary: "edited" }, reason: "clearer", actor: human });
+  expect(await r.engine.advance()).toMatchObject({ status: "waiting", waiting: "publish" });
+  // B -> A: A was reviewed, so the run stays at the gate
+  r.engine.revise({ product: a.product, reason: "back as it was", actor: human });
+  expect(s.state.run).toMatchObject({ status: "waiting", waiting: "publish" });
+  expect(s.state.org.wait).not.toBeNull();
+  const res = r.engine.approve({ actor: human });
+  expect(res).toMatchObject({ signed: true, complete: false });
+  expect(ofType("product.published")).toEqual([]);
+  // a second person completes the quorum on the draft the gate waits on
+  const done = r.engine.approve({ actor: { kind: "human", id: "second" } });
+  expect("n" in done).toBe(true);
+  expect(verifySeats(s.dir)).toMatchObject({ ok: true, real: 2 });
+});
+
+test("final review 7: a sign-off's commit is never stamped earlier than an entry another writer appended before it", async () => {
+  const r = rig({ publish: AO_GATE }, { org: loaded(ORG), synthetic: true, product: (n) => record(n, AUTHORIZE) });
+  await toPublishGate(r);
+  // the next read of the session's clock is the sign-off's time; just after it, another writer appends at a later instant
+  const other = Ledger.open(join(s.dir, "ledger.sqlite"), s.id, { now: () => new Date(t + 500).toISOString(), onError: () => {} });
+  const ledger = (s as unknown as { ledger: { now: () => string } }).ledger;
+  const clock = ledger.now;
+  let armed = true;
+  ledger.now = () => {
+    const at = clock();
+    if (armed) { armed = false; other.append({ type: "case.phase_changed", payload: { phase: "theirs" }, actor: human }); }
+    return at;
+  };
+  try {
+    const res = r.engine.approve({ actor: human, option: "deny" });
+    expect("n" in res).toBe(true);
+  } finally {
+    ledger.now = clock;
+    other.close();
+  }
+  const es = s.entries();
+  for (let i = 1; i < es.length; i++) expect(Date.parse(es[i]!.ts)).toBeGreaterThanOrEqual(Date.parse(es[i - 1]!.ts));
+});
+
+test("final review 6: a request for another plan at a plan gate with a rule passes it in a commit that names the request; it verifies", async () => {
+  const r = rig({ plan: { signers: { seats: ["soc-analyst"], quorum: 1, sod: [] } } }, { org: loaded(ORG), synthetic: true });
+  await toPlanGate(r);
+  r.engine.replan({ actor: human, note: "look at the proxy too" });
+  const asked = ofType("plan.replan_requested")[0]!;
+  const passed = ofType("gate.passed").at(-1)!;
+  expect(passed.seq).toBe(asked.seq + 1);
+  expect(passed.cause).toBe(asked.seq);
+  expect(verifySeats(s.dir)).toMatchObject({ ok: true });
 });

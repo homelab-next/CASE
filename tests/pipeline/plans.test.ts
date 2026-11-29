@@ -11,6 +11,7 @@ import { loadRegistry } from "../../src/modules/registry-record";
 import { DEFAULT_LIMITS } from "../../src/modules/seeker";
 import { acceptPlan, buildPlan, denyPlan, estimateStep, PlanRefused, PROBE_ACTOR, probeAcceptPlan, requestReplan, spendPlanBudget } from "../../src/pipeline/plans";
 import type { PlanOutput } from "../../src/pipeline/plans";
+import type { Pipeline } from "../../src/pipeline/manifests";
 import { agent, fixture, PLAN, person, START, WINDOW } from "../helpers/tools-fixture";
 import type { Fixture } from "../helpers/tools-fixture";
 
@@ -25,6 +26,8 @@ afterEach(() => {
 
 const config = () => loadConfig({ env: {}, home: dir, repoRoot: dir });
 const deps = () => ({ registry: f.sample.registry, seeker: f.sample.seeker, config: config(), runner: f.sample.deps });
+/** What acceptPlan reads a gate's rule from: a pipeline with no gated stage, so every gate here is one with no rule, as before slice 17. */
+const gateDeps = () => ({ pipeline: { id: "default", hash: "h", stages: [] } as unknown as Pipeline, config: config() });
 const frame = { window: WINDOW, limits: DEFAULT_LIMITS };
 const out: PlanOutput = {
   goal: "who is behind the address",
@@ -93,7 +96,7 @@ test("a step on a source the research model may not receive carries a warning", 
 test("accepting makes one lane per sub-goal and passes the gate, in one commit", () => {
   propose();
   const before = count();
-  acceptPlan(f.s, { actor: person });
+  acceptPlan(f.s, { actor: person }, gateDeps());
   const added = f.s.entries().slice(before);
   expect(added.map((e) => e.type)).toEqual(["plan.accepted", "lane.created", "lane.created", "gate.passed"]);
   expect(added.map((e) => e.seq)).toEqual([before + 1, before + 2, before + 3, before + 4]);
@@ -107,39 +110,39 @@ test("accepting makes one lane per sub-goal and passes the gate, in one commit",
 
 test("accepting only the free steps leaves the costly one out", () => {
   propose();
-  acceptPlan(f.s, { actor: person, steps: ["s1", "s2"] });
+  acceptPlan(f.s, { actor: person, steps: ["s1", "s2"] }, gateDeps());
   expect(f.s.state.plan.accepted_steps).toEqual(["s1", "s2"]);
   expect(f.s.state.lanes.map((l) => l.subgoal)).toEqual(["g1"]);
 });
 
 test("a budget for a free step, an unknown step, or a budget of zero is refused and nothing is written", () => {
   propose();
-  refused(() => acceptPlan(f.s, { actor: person, budgets: { s1: 5 } }));
-  refused(() => acceptPlan(f.s, { actor: person, budgets: { s9: 5 } }));
-  refused(() => acceptPlan(f.s, { actor: person, budgets: { s3: 0 } }));
-  refused(() => acceptPlan(f.s, { actor: person, budgets: { s3: -5 } }));
-  refused(() => acceptPlan(f.s, { actor: person, budgets: { s3: Number.NaN } }));
-  refused(() => acceptPlan(f.s, { actor: person, budgets: { s3: Number.POSITIVE_INFINITY } }));
-  refused(() => acceptPlan(f.s, { actor: person, steps: ["s1"], budgets: { s3: 5 } }));
-  refused(() => acceptPlan(f.s, { actor: person, steps: ["s9"] }));
+  refused(() => acceptPlan(f.s, { actor: person, budgets: { s1: 5 } }, gateDeps()));
+  refused(() => acceptPlan(f.s, { actor: person, budgets: { s9: 5 } }, gateDeps()));
+  refused(() => acceptPlan(f.s, { actor: person, budgets: { s3: 0 } }, gateDeps()));
+  refused(() => acceptPlan(f.s, { actor: person, budgets: { s3: -5 } }, gateDeps()));
+  refused(() => acceptPlan(f.s, { actor: person, budgets: { s3: Number.NaN } }, gateDeps()));
+  refused(() => acceptPlan(f.s, { actor: person, budgets: { s3: Number.POSITIVE_INFINITY } }, gateDeps()));
+  refused(() => acceptPlan(f.s, { actor: person, steps: ["s1"], budgets: { s3: 5 } }, gateDeps()));
+  refused(() => acceptPlan(f.s, { actor: person, steps: ["s9"] }, gateDeps()));
   expect(f.s.state.plan.status).toBe("proposed");
 });
 
 test("an agent or the system cannot accept a plan", () => {
   propose();
-  refused(() => acceptPlan(f.s, { actor: agent }));
-  refused(() => acceptPlan(f.s, { actor: { kind: "system", id: "engine" } }));
+  refused(() => acceptPlan(f.s, { actor: agent }, gateDeps()));
+  refused(() => acceptPlan(f.s, { actor: { kind: "system", id: "engine" } }, gateDeps()));
   refused(() => denyPlan(f.s, { actor: agent, reason: "no" }, () => {}));
   refused(() => requestReplan(f.s, { actor: agent, note: "no" }));
 });
 
 test("a plan that was not proposed cannot be accepted, denied or re-planned", () => {
-  refused(() => acceptPlan(f.s, { actor: person }));
+  refused(() => acceptPlan(f.s, { actor: person }, gateDeps()));
   refused(() => denyPlan(f.s, { actor: person, reason: "no" }, () => {}));
   refused(() => requestReplan(f.s, { actor: person, note: "again" }));
   propose();
-  acceptPlan(f.s, { actor: person });
-  refused(() => acceptPlan(f.s, { actor: person }));
+  acceptPlan(f.s, { actor: person }, gateDeps());
+  refused(() => acceptPlan(f.s, { actor: person }, gateDeps()));
 });
 
 test("denying the plan stops the run", () => {
@@ -163,7 +166,7 @@ test("a re-plan request is recorded with its note", () => {
 async function costly(budgets: Record<string, number>): Promise<void> {
   startRun();
   f.s.commit((_st, ids) => [{ type: "plan.proposed", actor: agent, payload: { plan: PLAN(ids.next("plan")) } }]);
-  acceptPlan(f.s, { actor: person, budgets });
+  acceptPlan(f.s, { actor: person, budgets }, gateDeps());
   const r = await f.call("run_step", { step: "s3", why: "reputation" });
   expect(r.view).toMatchObject({ status: "needs_budget", proposal: "p1" });
 }
@@ -234,27 +237,27 @@ test("a proposal for another step is not paid with this step's budget", async ()
 
 test("the plan commands refuse unless the run is waiting at the plan gate", () => {
   propose(out, false);                                   // a plan with no run at all
-  refused(() => acceptPlan(f.s, { actor: person }));
+  refused(() => acceptPlan(f.s, { actor: person }, gateDeps()));
   refused(() => denyPlan(f.s, { actor: person, reason: "x" }, () => {}));
   refused(() => requestReplan(f.s, { actor: person, note: "x" }));
   f.s.commit((_st, ids) => [{ type: "run.started", actor: person, payload: { run: ids.next("run"), pipeline: "default", pipeline_hash: "h", stages: [STAGE] } }]);
-  refused(() => acceptPlan(f.s, { actor: person }));      // mid-stage: not yet at the gate
+  refused(() => acceptPlan(f.s, { actor: person }, gateDeps()));      // mid-stage: not yet at the gate
   f.s.commit((st) => [{ type: "gate.waiting", actor: system, run: st.run.id, payload: { gate: "plan" } }]);
   f.s.commit((st) => [{ type: "run.paused", actor: person, run: st.run.id, payload: { reason: "p" } }]);
-  acceptPlan(f.s, { actor: person });                     // a paused run waiting at the gate may be decided
+  acceptPlan(f.s, { actor: person }, gateDeps());                     // a paused run waiting at the gate may be decided
   expect(f.s.state.plan.status).toBe("accepted");
 });
 
 test("a finished run refuses the plan commands", () => {
   propose();
   f.s.commit((st) => [{ type: "run.finished", actor: system, run: st.run.id, payload: { outcome: "stopped" } }]);
-  refused(() => acceptPlan(f.s, { actor: person }));
+  refused(() => acceptPlan(f.s, { actor: person }, gateDeps()));
   refused(() => requestReplan(f.s, { actor: person, note: "x" }));
 });
 
 test("an empty step selection is refused", () => {
   propose();
-  refused(() => acceptPlan(f.s, { actor: person, steps: [] }));
+  refused(() => acceptPlan(f.s, { actor: person, steps: [] }, gateDeps()));
 });
 
 test("denying the plan anchors through the callback it is given", () => {
@@ -266,12 +269,12 @@ test("denying the plan anchors through the callback it is given", () => {
 
 test("a re-accepted plan reuses the lanes of sub-goals it already has", () => {
   propose();
-  acceptPlan(f.s, { actor: person });
+  acceptPlan(f.s, { actor: person }, gateDeps());
   expect(f.s.state.lanes).toHaveLength(2);
   // research sent the run back to plan; a new plan with the same sub-goal ids is proposed and accepted
   f.s.commit((st) => [{ type: "gate.waiting", actor: system, run: st.run.id, payload: { gate: "plan" } }]);
   f.s.commit((_st, ids) => [{ type: "plan.proposed", actor: agent, payload: { plan: buildPlan(ids.next("plan"), out, deps(), frame, null) as Plan } }]);
-  acceptPlan(f.s, { actor: person });
+  acceptPlan(f.s, { actor: person }, gateDeps());
   expect(f.s.state.lanes.map((l) => l.subgoal)).toEqual(["g1", "g2"]);
   expect(f.s.entries().filter((e) => e.type === "lane.created")).toHaveLength(2);
 });
@@ -289,7 +292,7 @@ test("a costly step paid under one plan is paid again under the next plan that b
   // Research sent the work back to Plan; the planner proposes again and the person budgets s3 once more
   f.s.commit((st) => [{ type: "gate.waiting", actor: system, run: st.run.id, payload: { gate: "plan" } }]);
   f.s.commit((_st, ids) => [{ type: "plan.proposed", actor: agent, payload: { plan: PLAN(ids.next("plan")) } }]);
-  acceptPlan(f.s, { actor: person, budgets: { s3: 2 } });
+  acceptPlan(f.s, { actor: person, budgets: { s3: 2 } }, gateDeps());
   const second = f.s.entries().findLast((e) => e.type === "plan.accepted")!;
   // the first answer would be reused (same pivot, value and window); a person discarded it, so the step must run and be paid again
   const firstCard = Object.values(f.s.state.queries).find((q) => q.purpose === "result")!.card!;
@@ -310,7 +313,7 @@ test("a costly step answered under one plan is reused under the next: nothing is
   expect((await spendPlanBudget(f.s, f.sample.deps, "p1", "s3"))?.status).toBe("done");
   f.s.commit((st) => [{ type: "gate.waiting", actor: system, run: st.run.id, payload: { gate: "plan" } }]);
   f.s.commit((_st, ids) => [{ type: "plan.proposed", actor: agent, payload: { plan: PLAN(ids.next("plan")) } }]);
-  acceptPlan(f.s, { actor: person, budgets: { s3: 2 } });
+  acceptPlan(f.s, { actor: person, budgets: { s3: 2 } }, gateDeps());
   const issuedBefore = f.s.entries().filter((e) => e.type === "query.issued").length;
   const r = await f.call("run_step", { step: "s3", why: "reputation again" });
   expect(r.view).toMatchObject({ status: "done", reused: { query: Object.values(f.s.state.queries).find((q) => q.purpose === "result")!.id } });
@@ -350,7 +353,7 @@ test("a free step, a step fed by an earlier step, an unknown step, an agent and 
   await refusal({ step: "s2", actor: person }, "step s2 is free and needs no estimate");
   await refusal({ step: "s9", actor: person }, "there is no step s9");
   await refusal({ step: "s3", actor: agent as never }, "only a person may ask for an estimate");
-  acceptPlan(f.s, { actor: person });
+  acceptPlan(f.s, { actor: person }, gateDeps());
   await refusal({ step: "s3", actor: person }, "the run is not waiting at the plan gate");
 });
 
@@ -552,14 +555,14 @@ test("probeAcceptPlan in a case that is not a probe child throws and writes noth
 
 test("acceptPlan by improve-probe is refused as any actor but a person is", () => {
   propose();
-  refused(() => acceptPlan(f.s, { actor: PROBE_ACTOR }));
+  refused(() => acceptPlan(f.s, { actor: PROBE_ACTOR }, gateDeps()));
   refused(() => denyPlan(f.s, { actor: PROBE_ACTOR, reason: "no" }, () => {}));
   refused(() => requestReplan(f.s, { actor: PROBE_ACTOR, note: "no" }));
   // and in a probe child too: code passes its plan gate only through probeAcceptPlan
   const c = probeChild();
   try {
     const before = c.s.entries().length;
-    expect(() => acceptPlan(c.s, { actor: PROBE_ACTOR })).toThrow(PlanRefused);
+    expect(() => acceptPlan(c.s, { actor: PROBE_ACTOR }, gateDeps())).toThrow(PlanRefused);
     expect(() => denyPlan(c.s, { actor: PROBE_ACTOR, reason: "no" }, () => {})).toThrow(PlanRefused);
     expect(() => requestReplan(c.s, { actor: PROBE_ACTOR, note: "no" })).toThrow(PlanRefused);
     expect(c.s.entries().length).toBe(before);

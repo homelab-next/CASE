@@ -25,7 +25,7 @@ import { ID_PATTERN } from "./org";
 import type { Signer } from "./org";
 import { isMarking, strictest } from "./types";
 import type { Actor, Card, Entry, EntryInput, Marking, Observable, TimeWindow } from "./types";
-import { formatReport, verifyCase, verifyMemory } from "./verify";
+import { formatReport, seatLines, verifyCase, verifyMemory, verifySeats } from "./verify";
 
 export class CaseNotFoundError extends Error {
   constructor(id: string) {
@@ -154,10 +154,16 @@ function readOnly<T>(path: string, read: (db: Database) => T): T {
 
 /** Why a workbench that is not synthetic refuses a case (slice 17). */
 export const SIMULATED_CASE = "it holds simulated sign-offs from a synthetic setup and loads only into a synthetic workbench";
-/** Whether a ledger holds an org.bound marked synthetic or a gate.signed marked simulated (read as stored, whatever else it holds). */
+/**
+ * Whether a ledger holds an org.bound marked synthetic, a gate.signed marked simulated, or any entry whose actor is a persona, marked or not
+ * (read as stored, whatever else it holds): only a synthetic setup has personas, so a persona anywhere is a synthetic setup's case.
+ */
 function holdsSimulated(db: Database): boolean {
-  const rows = db.query("SELECT type, payload FROM entries WHERE type IN ('org.bound', 'gate.signed')").all() as { type: string; payload: string }[];
+  const rows = db.query("SELECT type, payload, actor FROM entries").all() as { type: string; payload: string; actor: string }[];
   return rows.some((r) => {
+    const a = parseJson(r.actor)?.value;
+    if (isPlainObject(a) && a.kind === "persona") return true;
+    if (r.type !== "org.bound" && r.type !== "gate.signed") return false;
     const p = parseJson(r.payload)?.value;
     return isPlainObject(p) && (r.type === "org.bound" ? p.synthetic === true : p.simulated === true);
   });
@@ -1301,6 +1307,9 @@ export class Workbench {
       if (hashAt(join(tmp, "ledger.sqlite"), 1) !== m.origin) throw new CaseFileError("the case does not verify: its first entry is not the one case.json names");
       // a synthetic setup's case (a simulated sign-off, or a synthetic org bound) never loads into a real workbench; read before anything is written
       if (!this.synthetic && readOnly(join(tmp, "ledger.sqlite"), holdsSimulated)) throw new CaseRefused(`${id} cannot be loaded here: ${SIMULATED_CASE}`);
+      // its seats, recomputed from its own ledger and blobs (as verify does): a case whose sign-offs do not verify does not load
+      const seats = verifySeats(tmp);
+      if (!seats.ok) throw new CaseFileError(`the case does not verify: ${seatLines(seats).join("; ")}`);
       // 5. the load, recorded in the case's own ledger
       const ledger = Ledger.open(join(tmp, "ledger.sqlite"), m.chain, { ...(this.now ? { now: this.now } : {}), onError: this.onError });
       let loaded: Entry;

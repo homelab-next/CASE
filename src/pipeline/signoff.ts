@@ -7,9 +7,10 @@ import type { Decision, EffectiveRule, Org, SignOff, Signer, SodClause, SodFailu
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
 import type { CaseState, SignOffState } from "../core/state";
-import { latestDraft, signerOf, sodContextOf } from "../core/state";
+import { latestDraft, loopOf, signerOf, sodContextOf } from "../core/state";
 import type { Actor, Entry, EntryInput, Payloads } from "../core/types";
 import { loadRoles } from "../reference/roles";
+import type { EngineDeps } from "./engine";
 import type { Pipeline } from "./manifests";
 
 export class SignRefused extends Refused {
@@ -84,17 +85,43 @@ export function boundOrg(session: CaseSession): Org | null {
 export const orgAt = (session: CaseSession, person: string): Org => boundOrg(session) ?? smallOrg(person);
 
 // ---------- the gate ----------
-/** The effective rule of the gate the run waits at now, when it has one. */
+/** What a sign-off command reads the gate's rule from: the run's bound pipeline, and the loop it is a run of. */
+export type GateDeps = Pick<EngineDeps, "pipeline" | "loops" | "config">;
+
+/**
+ * The rule of the gate the run waits at, recomputed from the run's bound stage manifest and the org the run bound, whenever `run.waiting` is
+ * set, whatever the run's status (waiting, or paused there): what a sign-off command passes a gate by. It never reads the fold's wait, which
+ * says nothing when it is null. Null only when the stage names no rule; throws SignRefused when the rule cannot be used.
+ */
+export function gateRule(session: CaseSession, deps: GateDeps): EffectiveRule | null {
+  const { run } = session.state;
+  if (run.status === "none" || run.status === "finished" || (run.waiting !== "plan" && run.waiting !== "publish")) return null;
+  const waiting = run.waiting;
+  const stage = deps.pipeline.stages.find((s) => s.id === run.current && s.gate === waiting) ?? deps.pipeline.stages.find((s) => s.gate === waiting);
+  if (stage === undefined) return null;
+  const loop = deps.loops === undefined ? deps.pipeline.id : loopOf(session.state, deps.config.loops.default);
+  const rule = ruleOfStage(session, deps.pipeline, loop, stage.id);
+  if (rule !== null && "problem" in rule) throw new SignRefused(rule.problem);
+  return rule;
+}
+
+/** Why a gate with a rule takes no sign-off now: the run is paused there (it waits again once resumed). Null while it waits. */
+export function notSigningNow(state: Readonly<CaseState>, rule: EffectiveRule): string | null {
+  return state.run.status === "waiting" ? null : `the run is ${state.run.status} at the ${rule.gate} gate; resume it, then sign`;
+}
+
+/** The effective rule of the gate the run waits at now, as the fold recorded it: for showing the gate. A command reads gateRule. */
 export function ruleAtGate(state: Readonly<CaseState>): EffectiveRule | null {
   const w = state.org.wait;
   if (w === null || state.run.status !== "waiting" || state.run.waiting !== w.gate) return null;
   return w.rule;
 }
 
-/** The sign-offs of the current wait that still count: at a publish gate, those on the latest draft. */
-export function currentSignOffs(state: Readonly<CaseState>): SignOffState[] {
+/** The sign-offs of the current wait that still count: at a publish gate, those on the latest draft; with `rule`, only a wait of its gate and stage. */
+export function currentSignOffs(state: Readonly<CaseState>, rule?: EffectiveRule): SignOffState[] {
   const w = state.org.wait;
   if (w === null) return [];
+  if (rule !== undefined && (w.gate !== rule.gate || w.stage !== rule.stage)) return [];
   if (w.gate === "plan") return [...w.signoffs];
   const hash = latestDraft(state as CaseState)?.hash ?? null;
   return w.signoffs.filter((x) => x.draft_hash === hash);
@@ -137,10 +164,10 @@ export interface CheckedSignOff { signer: Signer; seat: string; by_policy: SodCl
  * a seat held at `at` that the rule accepts, the option's conditions and expiry rules, and separation of duties from the case's own ledger
  * (or the single-signer policy, recorded as by_policy). Throws SignRefused naming the reason; writes nothing.
  */
-export function checkSignoff(session: CaseSession, org: Org, actor: Actor, input: SignInput, at: string): CheckedSignOff {
+export function checkSignoff(session: CaseSession, org: Org, actor: Actor, input: SignInput, at: string, rule: EffectiveRule): CheckedSignOff {
   const state = session.state;
-  const rule = ruleAtGate(state);
-  if (rule === null) throw new SignRefused(NO_SEATS);
+  const paused = notSigningNow(state, rule);
+  if (paused !== null) throw new SignRefused(paused);
   const signer = signerOf(actor);
   if (signer === null) throw new SignRefused("only a person, or a persona in a synthetic setup, signs a gate");
   const seat = signingSeat(org, rule, signer, at, input.seat);
@@ -206,7 +233,7 @@ export function signOffOf(seq: number, signer: Signer, p: Payloads["gate.signed"
  * sign-offs that count, and at a decision gate the decision. Throws SignRefused when the signers' choices together cannot be a decision.
  */
 export function quorumAfter(state: Readonly<CaseState>, rule: EffectiveRule, added: SignOffState): { complete: boolean; decision: Decision | null; counted: SignOffState[] } {
-  const all = latestSignOffs([...currentSignOffs(state), added] as SignOff[]) as SignOffState[];
+  const all = latestSignOffs([...currentSignOffs(state, rule), added] as SignOff[]) as SignOffState[];
   if (rule.options === null) {
     const q = quorumOf(rule, all);
     return { complete: q.met, decision: null, counted: q.counted as SignOffState[] };

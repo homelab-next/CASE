@@ -64,7 +64,7 @@ export function seatsShapeProblem(entry: Entry): string | null {
     case "case.created":
       return opt(p, "requested_by", isSigner) ? null : bad;
     case "gate.waiting":
-      return opt(p, "signers", (r) => isEffectiveRule(r) && r.gate === p.gate) ? null : bad;
+      return opt(p, "signers", (r) => isEffectiveRule(r) && r.gate === p.gate) && opt(p, "manifest", isBlobRefShape) ? null : bad;
     case "product.published":
       return opt(p, "simulated", isTrue) ? null : bad;
     case "org.bound":
@@ -138,9 +138,9 @@ export function applyOrg(s: CaseState, entry: Entry): CaseState {
       const { stage, draft_hash, option, signed_by } = entry.payload;
       return withOrg(s, { decisions: [...s.org.decisions, { seq: entry.seq, stage, draft_hash, option, simulated: signed_by.some((x) => x.simulated === true) }] });
     }
-    case "draft.revised":
-      // a new draft while a publish gate waits: the count starts again at the gate.waiting the run comes back to
-      return s.org.wait !== null && s.org.wait.gate === "publish" ? withOrg(s, { wait: null }) : s;
+    // a new draft while a publish gate waits keeps the wait: its count starts again because only the sign-offs on the latest draft count
+    // (currentSignOffs). A draft that review has not passed starts a stage in the same commit, and that stage leaves the gate.
+    case "stage.started":
     case "gate.passed":
     case "run.finished":
       return s.org.wait === null ? s : withOrg(s, { wait: null });

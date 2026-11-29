@@ -303,15 +303,15 @@ test("the org's blob tampered: overwritten, or put back with synthetic flipped a
   const body = JSON.parse(readFileSync(file, "utf8")) as Record<string, Json>;
   writeFileSync(file, canonical({ ...body, synthetic: false }));
   expect(seatLines(verifySeats(over))).toEqual([`seats: BROKEN at seq ${bound.seq}: the org blob org.bound names is missing or corrupt`]);
-  // consistent: a real org's bytes, named by org.bound; the persona's sign-off is then the break
+  // consistent: a real org's bytes, named by org.bound; a real org lists no personas, so the blob is not an org the loader binds (final review 4)
   const flipped = join(tmp, "copies", "blob-flipped");
   cpSync(copies.swarm!, flipped, { recursive: true });
   const bytes = canonical({ ...body, synthetic: false });
   const hash = sha256Hex(bytes);
   writeFileSync(join(flipped, "blobs", hash), bytes);
   rewrite(flipped, (es) => es.map((e) => (e.type === "org.bound" ? ({ ...e, payload: { org: p.org, version: p.version, hash, blob: { ...p.blob, blob: hash } } } as Entry) : e)));
-  const persona = readEntries(flipped).find((e) => e.actor.kind === "persona")!;
-  expect(seatLines(verifySeats(flipped))).toEqual([`seats: BROKEN at seq ${persona.seq}: a persona signs only under a synthetic org; acme is not one`]);
+  const rebound = readEntries(flipped).find((e) => e.type === "org.bound")!;
+  expect(seatLines(verifySeats(flipped))).toEqual([`seats: BROKEN at seq ${rebound.seq}: the org blob org.bound names does not load: a real org lists no personas; personas play seats only in a synthetic org`]);
 });
 
 test("Review Focus 5: the simulated case's file is refused by a real workbench and by the cases command under a real configuration, and loads into a synthetic one", async () => {
