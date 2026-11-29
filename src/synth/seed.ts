@@ -89,7 +89,7 @@ export async function synthSeed(ctx: SynthContext, opts: { only: string[] | null
   let composed: ReturnType<typeof compose> | null = null;
   let host: ReturnType<typeof hostsFor> | null = null;
   try {
-    wb = Workbench.open(config.data_dir, { store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
+    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
     composed = compose(config, wb);
     const base = composed.deps;
     // what the engine anchored, so a run this command finished is anchored at its last entry once, as `investigate approve` does

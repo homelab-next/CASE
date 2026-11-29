@@ -702,3 +702,59 @@ test("listCases says each case's type, null for a case with none", () => {
   newCase();
   expect(wb.listCases().map((c) => [c.id, c.type])).toEqual([["CASE-2", null], ["CASE-1", "unknown-device"]]);
 });
+
+// ---------- the load fence (slice 17): a simulated case never loads into a real workbench ----------
+
+const FENCE = "it holds simulated sign-offs from a synthetic setup and loads only into a synthetic workbench";
+/** A case file of a new case whose ledger holds `mark`, written by this workbench's unload. */
+async function markedFile(mark: "signed" | "bound" | "none"): Promise<{ file: string; id: string }> {
+  const s = newCase();
+  if (mark === "signed") {
+    s.commit(() => [{ type: "gate.signed", actor: person, payload: { gate: "publish", stage: "publish", seat: "ao", draft_hash: "a".repeat(64), plan: null, simulated: true, played_by: "analyst" } }]);
+  } else if (mark === "bound") {
+    const blob = s.blobs.put("{}");
+    s.commit(() => [{ type: "org.bound", actor: person, payload: { org: "acme", version: 1, hash: "b".repeat(64), blob, synthetic: true } }]);
+  } else {
+    note(s, "nothing simulated");
+  }
+  expect(s.state.skipped).toEqual([]);
+  return { file: (await unloadOk(s.id)).path, id: s.id };
+}
+const refusedLoad = async (into: Workbench, file: string): Promise<unknown> => into.loadCase(file, { actor: person }).then(() => null, (e: unknown) => e);
+
+test("a case file with a simulated sign-off, or a synthetic org.bound, is refused by a workbench that is not synthetic, writing nothing", async () => {
+  for (const mark of ["signed", "bound"] as const) {
+    const { file, id } = await markedFile(mark);
+    const before = readFileSync(file);
+    const real = Workbench.open(join(dir, `real-${mark}`), { store: join(dir, `real-store-${mark}`), now, onError });
+    try {
+      const err = await refusedLoad(real, file);
+      expect(err).toBeInstanceOf(CaseRefused);
+      expect((err as Error).message).toBe(`${id} cannot be loaded here: ${FENCE}`);
+      expect(ls(join(dir, `real-${mark}`, "cases"))).toEqual([]);
+      expect(real.listCases()).toEqual([]);
+    } finally {
+      real.close();
+    }
+    expect(readFileSync(file).equals(before)).toBe(true);
+  }
+});
+
+test("the same file loads into a synthetic workbench, and a case with no simulated mark loads into a real one as before", async () => {
+  const { file } = await markedFile("signed");
+  const synth = Workbench.open(join(dir, "synth"), { store: join(dir, "synth-store"), now, onError, synthetic: true });
+  try {
+    const { id, session } = await synth.loadCase(file, { actor: person });
+    expect(id).toBe("CASE-1");
+    expect(session.entries().at(-1)!.type).toBe("case.loaded");
+  } finally {
+    synth.close();
+  }
+  const plain = await markedFile("none");
+  const real = Workbench.open(join(dir, "real"), { store: join(dir, "real-store"), now, onError });
+  try {
+    expect((await real.loadCase(plain.file, { actor: person })).id).toBe(plain.id);
+  } finally {
+    real.close();
+  }
+});

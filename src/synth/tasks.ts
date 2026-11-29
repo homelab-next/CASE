@@ -153,7 +153,7 @@ export async function synthTasks(ctx: SynthContext, opts: { only: string[] | nul
   const wanted = truths.filter((t) => asked(t.storyline) && !made.has(t.storyline));
   let count = 0;
   if (wanted.length > 0) {
-    const wb = Workbench.open(config.data_dir, { store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
+    const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
     try {
       const composed = compose(config, wb);
       try {

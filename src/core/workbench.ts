@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { BlobStore } from "./blobs";
 import { checkedListing, summaryProblem } from "./case-check";
 import type { StoreChecks } from "./case-check";
-import { canonical } from "./canonical";
+import { canonical, isPlainObject, parseJson } from "./canonical";
 import type { Json } from "./canonical";
 import { CASE_ID, CaseFileError, caseFileName, MAX_CASE_NUMBER, checkCaseFile, DEFAULT_MAX_CASE_BYTES, extractCaseFile, readManifest, writeCaseFile } from "./casefile";
 import type { CaseManifest, ManifestHeader } from "./casefile";
@@ -97,6 +97,11 @@ export interface WorkbenchOptions {
   memory?: string;
   /** For tests: called before each step of an unload with the temporary file's path; a throw is that step failing. */
   beforeUnloadStep?: (step: UnloadStep, part: string) => void;
+  /**
+   * True for a synthetic setup's workbench (config.synthetic, slice 17); false by default. A workbench that is not synthetic refuses to load a
+   * case holding a simulated sign-off or a synthetic org.bound: simulated sign-offs never meet real cases.
+   */
+  synthetic?: boolean;
 }
 
 /** A builder session's id; `CASE_ID` never matches one, so nothing that walks the cases meets a builder session. */
@@ -143,6 +148,17 @@ function readOnly<T>(path: string, read: (db: Database) => T): T {
   } finally {
     db.close();
   }
+}
+
+/** Why a workbench that is not synthetic refuses a case (slice 17). */
+export const SIMULATED_CASE = "it holds simulated sign-offs from a synthetic setup and loads only into a synthetic workbench";
+/** Whether a ledger holds an org.bound marked synthetic or a gate.signed marked simulated (read as stored, whatever else it holds). */
+function holdsSimulated(db: Database): boolean {
+  const rows = db.query("SELECT type, payload FROM entries WHERE type IN ('org.bound', 'gate.signed')").all() as { type: string; payload: string }[];
+  return rows.some((r) => {
+    const p = parseJson(r.payload)?.value;
+    return isPlainObject(p) && (r.type === "org.bound" ? p.synthetic === true : p.simulated === true);
+  });
 }
 
 /** Where a path really is: the real path of its deepest folder that exists, with the rest of it after. */
@@ -326,6 +342,7 @@ export class Workbench {
   private readonly now: (() => string) | undefined;
   private readonly onError: ErrorHandler;
   private readonly maxCaseBytes: number;
+  private readonly synthetic: boolean;
   private readonly beforeUnloadStep: ((step: UnloadStep, part: string) => void) | undefined;
   private readonly lock: Database;
   /** The key of this workbench's lock in heldLocks, fixed at open so a later chdir cannot change it. */
@@ -352,6 +369,7 @@ export class Workbench {
     this.now = opts.now;
     this.onError = onError;
     this.maxCaseBytes = opts.max_case_bytes ?? DEFAULT_MAX_CASE_BYTES;
+    this.synthetic = opts.synthetic === true;
     this.memoryDir = resolve(opts.memory ?? join(dataDir, "memory"));
     this.beforeUnloadStep = opts.beforeUnloadStep;
     this.lock = lock;
@@ -363,6 +381,7 @@ export class Workbench {
     if (typeof dataDir !== "string" || dataDir === "") throw new TypeError("dataDir must be a non-empty string");
     if (opts.store !== undefined && (typeof opts.store !== "string" || opts.store === "")) throw new TypeError("store must be a non-empty string");
     if (opts.memory !== undefined && (typeof opts.memory !== "string" || opts.memory === "")) throw new TypeError("memory must be a non-empty string");
+    if (opts.synthetic !== undefined && typeof opts.synthetic !== "boolean") throw new TypeError("synthetic must be a boolean");
     if (opts.max_case_bytes !== undefined && !(Number.isSafeInteger(opts.max_case_bytes) && opts.max_case_bytes >= 1)) throw new TypeError("max_case_bytes must be a positive integer");
     const onError: ErrorHandler = opts.onError ?? logToStderr("workbench");
     mkdirSync(dataDir, { recursive: true });
@@ -1267,6 +1286,8 @@ export class Workbench {
       if (report.head !== m.head.hash || report.entries !== m.entries) throw new CaseFileError("the case does not verify: its head is not the one case.json names");
       if (report.case !== m.chain) throw new CaseFileError(`the case does not verify: its ledger is case ${report.case}, not ${m.chain}`);
       if (hashAt(join(tmp, "ledger.sqlite"), 1) !== m.origin) throw new CaseFileError("the case does not verify: its first entry is not the one case.json names");
+      // a synthetic setup's case (a simulated sign-off, or a synthetic org bound) never loads into a real workbench; read before anything is written
+      if (!this.synthetic && readOnly(join(tmp, "ledger.sqlite"), holdsSimulated)) throw new CaseRefused(`${id} cannot be loaded here: ${SIMULATED_CASE}`);
       // 5. the load, recorded in the case's own ledger
       const ledger = Ledger.open(join(tmp, "ledger.sqlite"), m.chain, { ...(this.now ? { now: this.now } : {}), onError: this.onError });
       let loaded: Entry;

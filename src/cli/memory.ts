@@ -209,7 +209,7 @@ export async function memory(argv: string[], io: MemoryIO): Promise<number> {
   const human: Actor = { kind: "human", id: config.user };
   let wb: Workbench | null = null;
   try {
-    wb = Workbench.open(config.data_dir, { store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
+    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
     if (p.form === "export") {
       const to = resolve(p.one.to ?? config.memory.files);
       const r = await wb.exportMemory(to, { actor: human });

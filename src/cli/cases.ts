@@ -143,7 +143,7 @@ export async function cases(argv: string[], io: CasesIO): Promise<number> {
       io.error(org.problem);
       return 1;
     }
-    wb = Workbench.open(config.data_dir, {
+    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic,
       store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store,
       onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`),
     });

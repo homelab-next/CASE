@@ -63,7 +63,7 @@ export function answerFromTruth(
 
 export async function synthAnswer(ctx: SynthContext, opts: { case: string; product: number | null }): Promise<number> {
   const { config, io, human } = ctx;
-  const wb = Workbench.open(config.data_dir, { store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
   try {
     let session: CaseSession;
     try {

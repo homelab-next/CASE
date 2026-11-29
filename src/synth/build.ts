@@ -209,7 +209,7 @@ function check(dir: string, configFile: string, scripted: boolean): void {
   if (problems.length === 0) {
     // the setup's own configuration, read with nothing of the person's: no environment, the setup's folder as the home
     const config = loadConfig({ path: configFile, env: {}, home: dir });
-    const wb = Workbench.open(config.data_dir, { store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store });
+    const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store });
     try {
       const composed = compose(config, wb);
       composed.close();

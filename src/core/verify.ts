@@ -14,7 +14,10 @@ import { foldLessons, lessonHash } from "./lessons";
 import type { LessonDraft } from "./lessons";
 import { MEMORY_CHAIN } from "./memstore";
 import { rescore } from "./score";
-import { apply, fold, initial, probeOutputOf } from "./state";
+import { decisionOf, latestSignOffs, qualifies, quorumOf, sameSigner, signerId, signoffProblem, smallOrg, sodVerdict } from "./org";
+import type { Decision, EffectiveRule, Org, SignOff, Signer } from "./org";
+import { apply, fold, initial, latestDraft, probeOutputOf, seatsShapeProblem, signerOf, sodContextOf } from "./state";
+import { PROBE_ACTOR_ID } from "./state/improve";
 import { isObj } from "./state/guards";
 import { plannedProbes, readAnswers, readProbeOutput, readScoreSheet, repeatsOf } from "./state/improve";
 import type { OutputScore, ProbeOutput } from "./state/improve";
@@ -772,10 +775,13 @@ export function verifyGates(caseDir: string): GateReport {
   const resumes = passedQuestions(ledgerPath);
   const probeChild = rows.some((r) => r.type === "probe.child") && resumes.state.improve.probe_of !== null;
   const improveCase = rows.some((r) => r.type === "improve.requested");
+  // a persona's gate.passed is a person's in a synthetic setup only when the seats check finds it completes a quorum under a synthetic org
+  const personaPasses = walkSeats(caseDir).personaPasses;
   for (const r of rows) {
     if (r.type !== "gate.passed" || !isObj(r.payload)) continue;
     const a = actors.get(r.seq);
     if (isObj(a) && a.kind === "human") continue;
+    if (isObj(a) && a.kind === "persona" && personaPasses.has(r.seq)) continue;
     const byProbe = isObj(a) && a.kind === "system" && a.id === "improve-probe";
     if (byProbe && probeChild && r.payload.gate === "plan") continue;
     const who = isObj(a) && typeof a.kind === "string" ? `${a.kind}${typeof a.id === "string" ? ` ${a.id}` : ""}` : "an unreadable actor";
@@ -952,4 +958,274 @@ export function formatReport(r: VerifyReport): string {
   if (r.published !== undefined) lines.push(...publishedLines(r.published));
   if (r.firstBad === null) lines.push(TRUNCATION_NOTE);
   return lines.join("\n");
+}
+
+
+// ---------- seats (slice 17) ----------
+
+export interface SeatsReport {
+  ok: boolean;
+  /** True when the case holds a gate.waiting with a rule, a gate.signed, or a problem: only then is a line printed. */
+  checked: boolean;
+  /** The waits of a gate with a rule that hold at least one sign-off. */
+  gates: number;
+  /** gate.signed entries by a person; by a persona (simulated, never counted with the real ones); and the people's that a policy let past a clause. */
+  real: number;
+  simulated: number;
+  by_policy: number;
+  /** The first difference, at the entry where it is seen. */
+  problem: { seq: number; reason: string } | null;
+}
+
+const SEAT_START: ReadonlySet<string> = new Set(["loop.bound", "memory.bound", "org.bound"]);
+/** What a persona may write: its sign-off, the gate that sign-off passes and its decision, and the publication's entries in that commit. */
+const PERSONA_SIGNS: ReadonlySet<string> = new Set(["gate.signed", "gate.passed", "decision.recorded"]);
+const PERSONA_PUBLISHES: ReadonlySet<string> = new Set(["decision.recorded", "card.kept", "lane.created", "product.published"]);
+const actorText = (a: unknown): string => (isObj(a) && typeof a.kind === "string" ? `${a.kind}${typeof a.id === "string" ? ` ${a.id}` : ""}` : "an unreadable actor");
+const listText = (xs: readonly string[]): string => `[${xs.join(", ")}]`;
+
+class SeatBroken extends Error {
+  constructor(readonly seq: number, reason: string) {
+    super(reason);
+  }
+}
+
+interface SeatWait {
+  gate: "plan" | "publish"; rule: EffectiveRule; seq: number; signoffs: SignOff[]; draft: string | null;
+  /** The sign-off that completed the quorum, and the decision it made at a decision gate. */
+  done: { seq: number; ts: string; actor: unknown; decision: Decision | null; counted: SignOff[] } | null;
+}
+
+/**
+ * The org each run bound: for each run.started, the org.bound of its start commit (the entries just before it, of its time, that bind the run),
+ * read from its blob. A blob that is missing, is not JSON, whose sha256 is not the entry's hash, or that is not the org the entry names, is a
+ * problem at that org.bound; so is an org.bound anywhere but a start commit.
+ */
+function orgsOfRuns(caseDir: string, entries: readonly Entry[]): Map<number, Org> {
+  const out = new Map<number, Org>();
+  const inStart = new Set<number>();
+  entries.forEach((e, i) => {
+    if (e.type !== "run.started") return;
+    for (let j = i - 1; j >= 0 && entries[j]!.ts === e.ts && SEAT_START.has(entries[j]!.type); j--) {
+      const b = entries[j]!;
+      if (b.type !== "org.bound") continue;
+      inStart.add(b.seq);
+      const p = b.payload as unknown as Record<string, unknown>;
+      const bytes = blobOf(caseDir, p.blob);
+      if (bytes === null) throw new SeatBroken(b.seq, "the org blob org.bound names is missing or corrupt");
+      if (sha256Hex(bytes) !== p.hash) throw new SeatBroken(b.seq, "the org blob's sha256 is not the hash org.bound records");
+      const body = parseJson(new TextDecoder().decode(bytes))?.value;
+      if (!isObj(body) || typeof body.id !== "string" || !Array.isArray(body.seats) || !Array.isArray(body.persons) || !Array.isArray(body.personas) || !isObj(body.policy)) {
+        throw new SeatBroken(b.seq, "the org blob org.bound names is not an org");
+      }
+      if (body.id !== p.org || body.version !== p.version || (body.synthetic === true) !== (p.synthetic === true)) {
+        throw new SeatBroken(b.seq, "org.bound does not name the org its blob holds (its id, version and synthetic mark)");
+      }
+      out.set(e.seq, body as unknown as Org);
+    }
+  });
+  for (const e of entries) if (e.type === "org.bound" && !inStart.has(e.seq)) throw new SeatBroken(e.seq, "an org.bound outside a run's start commit");
+  return out;
+}
+
+/** Whether every entry from index `from` to index `to` is of one commit: consecutive, at one instant (a commit is stamped once). */
+const oneCommit = (entries: readonly Entry[], from: number, to: number): boolean => {
+  for (let i = from + 1; i <= to; i++) if (entries[i]!.ts !== entries[from]!.ts) return false;
+  return true;
+};
+
+/** The sign-off a gate.signed entry is, as the decision reads it. */
+function signOffOfEntry(e: Entry & { type: "gate.signed" }, signer: Signer): SignOff {
+  const p = e.payload;
+  return {
+    seq: e.seq, signer, seat: p.seat,
+    ...(p.option !== undefined ? { option: p.option } : {}),
+    ...(p.conditions !== undefined ? { conditions: [...p.conditions] } : {}),
+    ...(p.expiry !== undefined ? { expiry: p.expiry } : {}),
+    ...(p.simulated === true ? { simulated: true as const } : {}),
+    ...(p.by_policy !== undefined ? { by_policy: [...p.by_policy] } : {}),
+  };
+}
+
+/** The walk of verifySeats: the report, and the seq of each gate.passed a persona wrote that completes a quorum as the rules say. */
+function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<number> } {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const counts = { gates: 0, real: 0, simulated: 0, by_policy: 0 };
+  const personaPasses = new Set<number>();
+  let checked = false;
+  try {
+    const orgs = orgsOfRuns(caseDir, entries);
+    let org: Org | null = null;
+    let wait: (SeatWait & { signed: boolean }) | null = null;
+    /** The commit of a gate passed by a sign-off: its time, its actor, whether it decides and whether its decision was seen, and what counted. */
+    let passed: { index: number; ts: string; actor: unknown; decision: Decision | null; decided: boolean; counted: SignOff[]; rule: EffectiveRule; draft: string | null } | null = null;
+    let s = initial();
+    const closeCommit = (i: number): void => {
+      if (passed === null) return;
+      if (i < entries.length && entries[i]!.ts === passed.ts) return;
+      if (passed.decision !== null && !passed.decided) throw new SeatBroken(entries[passed.index]!.seq, "a decision gate was passed and no decision.recorded is in its commit");
+      passed = null;
+    };
+    for (let i = 0; i < entries.length; i++) {
+      closeCommit(i);
+      const e = entries[i]!;
+      const a = e.actor as unknown;
+      if (!isObj(a)) { s = apply(s, e); continue; }
+      const shape = seatsShapeProblem(e);
+      if (shape !== null && (e.type === "gate.signed" || e.type === "decision.recorded" || e.type === "org.bound" || e.type === "gate.waiting")) throw new SeatBroken(e.seq, shape);
+      if (e.type === "run.started") org = orgs.get(e.seq) ?? null;
+      const theOrg = (who: string): Org => org ?? smallOrg(who);
+      // a persona: listed by a synthetic bound org, and only on its sign-off, the gate it passes and that commit's decision and publication
+      if (a.kind === "persona") {
+        checked = true;
+        const inPublish = passed !== null && signerKeyOf(passed.actor) === signerKeyOf(a) && PERSONA_PUBLISHES.has(e.type);
+        if (!PERSONA_SIGNS.has(e.type) && !inPublish) throw new SeatBroken(e.seq, `a persona wrote ${e.type}; a persona writes only a sign-off, the gate it passes, its decision and its publication`);
+        const o = theOrg(String(a.id));
+        if (!o.synthetic) throw new SeatBroken(e.seq, `a persona signs only under a synthetic org; ${o.id} is not one`);
+        const listed = o.personas.find((x) => x.id === a.id);
+        if (listed === undefined) throw new SeatBroken(e.seq, `org ${o.id} lists no persona ${String(a.id)}`);
+        if (listed.seat !== a.seat) throw new SeatBroken(e.seq, `persona ${listed.id} plays seat ${listed.seat}, not ${String(a.seat)}`);
+      }
+      switch (e.type) {
+        case "gate.waiting": {
+          const rule = e.payload.signers;
+          if (rule === undefined || e.payload.gate === "adopt") { wait = null; break; }
+          checked = true;
+          wait = { gate: e.payload.gate, rule, seq: e.seq, signoffs: [], draft: e.payload.gate === "publish" ? latestDraft(s)?.hash ?? null : null, done: null, signed: false };
+          break;
+        }
+        case "gate.signed": {
+          checked = true;
+          const p = e.payload;
+          const signer = signerOf(e.actor);
+          if (signer === null) throw new SeatBroken(e.seq, `a sign-off is a person's or a persona's, not ${actorText(a)}'s`);
+          if (wait === null || wait.gate !== p.gate || wait.rule.stage !== p.stage) throw new SeatBroken(e.seq, "a sign-off at a gate whose gate.waiting names no seats");
+          if (s.run.status !== "waiting" || s.run.waiting !== p.gate) throw new SeatBroken(e.seq, `a sign-off at the ${p.gate} gate while the run does not wait there`);
+          if (wait.done !== null) throw new SeatBroken(e.seq, "a sign-off after the quorum was complete");
+          const where = p.gate === "publish" ? { draft_hash: latestDraft(s)?.hash ?? null, plan: null } : { draft_hash: null, plan: s.plan.current?.id ?? null };
+          if (p.draft_hash !== where.draft_hash || p.plan !== where.plan) throw new SeatBroken(e.seq, `the sign-off names ${p.gate === "publish" ? `draft ${String(p.draft_hash)}` : `plan ${String(p.plan)}`}, not the one the gate waits on`);
+          const o = theOrg(signerId(signer));
+          if ("persona" in signer) {
+            if (p.simulated !== true || typeof p.played_by !== "string") throw new SeatBroken(e.seq, "a persona's sign-off is simulated: true, played by a person");
+          } else if (p.simulated !== undefined || p.played_by !== undefined) {
+            throw new SeatBroken(e.seq, "a person's sign-off is never simulated");
+          }
+          const q = qualifies(o, wait.rule, signer, p.seat, e.ts);
+          if (q !== null) throw new SeatBroken(e.seq, q);
+          if (wait.rule.options === null) {
+            if (p.option !== undefined || p.conditions !== undefined || p.expiry !== undefined) throw new SeatBroken(e.seq, "a sign-off names an option at a gate that offers none");
+          } else {
+            const option = wait.rule.options.find((x) => x.id === p.option);
+            if (option === undefined) throw new SeatBroken(e.seq, `${String(p.option)} is not an option of this gate`);
+            const why = signoffProblem(option, p.conditions ?? [], p.expiry ?? null, e.ts, p.note);
+            if (why !== null) throw new SeatBroken(e.seq, why);
+          }
+          const verdict = sodVerdict(o, wait.rule, signer, e.ts, sodContextOf(entries, e.seq));
+          if ("problem" in verdict) throw new SeatBroken(e.seq, verdict.problem);
+          const recorded = p.by_policy ?? [];
+          if (canonical(recorded as unknown as Json) !== canonical(verdict.by_policy as unknown as Json)) {
+            throw new SeatBroken(e.seq, `by_policy is ${listText(recorded)} and the policy waives ${verdict.by_policy.length === 0 ? "nothing" : verdict.by_policy.join(", ")}`);
+          }
+          const mine = signOffOfEntry(e, signer);
+          wait.signoffs = [...wait.signoffs.filter((x) => !sameSigner(x.signer, signer)), mine];
+          if (!wait.signed) { wait.signed = true; counts.gates += 1; }
+          if (p.simulated === true) counts.simulated += 1;
+          else { counts.real += 1; if (recorded.length > 0) counts.by_policy += 1; }
+          if (wait.rule.options === null) {
+            const qd = quorumOf(wait.rule, wait.signoffs);
+            if (qd.met) wait.done = { seq: e.seq, ts: e.ts, actor: a, decision: null, counted: qd.counted };
+          } else {
+            const d = decisionOf(wait.rule, wait.signoffs);
+            if (d !== null && "problem" in d) throw new SeatBroken(e.seq, d.problem);
+            if (d !== null) {
+              const seqs = new Set(d.signed_by.map((x) => x.seq));
+              wait.done = { seq: e.seq, ts: e.ts, actor: a, decision: d, counted: latestSignOffs(wait.signoffs).filter((x) => seqs.has(x.seq)) };
+            }
+          }
+          break;
+        }
+        case "gate.passed": {
+          const gate = e.payload.gate;
+          if (wait === null || wait.gate !== gate) {
+            if (a.kind === "persona") throw new SeatBroken(e.seq, `a persona passed the ${gate} gate, which names no seats`);
+            break;
+          }
+          const w = wait;
+          wait = null;
+          // the one gate code passes: a probe child's plan gate, by improve-probe, with no sign-off (Task 6, plan §6)
+          if (gate === "plan" && s.improve.probe_of !== null && a.kind === "system" && a.id === PROBE_ACTOR_ID && w.signoffs.length === 0) break;
+          // a person's request for another plan passes the plan gate as a send-back, not a sign-off
+          if (gate === "plan" && a.kind === "human" && i > 0 && entries[i - 1]!.type === "plan.replan_requested" && oneCommit(entries, i - 1, i) && w.signoffs.length === 0) break;
+          if (w.done === null) throw new SeatBroken(e.seq, `the ${gate} gate was passed before its quorum was complete (${latestSignOffs(w.signoffs).length} of ${w.rule.quorum})`);
+          const from = entries.findIndex((x) => x.seq === w.done!.seq);
+          if (!oneCommit(entries, from, i)) throw new SeatBroken(e.seq, `the ${gate} gate was passed outside the commit of the sign-off that completed its quorum`);
+          if (canonical(a as unknown as Json) !== canonical(w.done.actor as Json)) throw new SeatBroken(e.seq, "the gate.passed is not by the signer who completed the quorum");
+          if (a.kind === "persona") personaPasses.add(e.seq);
+          passed = { index: i, ts: e.ts, actor: a, decision: w.done.decision, decided: false, counted: w.done.counted, rule: w.rule, draft: w.draft };
+          break;
+        }
+        case "decision.recorded": {
+          checked = true;
+          if (passed === null || passed.decision === null || passed.decided) throw new SeatBroken(e.seq, "a decision.recorded outside the commit of a decision gate's completing sign-off");
+          const d = passed.decision;
+          const want = { stage: passed.rule.stage, draft_hash: latestDraft(s)?.hash ?? null, option: d.option, conditions: d.conditions, expiry: d.expiry, authority: passed.rule.seats, signed_by: d.signed_by };
+          if (canonical(e.payload as unknown as Json) !== canonical(want as unknown as Json)) throw new SeatBroken(e.seq, "decision.recorded is not the decision its sign-offs make");
+          passed.decided = true;
+          break;
+        }
+        case "product.published": {
+          if (passed === null) break;
+          const simulated = passed.counted.some((x) => x.simulated === true);
+          if ((e.payload.simulated === true) !== simulated) throw new SeatBroken(e.seq, "product.published is simulated exactly when a counted sign-off was");
+          const body = parseJson(new TextDecoder().decode(blobOf(caseDir, e.payload.bundle) ?? new Uint8Array()))?.value;
+          if (!isObj(body) || !isObj(body.manifest) || !isObj(body.files)) throw new SeatBroken(e.seq, "the bundle of a signed gate cannot be read");
+          if ((body.manifest.simulated === true) !== simulated) throw new SeatBroken(e.seq, "the bundle's manifest is simulated exactly when a counted sign-off was");
+          if (passed.decision !== null) {
+            const dr = typeof body.files["decision-record.json"] === "string" ? parseJson(body.files["decision-record.json"])?.value : null;
+            const { option, conditions, expiry, signed_by } = passed.decision;
+            if (!isObj(dr) || canonical(dr.decision as Json) !== canonical({ option, conditions, expiry } as unknown as Json) || canonical(dr.signed_by as Json) !== canonical(signed_by as unknown as Json)) {
+              throw new SeatBroken(e.seq, "the bundle's decision-record.json is not the decision recorded");
+            }
+          }
+          break;
+        }
+        case "draft.revised":
+          if (wait !== null && wait.gate === "publish") wait = null;
+          break;
+        case "publish.rejected":
+        case "plan.denied":
+        case "run.finished":
+          wait = null;
+          break;
+        default:
+          break;
+      }
+      s = apply(s, e);
+    }
+    closeCommit(entries.length);
+  } catch (err) {
+    if (!(err instanceof SeatBroken)) throw err;
+    return { report: { ok: false, checked: true, ...counts, problem: { seq: err.seq, reason: err.message } }, personaPasses };
+  }
+  return { report: { ok: true, checked, ...counts, problem: null }, personaPasses };
+}
+
+const signerKeyOf = (a: unknown): string => (isObj(a) ? `${String(a.kind)}:${String(a.id)}` : "");
+
+/**
+ * Every seat sign-off recomputed from the case's own ledger and the blob of the org each run bound (its start commit's org.bound; the small-org
+ * default when that run bound none), at each entry's time: the seat held and accepted, the option's rules, separation of duties (and exactly
+ * what the single-signer policy waived), simulated exactly for a persona under a synthetic org that lists it, the gate passed in the commit
+ * of the sign-off that completes the quorum by that signer (a probe child's plan gate passed by improve-probe, and a person's request for
+ * another plan, are the gates passed with none), the decision code makes from them, and the publication's simulated mark. Reads only.
+ */
+export function verifySeats(caseDir: string): SeatsReport {
+  return walkSeats(caseDir).report;
+}
+
+/** No line for a case with no gate.waiting that carries a rule and no gate.signed; else the one seats line. */
+export function seatLines(r: SeatsReport): string[] {
+  if (!r.checked) return [];
+  if (!r.ok) return [`seats: BROKEN at seq ${r.problem!.seq}: ${r.problem!.reason}`];
+  return [`seats: ok, ${r.gates} gates signed by seat (${r.real} real, ${r.simulated} simulated and not counted, ${r.by_policy} by policy)`];
 }
