@@ -1,6 +1,7 @@
 // `bun run synth answer`: a published synthetic case's known answer, set from its ground truth as the person, through slice 14's setKnownAnswer.
 // The truth is read from <data>/synth-truth/<case>/ground-truth.json and taken only when it was written for this case (its id and the hash of
-// its first entry).
+// its first entry). A format 2 truth's parts and claims_weight are set with it (slice 16); a format 1 truth (a slice 15 setup's) has none, and
+// its answer is written as slice 15 wrote it.
 import { existsSync, readFileSync } from "node:fs";
 import { readGroundTruth } from "pivot/synth/truth";
 import type { GroundTruth } from "pivot/synth/truth";
@@ -14,9 +15,10 @@ import type { Config } from "../modules/config";
 import { Engine } from "../pipeline/engine";
 import type { EngineDeps } from "../pipeline/engine";
 import { AnswerRefused, answerScale, setKnownAnswer } from "../pipeline/improve/answers";
-import { labelOf, SynthRefused } from "./setup";
+import type { AnswerPart } from "../core/parts";
+import { SynthRefused } from "./setup";
 import type { SynthContext } from "./setup";
-import { truthPath } from "./tasks";
+import { truthLabel, truthPath } from "./tasks";
 import type { TruthFile } from "./tasks";
 
 /** The truth file beside the case, checked to be a ground truth written for this very case. Throws SynthRefused with the sentence. */
@@ -48,7 +50,10 @@ export function answerFromTruth(
   const draft = published === undefined ? undefined : state.drafts.find((d) => d.hash === published.draft_hash);
   const marking = strictest(state.meta?.marking ?? "TLP:RED", draft?.product.marking);
   try {
-    setKnownAnswer(session, { runner: deps.runner }, { product: n, text: truth.summary, findings: truth.findings, marking, actor: human }, answerScale(deps));
+    // parts only from a format 2 truth that has them, so an answer of a format 1 truth keeps slice 15's bytes
+    const parts = truth.format === 2 && truth.parts !== undefined && truth.parts.length > 0 && truth.claims_weight !== undefined
+      ? { parts: truth.parts as AnswerPart[], claims_weight: truth.claims_weight } : {};
+    setKnownAnswer(session, { runner: deps.runner }, { product: n, text: truth.summary, findings: truth.findings, marking, actor: human, ...parts }, answerScale(deps));
   } catch (err) {
     if (err instanceof AnswerRefused) throw new SynthRefused(err.message);
     throw err;
@@ -72,7 +77,7 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
     const looking = new Engine(session, composed.deps);
     try {
       const set = answerFromTruth(session, looking.bound, config, human, opts.product);
-      io.log(`known answer set for product ${set.product} of ${session.id} from ${labelOf(ctx.setup, truthOfCase(session, config).storyline)} (${set.marking})`);
+      io.log(`known answer set for product ${set.product} of ${session.id} from ${truthLabel(ctx.setup, truthOfCase(session, config).storyline)} (${set.marking})`);
       return 0;
     } catch (err) {
       if (err instanceof SynthRefused) { io.error(err.message); return 1; }

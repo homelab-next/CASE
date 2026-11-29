@@ -1,0 +1,17 @@
+# Synthetic: the source-health loop's first stage. Code proposes the plan, one step per profile pivot of each profiled source, and the run
+# waits at the plan gate for a person, who gives the costly steps a budget or leaves them out. It runs no query and asks no model.
+kind: stage
+id: profile
+title: Profile
+order: 1
+phase: direction
+runs: script
+role: profile
+gate: plan
+reviews: false
+tools: []
+schema: null
+model: null
+profile: { sources: all }
+on_pass: research
+on_fail: null

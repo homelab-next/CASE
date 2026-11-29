@@ -1,0 +1,32 @@
+# Synthetic: the source-health loop's compare stage. Code turns the profile steps' stored results and the profiled sources' declared quality
+# notes into conform, deviate and unknown items, in one card. A rule whose step did not run (a costly step left out) gives unknown.
+kind: stage
+id: compare
+title: Compare
+order: 3
+phase: processing
+runs: script
+role: compare
+gate: null
+reviews: false
+tools: []
+schema: null
+model: null
+compare:
+  variant: source-health
+  declared: true
+  rules:
+    - { rule: gap, pivot: cloud_profile_hourly, entity: cloud, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: gap, pivot: dhcp_profile_hourly, entity: dhcp, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: gap, pivot: dns_profile_hourly, entity: dns, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: gap, pivot: email_profile_hourly, entity: email, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: gap, pivot: flows_profile_hourly, entity: flows, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: gap, pivot: process_profile_hourly, entity: process, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: gap, pivot: proxy_profile_hourly, entity: proxy, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: gap, pivot: signins_profile_hourly, entity: signins, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: gap, pivot: vulns_profile_hourly, entity: vulns, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: gap, pivot: wifi_profile_hourly, entity: wifi, bucket: hour, count: row_count, bucket_ms: 3600000, min: 1 }
+    - { rule: coverage, pivot: flows_site_daily, entity: flows, key: site, count: row_count, expected_pivot: assets_sites, expected_key: site }
+    - { rule: duplicate, pivot: dns_duplicate_keys, entity: dns, at: ts, count: copies }
+on_pass: assemble-report
+on_fail: null

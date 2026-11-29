@@ -1,0 +1,63 @@
+# Synthetic: the source-health loop (slice 16). Code profiles the sources over the case's window and proposes the plan; a person accepts it at
+# the plan gate, with a budget for the costly steps or without them; Research runs the accepted steps; code compares what they returned and
+# the sources' declared quality notes; the analyst writes a conformance report; it is checked and published at a person's gate.
+kind: loop
+id: source-health
+title: Source health
+about: >-
+  Are the sources complete, unique and on time over a window, and where are they not? Profile each source in code, run the accepted
+  profile steps, compare them and the declared quality notes in code, and publish a conformance report at a person's gate.
+version: 1
+profile: source-health
+entry: profile
+case_type: source-gap
+stages:
+  - profile
+  - id: research
+    title: Research
+    order: 2
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [run_step, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: compare
+    on_fail: profile
+  - compare
+  - assemble-report
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-report
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: null
+    on_fail: assemble-report
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

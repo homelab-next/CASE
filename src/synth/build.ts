@@ -15,6 +15,9 @@ import { loadCaseTypes } from "../modules/case-types";
 import { ConfigError, loadConfig } from "../modules/config";
 import type { Config } from "../modules/config";
 import { loadRegistry } from "../modules/registry-record";
+import { pivotWeight } from "../modules/manifests";
+import type { ProfileSpec } from "../pipeline/manifests";
+import { isProfilePivot, SOURCE_TYPE } from "../pipeline/plans";
 import { newRoot, pointLoop, pointStage } from "../../scripts/new-root";
 import { SEED_SCRIPT, seedScript } from "./seed-script";
 import { placeProblem, SETUP_FILE, SETUP_FORMAT, SYNTH_PORT, SynthRefused } from "./setup";
@@ -23,10 +26,49 @@ import type { SynthSetup } from "./setup";
 const REPO = resolve(import.meta.dir, "..", "..");
 /** The scripted model every stage of a --scripted setup names; no script of that name is shipped. */
 export const SYNTH_RUN = "synth-run";
-const CASE_TYPES = ["cloud-activity", "large-transfer", "suspicious-process", "suspicious-signin", "unknown-device"];
+const CASE_TYPES = ["cloud-activity", "large-transfer", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device"];
+/** The overlay's loop that stays on its own scripted model, whatever the setup's other loops use. */
+const OWN_MODEL_LOOPS = new Set(["loops/synth-seed.yaml"]);
+/** The investigation loop's assemble stage, which a setup's analyst may state an assessment's verdict, entities and window in (slice 16). */
+const FACTS_STAGE = "assemble.yaml";
+const FACTS_TOOL = "propose_facts";
 
 export interface BuildOptions { params: Partial<SynthParams>; model: "scripted" | { base_url: string; model: string; provider?: string; where?: Where }; port?: number; only?: string[]; sample?: string; overlay?: string }
 export interface Built { dir: string; config: string; setup: SynthSetup; tables: { name: string; rows: number; bytes: number }[]; files: number }
+
+/** A stage file's one `tools: [...]` line with `tool` added at its end, checked by parsing again; the sample's own file is not edited. */
+export function withTool(file: string, text: string, tool: string): string {
+  const parsed = Bun.YAML.parse(text) as Record<string, unknown> | null;
+  if (parsed === null || typeof parsed !== "object" || !Array.isArray(parsed.tools)) throw new Error(`${file}: the stage has no list of tools`);
+  if ((parsed.tools as unknown[]).includes(tool)) return text;
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => /^tools:\s*\[.*\]\s*$/.test(l));
+  if (at < 0) throw new Error(`${file}: the tools cannot be rewritten in place (write them on the one line "tools: [...]")`);
+  const tools = [...(parsed.tools as string[]), tool];
+  lines[at] = `tools: [${tools.join(", ")}]`;
+  const out = lines.join("\n");
+  const again = Bun.YAML.parse(out) as Record<string, unknown>;
+  if (JSON.stringify({ ...again, tools: null }) !== JSON.stringify({ ...parsed, tools: null }) || JSON.stringify(again.tools) !== JSON.stringify(tools)) {
+    throw new Error(`${file}: the tools cannot be rewritten in place`);
+  }
+  return out;
+}
+
+/**
+ * What a source-health task's seed turns need of the root: the sources the profile stage of the loop source-health profiles (one sub-goal
+ * each), and the compare card's id when only the free steps run (one card each, then compare's). Null when the root has no such loop.
+ */
+export function healthSeedOf(registry: ReturnType<typeof loadRegistry>, root: string): { subgoals: number; compare_card: string } | null {
+  if (!existsSync(join(root, "loops", "source-health.yaml"))) return null;
+  const stage = registry.get("stage", "profile");
+  const spec = (stage?.body as { profile?: ProfileSpec } | undefined)?.profile;
+  if (spec === undefined) throw new SynthRefused("the loop source-health has no profile stage that says what it profiles");
+  const pivots = registry.pivots().filter((p) => isProfilePivot(p, spec) && p.from === SOURCE_TYPE && p.to === SOURCE_TYPE && registry.source(p.source) !== null)
+    .filter((p) => spec.sources === "all" || spec.sources.includes(p.source));
+  const sources = new Set(pivots.map((p) => p.source));
+  const free = pivots.filter((p) => pivotWeight(p, registry.source(p.source)!) === 0).length;
+  return { subgoals: sources.size, compare_card: `c${free + 1}` };
+}
 
 function walk(dir: string, base = dir): string[] {
   const out: string[] = [];
@@ -96,7 +138,8 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     mkdirSync(join(root, "stages"));
     for (const f of readdirSync(join(sample, "stages")).sort()) {
       const p = join(sample, "stages", f);
-      writeFileSync(join(root, "stages", f), pointStage(p, readFileSync(p, "utf8"), model));
+      const pointed = pointStage(p, readFileSync(p, "utf8"), model);
+      writeFileSync(join(root, "stages", f), f === FACTS_STAGE ? withTool(p, pointed, FACTS_TOOL) : pointed);
     }
     mkdirSync(join(root, "loops"));
     for (const f of ["investigation.yaml", "improve.yaml"]) {
@@ -121,17 +164,23 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
         rmSync(scratch, { recursive: true, force: true });
       }
     }
-    // this repository's overlay, over it
+    // this repository's overlay, over it: its stages and loops pointed at the setup's model, but the seed loop, which keeps its own
     for (const f of walk(overlay)) {
       mkdirSync(join(root, f, ".."), { recursive: true });
-      writeFileSync(join(root, f), readFileSync(join(overlay, f)));
+      const p = join(overlay, f);
+      const text = readFileSync(p, "utf8");
+      const stage = f.startsWith("stages/") && f.endsWith(".yaml");
+      const loop = f.startsWith("loops/") && f.endsWith(".yaml") && !OWN_MODEL_LOOPS.has(f);
+      writeFileSync(join(root, f), stage ? pointStage(p, text, model) : loop ? pointLoop(p, text, model) : readFileSync(p));
     }
-    // the seed loop's script, from the public tasks of the storylines placed (never a ground truth); pivot v0.4.0's source-health tasks
-    // start from nothing and are not seeded by synth-seed
+    // the seed script, from public tasks alone (never a ground truth): the storylines' on the loop synth-seed, and pivot v0.4.0's
+    // source-health tasks, which start from nothing, on the loop source-health
     const pivots = loadRegistry([{ path: root, trusted: true, credentials: [] }]);
     mkdirSync(join(root, "scripts"), { recursive: true });
     const placed = new Set(built.storylines.map((s) => s.id));
-    writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(built.tasks.filter((t) => placed.has(t.storyline)), (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null));
+    const seed = healthSeedOf(pivots, root);
+    const health = seed === null ? null : { ...seed, tasks: built.tasks.filter((t) => !placed.has(t.storyline)) };
+    writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(built.tasks.filter((t) => placed.has(t.storyline)), (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health));
 
     const config = join(dir, "config.yaml");
     writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", ""].join("\n"));

@@ -87,13 +87,14 @@ test("the commands ran: every storyline has a task case and a seeded case", () =
   for (const f of ["show", "tasks", "seed-tasks", "reveal"]) expect({ f, code: said[f]!.code }).toEqual({ f, code: 0 });
   const index = readIndex(config).cases;
   expect(setup.storylines.length).toBe(9);
-  expect(index.filter((c) => c.made_by === "tasks").length).toBe(9);
-  expect(index.filter((c) => c.made_by === "seed-tasks").length).toBe(9);
+  // the nine storylines and pivot v0.4.0's one source-health week of a tiny setup, each made and seeded
+  expect(index.filter((c) => c.made_by === "tasks").length).toBe(10);
+  expect(index.filter((c) => c.made_by === "seed-tasks").length).toBe(10);
 });
 
 test("no case's record, nor the case part of its pack, names a storyline or a verdict", () => {
   withCases((cases) => {
-    expect(cases.length).toBe(18);
+    expect(cases.length).toBe(20);
     for (const s of cases) {
       const m = s.state.meta!;
       const record = JSON.stringify({ title: m.title, asked: m.asked, why: m.why, starting: m.starting, window: m.window, objective: m.objective });
@@ -158,7 +159,7 @@ test("the labels are story-1 to story-9, stable, and in an order that is neither
   expect(verdicts).not.toBe("bbbbmmmmm");
   for (const s of setup.storylines) expect(said.reveal!.out).toContain(`  ${labels.get(s.id)}: ${s.id}, ${s.malicious ? "malicious" : "benign"}, ${s.title}`);
   // the index beside the cases keeps the real id
-  expect(readIndex(config).cases.map((c) => c.storyline).sort()).toEqual([...setup.storylines.map((s) => s.id), ...setup.storylines.map((s) => s.id)].sort());
+  expect(readIndex(config).cases.map((c) => c.storyline).sort()).toEqual([...setup.storylines.map((s) => s.id), ...setup.storylines.map((s) => s.id), "source-health-1", "source-health-1"].sort());
 });
 
 test("--only takes a label; an id is refused in the sentence an unknown label gets, which lists the labels only", () => {

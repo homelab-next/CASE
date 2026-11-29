@@ -1,0 +1,17 @@
+# Synthetic: the source-health loop's assemble stage. Its product is a conformance report: code copies the compare card's items into it, and
+# the analyst may add stated items (deviate or unknown, each citing a card) and writes the findings and the narrative.
+kind: stage
+id: assemble-report
+title: Assemble the report
+order: 4
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: conformance-report
+tools: [list_cards, read_card, propose_item, propose_narrative, propose_assessment, request_research, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

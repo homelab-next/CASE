@@ -1,6 +1,9 @@
 // `bun run synth seed-tasks`: for each storyline, a case of the scripted seed loop synth-seed, run as the person who runs the command: the plan
 // accepted with no budget and the product approved, through the engine calls `investigate accept-plan` and `investigate approve` use, then the
 // known answer set from the ground truth. The product judges nothing (it is not the answer); only the known answer holds the truth.
+// A source-health week (slice 16) is seeded on the loop source-health, not synth-seed: the person sets its agent stages to the scripted model
+// synth-seed, accepts the plan code proposed with no budget (so only its free steps run) and approves the report, which holds code's measured
+// and declared items and one finding that judges nothing.
 import { hostsFor } from "../cli/improve";
 import { compose } from "../cli/compose";
 import type { CaseSession } from "../core/session";
@@ -9,9 +12,10 @@ import type { Marking } from "../core/types";
 import { Workbench, WorkbenchLockedError } from "../core/workbench";
 import type { Engine } from "../pipeline/engine";
 import { answerFromTruth } from "./answer";
-import { labelOf, onlyIds, SynthRefused } from "./setup";
+import { SEED_SCRIPT } from "./seed-script";
+import { SynthRefused } from "./setup";
 import type { SynthContext } from "./setup";
-import { badLine, caseInput, readIndex, readTruths, recordTruth } from "./tasks";
+import { badLine, caseInput, isHealthId, onlyTruths, readIndex, readTruths, recordTruth, SOURCE_HEALTH_LOOP, truthLabel } from "./tasks";
 
 export const SEED_LOOP = "synth-seed";
 /** The objective of a seeded case, the overlay's: the checks ask that a product state one. */
@@ -37,14 +41,16 @@ function notAt(session: CaseSession, gate: "plan" | "publish"): Stopped | null {
 }
 
 /** One case: its plan accepted and its product approved as the person, then its known answer. A run anywhere else is not pushed on. */
-async function seedOne(engine: Engine, session: CaseSession, ctx: SynthContext, anchor: (s: CaseSession) => void): Promise<Stopped | { product: number }> {
+async function seedOne(engine: Engine, session: CaseSession, ctx: SynthContext, anchor: (s: CaseSession) => void, freeOnly: boolean): Promise<Stopped | { product: number }> {
   const { human, config } = ctx;
   engine.start(human);
   await engine.advance();
   const atPlan = notAt(session, "plan");
   if (atPlan !== null) return atPlan;
-  // no budget: the seed's one step is free, so nothing costly runs
-  engine.acceptPlan({ actor: human });
+  // no budget: the seed's one step is free, so nothing costly runs; a source-health plan is accepted in its free steps only, so no query of
+  // a costly source is made, not even an estimate (its rules give unknown items)
+  const plan = session.state.plan.current;
+  engine.acceptPlan(freeOnly && plan !== null ? { actor: human, steps: plan.steps.filter((x) => x.free).map((x) => x.id) } : { actor: human });
   await engine.advance();
   const atPublish = notAt(session, "publish");
   if (atPublish !== null) return atPublish;
@@ -63,13 +69,13 @@ async function seedOne(engine: Engine, session: CaseSession, ctx: SynthContext, 
   }
 }
 
-/** `opts.only` names storylines by their labels (story-1, ...), as every output but show --reveal does. */
+/** `opts.only` names storylines by their labels (story-1, ..., health-1, ...), as every output but show --reveal does. */
 export async function synthSeed(ctx: SynthContext, opts: { only: string[] | null; marking: Marking }): Promise<number> {
   const { config, io, human } = ctx;
-  const only = onlyIds(ctx.setup, opts.only);
+  const only = onlyTruths(ctx, opts.only);
   if ("error" in only) { io.error(only.error); return 1; }
   const asked = (id: string): boolean => only.ids === null || only.ids.includes(id);
-  const label = (id: string): string => labelOf(ctx.setup, id);
+  const label = (id: string): string => truthLabel(ctx.setup, id);
   const { truths, bad } = readTruths(ctx);
   let code = 0;
   for (const b of bad.filter((x) => asked(x.storyline))) { io.error(badLine(ctx.setup, b)); code = 1; }
@@ -95,9 +101,12 @@ export async function synthSeed(ctx: SynthContext, opts: { only: string[] | null
       if (anchoredAt.get(s.id) === head.seq) return;
       try { deps.anchor({ case: s.id, seq: head.seq, hash: head.hash, why: "published" }); } catch (err) { io.error(`the case head could not be anchored: ${messageOf(err)}`); }
     };
-    if (deps.loops === undefined || deps.loops.current(SEED_LOOP) === null) {
-      io.error(`there is no usable loop ${SEED_LOOP}: ${deps.loops?.problems(SEED_LOOP).join("; ") || "it is not loaded"}`);
-      return 1;
+    const loopOf = (id: string): string => (isHealthId(id) ? SOURCE_HEALTH_LOOP : SEED_LOOP);
+    for (const loop of [...new Set(wanted.map((t) => loopOf(t.storyline)))]) {
+      if (deps.loops === undefined || deps.loops.current(loop) === null) {
+        io.error(`there is no usable loop ${loop}: ${deps.loops?.problems(loop).join("; ") || "it is not loaded"}`);
+        return 1;
+      }
     }
     const types = (deps.case_types ?? []).map((t) => t.id);
     for (const truth of wanted) {
@@ -109,9 +118,15 @@ export async function synthSeed(ctx: SynthContext, opts: { only: string[] | null
       }
       const wrong = task.starting.find((o) => !deps.runner.observables.matches(o.type, o.value));
       if (wrong !== undefined) { io.error(`${label(truth.storyline)}: ${wrong.value} is not a ${wrong.type}`); code = 1; continue; }
-      const session = wb.createCase({ ...caseInput(truth, opts.marking), objective: SEED_OBJECTIVE }, human, { loop: SEED_LOOP, type: task.case_type });
+      const loop = loopOf(truth.storyline);
+      const session = wb.createCase({ ...caseInput(truth, opts.marking), objective: SEED_OBJECTIVE }, human, { loop, type: task.case_type });
       recordTruth(config, truth, session, "seed-tasks");
-      const done = await seedOne(host.engine(session.id), session, ctx, anchor);
+      const engine = host.engine(session.id);
+      // the source-health loop's agent stages run on the setup's model; the person sets each to the seed script for this case
+      if (loop === SOURCE_HEALTH_LOOP) {
+        for (const st of deps.loops!.current(loop)!.pipeline.stages.filter((x) => x.runs === "agent")) engine.setModel(st.id, { provider: "scripted", model: SEED_SCRIPT, effort: null }, human);
+      }
+      const done = await seedOne(engine, session, ctx, anchor, loop === SOURCE_HEALTH_LOOP);
       if ("product" in done) {
         io.log(`seeded ${session.id} for ${label(truth.storyline)}: product ${done.product} published, known answer set (synthetic)`);
       } else {

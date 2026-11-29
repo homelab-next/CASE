@@ -175,3 +175,44 @@ test("an answer set twice replaces the first, as improve answer does", async () 
   expect(r.answers["1"]!.seq).toBe(known[1]!.seq);
   expect(r.skipped).toEqual([]);
 });
+
+test("answer on a storyline case of a v0.4.0 setup writes the truth's parts and claims_weight beside its text and findings", async () => {
+  publish(first, "TLP:GREEN");
+  expect(await synthAnswer(ctx(), { case: first, product: null })).toBe(0);
+  const t = truthOf(first);
+  expect(t.format).toBe(2);
+  expect(t.parts!.map((p) => p.id)).toContain("verdict");
+  const p = read(first).entries.find((e) => e.type === "answer.known")!.payload as Record<string, unknown>;
+  expect(p.parts).toEqual(t.parts as never);
+  expect(p.claims_weight).toBe(t.claims_weight!);
+  expect(p.text).toBe(t.summary);
+});
+
+test("answer on the source-health case writes its items part and its metric parts", async () => {
+  expect(await synthTasks(ctx(), { only: ["health-1"], marking: "TLP:GREEN" })).toBe(0);
+  const id = readIndex(config).cases.find((c) => c.storyline === "source-health-1")!.case;
+  publish(id, "TLP:GREEN");
+  out = [];
+  expect(await synthAnswer(ctx(), { case: id, product: null })).toBe(0);
+  expect(err).toEqual([]);
+  const t = truthOf(id);
+  const p = read(id).entries.find((e) => e.type === "answer.known")!.payload as Record<string, unknown>;
+  expect((p.parts as { id: string }[]).map((x) => x.id)).toEqual(t.parts!.map((x) => x.id));
+  expect((p.parts as { id: string }[]).map((x) => x.id)).toContain("items");
+  expect(p.parts).toEqual(t.parts as never);
+  expect(p.claims_weight).toBe(20);
+  expect(out).toEqual([`known answer set for product 1 of ${id} from health-1 (TLP:GREEN)`]);
+});
+
+test("answer on a format 1 truth (a slice 15 setup's) writes no parts: the payload slice 15 wrote, key for key", async () => {
+  publish(first, "TLP:GREEN");
+  const t = truthOf(first);
+  const { kind: _k, parts: _p, claims_weight: _w, ...rest } = t;
+  writeFileSync(truthPath(config, first), JSON.stringify({ ...rest, format: 1 }));
+  expect(await synthAnswer(ctx(), { case: first, product: null })).toBe(0);
+  const e = read(first).entries.find((x) => x.type === "answer.known")!;
+  const draft_hash = (read(first).entries.find((x) => x.type === "product.published")!.payload as { draft_hash: string }).draft_hash;
+  const expected = { product: 1, draft_hash, text: t.summary, findings: t.findings, marking: "TLP:GREEN" };
+  expect(Object.keys(e.payload as object).sort()).toEqual(Object.keys(expected).sort());
+  expect(canonical(e.payload as never)).toBe(canonical(expected as never));
+});

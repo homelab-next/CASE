@@ -12,7 +12,7 @@ import { hostsFor } from "../../src/cli/improve";
 import type { CaseSession } from "../../src/core/session";
 import { strictest } from "../../src/core/types";
 import type { Actor } from "../../src/core/types";
-import { verifyCase } from "../../src/core/verify";
+import { verifyCase, verifyCompare } from "../../src/core/verify";
 import { Workbench } from "../../src/core/workbench";
 import { loadConfig } from "../../src/modules/config";
 import type { Config } from "../../src/modules/config";
@@ -24,11 +24,13 @@ import { synthSeed } from "../../src/synth/seed";
 import { setupOf, storyLabels } from "../../src/synth/setup";
 import type { SynthContext } from "../../src/synth/setup";
 import { readIndex } from "../../src/synth/tasks";
+import { legacySetup } from "./legacy-setup";
 
 let tmp: string;
 let full: Built;
 let broken: Built;
 let truths: GroundTruth[];
+let health: GroundTruth;
 const BROKEN = "backup-job";
 
 const configOf = (b: Built): Config => loadConfig({ path: b.config, env: {}, home: join(tmp, "home") });
@@ -51,6 +53,7 @@ beforeAll(async () => {
   truths = readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "mess.json").sort().map((f) => readGroundTruth(readFileSync(join(dir, f)))!)
     // the storylines' truths; pivot v0.4.0's source-health truths are not seeded by synth-seed
     .filter((t) => t.kind !== "source-health");
+  health = readGroundTruth(readFileSync(join(dir, "source-health-1.json")))!;
   // the broken setup's script has no planner turn for one storyline
   const question = truths.find((t) => t.storyline === BROKEN)!.task.question;
   const file = join(broken.dir, "root", "scripts", "synth-seed.yaml");
@@ -65,12 +68,14 @@ afterAll(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-/** Opens the setup's workbench, gives `fn` each case the seed made by storyline, and closes it. */
-function withCases<T>(b: Built, fn: (cases: { storyline: string; session: CaseSession }[], wb: Workbench, config: Config) => T): T {
+const isHealth = (storyline: string): boolean => storyline.startsWith("source-health-");
+
+/** Opens the setup's workbench, gives `fn` each case the seed made by storyline (the storylines' only, or with `all` the source-health ones too), and closes it. */
+function withCases<T>(b: Built, fn: (cases: { storyline: string; session: CaseSession }[], wb: Workbench, config: Config) => T, all = false): T {
   const config = configOf(b);
   const wb = Workbench.open(config.data_dir, { store: config.cases.store, memory: config.memory.store, onError: () => {} });
   try {
-    const index = readIndex(config).cases.filter((c) => c.made_by === "seed-tasks");
+    const index = readIndex(config).cases.filter((c) => c.made_by === "seed-tasks" && (all || !isHealth(c.storyline)));
     return fn(index.map((c) => ({ storyline: c.storyline, session: wb.session(c.case) })), wb, config);
   } finally {
     wb.close();
@@ -92,7 +97,8 @@ test("seed-tasks makes, for each storyline, a case of the loop synth-seed that i
   // every gate.passed, plan.accepted, product.published and answer.known of each case is by { kind: "human", id: config.user }; state.skipped is []
   expect(first.err).toEqual([]);
   expect(first.code).toBe(0);
-  expect(first.out.length).toBe(9);
+  // nine storylines and the one source-health week
+  expect(first.out.length).toBe(10);
   withCases(full, (cases, _wb, config) => {
     const human: Actor = { kind: "human", id: config.user };
     expect(cases.map((c) => c.storyline).sort()).toEqual(truths.map((t) => t.storyline).sort());
@@ -171,7 +177,7 @@ test("a second seed-tasks seeds nothing; --only seeds the named ones", async () 
   const again = ctxOf(full);
   expect(await synthSeed(again.ctx, { only: null, marking: "TLP:GREEN" })).toBe(0);
   expect(again.out).toEqual(["no case seeded: every storyline asked for already has a seeded case"]);
-  expect(withCases(full, (cases) => cases.length)).toBe(9);
+  expect(withCases(full, (cases) => cases.length, true)).toBe(10);
 
   const unknown = ctxOf(broken);
   expect(await synthSeed(unknown.ctx, { only: ["no-such-story"], marking: "TLP:GREEN" })).toBe(1);
@@ -190,7 +196,8 @@ test("a seed that stops elsewhere (the script's planner turn removed for one sto
   expect(c.err.length).toBe(1);
   expect(c.err[0]).toMatch(new RegExp(`^CASE-\\d+ for ${storyLabels(broken.setup).get(BROKEN)} stopped at .+: .+`));
   expect(c.err[0]).toContain("planner");
-  expect(c.out.length).toBe(6);
+  expect(c.out.length).toBe(7);
+  expect(withCases(broken, (cases) => cases.length, true)).toBe(10);
   withCases(broken, (cases) => {
     expect(cases.length).toBe(9);
     for (const { storyline, session } of cases) {
@@ -202,10 +209,134 @@ test("a seed that stops elsewhere (the script's planner turn removed for one sto
 
 test("verifyCase passes for every seeded case", () => {
   withCases(full, (cases) => {
-    expect(cases.length).toBe(9);
+    expect(cases.length).toBe(10);
     for (const { session } of cases) {
       const r = verifyCase(session.dir);
-      expect({ case: session.id, ok: r.ok }).toEqual({ case: session.id, ok: true });
+      expect({ case: session.id, ok: r.ok, problems: r.ok ? [] : r }).toEqual({ case: session.id, ok: true, problems: [] });
+    }
+  }, true);
+});
+
+/** The one source-health case the full seed made. */
+function withHealth<T>(fn: (session: CaseSession, config: Config, wb: Workbench) => T): T {
+  return withCases(full, (cases, wb, config) => {
+    const found = cases.filter((c) => isHealth(c.storyline));
+    expect(found.map((c) => c.storyline)).toEqual(["source-health-1"]);
+    return fn(found[0]!.session, config, wb);
+  }, true);
+}
+
+test("the source-health week is seeded on the loop source-health, its agent stages set by the person to the scripted model, its plan accepted with no budget", () => {
+  expect(first.out).toContain(`seeded ${withHealth((s) => s.id)} for health-1: product 1 published, known answer set (synthetic)`);
+  withHealth((session, config) => {
+    const human: Actor = { kind: "human", id: config.user };
+    const s = session.state;
+    expect(s.skipped).toEqual([]);
+    expect(session.entries().find((e) => e.type === "case.loop_set")?.payload).toEqual({ loop: "source-health" });
+    expect(s.memory.type).toBe("source-gap");
+    expect(s.meta!.starting).toEqual([]);
+    expect(s.run.status).toBe("finished");
+    expect(s.run.outcome).toBe("published");
+    // the agent stages run on the scripted model synth-seed, as the person set them; the script stages have no model
+    const set = session.entries().filter((e) => e.type === "stage.model_set");
+    expect(set.map((e) => (e.payload as { stage: string }).stage).sort()).toEqual(["assemble-report", "publish", "research"]);
+    for (const e of set) {
+      expect(e.actor).toEqual(human);
+      expect((e.payload as { choice: unknown }).choice).toEqual({ provider: "scripted", model: "synth-seed", effort: null });
+    }
+    const byPerson = session.entries().filter((e) => ["gate.passed", "plan.accepted", "product.published", "answer.known"].includes(e.type));
+    expect(byPerson.map((e) => e.type).sort()).toEqual(["answer.known", "gate.passed", "gate.passed", "plan.accepted", "product.published"]);
+    for (const e of byPerson) expect({ type: e.type, actor: e.actor }).toEqual({ type: e.type, actor: human });
+    const accepted = session.entries().find((e) => e.type === "plan.accepted")!.payload as { budgets: Record<string, number> };
+    expect(accepted.budgets).toEqual({});
+    expect(session.entries().filter((e) => e.type === "budget.set")).toEqual([]);
+  });
+});
+
+test("no costly query ran: every query of the seeded source-health case is on a free source", () => {
+  withHealth((session, config, wb) => {
+    const composed = compose(config, wb);
+    try {
+      const issued = session.entries().filter((e) => e.type === "query.issued").map((e) => e.payload as { source: string; pivot: string | null });
+      expect(issued.length).toBeGreaterThan(0);
+      for (const q of issued) expect({ source: q.source, weight: composed.deps.registry.source(q.source)!.cost.weight }).toEqual({ source: q.source, weight: 0 });
+      // the plan's costly steps were not run
+      const plan = session.state.plan.current!;
+      const costly = plan.steps.filter((x) => !x.free);
+      expect(costly.length).toBeGreaterThan(0);
+      for (const x of costly) expect(issued.some((q) => q.pivot === x.pivot)).toBe(false);
+    } finally {
+      composed.close();
+    }
+  });
+}, 120_000);
+
+test("the seeded product is a conformance report of code's measured and declared items only, with one finding that judges nothing, citing the compare card", () => {
+  withHealth((session) => {
+    const s = session.state;
+    const draft = s.drafts.find((d) => d.hash === s.published[0]!.draft_hash)!;
+    const p = draft.product;
+    expect(p.kind).toBe("conformance-report");
+    const items = p.items!;
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.filter((i) => i.basis === "stated")).toEqual([]);
+    // a measured item that is not unknown is over a free source; a costly source's rule is unknown, not measured
+    const plan = s.plan.current!;
+    const free = new Set(plan.steps.filter((x) => x.free).map((x) => x.source));
+    for (const i of items.filter((x) => x.basis === "measured" && x.verdict !== "unknown")) expect({ entity: i.entity, free: free.has(i.entity) }).toEqual({ entity: i.entity, free: true });
+    expect(items.some((i) => i.basis === "declared")).toBe(true);
+    const compare = Object.values(s.cards).filter((c) => c.derived?.by === "compare");
+    expect(compare.length).toBe(1);
+    expect(p.key_findings.length).toBe(1);
+    const f = p.key_findings[0]!;
+    expect(f.likelihood).toBe("roughly even chance");
+    expect(f.confidence).toBe("low");
+    expect(f.cites).toEqual([compare[0]!.id]);
+    // nothing of the truth but in answer.known: not its summary, its claims, nor a set item it holds that no declared note names
+    const declared = new Set(items.filter((i) => i.basis === "declared").map((i) => `${i.entity}|${i.cause}`));
+    const items_part = health.parts!.find((x) => x.id === "items")!;
+    const hidden = (items_part.scorer === "set" ? items_part.truth : []).map((i) => i.key).filter((k) => !declared.has(k));
+    expect(hidden.length).toBeGreaterThan(0);
+    const secrets = [health.summary, ...health.findings.map((x) => x.claim), ...hidden];
+    for (const e of session.entries()) {
+      if (e.type === "answer.known") continue;
+      const text = JSON.stringify(e.payload);
+      for (const x of secrets) expect({ type: e.type, x, holds: text.includes(x) }).toEqual({ type: e.type, x, holds: false });
     }
   });
 });
+
+test("the seeded source-health case's known answer carries the truth's parts, and its compare card verifies", () => {
+  withHealth((session) => {
+    const known = session.entries().filter((e) => e.type === "answer.known");
+    expect(known.length).toBe(1);
+    const p = known[0]!.payload as { parts: { id: string }[]; claims_weight: number; text: string };
+    expect(p.parts.map((x) => x.id)).toContain("items");
+    expect(p.parts).toEqual(health.parts as never);
+    expect(p.claims_weight).toBe(health.claims_weight!);
+    expect(p.text).toBe(health.summary);
+    expect(verifyCompare(session.dir)).toMatchObject({ ok: true, cards: 1 });
+  });
+});
+
+test("a slice 15 setup (format 1 truths, no source-health truth) seeds as before: storylines only, on synth-seed, answers with no parts", async () => {
+  const legacy = legacySetup(join(tmp, "legacy"));
+  const c = ctxOf(legacy);
+  const only = ["cloud-key", "vpn-travel"].map((id) => storyLabels(legacy.setup).get(id)!);
+  expect(await synthSeed(c.ctx, { only, marking: "TLP:GREEN" })).toBe(0);
+  expect(c.err).toEqual([]);
+  expect(c.out.length).toBe(2);
+  withCases(legacy, (cases) => {
+    expect(cases.map((x) => x.storyline).sort()).toEqual(["cloud-key", "vpn-travel"]);
+    for (const { session } of cases) {
+      expect(session.entries().find((e) => e.type === "case.loop_set")?.payload).toEqual({ loop: "synth-seed" });
+      const known = session.entries().find((e) => e.type === "answer.known")!.payload as Record<string, unknown>;
+      expect(Object.keys(known).sort()).toEqual(["draft_hash", "findings", "marking", "product", "text"]);
+      expect(session.state.skipped).toEqual([]);
+    }
+  }, true);
+  // health-1 is no label of a slice 15 setup
+  const none = ctxOf(legacy);
+  expect(await synthSeed(none.ctx, { only: ["health-1"], marking: "TLP:GREEN" })).toBe(1);
+  expect(none.err.join("\n")).toContain("health-1");
+}, 120_000);

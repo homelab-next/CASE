@@ -1,7 +1,8 @@
 // `bun run synth tasks`: a case for each storyline's public task, made by the person, its ground truth beside the cases folder. It starts no run.
+// pivot v0.4.0's source-health truths (<synth>/truth/source-health-<k>.json) are tasks too, labelled health-<k>, on the loop source-health.
 // The truth is written to <data>/synth-truth/<case>/ground-truth.json, never into a case's own folder: a case's folder is packed whole when the
 // case is unloaded, and a known answer's source must not travel in a case file.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readGroundTruth } from "pivot/synth/truth";
 import type { GroundTruth } from "pivot/synth/truth";
@@ -12,7 +13,7 @@ import type { Marking } from "../core/types";
 import { Workbench } from "../core/workbench";
 import type { NewCase } from "../core/workbench";
 import type { Config } from "../modules/config";
-import { labelOf, onlyIds, SYNTHETIC_PREFIX } from "./setup";
+import { labelOf, storyLabels, SYNTHETIC_PREFIX } from "./setup";
 import type { SynthContext } from "./setup";
 
 export type { SynthContext } from "./setup";
@@ -24,6 +25,41 @@ export interface TruthIndex { format: 1; cases: { storyline: string; case: strin
 export const TRUTH_DIR = "synth-truth";
 
 const MADE_BY = ["tasks", "seed-tasks"];
+/** The loop a source-health task's case is for (the overlay's `synth/root/loops/source-health.yaml`). */
+export const SOURCE_HEALTH_LOOP = "source-health";
+const HEALTH_ID = /^source-health-([1-9][0-9]*)$/;
+
+/** True for the id of a source-health truth (source-health-<k>). */
+export const isHealthId = (id: string): boolean => HEALTH_ID.test(id);
+
+/** The label of a truth by id: a storyline's story-<n>, a source-health week's health-<k> (a week's number says nothing of what it holds). */
+export function truthLabel(setup: Pick<SynthContext["setup"], "params" | "storylines" | "left_out">, id: string): string {
+  const m = HEALTH_ID.exec(id);
+  return m === null ? labelOf(setup, id) : `health-${m[1]}`;
+}
+
+/** The ids of the setup's source-health truths, in week order: the files <synth>/truth/source-health-<k>.json. None in a slice 15 setup. */
+export function healthIds(dir: string): string[] {
+  const folder = join(dir, "truth");
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder).map((f) => (f.endsWith(".json") ? f.slice(0, -5) : "")).filter(isHealthId)
+    .sort((a, b) => Number(HEALTH_ID.exec(a)![1]) - Number(HEALTH_ID.exec(b)![1]));
+}
+
+/**
+ * The truth ids that `only` names by label, of the storylines the setup placed and its source-health weeks; or the sentence that refuses it.
+ * Only a label is taken: an id is refused in the sentence an unknown label gets, so no output but `show --reveal` says which ids a setup holds.
+ */
+export function onlyTruths(ctx: Pick<SynthContext, "dir" | "setup">, only: string[] | null): { ids: string[] | null } | { error: string } {
+  if (only === null) return { ids: null };
+  const labels = storyLabels(ctx.setup);
+  const placed = ctx.setup.storylines.map((s) => ({ id: s.id, label: labels.get(s.id)! })).sort((a, b) => Number(a.label.slice(6)) - Number(b.label.slice(6)));
+  const all = [...placed, ...healthIds(ctx.dir).map((id) => ({ id, label: truthLabel(ctx.setup, id) }))];
+  const unknown = only.filter((l) => !all.some((p) => p.label === l));
+  if (unknown.length > 0) return { error: `no storyline ${unknown.join(", ")} in this setup; name one by its label: ${all.map((p) => p.label).join(", ")}` };
+  return { ids: all.filter((p) => only.includes(p.label)).map((p) => p.id) };
+}
+
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** `<data>/synth-truth/<case>/ground-truth.json`. */
@@ -79,16 +115,20 @@ export function caseInput(truth: GroundTruth, marking: Marking): NewCase {
   };
 }
 
-/** The ground truths of the setup's storylines by id, each `<synth>/truth/<id>.json`; a file that is not one is in `bad`, with what is wrong with it. Shared with seed-tasks. */
+/**
+ * The ground truths of the setup's storylines by id, each `<synth>/truth/<id>.json`, then its source-health weeks', each
+ * `<synth>/truth/source-health-<k>.json` (of kind source-health); a file that is not one is in `bad`, with what is wrong with it. Shared with seed-tasks.
+ */
 export function readTruths(ctx: Pick<SynthContext, "dir" | "setup">): { truths: GroundTruth[]; bad: { storyline: string; why: string; file: string }[] } {
   const truths: GroundTruth[] = [];
   const bad: { storyline: string; why: string; file: string }[] = [];
-  for (const id of ctx.setup.storylines.map((s) => s.id).sort(byText)) {
+  const ids = [...ctx.setup.storylines.map((s) => s.id).sort(byText), ...healthIds(ctx.dir)];
+  for (const id of ids) {
     const file = join(ctx.dir, "truth", `${id}.json`);
     let bytes: Uint8Array;
     try { bytes = readFileSync(file); } catch { bad.push({ storyline: id, why: "cannot be read", file }); continue; }
     const truth = readGroundTruth(bytes);
-    if (truth === null || truth.storyline !== id) { bad.push({ storyline: id, why: "is not a ground truth", file }); continue; }
+    if (truth === null || truth.storyline !== id || isHealthId(id) !== (truth.kind === "source-health")) { bad.push({ storyline: id, why: "is not a ground truth", file }); continue; }
     truths.push(truth);
   }
   return { truths, bad };
@@ -96,16 +136,16 @@ export function readTruths(ctx: Pick<SynthContext, "dir" | "setup">): { truths: 
 
 /** The line that names a truth file that is not one, by the storyline's label: the file's name is the storyline's id, so only show --reveal prints it. Shared with seed-tasks. */
 export function badLine(setup: SynthContext["setup"], b: { storyline: string; why: string }): string {
-  return `${labelOf(setup, b.storyline)}: its truth file ${b.why}; synth show --reveal names the file`;
+  return `${truthLabel(setup, b.storyline)}: its truth file ${b.why}; synth show --reveal names the file`;
 }
 
-/** `opts.only` names storylines by their labels (story-1, ...), as every output but show --reveal does. */
+/** `opts.only` names storylines by their labels (story-1, ..., health-1, ...), as every output but show --reveal does. */
 export async function synthTasks(ctx: SynthContext, opts: { only: string[] | null; marking: Marking }): Promise<number> {
   const { config, io, human } = ctx;
-  const only = onlyIds(ctx.setup, opts.only);
+  const only = onlyTruths(ctx, opts.only);
   if ("error" in only) { io.error(only.error); return 1; }
   const asked = (id: string): boolean => only.ids === null || only.ids.includes(id);
-  const label = (id: string): string => labelOf(ctx.setup, id);
+  const label = (id: string): string => truthLabel(ctx.setup, id);
   const { truths, bad } = readTruths(ctx);
   let code = 0;
   for (const b of bad.filter((x) => asked(x.storyline))) { io.error(badLine(ctx.setup, b)); code = 1; }
@@ -128,7 +168,14 @@ export async function synthTasks(ctx: SynthContext, opts: { only: string[] | nul
           }
           const wrong = task.starting.find((o) => !deps.runner.observables.matches(o.type, o.value));
           if (wrong !== undefined) { io.error(`${label(truth.storyline)}: ${wrong.value} is not a ${wrong.type}`); code = 1; continue; }
-          const session = wb.createCase(caseInput(truth, opts.marking), human, { default_loop: config.loops.default, type: task.case_type });
+          // a source-health week is for its own loop, which starts from nothing; a storyline's case takes the default loop
+          const health = isHealthId(truth.storyline);
+          if (health && (deps.loops === undefined || deps.loops.current(SOURCE_HEALTH_LOOP) === null)) {
+            io.error(`${label(truth.storyline)}: there is no usable loop ${SOURCE_HEALTH_LOOP}: ${deps.loops?.problems(SOURCE_HEALTH_LOOP).join("; ") || "it is not loaded"}`);
+            code = 1;
+            continue;
+          }
+          const session = wb.createCase(caseInput(truth, opts.marking), human, { default_loop: health ? SOURCE_HEALTH_LOOP : config.loops.default, type: task.case_type });
           recordTruth(config, truth, session, "tasks");
           count++;
           io.log(`${session.id} ${label(truth.storyline)} (${task.case_type}): ${task.question}`);

@@ -15,15 +15,19 @@ import { loadConfig } from "../../src/modules/config";
 import type { Config } from "../../src/modules/config";
 import { loadRegistry } from "../../src/modules/registry-record";
 import { blockers, latestDraft } from "../../src/core/state";
-import { buildSetup } from "../../src/synth/build";
+import { buildSetup, healthSeedOf } from "../../src/synth/build";
 import type { Built } from "../../src/synth/build";
-import { SEED_FINDING, seedScript } from "../../src/synth/seed-script";
+import { HEALTH_CONTEXT, HEALTH_FINDING, SEED_FINDING, seedScript } from "../../src/synth/seed-script";
+import type { HealthSeed } from "../../src/synth/seed-script";
 
 let tmp: string;
 let built: Built;
 let truths: GroundTruth[];
 let pivotTitle: (id: string) => string | null;
 let pivotTo: (id: string) => string | null;
+/** pivot v0.4.0's source-health truths, and what their turns need of the root. */
+let healthTruths: GroundTruth[];
+let health: HealthSeed;
 
 beforeAll(() => {
   tmp = mkdtempSync(join(tmpdir(), "synth-seed-script-"));
@@ -33,7 +37,9 @@ beforeAll(() => {
   truths = readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "mess.json").sort().map((f) => readGroundTruth(readFileSync(join(dir, f)))!)
     // the storylines' truths; pivot v0.4.0's source-health truths are not seeded by synth-seed
     .filter((t) => t.kind !== "source-health");
+  healthTruths = readdirSync(dir).filter((f) => f.startsWith("source-health-")).sort().map((f) => readGroundTruth(readFileSync(join(dir, f)))!);
   const registry = loadRegistry([{ path: join(built.dir, "root"), trusted: true, credentials: [] }]);
+  health = { ...healthSeedOf(registry, join(built.dir, "root"))!, tasks: healthTruths.map((t) => t.task) };
   pivotTitle = (id) => registry.pivot(id)?.title ?? null;
   pivotTo = (id) => registry.pivot(id)?.to ?? null;
 });
@@ -68,7 +74,9 @@ test("the script parses as a kind: script manifest of id synth-seed, with five a
     expect(pub).toEqual({ title: `[synthetic] ${t.title}`, note: "Seeded synthetic task; the product judges nothing." });
   }
   // the build wrote the same script into the root
-  expect(readFileSync(join(built.dir, "root", "scripts", "synth-seed.yaml"), "utf8")).toBe(seedScript(tasks(), pivotTitle, pivotTo));
+  expect(readFileSync(join(built.dir, "root", "scripts", "synth-seed.yaml"), "utf8")).toBe(seedScript(tasks(), pivotTitle, pivotTo, health));
+  // with no source-health task the script is as slice 15 wrote it: it reports no context
+  expect(parse(seedScript(tasks(), pivotTitle, pivotTo)) as unknown).not.toHaveProperty("context");
 });
 
 test("every turn of a task carries that task's question in when, and no two tasks share a question", () => {
@@ -197,3 +205,29 @@ test("the seed run asked only free lookups: no costly_query proposal, no estimat
     expect(issued.filter((q) => q.purpose === "estimate")).toEqual([]);
   }
 }, 120_000);
+
+test("a source-health task's turns: a researcher a profiled source, an analyst who states no item and one finding that judges nothing citing the compare card, a publisher", () => {
+  expect(healthTruths.length).toBe(1);
+  // eleven sources have a profile pivot; four profile pivots are free (assets, dhcp, vulns, wifi), so compare's card is the fifth
+  expect({ subgoals: health.subgoals, compare_card: health.compare_card }).toEqual({ subgoals: 11, compare_card: "c5" });
+  const s = parse(seedScript(tasks(), pivotTitle, pivotTo, health)) as ReturnType<typeof parse> & { context?: number };
+  expect(s.context).toBe(HEALTH_CONTEXT);
+  const t = healthTruths[0]!.task;
+  const mine = s.turns.filter((x) => x.when?.includes(t.question));
+  expect(mine.every((x) => x.when!.length === 1)).toBe(true);
+  expect([...new Set(mine.map((x) => x.actor))].sort()).toEqual(["analyst", "publisher", ...Array.from({ length: 11 }, (_, i) => `researcher-g${i + 1}`)].sort());
+  const calls = mine.flatMap((x) => x.reply.tool_calls ?? []);
+  expect(calls.filter((c) => c.tool === "propose_item")).toEqual([]);
+  expect(calls.filter((c) => c.tool === "propose_facts")).toEqual([]);
+  const assess = calls.filter((c) => c.tool === "propose_assessment");
+  expect(assess.length).toBe(1);
+  expect(assess[0]!.args).toMatchObject({ claim: HEALTH_FINDING, likelihood: "roughly even chance", confidence: "low", cites: ["c5"] });
+  // the turns are made from the public task alone: no truth item key, no summary, no claim
+  const text = mine.map((x) => JSON.stringify(x)).join("\n");
+  const h = healthTruths[0]!;
+  const keys = h.parts!.flatMap((p) => (p.scorer === "set" ? p.truth.map((i) => i.key) : []));
+  expect(keys.length).toBeGreaterThan(0);
+  for (const x of [h.summary, ...h.findings.map((f) => f.claim), ...keys]) expect({ x, holds: text.includes(x) }).toEqual({ x, holds: false });
+  // the storylines' turns are those slice 15 wrote, before the source-health task's
+  expect(s.turns.slice(0, tasks().length * 7)).toEqual(parse(seedScript(tasks(), pivotTitle, pivotTo)).turns);
+});

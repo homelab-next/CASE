@@ -18,3 +18,6 @@ types:
   - id: cloud-activity
     title: Cloud activity
     about: "A cloud identity doing what it does not usually do"
+  - id: source-gap
+    title: Source gap
+    about: "A source that is incomplete, duplicated, late or partial over a window"

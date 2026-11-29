@@ -19,6 +19,8 @@ import { startModelStandin } from "../helpers/model-standin";
 const REPO = join(import.meta.dir, "..", "..");
 const SAMPLE = join(REPO, "sample");
 const CASE_TYPES = ["cloud-activity", "large-transfer", "suspicious-process", "suspicious-signin", "unknown-device"];
+/** The case types of the root: the storylines' five, and source-gap (slice 16), the source-health tasks'. */
+const ROOT_CASE_TYPES = ["cloud-activity", "large-transfer", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device"];
 
 let tmp: string;
 let scripted: Built;
@@ -108,7 +110,7 @@ test("the configuration loads: its data folder and its one trusted root are insi
   expect(config.research.parallel).toBe(1);
 });
 
-test("the root loads with no problem: thirteen fakeathena sources, the pivots, the eleven types (pivot v0.4.0 adds source), the five case types, the loops investigation and improve", () => {
+test("the root loads with no problem: thirteen fakeathena sources, the pivots, the eleven types (pivot v0.4.0 adds source), the six case types, the loops investigation, improve, source-health and synth-seed", () => {
   const registry = loadRegistry([{ path: join(scripted.dir, "root"), trusted: true, credentials: [] }]);
   expect(registry.problems).toEqual([]);
   expect(registry.sources().length).toBe(13);
@@ -116,8 +118,8 @@ test("the root loads with no problem: thirteen fakeathena sources, the pivots, t
   expect(registry.pivots().length).toBeGreaterThan(0);
   expect(registry.types().length).toBe(11);
   expect(loadCaseTypes(registry)).toEqual({ types: expect.any(Array), problems: [] });
-  expect(loadCaseTypes(registry).types.map((t) => t.id)).toEqual(CASE_TYPES);
-  expect(registry.all("loop").map((m) => m.id).sort()).toEqual(["improve", "investigation", "synth-seed"]);
+  expect(loadCaseTypes(registry).types.map((t) => t.id)).toEqual(ROOT_CASE_TYPES);
+  expect(registry.all("loop").map((m) => m.id).sort()).toEqual(["improve", "investigation", "source-health", "synth-seed"]);
 });
 
 test("with --scripted every stage names the scripted model synth-run, and the only problems say that script is missing", () => {
@@ -175,7 +177,7 @@ test("the sample's own files are untouched and none of its sources, scripts or d
     for (const [f, h] of hashes(root)) expect({ f, sample: own.has(h) }).toEqual({ f, sample: false });
     for (const d of ["data", "fixture", "memory"]) expect(existsSync(join(root, d))).toBe(false);
     expect(readdirSync(join(root, "scripts"))).toEqual(["synth-seed.yaml"]);
-    expect(readdirSync(join(root, "loops")).sort()).toEqual(["improve.yaml", "investigation.yaml", "synth-seed.yaml"]);
+    expect(readdirSync(join(root, "loops")).sort()).toEqual(["improve.yaml", "investigation.yaml", "source-health.yaml", "synth-seed.yaml"]);
   }
 });
 
@@ -217,4 +219,51 @@ test("pointLoop rewrites every inline model line of the improve loop and nothing
     ...walk(join(SAMPLE, "stages")).map((f) => `stages/${f}`), "models/local.yaml", "pivots.yaml", "types.yaml",
   ].sort();
   expect(files).toEqual(expected);
+});
+
+test("the overlay's source-health loop loads: profile at the plan gate, research, compare, a conformance-report assemble, checks, publish", () => {
+  for (const b of [scripted, modelled]) {
+    const config = loadConfig({ path: b.config, env: {}, home: join(tmp, "home") });
+    const wb = Workbench.open(config.data_dir, { store: config.cases.store, memory: config.memory.store });
+    try {
+      const c = compose(config, wb);
+      try {
+        const loop = c.deps.loops!.current("source-health");
+        expect(loop).not.toBeNull();
+        expect(loop!.manifest.case_type).toBe("source-gap");
+        const stages = loop!.pipeline.stages;
+        expect(stages.map((s) => [s.id, s.role, s.runs, s.gate])).toEqual([
+          ["profile", "profile", "script", "plan"], ["research", "research", "agent", null], ["compare", "compare", "script", null],
+          ["assemble-report", "assemble", "agent", null], ["checks", "checks", "script", null], ["publish", "publish", "agent", "publish"],
+        ]);
+        const assemble = stages.find((s) => s.id === "assemble-report")!;
+        expect(assemble.product).toBe("conformance-report");
+        expect([...assemble.tools].sort()).toEqual(["ask_person", "list_cards", "propose_assessment", "propose_item", "propose_narrative", "read_card", "request_research"]);
+        expect(stages.find((s) => s.id === "profile")!.profile).toEqual({ sources: "all" });
+        const compare = stages.find((s) => s.id === "compare")!.compare!;
+        expect(compare.declared).toBe(true);
+        const rules = compare.rules.map((r) => `${r.rule}:${r.pivot}`);
+        expect(rules).toContain("coverage:flows_site_daily");
+        expect(rules).toContain("duplicate:dns_duplicate_keys");
+        // a gap rule on every hourly profile pivot of the catalogue, at min 1
+        const hourly = c.deps.registry.pivots().filter((p) => p.id.endsWith("_profile_hourly")).map((p) => `gap:${p.id}`).sort();
+        expect(hourly.length).toBe(10);
+        expect(rules.filter((r) => r.startsWith("gap:")).sort()).toEqual(hourly);
+        for (const r of compare.rules) if (r.rule === "gap") expect(r.min).toBe(1);
+      } finally {
+        c.close();
+      }
+    } finally {
+      wb.close();
+    }
+  }
+});
+
+test("the investigation loop's assemble stage lists propose_facts in the setup; the sample's own stage file does not", () => {
+  for (const b of [scripted, modelled]) {
+    const stage = Bun.YAML.parse(readFileSync(join(b.dir, "root", "stages", "assemble.yaml"), "utf8")) as { tools: string[] };
+    expect(stage.tools).toContain("propose_facts");
+    expect(stage.tools.filter((t) => t !== "propose_facts")).toEqual((Bun.YAML.parse(readFileSync(join(SAMPLE, "stages", "assemble.yaml"), "utf8")) as { tools: string[] }).tools);
+  }
+  expect(readFileSync(join(SAMPLE, "stages", "assemble.yaml"), "utf8")).not.toContain("propose_facts");
 });

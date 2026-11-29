@@ -16,12 +16,15 @@ import type { Built } from "../../src/synth/build";
 import { setupOf, storyLabels } from "../../src/synth/setup";
 import type { SynthContext } from "../../src/synth/setup";
 import { caseInput, readIndex, synthTasks, truthPath } from "../../src/synth/tasks";
+import { legacySetup } from "./legacy-setup";
 import type { TruthFile } from "../../src/synth/tasks";
 
 let tmp: string;
 let built: Built;
 let config: Config;
 let truths: GroundTruth[];
+/** pivot v0.4.0's source-health truths: <synth>/truth/source-health-<k>.json. */
+let health: GroundTruth[];
 let out: string[];
 let err: string[];
 
@@ -59,6 +62,7 @@ beforeAll(() => {
   built = buildSetup(join(tmp, "setup"), { params: TINY_PARAMS, model: "scripted" }, null);
   config = loadConfig({ path: built.config, env: {}, home: join(tmp, "home") });
   truths = built.setup.storylines.map((s) => readGroundTruth(readFileSync(join(built.dir, "truth", `${s.id}.json`)))!);
+  health = readdirSync(join(built.dir, "truth")).filter((f) => f.startsWith("source-health-")).sort().map((f) => readGroundTruth(readFileSync(join(built.dir, "truth", f)))!);
 });
 afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 beforeEach(() => {
@@ -75,7 +79,7 @@ test("tasks makes one case a storyline, by the person of the configuration, titl
   expect(await synthTasks(ctx(), { only: null, marking: "TLP:GREEN" })).toBe(0);
   expect(err).toEqual([]);
   const made = cases();
-  expect(made.length).toBe(truths.length);
+  expect(made.length).toBe(truths.length + health.length);
   const index = readIndex(config);
   for (const t of truths) {
     const row = index.cases.find((c) => c.storyline === t.storyline)!;
@@ -109,7 +113,7 @@ test("each case has its ground-truth.json beside the cases folder, naming the ca
   const made = cases();
   const index = readIndex(config);
   expect(index.format).toBe(1);
-  expect(index.cases.map((c) => c.storyline).sort()).toEqual(truths.map((t) => t.storyline).sort());
+  expect(index.cases.map((c) => c.storyline).sort()).toEqual([...truths, ...health].map((t) => t.storyline).sort());
   for (const row of index.cases) {
     const c = made.find((m) => m.id === row.case)!;
     expect(row.made_by).toBe("tasks");
@@ -121,7 +125,7 @@ test("each case has its ground-truth.json beside the cases folder, naming the ca
     expect(t.origin).toBe(c.entries[0]!.hash);
     expect(t.made_by).toBe("tasks");
     const { case: _c, origin: _o, made_by: _m, ...rest } = t;
-    expect(rest).toEqual(truths.find((x) => x.storyline === row.storyline)! as never);
+    expect(rest).toEqual([...truths, ...health].find((x) => x.storyline === row.storyline)! as never);
   }
   // beside the cases, not inside a case's folder: nothing of the truth is under the cases folder
   const caseFiles = walk(join(config.data_dir, "cases"));
@@ -154,7 +158,7 @@ test("a second tasks makes no case; --only makes the ones named by label; an unk
   expect(cases()).toEqual([]);
   err = [];
   expect(await synthTasks(ctx(), { only: [a], marking: "TLP:GREEN" })).toBe(1);
-  expect(err).toEqual([`no storyline ${a} in this setup; name one by its label: ${built.setup.storylines.map((_, i) => `story-${i + 1}`).join(", ")}`]);
+  expect(err).toEqual([`no storyline ${a} in this setup; name one by its label: ${[...built.setup.storylines.map((_, i) => `story-${i + 1}`), ...health.map((_, i) => `health-${i + 1}`)].join(", ")}`]);
   expect(cases()).toEqual([]);
   err = [];
   expect(await synthTasks(ctx(), { only: [label(b), label(a)], marking: "TLP:GREEN" })).toBe(0);
@@ -163,17 +167,25 @@ test("a second tasks makes no case; --only makes the ones named by label; an unk
   expect(await synthTasks(ctx(), { only: [label(a)], marking: "TLP:GREEN" })).toBe(0);
   expect(cases().length).toBe(2);
   expect(await synthTasks(ctx(), { only: null, marking: "TLP:GREEN" })).toBe(0);
-  expect(cases().length).toBe(truths.length);
+  expect(cases().length).toBe(truths.length + health.length);
   out = [];
   expect(await synthTasks(ctx(), { only: null, marking: "TLP:GREEN" })).toBe(0);
-  expect(cases().length).toBe(truths.length);
-  expect(readIndex(config).cases.length).toBe(truths.length);
+  expect(cases().length).toBe(truths.length + health.length);
+  expect(readIndex(config).cases.length).toBe(truths.length + health.length);
   expect(out.join("\n")).toContain("no case made");
 });
 
-test("no entry and no blob of any case made holds the truth's summary or a claim", async () => {
+test("no entry and no blob of any case made holds the truth's summary, a claim, a truth item key or a part", async () => {
   expect(await synthTasks(ctx(), { only: null, marking: "TLP:GREEN" })).toBe(0);
-  const secrets = truths.flatMap((t) => [t.summary, ...t.findings.map((f) => f.claim)]);
+  const all = [...truths, ...health];
+  // a part is never in a case: not its JSON, not a set item's key (proxy|gap), not a label truth beside its id
+  const partStrings = all.flatMap((t) => (t.parts ?? []).flatMap((p) => [
+    JSON.stringify(p),
+    ...(p.scorer === "set" ? p.truth.map((i) => i.key).filter((k) => k.includes("|")) : []),
+    ...(p.scorer === "metric" && p.select !== undefined ? [p.select] : []),
+  ]));
+  expect(partStrings.some((x) => x.includes("|"))).toBe(true);
+  const secrets = [...all.flatMap((t) => [t.summary, ...t.findings.map((f) => f.claim)]), ...partStrings];
   const truthDir = join(config.data_dir, "synth-truth");
   const files = walk(config.data_dir).filter((p) => !p.startsWith(truthDir));
   expect(files.length).toBeGreaterThan(0);
@@ -195,6 +207,49 @@ test("a truth file that is not a ground truth is named by its storyline's label,
     writeFileSync(file, before);
   }
   expect(err).toEqual([`${storyLabels(built.setup).get(bad)}: its truth file is not a ground truth; synth show --reveal names the file`]);
-  expect(cases().length).toBe(truths.length - 1);
+  expect(cases().length).toBe(truths.length + health.length - 1);
   expect(readIndex(config).cases.map((c) => c.storyline)).not.toContain(bad);
 });
+
+test("a v0.4.0 setup's source-health truth is a case labelled health-1 on the loop source-health, of type source-gap, starting from nothing", async () => {
+  expect(health.map((t) => [t.storyline, t.kind, t.task.case_type])).toEqual([["source-health-1", "source-health", "source-gap"]]);
+  expect(await synthTasks(ctx(), { only: ["health-1"], marking: "TLP:GREEN" })).toBe(0);
+  expect(err).toEqual([]);
+  const made = cases();
+  expect(made.length).toBe(1);
+  const t = health[0]!;
+  const row = readIndex(config).cases[0]!;
+  expect(row).toMatchObject({ storyline: "source-health-1", case: made[0]!.id, made_by: "tasks" });
+  const p = made[0]!.entries[0]!.payload as Record<string, unknown>;
+  expect(p.title).toBe(`[synthetic] ${t.task.title}`);
+  expect(p.asked).toBe(t.task.question);
+  expect(p.starting).toEqual([]);
+  expect(p.window).toEqual(t.task.window);
+  expect(p.loop).toBe("source-health");
+  expect(made[0]!.entries.find((e) => e.type === "case.type_set")!.payload).toEqual({ type: "source-gap" });
+  expect(made[0]!.skipped).toEqual([]);
+  // the label says nothing of what the week holds; neither the truth file's name nor its title is printed
+  expect(out).toContain(`${made[0]!.id} health-1 (source-gap): ${t.task.question}`);
+  expect(out.join("\n")).not.toContain("source-health-1");
+  // a second time makes none; an unknown health label is refused like an unknown storyline
+  expect(await synthTasks(ctx(), { only: ["health-1"], marking: "TLP:GREEN" })).toBe(0);
+  expect(cases().length).toBe(1);
+  expect(await synthTasks(ctx(), { only: ["health-9"], marking: "TLP:GREEN" })).toBe(1);
+  expect(err.at(-1)).toStartWith("no storyline health-9 in this setup");
+});
+
+test("a slice 15 setup (format 1 storyline truths, no source-health truth) tasks as before", async () => {
+  const legacy = legacySetup(join(tmp, "legacy-tasks"));
+  const lconfig = loadConfig({ path: legacy.config, env: {}, home: join(tmp, "home") });
+  const { dir, setup } = setupOf(lconfig);
+  const lout: string[] = [], lerr: string[] = [];
+  expect(await synthTasks({ config: lconfig, dir, setup, human: human(), io: { log: (l) => lout.push(l), error: (l) => lerr.push(l) } }, { only: null, marking: "TLP:GREEN" })).toBe(0);
+  expect(lerr).toEqual([]);
+  const index = readIndex(lconfig).cases;
+  expect(index.map((c) => c.storyline).sort()).toEqual(truths.map((t) => t.storyline).sort());
+  for (const row of index) {
+    const file = JSON.parse(readFileSync(truthPath(lconfig, row.case), "utf8")) as TruthFile;
+    expect(file.format).toBe(1);
+    expect(Object.hasOwn(file, "parts")).toBe(false);
+  }
+}, 120_000);

@@ -130,7 +130,8 @@ test("build and show print no verdict, no storyline title and no truth summary; 
   const shown = run(["show", "--config", cfg]);
   expect(shown.code).toBe(0);
   expect(spoils(shown.out)).toEqual([]);
-  expect(shown.out).toContain(`cases: ${s.storylines.length} task, 0 seeded`);
+  // the storylines and pivot v0.4.0's one source-health week of a tiny setup
+  expect(shown.out).toContain(`cases: ${s.storylines.length + 1} task, 0 seeded`);
   for (let i = 1; i <= s.storylines.length; i++) expect(shown.out).toMatch(new RegExp(`^  story-${i} \\([a-z-]+\\): task CASE-[0-9]+$`, "m"));
   const revealed = run(["show", "--config", cfg, "--reveal"]);
   expect(revealed.code).toBe(0);
