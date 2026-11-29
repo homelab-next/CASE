@@ -747,3 +747,26 @@ test("fromLock with `over` puts nothing in the content store and appends nothing
   expect(readdirSync(join(dir, "staged")).sort()).toEqual(overFiles);
   expect(chain.read().length).toBe(head);
 });
+
+// ---- slice 17: inline stages name their gate's signers and a decision gate's options
+
+test("an inline stage may name its gate's signers and options; a decision gate needs a decision-record assemble stage", () => {
+  const options = [
+    { id: "approve", title: "Approve", conditions: "none", expiry: "none" },
+    { id: "reject", title: "Reject", conditions: "none", expiry: "none" },
+  ];
+  const decide = inline("decide", { order: 3, runs: "human", role: "publish", gate: "publish", tools: null, schema: null, model: null,
+    signers: { seats: ["security-architect"], sod: ["not-author"] }, decision: { variant: "design", options } });
+  const review = inline("assemble", { order: 2, role: "assemble", reviews: true, schema: "assemble-output", product: "decision-record", on_pass: "decide" });
+  writeLoop("board", mini({ id: "board", title: "Board", stages: [inline("frame", { on_pass: "assemble" }), review, decide] }));
+  writeLoop("unpaired", mini({ id: "unpaired", title: "Unpaired", stages: [inline("frame", { on_pass: "assemble" }), { ...review, product: undefined }, decide] }));
+  writeLoop("unsigned", mini({ id: "unsigned", title: "Unsigned", stages: [inline("frame", { signers: { seats: ["soc-analyst"] } })] }));
+  const { loops } = catalog();
+  expect(loops.problems("board")).toEqual([]);
+  const stage = loops.current("board")!.pipeline.stages.find((s) => s.id === "decide")!;
+  expect(stage.signers).toEqual({ seats: ["security-architect"], quorum: 1, sod: ["not-author"] });
+  expect(stage.decision).toEqual({ variant: "design", options } as never);
+  expect(problemsOf(loops, "unpaired")).toContain('the decision gate "decide" needs an assemble stage with product: decision-record');
+  expect(problemsOf(loops, "unsigned")).toContain("only a plan or publish gate names signers");
+  for (const s of loops.current("investigation")!.pipeline.stages) for (const k of ["signers", "decision"]) expect(Object.hasOwn(s, k)).toBe(false);
+});

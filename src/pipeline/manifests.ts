@@ -19,6 +19,8 @@ import { requestExtraProblem } from "../agents/providers/extra";
 import { compareRulesProblem } from "../core/compare";
 import type { CompareRule } from "../core/compare";
 import type { RequestExtra } from "../agents/providers/extra";
+import { DECISION_LIMITS, ID_PATTERN, OPTION_CONDITIONS, OPTION_EXPIRY, signersProblem } from "../core/org";
+import type { DecisionOption, Signers } from "../core/org";
 
 /** The improve loop's seven roles, in the order its stages run. */
 export const IMPROVE_ROLES = ["select", "propose", "probe", "compose", "judge", "reflect", "adopt"] as const;
@@ -44,7 +46,10 @@ export interface ProfileSpec { sources: string[] | "all"; pivots?: string[] }
 /** What a compare stage compares (slice 16): its rules, whether the profiled sources' declared quality notes become items, and the report's variant. */
 export interface CompareSpec { rules: CompareRule[]; declared: boolean; variant?: string }
 /** The product kinds an assemble stage may say it makes; with none it makes an assessment. */
-export const STAGE_PRODUCTS = ["conformance-report"] as const;
+export const STAGE_PRODUCTS = ["conformance-report", "decision-record"] as const;
+/** The variants of a decision record a decision gate may name (the same list as the envelope's DR_VARIANTS). */
+export const DECISION_VARIANTS = ["authorization", "risk", "design"] as const;
+export interface StageDecision { variant: (typeof DECISION_VARIANTS)[number]; options: DecisionOption[] }
 
 export interface StageManifest extends StageDef { hash: string; order: number; role: Role; tools: ToolName[]; schema: string | null; on_pass: string | null; on_fail: string | null;
   /** This stage's own sampling and output limit; each wins over the model manifest's. */
@@ -66,7 +71,11 @@ export interface StageManifest extends StageDef { hash: string; order: number; r
   /** Set exactly on a stage of role compare (slice 16). */
   compare?: CompareSpec;
   /** Only on a stage of role assemble, and only when written: the kind of product it makes (absent: an assessment). */
-  product?: (typeof STAGE_PRODUCTS)[number] }
+  product?: (typeof STAGE_PRODUCTS)[number];
+  /** Only on a stage with gate plan or publish, and only when written: who signs its gate (quorum 1 and no clause when not given). */
+  signers?: Signers;
+  /** Only on a stage with gate publish, and only when written: the options its signers choose from, fixed in the loop. */
+  decision?: StageDecision }
 export interface Pipeline { id: string; hash: string; stages: StageManifest[];
   /** The pre-slice-12 hash of these stages; absent or null: no ledger from before slice 12 can have run this pipeline. */
   legacy_hash?: string | null }
@@ -127,6 +136,9 @@ const STAGE_SCHEMA: Schema = {
       properties: { rules: { type: "array" }, declared: { type: "boolean" }, variant: { type: "string", minLength: 1, maxLength: 64 } },
     },
     product: { type: "string", enum: [...STAGE_PRODUCTS] },
+    // checked by gateOf, so each refusal has its sentence
+    signers: { type: "object" },
+    decision: { type: "object" },
   },
 };
 
@@ -138,6 +150,7 @@ type Body = {
   loop?: string; inputs?: Record<string, string>; returns?: Record<string, Record<string, Json>>;
   probe?: { plan_gate?: string } | null;
   profile?: { sources?: string[] | "all"; pivots?: string[] }; compare?: { rules?: unknown; declared?: boolean; variant?: string }; product?: (typeof STAGE_PRODUCTS)[number];
+  signers?: Record<string, Json>; decision?: Record<string, Json>;
 };
 
 /** Why a stage of an improve role cannot run as it says, or null: Select, Probe and Adopt are code or a person's; Propose, Compose and Reflect an agent; Judge either code or an agent. */
@@ -172,6 +185,69 @@ function profileCompareProblem(b: Body): string | null {
   if (b.compare === undefined) return COMPARE_NEEDS;
   const rules = compareRulesProblem(b.compare.rules);
   return rules === null ? null : `compare.rules: ${rules}`;
+}
+
+const unknownKey = (what: string, o: Record<string, Json>, keys: readonly string[]): string | null => {
+  const k = Object.keys(o).find((x) => !keys.includes(x));
+  return k === undefined ? null : `${what} has an unknown key "${k}"`;
+};
+const idProblem = (what: string, id: Json | undefined): string | null =>
+  typeof id === "string" && ID_PATTERN.test(id) ? null : `the ${what} ${JSON.stringify(id ?? null)} does not match ${ID_PATTERN.source}`;
+
+/** The options of a decision gate, or why they cannot be offered. */
+function optionsOf(raw: Json | undefined): DecisionOption[] | string {
+  const n = `from ${DECISION_LIMITS.options_min} to ${DECISION_LIMITS.options_max}`;
+  if (!Array.isArray(raw) || raw.length < DECISION_LIMITS.options_min || raw.length > DECISION_LIMITS.options_max) return `a decision gate offers ${n} options`;
+  const out: DecisionOption[] = [];
+  for (const o of raw) {
+    if (o === null || typeof o !== "object" || Array.isArray(o)) return "each option is a mapping of id, title, conditions and expiry";
+    const bad = idProblem("option id", o.id);
+    if (bad !== null) return bad;
+    const extra = unknownKey(`option ${o.id as string}`, o, ["id", "title", "conditions", "expiry"]);
+    if (extra !== null) return extra;
+    if (typeof o.title !== "string" || o.title.trim() === "") return `option ${o.id as string} has no title`;
+    if (!(OPTION_CONDITIONS as readonly Json[]).includes(o.conditions ?? null)) return `option ${o.id as string}: conditions is ${OPTION_CONDITIONS.slice(0, -1).join(", ")} or ${OPTION_CONDITIONS.at(-1)}`;
+    if (!(OPTION_EXPIRY as readonly Json[]).includes(o.expiry ?? null)) return `option ${o.id as string}: expiry is ${OPTION_EXPIRY.join(" or ")}`;
+    if (out.some((x) => x.id === o.id)) return `duplicate option id ${o.id as string}`;
+    out.push({ id: o.id as string, title: o.title, conditions: o.conditions as DecisionOption["conditions"], expiry: o.expiry as DecisionOption["expiry"] });
+  }
+  return out;
+}
+
+/**
+ * A stage's gate signers and decision options, or why they cannot be used. Whether each seat is a seat kind is the org's to say, when a run
+ * starts; here a seat is only an id.
+ */
+function gateOf(b: Body): { signers?: Signers; decision?: StageDecision } | string {
+  const out: { signers?: Signers; decision?: StageDecision } = {};
+  if (b.signers !== undefined) {
+    if (b.gate === "adopt") return "the adopt gate takes no signers in this slice";
+    if (b.gate !== "plan" && b.gate !== "publish") return "only a plan or publish gate names signers";
+    const extra = unknownKey("signers", b.signers, ["seats", "quorum", "sod"]);
+    if (extra !== null) return extra;
+    const seats = b.signers.seats;
+    if (!Array.isArray(seats) || seats.length === 0) return "signers: seats names at least one seat kind";
+    for (const k of seats) {
+      const bad = idProblem("seat kind", k);
+      if (bad !== null) return `signers: ${bad}`;
+    }
+    const problem = signersProblem("signers", b.signers, null);
+    if (problem !== null) return problem;
+    const quorum = (b.signers.quorum as number | undefined) ?? 1;
+    if (b.gate === "plan" && quorum !== 1) return "a plan gate is signed by exactly one signer (quorum 1); multi-signer plan gates wait for slice 23";
+    out.signers = { seats: [...(seats as string[])], quorum, sod: [...((b.signers.sod ?? []) as Signers["sod"])] };
+  }
+  if (b.decision !== undefined) {
+    if (b.gate !== "publish") return "only a publish gate offers options";
+    const extra = unknownKey("decision", b.decision, ["variant", "options"]);
+    if (extra !== null) return extra;
+    const variant = b.decision.variant;
+    if (!(DECISION_VARIANTS as readonly Json[]).includes(variant ?? null)) return `decision: variant is one of ${DECISION_VARIANTS.join(", ")}`;
+    const options = optionsOf(b.decision.options);
+    if (typeof options === "string") return `decision: ${options}`;
+    out.decision = { variant: variant as StageDecision["variant"], options };
+  }
+  return out;
 }
 
 /** A sub-loop stage's returns, or why they cannot be used. */
@@ -223,6 +299,8 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
   if (b.role === "adopt" && b.gate !== "adopt") return "an adopt stage has gate: adopt";
   const runsProblem = improveRunsProblem(b) ?? profileCompareProblem(b);
   if (runsProblem !== null) return runsProblem;
+  const gate = gateOf(b);
+  if (typeof gate === "string") return gate;
   const tools = b.tools ?? [];
   // the Judge is shown the known answers: a tool would let it write them where a later stage's pack reads (a question, a note, memory)
   if (b.role === "judge" && tools.length > 0) return JUDGE_HAS_NO_TOOLS;
@@ -257,12 +335,23 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
     stage.compare = { rules, declared: b.compare.declared!, ...(b.compare.variant === undefined ? {} : { variant: b.compare.variant }) };
   }
   if (b.product !== undefined) stage.product = b.product;
+  if (gate.signers !== undefined) stage.signers = gate.signers;
+  if (gate.decision !== undefined) stage.decision = gate.decision;
   return stage;
 }
 
 /** One manifest as a stage, or the reason it cannot be used. */
 function toStage(m: LoadedManifest, registry: Registry): StageManifest | string {
   return stageFrom(m.body, m.hash, m.title, registry.rootOf(m.path)?.trusted === true);
+}
+
+/** Why a decision gate and the decision record it decides are not paired in these stages; null when they are, or when there is neither. */
+function decisionPairProblem(stages: readonly StageManifest[]): string | null {
+  const decide = stages.find((s) => s.gate === "publish" && s.decision !== undefined);
+  const record = stages.find((s) => s.role === "assemble" && s.product === "decision-record");
+  if (decide !== undefined && record === undefined) return `the decision gate "${decide.id}" needs an assemble stage with product: decision-record`;
+  if (record !== undefined && decide === undefined) return `the assemble stage "${record.id}" makes a decision record, which needs a publish gate with decision options`;
+  return null;
 }
 
 /** Today's rules, loosened for a loop: at most one stage per gate; a review stage is needed only when there is a publish gate. */
@@ -303,7 +392,7 @@ export function pipelineProblem(stages: StageManifest[]): string | null {
     const late = reviewing.find((x) => x.i > at);
     if (late !== undefined) return `the publish stage "${stages[at]!.id}" comes before the review stage "${late.s.id}"`;
   }
-  return null;
+  return decisionPairProblem(stages);
 }
 
 /** Why these stages are not an improve loop's; null when they are, or when none of them has an improve role. */
@@ -374,6 +463,8 @@ export function loadPipeline(registry: Registry): { pipeline: Pipeline | null; p
   const publish = stages.find((s) => s.gate === "publish")!;
   const late = reviewing.find((s) => s.order > publish.order);
   if (late !== undefined) return refuse(`the publish stage "${publish.id}" comes before the review stage "${late.id}"`);
+  const pair = decisionPairProblem(stages);
+  if (pair !== null) return refuse(pair);
 
   return { pipeline: { id: "default", hash: legacyHash(stages), stages }, problems };
 }

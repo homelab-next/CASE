@@ -458,3 +458,15 @@ test("a procedure is saved by saveManifests for a person, and by no one else", (
   // and the next load reads it: the target's lock names the new text
   expect(load().loops.current(TARGET)!.components.get("research", "procedure", "research-sop")!.text).toContain("and why.");
 });
+
+test("a candidate that adds or changes a gate's signers or a decision gate's options is refused: only a stage's tools, turns or effort change", () => {
+  const publish = "    role: publish\n    gate: publish\n";
+  const signed = "    role: publish\n    gate: publish\n    signers: { seats: [soc-analyst], quorum: 1 }\n";
+  expect(rules([loopEdit(publish, signed)])).toEqual([`${LOOP_FILE}: ${STAGE_ONLY}`]);
+  const plan = "    role: plan\n    gate: plan\n";
+  expect(rules([loopEdit(plan, "    role: plan\n    gate: plan\n    signers: { seats: [soc-analyst], sod: [not-author] }\n")])).toEqual([`${LOOP_FILE}: ${STAGE_ONLY}`]);
+  const decision = "    role: publish\n    gate: publish\n    decision:\n      variant: risk\n      options:\n        - { id: accept, title: Accept, conditions: none, expiry: required }\n        - { id: avoid, title: Avoid, conditions: none, expiry: none }\n";
+  expect(rules([loopEdit(publish, decision)])).toEqual([`${LOOP_FILE}: ${STAGE_ONLY}`]);
+  // a stage file of the investigation loop
+  expect(rules([edit("stages/publish.yaml", "gate: publish\n", "gate: publish\nsigners: { seats: [soc-analyst] }\n")], "investigation")).toEqual([`stages/publish.yaml: ${STAGE_ONLY}`]);
+});

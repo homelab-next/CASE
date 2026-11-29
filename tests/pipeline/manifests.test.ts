@@ -440,3 +440,74 @@ test("the sample's stage manifests keep their hashes and gain no field: profile,
   ]);
   for (const s of pipeline!.stages) for (const k of ["profile", "compare", "product"]) expect(Object.hasOwn(s, k)).toBe(false);
 });
+
+// ---- slice 17: a gate names its signers, and a decision gate its options
+
+const gated = (gate: string | null, over: Record<string, Json> = {}): Record<string, Json> =>
+  ({ kind: "stage", id: "decide", title: "Decide", order: 9, runs: "human", role: "publish", gate, ...over });
+const OPTIONS: Json = [
+  { id: "authorize", title: "Authorize", conditions: "none", expiry: "required" },
+  { id: "authorize-with-conditions", title: "Authorize with conditions", conditions: "required", expiry: "required" },
+  { id: "deny", title: "Deny", conditions: "none", expiry: "none" },
+];
+const SIGNERS: Json = { seats: ["authorizing-official"], quorum: 1, sod: ["not-author", "not-requester"] };
+
+test("a plan or publish gate may name its signers; quorum defaults to 1 and sod to none; a stage that names none has no signers field", () => {
+  const s = stageFrom(gated("publish", { signers: SIGNERS }), H64, "Decide", true) as StageManifest;
+  expect(s.signers).toEqual({ seats: ["authorizing-official"], quorum: 1, sod: ["not-author", "not-requester"] });
+  const p = stageFrom(gated("plan", { role: "plan", signers: { seats: ["soc-analyst"] } }), H64, "Plan", true) as StageManifest;
+  expect(p.signers).toEqual({ seats: ["soc-analyst"], quorum: 1, sod: [] });
+  const two = stageFrom(gated("publish", { signers: { seats: ["security-architect", "enterprise-architect"], quorum: 2, sod: ["not-author"] } }), H64, "Decide", true) as StageManifest;
+  expect(two.signers).toEqual({ seats: ["security-architect", "enterprise-architect"], quorum: 2, sod: ["not-author"] });
+  const plain = stageFrom(gated("publish"), H64, "Decide", true) as StageManifest;
+  expect(Object.hasOwn(plain, "signers")).toBe(false);
+  expect(Object.hasOwn(plain, "decision")).toBe(false);
+});
+
+test("signers on a gate-less stage or the adopt gate, an unknown clause, not-system-owner, no seats, a bad seat id, quorum 0 or 6, and a plan gate's quorum above 1 are refused with their sentences", () => {
+  const refused = (body: Record<string, Json>): unknown => stageFrom(body, H64, "Decide", true);
+  expect(refused(gated(null, { signers: SIGNERS }))).toBe("only a plan or publish gate names signers");
+  expect(refused(improveBody("adopt", { signers: SIGNERS }))).toBe("the adopt gate takes no signers in this slice");
+  expect(refused(gated("publish", { signers: { seats: ["soc-analyst"], sod: ["not-friend"] } }))).toBe('signers: "not-friend" is not a separation-of-duties clause (not-author, not-requester, not-same-team)');
+  expect(refused(gated("publish", { signers: { seats: ["soc-analyst"], sod: ["not-system-owner"] } }))).toBe("signers: not-system-owner is reserved until the systems register (slice 21) says who owns a system");
+  expect(refused(gated("publish", { signers: { quorum: 1 } }))).toBe("signers: seats names at least one seat kind");
+  expect(refused(gated("publish", { signers: { seats: [] } }))).toBe("signers: seats names at least one seat kind");
+  expect(refused(gated("publish", { signers: { seats: ["SOC Analyst"] } }))).toBe('signers: the seat kind "SOC Analyst" does not match ^[a-z][a-z0-9-]{0,47}$');
+  expect(refused(gated("publish", { signers: { seats: ["soc-analyst"], quorum: 0 } }))).toBe("signers: quorum is an integer from 1 to 5");
+  expect(refused(gated("publish", { signers: { seats: ["soc-analyst"], quorum: 6 } }))).toBe("signers: quorum is an integer from 1 to 5");
+  expect(refused(gated("publish", { signers: { seats: ["soc-analyst"], who: "me" } }))).toBe('signers has an unknown key "who"');
+  expect(refused(gated("plan", { role: "plan", signers: { seats: ["soc-analyst"], quorum: 2 } }))).toBe("a plan gate is signed by exactly one signer (quorum 1); multi-signer plan gates wait for slice 23");
+});
+
+test("a publish gate may offer a decision's options; decision on a plan gate, one option, seven, two with one id, a bad variant or option field are refused", () => {
+  const s = stageFrom(gated("publish", { signers: SIGNERS, decision: { variant: "authorization", options: OPTIONS } }), H64, "Decide", true) as StageManifest;
+  expect(s.decision).toEqual({ variant: "authorization", options: OPTIONS as never });
+  const refused = (decision: Json, gate = "publish"): unknown => stageFrom(gated(gate, { decision }), H64, "Decide", true);
+  const opts = OPTIONS as Record<string, Json>[];
+  expect(refused({ variant: "authorization", options: OPTIONS }, "plan")).toBe("only a publish gate offers options");
+  expect(stageFrom(gated(null, { decision: { variant: "authorization", options: OPTIONS } }), H64, "Decide", true)).toBe("only a publish gate offers options");
+  expect(refused({ variant: "authorization", options: [opts[0]!] })).toBe("decision: a decision gate offers from 2 to 6 options");
+  const seven = Array.from({ length: 7 }, (_, i) => ({ ...opts[2]!, id: `option-${i}` }));
+  expect(refused({ variant: "authorization", options: seven })).toBe("decision: a decision gate offers from 2 to 6 options");
+  expect(refused({ variant: "authorization", options: [opts[0]!, { ...opts[2]!, id: "authorize" }] })).toBe("decision: duplicate option id authorize");
+  expect(refused({ variant: "verdict", options: OPTIONS })).toBe("decision: variant is one of authorization, risk, design");
+  expect(refused({ options: OPTIONS })).toBe("decision: variant is one of authorization, risk, design");
+  expect(refused({ variant: "risk", options: OPTIONS, signed_by: [] })).toBe('decision has an unknown key "signed_by"');
+  expect(refused({ variant: "risk", options: [opts[0]!, { ...opts[2]!, conditions: "maybe" }] })).toBe("decision: option deny: conditions is none, allowed or required");
+  expect(refused({ variant: "risk", options: [opts[0]!, { ...opts[2]!, expiry: "allowed" }] })).toBe("decision: option deny: expiry is none or required");
+  expect(refused({ variant: "risk", options: [opts[0]!, { ...opts[2]!, title: "" }] })).toBe("decision: option deny has no title");
+  expect(refused({ variant: "risk", options: [opts[0]!, { ...opts[2]!, id: "Deny" }] })).toBe('decision: the option id "Deny" does not match ^[a-z][a-z0-9-]{0,47}$');
+});
+
+test("decision-record is an assemble stage's product; a decision gate needs one and one needs a decision gate", () => {
+  const assemble = made({ kind: "stage", id: "assemble", title: "Assemble", order: 2, runs: "agent", role: "assemble", model: MODEL, schema: "assemble-output", tools: [], product: "decision-record", on_pass: "checks" });
+  expect(assemble.product).toBe("decision-record");
+  const checks = made({ kind: "stage", id: "checks", title: "Checks", order: 3, runs: "script", role: "checks", reviews: true, on_pass: "decide" });
+  const frame = made({ kind: "stage", id: "frame", title: "Frame", order: 1, runs: "human", role: "frame", on_pass: "assemble" });
+  const decide = made(gated("publish", { signers: SIGNERS, decision: { variant: "authorization", options: OPTIONS }, on_pass: null, on_fail: "assemble" }));
+  expect(pipelineProblem([frame, assemble, checks, decide])).toBeNull();
+  const plainAssemble = { ...assemble }; delete plainAssemble.product;
+  expect(pipelineProblem([frame, plainAssemble, checks, decide])).toBe('the decision gate "decide" needs an assemble stage with product: decision-record');
+  const plainDecide = { ...decide }; delete plainDecide.decision;
+  expect(pipelineProblem([frame, assemble, checks, plainDecide])).toBe('the assemble stage "assemble" makes a decision record, which needs a publish gate with decision options');
+});
