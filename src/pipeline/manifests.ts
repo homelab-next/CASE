@@ -1,6 +1,7 @@
 import type { Json } from "../core/canonical";
 import { canonical } from "../core/canonical";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import type { RegisterDecl } from "../core/registerguards";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { sha256Hex } from "../core/hash";
 import type { Schema } from "../core/schema";
@@ -93,7 +94,9 @@ export interface StageManifest extends StageDef { hash: string; order: number; r
   decision?: StageDecision }
 export interface Pipeline { id: string; hash: string; stages: StageManifest[];
   /** The pre-slice-12 hash of these stages; absent or null: no ledger from before slice 12 can have run this pipeline. */
-  legacy_hash?: string | null }
+  legacy_hash?: string | null;
+  /** The loop's register clauses (slice 21): the publish gate options that write a register entry; absent for a loop that declares none. */
+  registers?: RegisterDecl[] }
 
 /** The pre-slice-12 formula, kept verbatim. */
 export const legacyHash = (stages: readonly { id: string; hash: string }[]): string => sha256Hex(canonical(stages.map((s): Json => [s.id, s.hash])));

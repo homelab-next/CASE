@@ -15,6 +15,10 @@ import { foldLessons } from "./lessons";
 import { checkMemoryFile, extractMemoryFile, MemoryFileError, memoryFileName, writeMemoryFile } from "./memfile";
 import type { MemoryFileManifest } from "./memfile";
 import { MemoryRefused, MemoryStore } from "./memstore";
+import { RegisterRefused, RegisterStore } from "./regstore";
+import { snapshotOf, versionOf } from "./register";
+import type { RegisterEntry, RegisterName, Snapshot } from "./register";
+import type { RequestedPayload } from "./registerguards";
 import { Refused } from "./refused";
 import { CaseSession } from "./session";
 import { builderMarking, builderOpen, CANDIDATES_MAX, CASE_TYPE_ID, caseFields, fold, isCard, isCaseCreated, PROBE_ACTOR_ID, probeRepeat, REPEATS_MAX, TASKS_MAX, unloadDue } from "./state";
@@ -99,6 +103,8 @@ export interface WorkbenchOptions {
   max_case_bytes?: number;
   /** The shared store's folder; join(dataDir, "memory") when not given. */
   memory?: string;
+  /** The register store's folder (slice 21); join(dataDir, "registers") when not given. Made only when a case first asks a register for an entry. */
+  registers?: string;
   /** For tests: called before each step of an unload with the temporary file's path; a throw is that step failing. */
   beforeUnloadStep?: (step: UnloadStep, part: string) => void;
   /**
@@ -374,6 +380,9 @@ export class Workbench {
   /** The shared memory store's folder, and the store once it is opened (on first use). */
   private readonly memoryDir: string;
   private memoryStore: MemoryStore | null = null;
+  /** The register store's folder, and the store once it is opened (on first use). */
+  private readonly registersDir: string;
+  private registerStore: RegisterStore | null = null;
   /** True while an export packs the store, which is then closed: nothing opens it again until the file is written. */
   private memoryPacking = false;
 
@@ -388,6 +397,7 @@ export class Workbench {
     this.synthetic = opts.synthetic === true;
     this.simClock = opts.sim_clock === undefined ? null : { start: opts.sim_clock.start };
     this.memoryDir = resolve(opts.memory ?? join(dataDir, "memory"));
+    this.registersDir = resolve(opts.registers ?? join(dataDir, "registers"));
     this.beforeUnloadStep = opts.beforeUnloadStep;
     this.lock = lock;
     this.lockKey = lockKey;
@@ -398,6 +408,7 @@ export class Workbench {
     if (typeof dataDir !== "string" || dataDir === "") throw new TypeError("dataDir must be a non-empty string");
     if (opts.store !== undefined && (typeof opts.store !== "string" || opts.store === "")) throw new TypeError("store must be a non-empty string");
     if (opts.memory !== undefined && (typeof opts.memory !== "string" || opts.memory === "")) throw new TypeError("memory must be a non-empty string");
+    if (opts.registers !== undefined && (typeof opts.registers !== "string" || opts.registers === "")) throw new TypeError("registers must be a non-empty string");
     if (opts.synthetic !== undefined && typeof opts.synthetic !== "boolean") throw new TypeError("synthetic must be a boolean");
     if (opts.sim_clock !== undefined) {
       if (opts.synthetic !== true) throw new TypeError("a simulated clock exists only in a synthetic setup's workbench");
@@ -947,6 +958,8 @@ export class Workbench {
     }
     attempt(() => this.memoryStore?.close());
     this.memoryStore = null;
+    attempt(() => this.registerStore?.close());
+    this.registerStore = null;
     attempt(() => this.chain.close());
     attempt(() => {
       try {
@@ -971,6 +984,74 @@ export class Workbench {
     if (this.memoryPacking) throw new MemoryRefused("the memory store is being exported; try again when that is done");
     this.memoryStore ??= MemoryStore.open(this.memoryDir, { ...(this.now ? { now: this.now } : {}), onError: this.onError });
     return this.memoryStore;
+  }
+
+  /**
+   * The register store (slice 21), opened (made, with its stamp) on first use and closed with the workbench. Only the workbench writes it, by
+   * `reconcileRegisters`; a synthetic workbench stamps it synthetic, and a store stamped the other way is refused.
+   */
+  get registers(): RegisterStore {
+    this.open();
+    this.registerStore ??= RegisterStore.open(this.registersDir, { synthetic: this.synthetic, ...(this.now ? { now: this.now } : {}), onError: this.onError });
+    return this.registerStore;
+  }
+
+  /**
+   * The register version a case binds at the instant `at` (slice 21): the canonical hash of the entries active then, the store's head, and the snapshot a
+   * case keeps as a blob. A workbench that has no register store yet has the empty register (nothing is made by asking).
+   */
+  registerVersion(at: string, registers?: readonly RegisterName[]): { version: string; head: { seq: number; hash: string }; entries: RegisterEntry[]; snapshot: Snapshot } {
+    this.open();
+    if (this.registerStore === null && !existsSync(join(this.registersDir, "ledger.sqlite"))) {
+      const snapshot: Snapshot = { format: 1, entries: [] };
+      return { version: versionOf(snapshot), head: { seq: 0, hash: "0".repeat(64) }, entries: [], snapshot };
+    }
+    const store = this.registers;
+    const snapshot = snapshotOf(store.state, at, registers);
+    const entries = store.state.entries.filter((e) => snapshot.entries.some((x) => x.id === e.id));
+    return { version: versionOf(snapshot), head: store.head(), entries, snapshot };
+  }
+
+  /**
+   * Completes every register request of every case (slice 21), idempotently: a `register.requested` a person's gate signed and the store has not entered is
+   * entered (by the engine, once, by its source), then the source case is told with `register.settled`. A stop between the two is completed by the next call.
+   * An entry the store's rules refuse (a persona's in a store not stamped synthetic, a second grant of an active key) is reported and written nowhere. The
+   * store is not made unless some case has a request.
+   */
+  reconcileRegisters(): { entered: string[]; settled: string[]; refused: { case: string; request: string; reason: string }[] } {
+    this.open();
+    const out = { entered: [] as string[], settled: [] as string[], refused: [] as { case: string; request: string; reason: string }[] };
+    for (const num of this.caseNumbers().sort((a, b) => a - b)) {
+      const id = `CASE-${num}`;
+      try {
+        const regs = this.summaryOf(id).state.registers;
+        if (regs === undefined) continue;
+        const pending = regs.order.filter((rid) => regs.requested[rid]!.settled === null);
+        if (pending.length === 0) continue;
+        const session = this.session(id);
+        for (const rid of pending) {
+          const req = session.state.registers?.requested[rid];
+          if (req === undefined || req.settled !== null) continue;
+          const row = session.entries(req.seq - 1, 1)[0];
+          if (row === undefined || row.type !== "register.requested") continue;
+          let made: { entry: RegisterEntry; fresh: boolean };
+          try {
+            made = this.registers.enter({ case: id, seq: row.seq, hash: row.hash }, row.payload as RequestedPayload);
+          } catch (err) {
+            if (!(err instanceof RegisterRefused)) throw err;
+            out.refused.push({ case: id, request: rid, reason: err.message });
+            continue;
+          }
+          if (made.fresh) out.entered.push(made.entry.id);
+          const at = this.registers.entries(made.entry.seq - 1, 1)[0]!;
+          session.commit((s) => (s.registers?.requested[rid]?.settled !== null ? [] : [{ type: "register.settled", actor: ENGINE, payload: { id: rid, entry: made.entry.id, head: { seq: at.seq, hash: at.hash } } }]));
+          out.settled.push(rid);
+        }
+      } catch (err) {
+        this.reportError(new Error(`case ${id} could not be read while entering its register requests: ${firstLine(err)}`, { cause: err }));
+      }
+    }
+    return out;
   }
 
   /** The state of a case: from its open session if there is one, else read from its ledger, which is closed again. */

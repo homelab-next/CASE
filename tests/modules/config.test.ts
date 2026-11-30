@@ -333,7 +333,7 @@ test("with no org key the configuration is today's plus org: null and synthetic:
   expect(c.org).toBeNull();
   expect(c.synthetic).toBe(false);
   const { org: _org, synthetic: _synthetic, ...rest } = c;
-  expect(Object.keys(rest).sort()).toEqual(["cases", "data_dir", "glean", "improve", "limits", "loops", "marking_policy", "memory", "path", "questions", "research", "role", "roots", "secrets_file", "seeker", "server", "triggers", "user", "write_path"]);
+  expect(Object.keys(rest).sort()).toEqual(["cases", "data_dir", "glean", "improve", "limits", "loops", "marking_policy", "memory", "path", "questions", "registers", "research", "role", "roots", "secrets_file", "seeker", "server", "triggers", "user", "write_path"]);
   expect(loadConfig({ env: {}, home: "/h", repoRoot: "/repo" })).toMatchObject({ org: null, synthetic: false });
 });
 

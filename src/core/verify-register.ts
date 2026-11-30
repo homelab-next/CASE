@@ -1,0 +1,213 @@
+// Verifying registers (slice 21). Nothing is taken on the ledger's word: each `register.requested` is recomputed from the commit it sits in (the person's sign-off, the
+// gate it passed and the decision it recorded), and each `register.entered` of the store is joined to the request it names, in the source case, when that case is loaded.
+// What no ledger alone proves is in docs/registers.md: that the person who signed was the person they say, that the control and entities are what the case was handed,
+// and that a source case that is not loaded here says the same as it did.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { canonical } from "./canonical";
+import type { Json } from "./canonical";
+import { REGISTERS_CHAIN } from "./regstore";
+import { entryId, expiryProblem, foldRegister, isRequested, keyOf } from "./register";
+import type { RequestedPayload } from "./register";
+import { fold } from "./state";
+import { isObj } from "./state/guards";
+import type { Entry } from "./types";
+import { entriesOf, loopsOfRuns, verifyLedger } from "./verify";
+import type { VerifyReport } from "./verify";
+
+export interface RegisterReport {
+  ok: boolean;
+  /** False when there is nothing to say (a case with no register entry). */
+  checked: boolean;
+  lines: string[];
+  problems: string[];
+  /** Requests the check could not reach: a source or a store not loaded here. A failure under `strict`. */
+  not_checked: string[];
+  /** Requests a case made that the store has not entered yet: not a failure. */
+  pending: string[];
+}
+
+const payloadId = (e: Entry): string | null => { const id = isObj(e.payload) ? (e.payload as Record<string, unknown>).id : undefined; return typeof id === "string" ? id : null; };
+const same = (a: unknown, b: unknown): boolean => canonical(a as Json) === canonical(b as Json);
+const sameSet = (a: readonly string[], b: readonly string[]): boolean => same([...a].sort(), [...b].sort());
+
+/**
+ * What is wrong with the `register.requested` at index `i` of a case's entries, recomputed from its own commit: a sentence each, none when it is clean.
+ * The commit is the person's gate.signed, then (all naming it as their cause, at its instant) gate.passed, decision.recorded and this entry.
+ */
+export function requestProblems(caseDir: string, entries: readonly Entry[], i: number): string[] {
+  const e = entries[i]!;
+  const p = e.payload as unknown;
+  if (!isRequested(p)) return ["register.requested is not the shape a request has (a field of the wrong type, a missing or extra field, or a string over its limit)"];
+  const bad: string[] = [];
+  if (keyOf(p.body.subject) !== p.key) bad.push("its key is not the key of its subject");
+  if (e.run === null || !p.id.startsWith(`${e.run}/${p.decl}/`)) bad.push("its id does not name its run and clause");
+  const signed = entries.find((x) => x.seq === e.cause);
+  if (signed === undefined || signed.type !== "gate.signed" || !isObj(signed.payload) || signed.payload.gate !== "publish") {
+    return [...bad, "it is not in the commit of a publish gate's sign-off: no gate.signed is its cause"];
+  }
+  const commit = entries.filter((x) => x.ts === signed.ts && (x.seq === signed.seq || x.cause === signed.seq));
+  const passed = commit.find((x) => x.type === "gate.passed");
+  const decided = commit.find((x) => x.type === "decision.recorded");
+  if (passed === undefined) bad.push("its commit holds no gate.passed");
+  if (decided === undefined || !isObj(decided.payload)) return [...bad, "its commit holds no decision.recorded"];
+  if (e.ts !== signed.ts) return [...bad, "it is not at the instant of the sign-off's commit"];
+  const d = decided.payload as Record<string, unknown>;
+  if (passed !== undefined && !same(e.actor, passed.actor)) bad.push("it is not by the signer who passed the gate");
+  if (d.option !== p.option) bad.push(`it asks on option ${p.option} and the decision recorded ${String(d.option)}`);
+  if (!same(d.expiry ?? null, p.body.expiry)) bad.push(`its expiry (${String(p.body.expiry)}) is not the decision's (${String(d.expiry ?? null)})`);
+  if (!same(d.conditions, p.body.conditions)) bad.push("its conditions are not the decision's");
+  const signedBy = Array.isArray(d.signed_by) ? d.signed_by.filter(isObj) : [];
+  if (!sameSet([...new Set(signedBy.map((x) => String(x.seat)))], p.body.owner) || new Set(p.body.owner).size !== p.body.owner.length) bad.push("its owner seats are not the seats that signed the decision");
+  const notes = signedBy.map((x) => entries.find((y) => y.seq === x.seq && y.type === "gate.signed")).map((y) => { const n = isObj(y?.payload) ? (y!.payload as Record<string, unknown>).note : undefined; return typeof n === "string" ? n : ""; });
+  const reason = notes.map((n) => n.trim()).filter((n) => n !== "").join("\n");
+  if (reason !== p.body.reason) bad.push("its reason is not the signers' note");
+  if (p.body.at !== e.ts) bad.push("its decision instant is not the commit's");
+  const why = expiryProblem(p.register, p.op, p.body.expiry, p.body.at);
+  if (why !== null) bad.push(why);
+  // who signed: a person, or a persona only with `simulated` and a synthetic org the engine bound
+  const people = signedBy.map((x) => (isObj(x.signer) ? x.signer : {}));
+  const persona = people.some((x) => typeof x.persona === "string");
+  if (people.some((x) => typeof x.person !== "string" && typeof x.persona !== "string")) bad.push("a signer of its decision is neither a person nor a persona");
+  if (persona !== (p.simulated === true)) bad.push(persona ? "a persona signed the decision and the request is not marked simulated" : "the request is marked simulated and no persona signed the decision");
+  if (persona || p.simulated === true) {
+    const org = entries.slice(0, i).find((x) => x.type === "org.bound" && isObj(x.payload) && x.payload.synthetic === true);
+    if (org === undefined) bad.push("a simulated request is made in a synthetic org the run bound, and this case bound none");
+  }
+  // the gate the signers passed is this run's publish gate on the latest draft
+  const before = fold(entries.slice(0, i));
+  const draft = before.drafts.at(-1)?.hash ?? null;
+  if (signed.payload.draft_hash !== draft || d.draft_hash !== draft) bad.push("the decision is not on the latest draft of this case");
+  // the clause the loop declared: the lock the run bound names it (a run with no loop bound has no lock to name it)
+  const started = entries.slice(0, i).reverse().find((x) => x.type === "run.started");
+  const lock = started === undefined ? undefined : loopsOfRuns(caseDir, entries).get(started.seq);
+  if (lock !== undefined && isObj(lock.lock)) {
+    const decls = Array.isArray(lock.lock.registers) ? lock.lock.registers : [];
+    const decl = decls.find((x) => isObj(x) && x.id === p.decl);
+    if (!isObj(decl) || decl.register !== p.register || decl.op !== p.op || decl.on_option !== p.option) bad.push(`the loop the run bound declares no registers clause ${p.decl} for ${p.register} ${p.op} on ${p.option}`);
+  }
+  return bad;
+}
+
+function registerSkips(entries: readonly Entry[]): string[] {
+  return fold([...entries]).skipped.filter((k) => k.type.startsWith("register.")).map((k) => `the fold skipped ${k.type} at seq ${k.seq}: ${k.reason}`);
+}
+
+interface Pair { caseId: string; row: Entry; payload: RequestedPayload }
+
+/**
+ * The register side of one case: every request recomputed from its commit; with the store loaded (`storeDir`), each is joined to the store's entry for it and each
+ * `register.settled` mirror is checked against the store's own head. Under `strict` a store that is not here is a failure. Reads only.
+ */
+export function verifyRegisterRequests(caseDir: string, storeDir: string | null, opts: { strict?: boolean } = {}): RegisterReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const requests = entries.map((e, i) => ({ e, i })).filter((x) => x.e.type === "register.requested");
+  const out: RegisterReport = { ok: true, checked: requests.length > 0 || entries.some((e) => e.type === "register.settled"), lines: [], problems: [], not_checked: [], pending: [] };
+  if (!out.checked) return out;
+  for (const s of registerSkips(entries)) out.problems.push(s);
+  const store = storeDir !== null && existsSync(join(storeDir, "ledger.sqlite")) ? entriesOf(join(storeDir, "ledger.sqlite")) : null;
+  const state = store === null ? null : foldRegister(store);
+  const settled = new Map(entries.filter((e) => e.type === "register.settled").map((e): [string, Entry] => [payloadId(e) ?? "", e]));
+  for (const { e, i } of requests) {
+    const id = payloadId(e) ?? `entry ${e.seq}`;
+    const bad = requestProblems(caseDir, entries, i);
+    for (const b of bad) out.problems.push(`register ${id}: ${b}`);
+    if (bad.length > 0) { out.lines.push(`register ${id}: BROKEN: ${bad[0]}`); continue; }
+    const mine = settled.get(id);
+    if (state === null || store === null) {
+      out.not_checked.push(id);
+      out.lines.push(`register ${id}: requested${mine === undefined ? "" : ", settled"}; the register store is not loaded here, so NOT CHECKED`);
+      continue;
+    }
+    const entered = state.entries.find((x) => x.source.case === e.case && x.source.seq === e.seq && x.source.hash === e.hash);
+    if (entered === undefined) {
+      if (mine !== undefined) { out.problems.push(`register ${id}: the case says the store entered it and the store holds no entry from this request`); out.lines.push(`register ${id}: BROKEN: settled, and the store holds no entry from it`); continue; }
+      out.pending.push(id);
+      out.lines.push(`register ${id}: PENDING, not yet entered in the register store`);
+      continue;
+    }
+    const p = e.payload as unknown as RequestedPayload;
+    const lie = joinProblem(entered, p);
+    if (lie !== null) { out.problems.push(`register ${id}: ${lie}`); out.lines.push(`register ${id}: BROKEN: ${lie}`); continue; }
+    if (mine !== undefined) {
+      const m = mine.payload as unknown as { entry: string; head: { seq: number; hash: string } };
+      const at = store.find((x) => x.seq === m.head.seq);
+      if (m.entry !== entered.id || at === undefined || at.hash !== m.head.hash || at.type !== "register.entered" || (at.payload as { id?: unknown }).id !== m.entry) {
+        const why = "its settled mirror names an entry or a head the store does not hold";
+        out.problems.push(`register ${id}: ${why}`);
+        out.lines.push(`register ${id}: BROKEN: ${why}`);
+        continue;
+      }
+    }
+    out.lines.push(`register ${id}: entered as ${entered.id}${mine === undefined ? ", not yet mirrored here" : ""}`);
+  }
+  for (const [id, m] of settled) if (!requests.some((x) => payloadId(x.e) === id)) { out.problems.push(`register ${id}: settled with no request in this case`); void m; }
+  if (opts.strict === true && out.not_checked.length > 0) out.problems.push(`${out.not_checked.length} register request(s) not checked: the store is not loaded (--strict)`);
+  out.ok = out.problems.length === 0;
+  return out;
+}
+
+/** What the store's entry says that the source's request does not, or null: the whole body, the register, op, key, option-free fields, and the simulated mark. */
+function joinProblem(entered: { register: string; key: string; op: string; body: unknown; simulated: boolean; source: { request: string } }, p: RequestedPayload): string | null {
+  if (entered.register !== p.register || entered.key !== p.key || entered.op !== p.op) return "the store's entry is not of the register, key and op the request asked for";
+  if (!same(entered.body, p.body)) return "the store's entry holds a body that is not the request's body";
+  if (entered.simulated !== (p.simulated === true)) return "the store's entry and the request disagree on simulated";
+  if (entered.source.request !== p.id) return "the store's entry names another request";
+  return null;
+}
+
+/**
+ * The store: its chain and blobs, its fold (nothing skipped: gapless versions, the right transitions, the caps), and each entry joined to the request it names in
+ * its source case under `casesDir`. A source case that is not there is NOT CHECKED (a failure under `strict`); one that is there must hold a request with the same body, in
+ * a commit a person's sign-off made, and a `register.settled` that names this entry and a head the store holds. Reads only.
+ */
+export function verifyRegisters(storeDir: string, casesDir: string, opts: { strict?: boolean } = {}): RegisterReport & { chain: VerifyReport } {
+  const ledger = join(storeDir, "ledger.sqlite");
+  const chain = verifyLedger(ledger, join(storeDir, "blobs"));
+  const out: RegisterReport & { chain: VerifyReport } = { ok: true, checked: true, lines: [], problems: [], not_checked: [], pending: [], chain };
+  if (!chain.ok) out.problems.push("the register store's chain or blobs do not verify");
+  if (chain.case !== REGISTERS_CHAIN) out.problems.push(`the ledger's chain id is ${chain.case}, not ${REGISTERS_CHAIN}`);
+  const entries = entriesOf(ledger);
+  const state = foldRegister(entries);
+  out.problems.push(...state.skipped.map((k) => `the store: the fold skipped ${k.type} at seq ${k.seq}: ${k.reason}`));
+  const cache = new Map<string, Entry[] | null>();
+  const load = (id: string): Entry[] | null => {
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(id)) return null;
+    if (!cache.has(id)) cache.set(id, existsSync(join(casesDir, id, "ledger.sqlite")) ? entriesOf(join(casesDir, id, "ledger.sqlite")) : null);
+    return cache.get(id)!;
+  };
+  for (const en of state.entries) {
+    const src = load(en.source.case);
+    if (src === null) {
+      out.not_checked.push(en.id);
+      out.lines.push(`register ${en.id}: from ${en.source.case}, which is not loaded here, so NOT CHECKED`);
+      continue;
+    }
+    const at = src.findIndex((x) => x.seq === en.source.seq);
+    const row = at < 0 ? undefined : src[at]!;
+    const fail = (why: string): void => { out.problems.push(`register ${en.id}: ${why}`); out.lines.push(`register ${en.id}: BROKEN: ${why}`); };
+    if (row === undefined || row.type !== "register.requested" || row.hash !== en.source.hash || !isObj(row.payload) || !isRequested(row.payload)) {
+      fail(`no register.requested of ${en.source.case} at seq ${en.source.seq} has the hash it names`);
+      continue;
+    }
+    const p = row.payload;
+    const lie = joinProblem(en, p);
+    if (lie !== null) { fail(lie); continue; }
+    if (en.id !== entryId(p.register, p.key, en.n)) { fail("its id is not its register, key and version"); continue; }
+    const bad = requestProblems(join(casesDir, en.source.case), src, at);
+    if (bad.length > 0) { fail(`its source request is not clean: ${bad[0]}`); continue; }
+    const mirror = src.find((x) => x.type === "register.settled" && payloadId(x) === p.id);
+    if (mirror !== undefined) {
+      const m = mirror.payload as unknown as { entry: string; head: { seq: number; hash: string } };
+      const h = entries.find((x) => x.seq === m.head.seq);
+      if (m.entry !== en.id || h === undefined || h.hash !== m.head.hash || h.type !== "register.entered" || (h.payload as { id?: unknown }).id !== en.id) { fail("the source's settled mirror names another head or entry than the store holds"); continue; }
+    }
+    out.lines.push(`register ${en.id}: from ${en.source.case} seq ${en.source.seq}, matches${mirror === undefined ? " (not yet mirrored there)" : ""}`);
+  }
+  if (opts.strict === true && out.not_checked.length > 0) out.problems.push(`${out.not_checked.length} register entr${out.not_checked.length === 1 ? "y" : "ies"} not checked: a source case is not loaded (--strict)`);
+  out.ok = out.problems.length === 0;
+  return out;
+}
+
+/** One line per request or entry, then each problem the lines do not already say. */
+export const registerLines = (r: RegisterReport): string[] => (r.checked ? [...r.lines, ...r.problems.filter((p) => !r.lines.some((l) => l.includes(p.replace(/^register [^:]+: /, ""))))] : []);

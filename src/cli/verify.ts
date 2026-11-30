@@ -4,12 +4,15 @@ import { existsSync, statSync } from "node:fs";
 import { SYNTH_SETUP_FILE } from "../modules/config";
 import { setupCheckOf } from "../modules/org";
 import { dirname, join, resolve } from "node:path";
+import { registerLines, verifyRegisterRequests, verifyRegisters } from "../core/verify-register";
 import { compareLines, formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyGates, handoffLines, verifyHandoffs, verifyLedger, verifyLinks, verifyCompare, verifyStatus, statusLines, verifyClock, clockLines, verifyTriggers, triggerLines, verifyStanding, standingLines, verifyDeadlines, deadlineLines, verifyProbes, verifyPublished, verifyScores, seatLines, verifySeats } from "../core/verify";
 
 const USAGE = [
   "usage: bun run src/cli/verify.ts <case-dir>                          (the directory must contain ledger.sqlite)",
   "       bun run src/cli/verify.ts <case-dir> --config <config.yaml>          (the setup's configuration, to check a handoff decision's org against it)",
   "       bun run src/cli/verify.ts --ledger <ledger-file> --blobs <blob-dir>",
+  "       bun run src/cli/verify.ts registers <store-dir> [--cases <cases-dir>] [--strict]   (the register store, joined to each case that made an entry; cases default to ../cases)",
+  "       a case's register lines look for the store at ../../registers; give --registers <store-dir> (after the case) to name it, and --strict to fail when it is not there",
 ].join("\n");
 
 function usage(): never {
@@ -39,7 +42,36 @@ function setupOfCase(caseDir: string, config: string | null): ReturnType<typeof 
   return null;
 }
 
-const target = parseArgs(process.argv.slice(2));
+// the register store (slice 21): its chain, its fold, and each entry joined to the case that signed it; a source case not loaded is NOT CHECKED (a failure under --strict)
+if (process.argv[2] === "registers") {
+  const rest = process.argv.slice(3);
+  const strict = rest.includes("--strict");
+  const args = rest.filter((a) => a !== "--strict");
+  const at = args.indexOf("--cases");
+  const cases = at >= 0 ? args[at + 1] : undefined;
+  const dir = args.find((a, i) => !a.startsWith("--") && (at < 0 || i !== at + 1));
+  if (dir === undefined || (at >= 0 && cases === undefined) || !existsSync(join(dir, "ledger.sqlite"))) usage();
+  try {
+    const r = verifyRegisters(dir, cases ?? join(dirname(resolve(dir)), "cases"), { strict });
+    console.log([`registers ${r.ok ? "ok" : "BROKEN"}: ${r.chain.entries} entries, head ${r.chain.head.slice(0, 12)}`, ...registerLines(r)].join("\n"));
+    process.exit(r.ok ? 0 : 1);
+  } catch (err) {
+    if (!(err instanceof UnreadableLedgerError)) throw err;
+    console.log(`registers ${dir}: UNREADABLE (${err.message})`);
+    process.exit(1);
+  }
+}
+const withStore = ((): { args: string[]; store: string | null; strict: boolean } => {
+  const a = process.argv.slice(2);
+  const strict = a.includes("--strict");
+  const rest = a.filter((x) => x !== "--strict");
+  const i = rest.indexOf("--registers");
+  if (i < 0) return { args: rest, store: null, strict };
+  const store = rest[i + 1];
+  if (store === undefined) usage();
+  return { args: [...rest.slice(0, i), ...rest.slice(i + 2)], store, strict };
+})();
+const target = parseArgs(withStore.args);
 if (!existsSync(target.ledger) || !statSync(target.ledger).isFile()) usage();
 try {
   const chain = verifyLedger(target.ledger, target.blobs);
@@ -66,8 +98,11 @@ try {
   const standing = target.caseDir === null ? null : verifyStanding(target.caseDir, dirname(resolve(target.caseDir)));
   // deadline clocks (slice 20): each start, met and lapse recomputed; nothing is printed for a case with none
   const deadline = target.caseDir === null ? null : verifyDeadlines(target.caseDir);
-  console.log([formatReport(report), ...(clock === null ? [] : clockLines(clock)), ...(trigger === null ? [] : triggerLines(trigger)), ...(standing === null ? [] : standingLines(standing)), ...(deadline === null ? [] : deadlineLines(deadline)), ...(links === null ? [] : linkLines(links)), ...(handoffs === null ? [] : handoffLines(handoffs)), ...(probes === null ? [] : probeLines(probes)), ...(scores === null ? [] : scoreLines(scores)), ...(gates === null ? [] : gateLines(gates)), ...(seats === null ? [] : seatLines(seats)), ...(compare === null ? [] : compareLines(compare)), ...(status === null ? [] : statusLines(status))].join("\n"));
-  process.exit(report.ok && (links?.ok ?? true) && (handoffs?.ok ?? true) && (probes?.ok ?? true) && (scores?.ok ?? true) && (gates?.ok ?? true) && (seats?.ok ?? true) && (compare?.ok ?? true) && (status?.ok ?? true) && (clock?.ok ?? true) && (trigger?.ok ?? true) && (standing?.ok ?? true) && (deadline?.ok ?? true) ? 0 : 1);
+  // register requests (slice 21): each recomputed from its commit; nothing is printed for a case with none
+  const registerStore = withStore.store ?? (target.caseDir === null ? null : join(dirname(dirname(resolve(target.caseDir))), "registers"));
+  const registers = target.caseDir === null ? null : verifyRegisterRequests(target.caseDir, registerStore, { strict: withStore.strict });
+  console.log([formatReport(report), ...(registers === null ? [] : registerLines(registers)), ...(clock === null ? [] : clockLines(clock)), ...(trigger === null ? [] : triggerLines(trigger)), ...(standing === null ? [] : standingLines(standing)), ...(deadline === null ? [] : deadlineLines(deadline)), ...(links === null ? [] : linkLines(links)), ...(handoffs === null ? [] : handoffLines(handoffs)), ...(probes === null ? [] : probeLines(probes)), ...(scores === null ? [] : scoreLines(scores)), ...(gates === null ? [] : gateLines(gates)), ...(seats === null ? [] : seatLines(seats)), ...(compare === null ? [] : compareLines(compare)), ...(status === null ? [] : statusLines(status))].join("\n"));
+  process.exit(report.ok && (links?.ok ?? true) && (handoffs?.ok ?? true) && (probes?.ok ?? true) && (scores?.ok ?? true) && (gates?.ok ?? true) && (seats?.ok ?? true) && (compare?.ok ?? true) && (status?.ok ?? true) && (clock?.ok ?? true) && (trigger?.ok ?? true) && (standing?.ok ?? true) && (deadline?.ok ?? true) && (registers?.ok ?? true) ? 0 : 1);
 } catch (err) {
   if (!(err instanceof UnreadableLedgerError)) throw err;
   console.log(`ledger ${target.ledger}: UNREADABLE (${err.message})`);

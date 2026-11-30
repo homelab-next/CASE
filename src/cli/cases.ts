@@ -144,7 +144,7 @@ export async function cases(argv: string[], io: CasesIO): Promise<number> {
       return 1;
     }
     wb = Workbench.open(config.data_dir, { synthetic: config.synthetic,
-      store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store,
+      store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, registers: config.registers.store,
       onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`),
     });
     if (p.form === "unload") {

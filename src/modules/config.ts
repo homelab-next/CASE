@@ -73,6 +73,10 @@ export interface Config {
     /** The folder imports land in, one folder each; every folder there is a root that is not trusted unless `roots` lists it. */
     imports: string;
   };
+  registers: {
+    /** The register store's folder (slice 21): one ledger of its own, written only by the workbench. */
+    store: string;
+  };
   memory: {
     /** The shared store's folder. */
     store: string;
@@ -163,6 +167,11 @@ const CONFIG_SCHEMA: Schema = {
         imports: { type: "string", minLength: 1 },
       },
     },
+    registers: {
+      type: "object",
+      additionalProperties: false,
+      properties: { store: { type: "string", minLength: 1 } },
+    },
     memory: {
       type: "object",
       additionalProperties: false,
@@ -247,6 +256,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
     triggers?: { enabled?: boolean };
     limits?: { standing_step_max?: number };
     loops?: { default?: string; max_depth?: number; max_children?: number; max_fan_out?: number; max_fired_per_tick?: number; store?: string; imports?: string };
+    registers?: { store?: string };
     memory?: { store?: string; files?: string; max_lessons?: number; max_notes?: number };
     improve?: { max_tasks?: number; max_candidates?: number; max_repeats?: number; probe_lookups?: number; probe_tokens?: number; own_tokens?: number;
       min_child_tokens?: number; min_child_lookups?: number; max_prompt_chars?: number; staged?: string;
@@ -294,6 +304,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
       store: given.loops?.store !== undefined ? place(given.loops.store) : join(data_dir, "loops"),
       imports: given.loops?.imports !== undefined ? place(given.loops.imports) : join(data_dir, "imported"),
     },
+    registers: { store: given.registers?.store !== undefined ? place(given.registers.store) : join(data_dir, "registers") },
     memory: {
       store: given.memory?.store !== undefined ? place(given.memory.store) : join(data_dir, "memory"),
       files: given.memory?.files !== undefined ? place(given.memory.files) : join(data_dir, "memory-files"),
@@ -338,7 +349,7 @@ function stagedProblem(config: Config): string | null {
   const kept: [string, string][] = [
     ["the cases folder", join(data, "cases")], ["the content store", join(data, "blobs")], ["the builders folder", join(data, "builders")],
     ["the case store", config.cases.store], ["the loop store", config.loops.store], ["the loop imports folder", config.loops.imports],
-    ["the memory store", config.memory.store], ["the memory files folder", config.memory.files],
+    ["the memory store", config.memory.store], ["the register store", config.registers.store], ["the memory files folder", config.memory.files],
     ...config.roots.map((r): [string, string] => ["a module root", r.path]),
   ];
   for (const [what, at] of kept) {

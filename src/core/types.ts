@@ -2,6 +2,7 @@ import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
 import type { CappedPayload, DecidedPayload, MadePayload, ReceivedPayload, SettledPayload } from "./handoff";
 import type { ClockBoundPayload } from "./clock";
+import type { EnteredPayload as RegisterEntered, OpenedPayload as RegisterOpened, RequestedPayload as RegisterRequested, SettledPayload as RegisterSettled } from "./registerguards";
 import type { FiredPayload, FollowedPayload, SkippedPayload } from "./trigger";
 import type { StartedPayload as DeadlineStarted, MetPayload as DeadlineMet, LapsedPayload as DeadlineLapsed } from "./deadline";
 import type { BoundPayload as StandingBound, DrewPayload as StandingDrew, GrantedPayload as StandingGranted, RevokedPayload as StandingRevoked, SettledPayload as StandingSettled } from "./standing";
@@ -381,6 +382,15 @@ export interface Payloads {
   "handoff.settled": SettledPayload;
   /** In the sender: a fan-out offered more than its cap; the rest were never started. */
   "handoff.capped": CappedPayload;
+  // registers (slice 21)
+  /** In the source case, in the publish commit that holds the person's gate.signed, gate.passed and decision.recorded: what the signed decision asks a register to hold. */
+  "register.requested": RegisterRequested;
+  /** In the source case, by the engine: the mirror of the entry the register store made from the request. */
+  "register.settled": RegisterSettled;
+  /** The register store's ledger only (chain id registers): its first entry, the stamp. A case fold ignores it. */
+  "register.opened": RegisterOpened;
+  /** The register store's ledger only: one version of one key, by the engine, from a request. A case fold ignores it. */
+  "register.entered": RegisterEntered;
   // workbench chain only; a case fold ignores them
   /** A loop version as the registry resolved it: its two pipeline hashes and its lock. */
   "loop.recorded": { loop: string; version: number; hash: string; legacy_hash: string | null; lock: BlobRef };
@@ -701,6 +711,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "clock.bound": true, "trigger.fired": true, "trigger.followed": true, "trigger.skipped": true,
   "deadline.started": true, "deadline.met": true, "deadline.lapsed": true,
   "standing.granted": true, "standing.bound": true, "standing.drew": true, "standing.settled": true, "standing.revoked": true,
+  "register.requested": true, "register.settled": true, "register.opened": true, "register.entered": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);

@@ -2,7 +2,7 @@
 // sign-off (a person's, a persona's, by policy), with the case folder copied out once the workbench is closed. And `rewrite`, which edits a
 // copied case's entries and re-chains them, so the chain verifies and only what the edit broke is seen.
 import { Database } from "bun:sqlite";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Json } from "../../src/core/canonical";
@@ -11,6 +11,8 @@ import { GENESIS, sha256Hex } from "../../src/core/hash";
 import { entryHash } from "../../src/core/ledger";
 import { orgOf, orgProblem, REQUESTER } from "../../src/core/org";
 import type { Org } from "../../src/core/org";
+import type { RegisterDecl } from "../../src/core/register";
+import type { BlobRef } from "../../src/core/types";
 import type { CaseSession } from "../../src/core/session";
 import { latestDraft } from "../../src/core/state";
 import type { Actor, Entry, Product } from "../../src/core/types";
@@ -98,7 +100,7 @@ export const DESIGN = {
     { id: "reject", title: "Reject", conditions: "none" as const, expiry: "none" as const },
   ],
 };
-export type Gates = { plan?: Partial<StageManifest>; publish?: Partial<StageManifest> };
+export type Gates = { plan?: Partial<StageManifest>; publish?: Partial<StageManifest>; registers?: RegisterDecl[] };
 export const AO_GATE: Partial<StageManifest> = { signers: { seats: ["authorizing-official"], quorum: 1, sod: [] }, decision: AUTHORIZE };
 export const BOARD: Partial<StageManifest> = { signers: { seats: ["security-architect", "enterprise-architect"], quorum: 2, sod: ["not-author"] }, decision: DESIGN };
 export const EXPIRY = "2027-06-01T00:00:00.000Z";
@@ -106,6 +108,8 @@ export const EXPIRY = "2027-06-01T00:00:00.000Z";
 export interface Rig { engine: Engine; deps: EngineDeps }
 export interface Signing {
   s: CaseSession;
+  wb: Workbench;
+  dir: string;
   rig(g: Gates, opts?: { org?: LoadedOrg | null; synthetic?: boolean; product?: (n: number) => Product }): Rig;
   toPlanGate(r: Rig): Promise<void>;
   toPublishGate(r: Rig): Promise<void>;
@@ -116,13 +120,26 @@ export interface Signing {
 }
 
 /** A workbench with one case and the sample root, in a fresh temporary folder; `finish` or `close` removes it. */
-export function signing(): Signing {
+export interface SigningOptions {
+  /** A synthetic workbench (a persona may sign in it, a register store is stamped synthetic). */
+  synthetic?: boolean;
+  /** The case was handed a subject: its received handoff's delivered blob names this control and these entities (slice 21). */
+  subject?: { control: string; entities: string[] };
+}
+export function signing(opts: SigningOptions = {}): Signing {
   const dir = mkdtempSync(join(tmpdir(), "signed-case-"));
   const sample = sampleRoot(dir);
   let t = Date.parse("2026-11-20T10:00:00.000Z");
   const tick = (): string => new Date((t += 1000)).toISOString();
-  const wb = Workbench.open(join(dir, "wb"), { onError: () => {}, now: tick });
-  const s = wb.createCase({ title: "t", asked: "a", why: "w", starting: [{ type: "address", value: START }], window: WINDOW, objective: null, marking: "TLP:GREEN" }, human);
+  const wb = Workbench.open(join(dir, "wb"), { onError: () => {}, now: tick, ...(opts.synthetic === true ? { synthetic: true } : {}) });
+  const made = { title: "t", asked: "a", why: "w", starting: [{ type: "address" as const, value: START }], window: WINDOW, objective: null, marking: "TLP:GREEN" as const };
+  const delivered_text = canonical({ subject: opts.subject ?? null } as unknown as Json);
+  const s = opts.subject === undefined ? wb.createCase(made, human) : wb.createCase(made, human, {
+    loop: "assess", handoff: {
+      floor: "TLP:GREEN", delivered_text,
+      build: (delivered: BlobRef) => ({ id: "run-0/hand/0", edge: "spawn", sender: { case: "CASE-9", run: "run-0", stage: "publish" }, product_hash: sha256Hex(delivered_text), input_hash: "i".repeat(64), floor: "TLP:GREEN", requested: false, requested_by: null, delivered }),
+    },
+  });
   const engines: Engine[] = [];
   let statement = "";
   let closed = false;
@@ -139,7 +156,7 @@ export function signing(): Signing {
   const pipelineWith = (g: Gates): Pipeline => {
     const { pipeline, problems } = loadPipeline(sample.registry);
     if (pipeline === null) throw new Error(problems.join("; "));
-    return { ...pipeline, stages: pipeline.stages.map((m) => (m.gate === "plan" && g.plan ? { ...m, ...g.plan } : m.gate === "publish" && g.publish ? { ...m, ...g.publish } : m)) };
+    return { ...pipeline, ...(g.registers === undefined ? {} : { registers: g.registers }), stages: pipeline.stages.map((m) => (m.gate === "plan" && g.plan ? { ...m, ...g.plan } : m.gate === "publish" && g.publish ? { ...m, ...g.publish } : m)) };
   };
   const rig: Signing["rig"] = (g, opts = {}) => {
     const deps: EngineDeps = {
@@ -202,11 +219,13 @@ export function signing(): Signing {
     wb.close();
     const to = join(into, name);
     cpSync(from, to, { recursive: true });
+    // the register store (slice 21), when this workbench made one, beside the cases as _registers
+    if (existsSync(join(dir, "wb", "registers"))) cpSync(join(dir, "wb", "registers"), join(into, "_registers"), { recursive: true });
     close();
     if (skipped.length > 0) throw new Error(`the fold skipped: ${JSON.stringify(skipped)}`);
     return to;
   };
-  return { s, rig, toPlanGate, toPublishGate, record, finish, close };
+  return { s, wb, dir, rig, toPlanGate, toPublishGate, record, finish, close };
 }
 
 // ---------- hand edits ----------

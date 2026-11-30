@@ -232,11 +232,13 @@ export class CaseHub {
     for (const c of this.wb.listCases()) await this.serial(c.id, () => this.startDue(c.id));
     this.wb.reconcileHandoffs();
     reconcileStanding(this.wb);
+    this.wb.reconcileRegisters();
   }
 
   /** After work on a case: its declared handoffs fire if a signed publish left any, and the receivers they made are started. */
   private afterWork(id: string): void {
     this.background(this.serial(id, () => {
+      this.wb.reconcileRegisters();
       const report = this.fireCase(id);
       if (report === null || report.made.length === 0) return;
       this.wb.reconcileHandoffs();

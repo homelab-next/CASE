@@ -17,6 +17,7 @@ import type { Pipeline } from "./manifests";
 import type { Decision, EffectiveRule } from "../core/org";
 import type { SignOffState } from "../core/state";
 import { ClockBehindError } from "../core/ledger";
+import { registerRequests, RegisterRefusal } from "./registers";
 import { checkSignoff, gateRule, NO_SEATS, orgAt, quorumAfter, signedCommit, signedPayload, signOffOf, signsAnything } from "./signoff";
 import type { SignInput } from "./signoff";
 
@@ -390,6 +391,7 @@ export function approve(session: CaseSession, deps: EngineDeps, input: ApproveIn
     let at: string | undefined;
     let seal: Seal | null = null;
     let signed: EntryInput | null = null;
+    let registered: EntryInput[] = [];
     if (rule !== null) {
       at = session.now();
       const checked = checkSignoff(session, orgAt(session, actor.id), actor, sign, at, rule);
@@ -414,6 +416,15 @@ export function approve(session: CaseSession, deps: EngineDeps, input: ApproveIn
         return { signed: true, complete: false, draft_hash: d0.hash };
       }
       seal = { rule, signoffs: q.counted, decision: q.decision };
+      // slice 21: the register entries this decision asks for are built here, from what was signed, so a decision that cannot make a clean one refuses the gate before anything is written
+      if (q.decision !== null && deps.pipeline.registers !== undefined) {
+        try {
+          registered = registerRequests({ decls: deps.pipeline.registers, decision: q.decision, signoffs: q.counted, state: session.state, blobs: session.blobs, actor, run: session.state.run.id!, at });
+        } catch (err) {
+          if (err instanceof RegisterRefusal) throw new PublishRefused([err.message]);
+          throw err;
+        }
+      }
     }
     const made = previewBundle(session, deps, seal);
     if ("reasons" in made) throw new PublishRefused(made.reasons);
@@ -436,6 +447,7 @@ export function approve(session: CaseSession, deps: EngineDeps, input: ApproveIn
         if (seal !== null && seal.decision !== null) {
           const { option, conditions, expiry, signed_by } = seal.decision;
           entries.push({ type: "decision.recorded", actor, ...link, payload: { stage: seal.rule.stage, draft_hash: d.hash, option, conditions, expiry, authority: [...seal.rule.seats], signed_by } });
+          entries.push(...registered);
         }
         const loose = citedOf(d).filter((id) => Object.hasOwn(s.cards, id) && s.cards[id]!.place === "incoming");
         let lanes = s.lanes.map((l) => ({ id: l.id, subgoal: l.subgoal }));

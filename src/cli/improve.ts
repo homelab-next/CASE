@@ -290,7 +290,7 @@ export async function improve(argv: string[], io: ImproveIO, hooks: ImproveHooks
   let composed: ReturnType<typeof compose> | null = null;
   let host: Host | null = null;
   try {
-    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
+    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, registers: config.registers.store, onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
     const registry = loadRegistry(rootsOf(config));
     const secrets = secretValues(config, registry);
     const text = (t: string): string => scrub(registry, t);

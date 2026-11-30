@@ -13,6 +13,8 @@ export type { Reducer } from "./apply";
 export { applyArchive, initialArchive, unloadDue } from "./archive";
 export { applyBuilder, builderMarking, builderOpen, initialBuilder } from "./builder";
 export { applyHandoffs, linksOf } from "./handoffs";
+export { applyRegisters } from "./register";
+export type { RegistersState, RequestedState } from "./register";
 export { applyClock } from "./clock";
 export { applyTrigger, recurrenceLinks } from "./trigger";
 export type { FiredState, TriggerState } from "./trigger";

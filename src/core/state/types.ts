@@ -7,6 +7,7 @@ import type { HandoffsState } from "./handoffs";
 import type { OrgState } from "./org";
 import type { TriggerState } from "./trigger";
 import type { StandingState } from "./standing";
+import type { RegistersState } from "./register";
 import type { DeadlineState } from "./deadline";
 
 export type IdKind = "card" | "lane" | "query" | "job" | "proposal" | "challenge" | "request" | "call" | "turn" | "run" | "plan" | "conflict" | "question" | "change" | "probe" | "memory";
@@ -315,6 +316,8 @@ export interface CaseState {
   trigger?: TriggerState;
   /** The standing budgets this case granted, was bound to and drew on (slice 20); absent until a standing entry is applied. */
   standing?: StandingState;
+  /** The register entries this case requested at its publish gate and the store's mirror of each (slice 21); absent until a register entry is applied. */
+  registers?: RegistersState;
   /** The deadline clocks this case started, met or lapsed (slice 20); absent until a deadline entry is applied. */
   deadline?: DeadlineState;
 }

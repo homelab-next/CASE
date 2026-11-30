@@ -24,12 +24,13 @@ import { IMPLICIT_NOTE, loadLoops } from "../pipeline/loops";
 import { Secrets, SecretError } from "../modules/secrets";
 import { loadChecks, loadPipeline } from "../pipeline/manifests";
 import type { StageManifest } from "../pipeline/manifests";
+import { REGISTER_LIMITS } from "../core/registerguards";
 
 export interface Check { name: string; level: "ok" | "fail" | "note"; detail: string }
 
 const USAGE = "usage: bun run preflight [--config <file>] [--min-context <tokens>] [--no-question]\nexit 0 ready, 1 not ready, 2 bad command line or configuration, 3 unexpected error";
 const DEFAULT_MIN_CONTEXT = 32768;
-const NAMES = ["configuration", "outside the repository", "secrets", "manifests", "pipeline", "loops", "triggers", "deadlines", "checks", "lake sources", "pivots", "model listed", "model loaded", "context", "context fit", "marking policy", "model answers"] as const;
+const NAMES = ["configuration", "outside the repository", "secrets", "manifests", "pipeline", "loops", "triggers", "deadlines", "registers", "checks", "lake sources", "pivots", "model listed", "model loaded", "context", "context fit", "marking policy", "model answers"] as const;
 type Name = (typeof NAMES)[number];
 
 /** The command line is wrong. The process exits 2. */
@@ -277,6 +278,12 @@ export async function preflight(
       const all = withDeadlines.flatMap((x) => x.manifest!.deadlines ?? []);
       const fired = all.filter((d) => d.starts === "fired").length;
       add("deadlines", "ok", `${all.length} declared in ${withDeadlines.length} ${withDeadlines.length === 1 ? "loop" : "loops"} (${fired} start at a firing, ${all.length - fired} at a signed gate); within 1 minute to 400 days; a lapse notifies through a declared handoff and signs, publishes and closes nothing`);
+    }
+    // slice 21: the register clauses the loops declare, the limits, and that only a person's passed gate writes
+    const withRegisters = list.filter((x) => x.loop !== null && x.manifest !== null && (x.manifest.registers ?? []).length > 0);
+    if (withRegisters.length > 0) {
+      const all = withRegisters.flatMap((x) => x.manifest!.registers ?? []);
+      add("registers", "ok", `${all.length} ${all.length === 1 ? "clause" : "clauses"} in ${withRegisters.length} ${withRegisters.length === 1 ? "loop" : "loops"}; written only at a publish gate a person passes (a persona only in a synthetic setup); per entry ${REGISTER_LIMITS.entities} entities, ${REGISTER_LIMITS.conditions} conditions, ${REGISTER_LIMITS.body_bytes} bytes; per key ${REGISTER_LIMITS.versions_per_key} versions; per register ${REGISTER_LIMITS.entries_per_register} entries; ${REGISTER_LIMITS.snapshot_entries} in a bound snapshot`);
     }
     if (!list.some((x) => x.id === config.loops.default)) add("loops", "fail", `there is no loop "${config.loops.default}", which the configuration's loops.default names`);
   } finally {

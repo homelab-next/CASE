@@ -1613,7 +1613,7 @@ export function gateLines(r: GateReport): string[] {
 // ---------- the memory store (slice 13) ----------
 
 /** Every entry of a ledger file, read-only, as Ledger reads them: a row whose actor or payload is not JSON has them null, so the fold skips it. */
-function entriesOf(ledgerPath: string): Entry[] {
+export function entriesOf(ledgerPath: string): Entry[] {
   const db = new Database(ledgerPath, { readonly: true });
   try {
     db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
@@ -1741,7 +1741,7 @@ export interface SeatsReport {
 const SEAT_START: ReadonlySet<string> = new Set(["loop.bound", "memory.bound", "org.bound"]);
 /** What a persona may write: its sign-off, the gate that sign-off passes and its decision, and the publication's entries in that commit. */
 const PERSONA_SIGNS: ReadonlySet<string> = new Set(["gate.signed", "gate.passed", "decision.recorded"]);
-const PERSONA_PUBLISHES: ReadonlySet<string> = new Set(["decision.recorded", "card.kept", "lane.created", "product.published"]);
+const PERSONA_PUBLISHES: ReadonlySet<string> = new Set(["decision.recorded", "register.requested", "card.kept", "lane.created", "product.published"]);
 const actorText = (a: unknown): string => (isObj(a) && typeof a.kind === "string" ? `${a.kind}${typeof a.id === "string" ? ` ${a.id}` : ""}` : "an unreadable actor");
 const listText = (xs: readonly string[]): string => `[${xs.join(", ")}]`;
 
@@ -1806,7 +1806,7 @@ function orgsOfRuns(caseDir: string, entries: readonly Entry[]): Map<number, Org
 }
 
 /** The loop each run bound: for each run.started, the loop.bound of its start commit, its loop id and its lock read from its blob. */
-function loopsOfRuns(caseDir: string, entries: readonly Entry[]): Map<number, { loop: string; lock: unknown }> {
+export function loopsOfRuns(caseDir: string, entries: readonly Entry[]): Map<number, { loop: string; lock: unknown }> {
   const out = new Map<number, { loop: string; lock: unknown }>();
   entries.forEach((e, i) => {
     if (e.type !== "run.started") return;
