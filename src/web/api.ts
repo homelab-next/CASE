@@ -1,5 +1,5 @@
 import type { Entry, Marking, ModelChoice, Trigger } from "../core/types";
-import type { AgentView, BuilderSummaryView, BuilderView, CaseMemoryView, CaseSummaryView, CommandResult, Custody, Difference, GateView, ImproveView, LoopFileView, LoopSummaryView, LoopView, Me, MemoryView, ModelView, NewCaseInput, NewImproveInput, Preview, Reference, RouteView, StoreView } from "../core/wire";
+import type { AgentView, BuilderSummaryView, BuilderView, CaseMemoryView, CaseSummaryView, CommandResult, Custody, Difference, GateView, ImproveView, LoopFileView, LoopSummaryView, LoopView, Me, MemoryView, ModelView, NewCaseInput, NewImproveInput, Preview, QueueView, Reference, RouteView, StoreView } from "../core/wire";
 
 export type Fetcher = (req: Request) => Promise<Response>;
 /**
@@ -12,7 +12,9 @@ export type EntryPrefix = "cases" | "builders";
 /** What a route of the case store answers: done, or refused in the server's words. */
 export type Refusable<T extends object = Record<never, never>> = ({ ok: true } & T) | { ok: false; refused: string[] };
 export interface Api {
-  me(): Promise<Me>; cases(): Promise<CaseSummaryView[]>; reference(): Promise<Reference>; models(caseId: string): Promise<ModelView[]>;
+  me(): Promise<Me>; cases(): Promise<CaseSummaryView[]>;
+  /** The triage queue (slice 18): the triage cases, what their published notes disposed and where they routed, and the score once answered. */
+  queue(): Promise<QueueView>; reference(): Promise<Reference>; models(caseId: string): Promise<ModelView[]>;
   newCase(input: NewCaseInput): Promise<{ id: string } | { refused: string[] }>;
   command(caseId: string, name: string, args: Record<string, unknown>): Promise<CommandResult>;
   agent(caseId: string): Promise<AgentView>;
@@ -134,6 +136,7 @@ export function makeApi(fetcher: Fetcher, origin: string, entries: EntrySource):
   return {
     me: () => read<Me>("/api/me"),
     cases: () => read<CaseSummaryView[]>("/api/cases"),
+    queue: () => read<QueueView>("/api/queue"),
     reference: () => read<Reference>("/api/reference"),
     models: (id) => read<ModelView[]>(`/api/cases/${seg(id)}/models`),
     async newCase(input) {

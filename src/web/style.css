@@ -638,3 +638,11 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .decision-record .dr-package ul { margin: 0; padding-left: 18px; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .decision-record .dr-decision { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .decision-record .dr-option { font-weight: 600; margin: 0 0 4px; }
+
+/* the triage queue (slice 18) */
+.queue-link { margin: 0 8px; }
+[data-screen=queue] .filter { display: flex; gap: 8px; margin: 8px 0; }
+[data-screen=queue] table { border-collapse: collapse; width: max-content; max-width: 100%; }
+[data-screen=queue] th, [data-screen=queue] td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+[data-screen=queue] .queue-summary { margin: 12px 0; }
+.lens-narrative .triage-note p { margin: 0 0 4px; }

@@ -286,12 +286,25 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
   // ---------- the product's envelope (slice 16): an assessment's facts, a conformance report's items ----------
   const cites = (ids: readonly string[]): Child[] => ids.flatMap((c, i) => (i === 0 ? [chipFor(c)] : [" ", chipFor(c)]));
   const factsView = (p: Product): HTMLElement | null => {
-    if (p.verdict === undefined && p.entities === undefined && p.window === undefined) return null;
+    if (p.kind === "triage-note" || (p.verdict === undefined && p.entities === undefined && p.window === undefined)) return null;
     return h("section", { class: "narr-section product-facts", data: { section: "facts" } },
       h("h3", { class: "section-title" }, "Facts"),
       p.verdict === undefined ? null : h("p", { class: "fact-verdict" }, `Verdict: ${p.verdict}`),
       p.entities === undefined ? null : h("ul", { class: "fact-entities" }, p.entities.map((e) => h("li", { data: { role: e.role } }, `${e.role} · ${e.type} ${e.value} · `, cites(e.cites)))),
       p.window === undefined ? null : h("p", { class: "fact-window" }, `Window: ${p.window.from} to ${p.window.to} · `, cites(p.window.cites)));
+  };
+  /** A triage note's (slice 18): the analyst's proposal of a disposition and a route, the alerts it disposes, its cause and the entities it names. */
+  const triageView = (p: Product): HTMLElement | null => {
+    if (p.kind !== "triage-note") return null;
+    const kinds = p.route_seats ?? [];
+    return h("section", { class: "narr-section triage-note", data: { section: "triage" } },
+      h("h3", { class: "section-title" }, "Disposition"),
+      h("p", { class: "tn-disposition" }, `Disposition: ${p.disposition ?? "none"}`),
+      h("p", { class: "tn-route" }, `Route: ${p.route ?? "none"} · seat kinds: ${kinds.length === 0 ? "none" : kinds.join(", ")}`),
+      h("p", { class: "tn-alerts" }, `Alerts: ${(p.alerts ?? []).join(", ")}`),
+      p.cause === undefined ? null : h("p", { class: "tn-cause" }, `Cause: ${p.cause.text} · `, cites(p.cause.cites)),
+      p.entities === undefined || p.entities.length === 0 ? null : h("ul", { class: "tn-entities" }, p.entities.map((e) => h("li", { data: { role: e.role } }, `${e.role} · ${e.type} ${e.value} · `, cites(e.cites)))),
+      p.duplicate_of === undefined ? null : h("p", { class: "tn-duplicate" }, `Duplicate of: ${p.duplicate_of}`));
   };
   const itemsView = (p: Product): HTMLElement | null => {
     if (p.kind !== "conformance-report" || p.items === undefined) return null;
@@ -324,7 +337,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
       else kids.push(paragraphs(d.product[id]));
       return h("section", { class: "narr-section", data: id === "key_findings" ? { section: id } : { section: id, drop: "cite" } }, kids);
     }),
-    ...[factsView(d.product), itemsView(d.product), decisionRecordView(ui, d.product, decidedFor(d.hash), chipFor)].filter((x): x is HTMLElement => x !== null),
+    ...[factsView(d.product), triageView(d.product), itemsView(d.product), decisionRecordView(ui, d.product, decidedFor(d.hash), chipFor)].filter((x): x is HTMLElement => x !== null),
   ];
 
   // ---------- the edit form ----------

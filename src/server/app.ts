@@ -35,6 +35,8 @@ import { agentView } from "./converse";
 import { routesFor } from "./seek";
 import { difference } from "../modules/revalidate";
 import { gateView, meInOrg, modelsFor, referenceOf, shown } from "./views";
+import { queueView } from "./queue";
+import { answerScale } from "../pipeline/improve/answers";
 import { IMPLICIT_NOTE } from "../pipeline/loops";
 
 export interface Assets { html: string; js: string; css: string }
@@ -224,6 +226,11 @@ export function createApp(opts: AppOptions): App {
       method: "GET", path: /^\/api\/cases$/, needs: { read: "cases" }, kind: "api",
       // a ledger that names no loop is a case of the default loop
       handle: () => json(200, wb.listCases().map((c): CaseSummaryView & { jobs_running: number } => ({ ...c, loop: c.loop ?? config.loops.default }))),
+    },
+    {
+      // the triage queue (slice 18): one row per triage case, with the disposition and route of a published note and, once answered, a score
+      method: "GET", path: /^\/api\/queue$/, needs: { read: "queue" }, kind: "api",
+      handle: () => json(200, queueView(wb, hub, answerScale(deps))),
     },
     { method: "GET", path: /^\/api\/reference$/, needs: { read: "reference" }, kind: "api", handle: () => json(200, referenceOf(deps)) },
     {

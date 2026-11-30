@@ -1114,3 +1114,33 @@ test("a conformance report's items are a table with each item's verdict and basi
   expect([...box.querySelectorAll("tbody tr")].map((r) => r.getAttribute("data-verdict"))).toEqual(["deviate", "deviate", "unknown"]);
   expect(p.all(".lens-narrative .product-facts").length).toBe(0);
 });
+
+// Slice 18, Task 8: a triage note in the read view: its disposition, route and seat kinds, alerts, cause with cite chips and entities.
+test("a triage note shows its disposition, route, seat kinds, alerts, cause (its cites as chips) and entities", async () => {
+  await atGate();
+  const card = Object.keys(state().cards)[0]!;
+  await revisedTo((x) => ({
+    ...x, kind: "triage-note", variant: "alert", disposition: "tp-escalate", route: "incident-response", route_seats: ["incident-commander"],
+    alerts: ["1700000000.000001", "1700000000.000002"], cause: { text: "an encoded command from a deployment agent", cites: [card] },
+    entities: [{ role: "affected", type: "host", value: "ws-<b>1</b>", cites: [card] }],
+  }));
+  const box = p.q(".lens-narrative .triage-note");
+  expect(box.querySelector(".tn-disposition")!.textContent).toBe("Disposition: tp-escalate");
+  expect(box.querySelector(".tn-route")!.textContent).toBe("Route: incident-response · seat kinds: incident-commander");
+  expect(box.querySelector(".tn-alerts")!.textContent).toBe("Alerts: 1700000000.000001, 1700000000.000002");
+  expect(box.querySelector(".tn-cause")!.textContent).toBe(`Cause: an encoded command from a deployment agent · ${card}`);
+  expect([...box.querySelectorAll(".tn-entities li")].map((li) => li.textContent)).toEqual([`affected · host ws-<b>1</b> · ${card}`]);
+  expect(box.querySelector("b")).toBeNull();
+  expect(p.all(".lens-narrative .product-facts, .lens-narrative .cr-items").length).toBe(0);
+});
+
+test("a triage note with no seats says so, and a product of today shows no triage section", async () => {
+  await atGate();
+  expect(p.all(".lens-narrative .triage-note").length).toBe(0);
+  const card = Object.keys(state().cards)[0]!;
+  await revisedTo((x) => ({
+    ...x, kind: "triage-note", variant: "alert", disposition: "fp", route: "close", route_seats: [], alerts: ["1700000000.000001"], cause: { text: "a build", cites: [card] },
+  }));
+  expect(p.q(".lens-narrative .triage-note .tn-route").textContent).toBe("Route: close · seat kinds: none");
+  expect(p.all(".lens-narrative .triage-note .tn-entities").length).toBe(0);
+});

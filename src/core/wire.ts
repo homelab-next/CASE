@@ -3,11 +3,15 @@
  */
 import type { Json } from "./canonical";
 import type { EffectiveRule, Signer, SodClause } from "./org";
+import type { QueueMatrix } from "./queue";
+import type { Disposition, Route } from "./triage";
 import type { RunState, ScoreSheet } from "./state";
 import type { EmptyMeans, Marking, ModelChoice, Observable, StageDef, TimeWindow, Trigger, Where } from "./types";
 
 /** The id of the playbook the server makes on the spot for "does it belong?"; no manifest may take it. pivot owns the name. */
 export { BELONGS_ID } from "pivot/types";
+/** The dispositions of a triage note (slice 18), for the queue view's filter. */
+export { DISPOSITIONS } from "./triage";
 
 export interface Me {
   user: string; role: "analyst" | "requester" | "leader"; origin: string; markings: Marking[]; policy: Record<Marking, Where[]>; problems: string[];
@@ -205,3 +209,18 @@ export interface RouteView {
   weight: number;
   hops: { pivot: string; title: string; source: string; source_title: string; from: string; to: string; free: boolean; weight: number; unit: string; needs_window: boolean; empty_means: EmptyMeans; confirmed: boolean }[];
 }
+
+/** Where a triage case stands (slice 18): the run has not started, waits at a gate, is working, or is done. */
+export const QUEUE_STATUSES = ["new", "plan gate", "working", "publish gate", "published", "stopped"] as const;
+export type QueueStatus = (typeof QUEUE_STATUSES)[number];
+/**
+ * One triage case of the queue. `disposition`, `route`, `route_seats` and `seats` only once its note is published (a disposition is not shown before:
+ * it is the analyst's proposal until a person signs it); `seats` the seat ids acting as the route's kinds in the org the run bound, null with none;
+ * `score` only when the case holds a known answer. Never a truth, a storyline or an answer's text.
+ */
+export interface QueueRowView {
+  case: string; title: string; item: string | null; alert: string | null; opened: string; status: QueueStatus; seeded: boolean;
+  disposition: Disposition | null; route: Route | null; route_seats: string[] | null; seats: { kind: string; seats: string[] }[] | null; score: number | null;
+}
+/** The queue's rows, and the class-balanced summary over the scored ones that are not seeded (null when none is scored). */
+export interface QueueView { rows: QueueRowView[]; summary: { scored: number; matrix: QueueMatrix; cost: number; score: number | null } | null }
