@@ -628,7 +628,8 @@ const GATE_WRITERS: Record<string, RegExp | null> = {
 };
 /** The callers of writeAcceptance, and what each must hold: a person's check before it, or the probe child's policy and the probe's actor. */
 const ACCEPTANCE_CALLERS: Record<string, RegExp[]> = {
-  acceptPlan: [/\bonlyAPerson\(input\.actor\);[\s\S]*\bwriteAcceptance\([^)]*\binput\.actor\b[^)]*\)/],
+  // the person's own actor is the fifth argument; what may follow it is the sign-off and the explorer's lead, never another actor
+  acceptPlan: [/\bonlyAPerson\(input\.actor\);[\s\S]*\bwriteAcceptance\(session, plan, steps, budgets, input\.actor(?:, [^)]*)?\)/],
   probeAcceptPlan: [/probe_of\?\.plan_gate !== "accept"\) throw/, /\bwriteAcceptance\([^)]*\bPROBE_ACTOR\)/],
 };
 const GATE_PASS = /\btype:\s*["']gate\.passed["']/g;
@@ -677,6 +678,35 @@ test("gate.passed is written by a non-person in exactly one function, probeAccep
   expect(gatesArePassedByAPerson("src/pipeline/publish.ts", `export function approve(session, deps, input) {\n  atGate(session, actor, true);\n  const e = [{ type: "gate.passed", actor, payload }];\n}\n`)).toEqual(["src/pipeline/publish.ts approve writes gate.passed without a person's check"]);
   expect(gatesArePassedByAPerson(PLANS, `export function writeAcceptance() {}\n`)).toEqual([`${PLANS} exports writeAcceptance`]);
   expect(codePassers(PLANS, `function a() {\n  writeAcceptance(s, p, x, {}, PROBE_ACTOR);\n}\nfunction b() {\n  writeAcceptance(s, p, x, b, input.actor);\n}\n`)).toEqual([`${PLANS} a`]);
+});
+
+test("accept_explorer_plan reaches a person's acceptance only through acceptPlan, so it cannot bypass any rule acceptPlan applies (slice 19)", () => {
+  const plans = sources.find((x) => x.path === PLANS)!.text;
+  const body = (name: string): string => declarations(plans).filter((d) => d.name === name).map((d) => plans.slice(d.start, d.end)).join("\n");
+  const accept = body("acceptExplorerPlan"), propose = body("proposeExplorerPlan"), shared = body("explorerProposal");
+  // it writes no acceptance, no gate and no sign-off of its own: its commit is acceptPlan's, with the person's plan.proposed as the lead
+  for (const text of [accept, propose]) expect(text).not.toMatch(/\bwriteAcceptance\b|["']gate\.(?:passed|signed)["']|["']plan\.accepted["']|PROBE_ACTOR/);
+  expect(accept).toMatch(/\bacceptPlan\(session, \{ actor, /);
+  expect(accept).toMatch(/\bbudgets: byPivot\(prior, input\.budgets, make\)/);
+  // the person's check, the probe child's refusal and the stale-basis check come first, in the one function both commands call
+  expect(accept).toMatch(/\bexplorerProposal\(session, input, deps, frame, research, "decide on a plan"\)/);
+  expect(propose).toMatch(/\bexplorerProposal\(session, input, deps, frame, research, "propose a plan"\)/);
+  expect(shared).toMatch(/\bonlyAPerson\(input\.actor, what\);[\s\S]*probe_of !== null\) throw[\s\S]*basis !== prior\.id\) throw/);
+  // acceptPlan itself still holds every rule the explorer's path goes through: a person, the budgets, the gate's rule at the time of the commit
+  const gate = body("acceptPlan");
+  expect(gate).toMatch(/\bonlyAPerson\(input\.actor\);/);
+  expect(gate).toMatch(/is free and needs no budget/);
+  expect(gate).toMatch(/\bgateRule\(session, deps\)[\s\S]*\bcheckSignoff\(session, [^\n]*/);
+  // acceptPlan passes the actor it was given to writeAcceptance in the actor's own place, never another; a call that lets another actor through, with the
+  // person's in some later argument, is caught (the call's extra arguments are the sign-off and the lead, and nothing else)
+  const plant = (call: string): string[] => gatesArePassedByAPerson(PLANS, `export function acceptPlan(session, input) {\n  onlyAPerson(input.actor);\n  ${call};\n}\n`);
+  expect(plant("writeAcceptance(session, plan, steps, budgets, input.actor, undefined, lead)")).toEqual([]);
+  expect(plant("writeAcceptance(session, plan, steps, budgets, input.actor, { signed, at, head: session.state.seq }, lead)")).toEqual([]);
+  expect(plant("writeAcceptance(session, plan, steps, budgets, ENGINE, input.actor)")).toHaveLength(1);
+  expect(plant("writeAcceptance(session, plan, steps, budgets, PROBE_ACTOR, input.actor)")).toHaveLength(1);
+  expect(plant("writeAcceptance(session, plan, steps, budgets, other(input.actor))")).toHaveLength(1);
+  // and acceptExplorerPlan calling writeAcceptance itself is another caller of it
+  expect(gatesArePassedByAPerson(PLANS, `export function acceptExplorerPlan(session, input) {\n  onlyAPerson(input.actor);\n  writeAcceptance(session, plan, steps, budgets, input.actor, undefined, lead);\n}\n`)).toEqual([`${PLANS} acceptExplorerPlan calls writeAcceptance`]);
 });
 
 test("builder.decided is written only in src/server/builder.ts", () => {
