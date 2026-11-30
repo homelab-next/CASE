@@ -8,6 +8,7 @@ import type { TriggerDecl } from "../core/trigger";
 import { strictest } from "../core/types";
 import type { Actor, BlobRef, Marking, Payloads, Product, TimeWindow } from "../core/types";
 import type { Workbench } from "../core/workbench";
+import { bindingFor } from "./standing";
 
 /** A trigger and the loop that declares it. */
 export interface TriggerRef { loop: string; decl: TriggerDecl }
@@ -137,6 +138,8 @@ function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mod
     loop: d.loop, ...(ref.case_type === undefined ? {} : { type: ref.case_type, type_by: ENGINE }),
     trigger: {
       floor, baseline_text: wantsBaseline ? canonical(prev!.product as unknown as Json) : null,
+      // slice 20: the earliest open standing grant of this loop and trigger a person made, bound in the same commit; none when there is none
+      standing: bindingFor(wb, d.loop, decl.id, d.at),
       build: (baseline: BlobRef | null, at: string): Payloads["trigger.fired"] => ({
         id: d.id, loop: d.loop, trigger: decl.id, kind: d.kind, occurrence: d.occurrence, at, mode: o.mode, oncalendar,
         previous: prev === null ? null : { case: prev.case, product_hash: prev.hash }, baseline, coalesced: d.coalesced,

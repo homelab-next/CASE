@@ -547,6 +547,7 @@ export class Workbench {
         }
         for (const c of cards) entries.push({ type: "card.created", payload: { card: { ...c, id: ids.next("card") } }, actor: ENGINE });
         if (trigger !== undefined) entries.push({ type: "trigger.fired", payload: trigger.build(trigger.baseline_text === null ? null : session.blobs.put(trigger.baseline_text), at!), actor: ENGINE });
+        if (trigger !== undefined && trigger.standing != null) entries.push({ type: "standing.bound", payload: trigger.standing, actor: ENGINE });
         // slice 20: a case in a sim workbench binds the clock in its first commit, so a stop cannot leave one without it
         if (this.simClock !== null) entries.push({ type: "clock.bound", payload: { mode: "sim", start: this.simClock.start }, actor: ENGINE });
         return entries;
@@ -825,6 +826,20 @@ export class Workbench {
     const head = this.session(receiverId).head();
     sender.commit((s) => (s.handoffs?.made[r.id]?.status !== "made" ? [] : [{ type: "handoff.settled", actor: ENGINE, payload: { id: r.id, outcome: r.decided!.outcome, head: { seq: head.seq, hash: head.hash } } }]));
     return true;
+  }
+
+  /**
+   * A person revokes a standing budget their case granted (slice 20), at any time: `standing.revoked` in the grant's own case. Nothing binds or draws on it after.
+   * Throws a TypeError for a non-person, an unknown grant, or one already revoked. The next reconcile shows it to every case that was bound to it.
+   */
+  revokeStanding(caseId: string, grantId: string, actor: Actor, reason: string): void {
+    if (actor.kind !== "human") throw new TypeError("only a person revokes a standing budget");
+    if (typeof reason !== "string" || reason.trim() === "") throw new TypeError("a revocation says why");
+    const s = this.session(caseId);
+    const st = s.state.standing;
+    if (st === undefined || !st.granted.some((g) => g.id === grantId)) throw new TypeError(`${caseId} holds no standing budget ${grantId}`);
+    if (st.revoked.some((r) => r.id === grantId)) throw new TypeError(`standing budget ${grantId} is already revoked`);
+    s.commit(() => [{ type: "standing.revoked", actor, payload: { id: grantId, reason: reason.trim() } }]);
   }
 
   /** For every decided request whose sender is here and not yet settled, writes the sender's `handoff.settled`. Idempotent: what is settled is left alone. */
@@ -1484,7 +1499,7 @@ export type DecidedLike = Payloads["handoff.accepted"];
 /** A receiver made by a handoff: its floor, the delivered product's text and how to build `handoff.received` from the blob that holds it. */
 export interface ReceivedFor { floor: Marking; delivered_text: string; build(delivered: BlobRef): ReceivedPayload }
 /** A case a trigger fired: the floor its marking holds, the baseline's text (a product's canonical JSON; null for none) and how to build `trigger.fired` from the blob that holds it and the commit's time. */
-export interface TriggeredFor { floor: Marking; baseline_text: string | null; build(baseline: BlobRef | null, at: string): Payloads["trigger.fired"] }
+export interface TriggeredFor { floor: Marking; baseline_text: string | null; standing?: Payloads["standing.bound"] | null; build(baseline: BlobRef | null, at: string): Payloads["trigger.fired"] }
 const placeholderRef = (): BlobRef => ({ blob: "0".repeat(64), bytes: 0 });
 
 const isLinkText = (x: unknown): x is string => typeof x === "string" && x !== "";

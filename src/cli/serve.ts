@@ -11,7 +11,7 @@ import { ensureSampleData } from "../../scripts/make-sample-data";
 import { startReputationFixture } from "../../sample/fixture/reputation-server";
 import { compose, ComposeError } from "./compose";
 
-const USAGE = "usage: bun run src/cli/serve.ts [--config <file>] [--port <n>] [--sample-fixture [port]]";
+const USAGE = "usage: bun run src/cli/serve.ts [--config <file>] [--port <n>] [--sample-fixture [port]] [--triggers-every <seconds>]";
 const DEFAULT_FIXTURE_PORT = 4801;
 
 /** The command line is wrong. The process exits 2. */
@@ -22,15 +22,15 @@ export class UsageError extends Error {
   }
 }
 
-interface Parsed { config: string | null; port: number | null; fixture: number | null }
+export interface Parsed { config: string | null; port: number | null; fixture: number | null; triggers_every: number | null }
 
 function port(text: string, flag: string): number {
   if (!/^\d{1,5}$/.test(text) || Number(text) > 65535) throw new UsageError(`${flag} wants a port from 0 to 65535, not ${text}`);
   return Number(text);
 }
 
-function parseArgs(argv: string[]): Parsed {
-  const out: Parsed = { config: null, port: null, fixture: null };
+export function parseServeArgs(argv: string[]): Parsed {
+  const out: Parsed = { config: null, port: null, fixture: null, triggers_every: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--sample-fixture") {
@@ -42,6 +42,12 @@ function parseArgs(argv: string[]): Parsed {
         out.fixture = p;
         i++;
       } else out.fixture = DEFAULT_FIXTURE_PORT;
+    } else if (a === "--triggers-every") {
+      const value = argv[++i];
+      if (value === undefined) throw new UsageError("--triggers-every needs a value");
+      if (out.triggers_every !== null) throw new UsageError("--triggers-every was given twice");
+      if (!/^\d{1,6}$/.test(value) || Number(value) < 1 || Number(value) > 86400) throw new UsageError(`--triggers-every wants whole seconds from 1 to 86400, not ${value}`);
+      out.triggers_every = Number(value);
     } else if (a === "--config" || a === "--port") {
       const value = argv[++i];
       if (value === undefined) throw new UsageError(`${a} needs a value`);
@@ -79,7 +85,7 @@ export async function afterSignal(stop: () => Promise<void>, out: { error(line: 
  * several failures are thrown together as an AggregateError. On a signal, a failed shutdown prints every error and exits 1.
  */
 export async function serve(argv: string[], out: { log(line: string): void; error(line: string): void }): Promise<{ origin: string; stop(): Promise<void> }> {
-  const p = parseArgs(argv);
+  const p = parseServeArgs(argv);
   const config = loadConfig(p.config === null ? {} : { path: p.config });
   // a synthetic setup's configuration is held to its own folder before anything is opened or made
   if (config.synthetic) setupOf(config);
@@ -88,10 +94,12 @@ export async function serve(argv: string[], out: { log(line: string): void; erro
   let composed: ReturnType<typeof compose> | null = null;
   let running: Awaited<ReturnType<typeof startServer>> | null = null;
   let closed: Promise<void> | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
   const onSignal = (): void => { void afterSignal(stop, out, (code) => process.exit(code)); };
   const stop = (): Promise<void> => (closed ??= (async () => {
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
+    if (timer !== null) { clearInterval(timer); timer = null; }
     const problems: unknown[] = [];
     const attempt = async (fn: (() => unknown) | undefined): Promise<void> => {
       try { await fn?.(); } catch (err) { problems.push(err); }
@@ -125,6 +133,12 @@ export async function serve(argv: string[], out: { log(line: string): void; erro
       reload: () => made.reload(), secrets: () => made.secrets(),
     }, p.port ?? config.server.port);
     host = new URL(running.origin).host;
+    if (p.triggers_every !== null) {
+      // wall-time triggers: only when the configuration enables them; each tick is the hub's, one at a time, and passes no gate
+      if (!config.triggers.enabled) out.error("problem: --triggers-every was given but triggers.enabled is false in the configuration: no trigger will fire");
+      const hub = running.app.hub;
+      timer = setInterval(() => { hub.tickTriggers().catch((e) => out.error(`triggers: ${reason(e)}`)); }, p.triggers_every * 1000);
+    }
   } catch (err) {
     try { await stop(); } catch { /* the first failure is the one to report */ }
     throw err;

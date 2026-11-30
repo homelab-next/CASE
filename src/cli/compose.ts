@@ -24,6 +24,7 @@ import type { Pipeline } from "../pipeline/manifests";
 import { IMPLICIT_NOTE, loadLoops } from "../pipeline/loops";
 import { sweepStaged } from "../pipeline/improve/workbench-host";
 import { storeHost } from "../pipeline/memory";
+import { standingHostOf } from "../pipeline/standing";
 import { fileSeeds, loadSeeds } from "../modules/seeds";
 import type { LoopCatalog } from "../pipeline/loops";
 
@@ -235,7 +236,7 @@ export function compose(config: Config, wb: Workbench, opts: { refuse_hosts?: ()
   const holdingRunner = (built: Built, retain: () => () => void): Built => ({ ...built, runner: { ...built.runner, lease: retain } });
   let current = hold(first.pool);
   const deps: EngineDeps = {
-    config, ...holdingRunner(first.built, current.retain), content: wb.chainBlobs, retain: current.retain, synthetic: config.synthetic,
+    config, ...holdingRunner(first.built, current.retain), content: wb.chainBlobs, retain: current.retain, synthetic: config.synthetic, standing: standingHostOf(wb),
     anchor: (a) => {
       wb.chain.append({ type: "case.anchored", actor: { kind: "system", id: "engine" }, payload: { case: a.case, seq: a.seq, hash: a.hash, why: a.why } });
     },

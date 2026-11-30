@@ -3,6 +3,7 @@ import type { Json } from "./canonical";
 import type { CappedPayload, DecidedPayload, MadePayload, ReceivedPayload, SettledPayload } from "./handoff";
 import type { ClockBoundPayload } from "./clock";
 import type { FiredPayload, FollowedPayload, SkippedPayload } from "./trigger";
+import type { BoundPayload as StandingBound, DrewPayload as StandingDrew, GrantedPayload as StandingGranted, RevokedPayload as StandingRevoked, SettledPayload as StandingSettled } from "./standing";
 import type { AaChange, ArChange, CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
@@ -466,6 +467,17 @@ export interface Payloads {
   "trigger.followed": FollowedPayload;
   /** In a previous case still open: an occurrence the trigger skipped for it. */
   "trigger.skipped": SkippedPayload;
+  // standing budget (slice 20)
+  /** In the grantor's ledger, by a person, in the commit of their plan.accepted: a bounded budget later runs of the same trigger may draw on at their own plan gates. */
+  "standing.granted": StandingGranted;
+  /** In a fired case's first commit, by the engine: the open grant of its loop and trigger it may draw on, with the grant's terms. */
+  "standing.bound": StandingBound;
+  /** In the drawing case, by a person, in the commit of their plan.accepted: what the grant paid, by step. */
+  "standing.drew": StandingDrew;
+  /** In the grant's case, by the engine: a draw of the grant, mirrored once. */
+  "standing.settled": StandingSettled;
+  /** In the grant's case, by a person: no later bind or draw. */
+  "standing.revoked": StandingRevoked;
   /**
    * One sign-off of a gate with a rule, in a seat's name: by a person, or (`simulated`, synthetic setups only) a persona the person made act
    * (`played_by`). `draft_hash` at a publish gate, `plan` at a plan gate. `by_policy`: the clauses the org's single-signer policy waived.
@@ -675,6 +687,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "probe.child": true, "probe.started": true, "probe.finished": true, "compose.chosen": true, "judge.scored": true,
   "handoff.made": true, "handoff.received": true, "handoff.accepted": true, "handoff.declined": true, "handoff.settled": true, "handoff.capped": true,
   "clock.bound": true, "trigger.fired": true, "trigger.followed": true, "trigger.skipped": true,
+  "standing.granted": true, "standing.bound": true, "standing.drew": true, "standing.settled": true, "standing.revoked": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);

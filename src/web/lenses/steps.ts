@@ -95,8 +95,14 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
   const canPrice = (step: PlanStep): boolean => !step.free && step.from.value !== "";
 
   // ---------- the buttons at the gate, kept in step with what is typed ----------
+  // slice 20: the steps a bound standing budget would pay for when the person chooses to use it: its pivots, priced, at most its amount per step
+  let useStanding = false;
+  const covered = (s: CaseState, x: PlanStep): boolean => {
+    const t = s.standing?.bound?.terms;
+    return useStanding && t !== undefined && !x.free && t.steps.includes(x.pivot) && x.estimate !== null && x.estimate.amount > 0 && x.estimate.amount <= t.per_step && budgetOf(budgets.get(x.id) ?? "") === null;
+  };
   const missing = (s: CaseState): string[] =>
-    (s.plan.current?.steps ?? []).filter((x) => !x.free && !unchecked.has(x.id) && budgetOf(budgets.get(x.id) ?? "") === null).map((x) => x.id);
+    (s.plan.current?.steps ?? []).filter((x) => !x.free && !unchecked.has(x.id) && budgetOf(budgets.get(x.id) ?? "") === null && !covered(s, x)).map((x) => x.id);
   const syncButtons = (): void => {
     const s = state();
     const plan = s.plan.current;
@@ -115,8 +121,10 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
     const plan = s.plan.current!;
     const steps = plan.steps.filter((x) => !unchecked.has(x.id));
     const given: Record<string, number> = {};
-    for (const x of steps) if (!x.free) given[x.id] = budgetOf(budgets.get(x.id) ?? "")!;
-    void ui.act("accept_plan", { plan: plan.id, steps: steps.map((x) => x.id), budgets: given, ...seats.args() });
+    // a step the standing budget pays for takes its budget from it, in the same commit: the person still accepts the plan
+    const drawn = useStanding && s.standing?.bound != null;
+    for (const x of steps) if (!x.free && !(drawn && covered(s, x))) given[x.id] = budgetOf(budgets.get(x.id) ?? "")!;
+    void ui.act("accept_plan", { plan: plan.id, steps: steps.map((x) => x.id), budgets: given, ...(drawn ? { use_standing: true } : {}), ...seats.args() });
   };
 
   // ---------- one line a person answers before something is sent ----------
@@ -234,6 +242,15 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
       }, `Run the free steps now (${free})`) as HTMLButtonElement;
       const decide = (key: "deny" | "replan", label: string, tip: string): HTMLElement =>
         h("button", { type: "button", data: { action: key }, disabled: ro(), title: tip, on: { click: () => { asking = key; focusAsk = true; render(); } } }, label);
+      const bound = s.standing?.bound;
+      if (bound !== undefined && bound !== null) {
+        const t = bound.terms;
+        const box = h("input", { type: "checkbox", name: "Use the standing budget", data: { action: "use-standing" }, disabled: ro(), on: { change: (e) => { useStanding = (e.target as HTMLInputElement).checked; syncButtons(); } } }) as HTMLInputElement;
+        box.checked = useStanding;
+        out.push(h("section", { class: "standing", data: { grant: bound.grant.id } },
+          h("p", { class: "standing-terms" }, `A standing budget from ${bound.grant.case} (${bound.grant.id}) may pay up to ${t.per_step} a step for ${t.steps.join(", ")}, for at most ${t.uses} runs, until ${t.until}. Using it is your choice; you still accept the plan.`),
+          h("label", null, box, " Use the standing budget for the steps it covers")));
+      }
       if (seats.active()) out.push(seats.el);
       // drawn at every gate a person decides (so a replay shows what the live page showed) and disabled while replaying, as the other gate buttons are
       const edit = s.improve.probe_of === null

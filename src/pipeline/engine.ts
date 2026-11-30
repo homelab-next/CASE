@@ -23,6 +23,7 @@ import type { LoopCatalog, LoopLock, LoopOutput, ResolvedLoop } from "./loops";
 import type { BlobStore } from "../core/blobs";
 import { firstUnpassedReview, nextStep } from "./next";
 import type { Step } from "./next";
+import type { StandingGrantInput } from "./plans";
 import { acceptExplorerPlan, acceptPlan, denyPlan, proposeExplorerPlan, requestReplan, PROBE_ACTOR, spendPlanBudget } from "./plans";
 import { answerChallenge, reviseDraft } from "./revise";
 import { gateSendBack, overrule, overruleSendBack } from "./overrule";
@@ -50,6 +51,7 @@ import { profileRunner } from "./stages/profile";
 import { compareRunner } from "./stages/compare";
 import { childRefOf, childWaitReason, outputsOf } from "./subloop";
 import type { ChildCases } from "./subloop";
+import type { StandingHost } from "./standing";
 import { improveOf } from "./improve/host";
 import type { ImproveHost } from "./improve/host";
 import { IMPROVE_RUNNERS } from "./improve/runners";
@@ -83,6 +85,8 @@ export interface EngineDeps {
   org?: LoadedOrg | null;
   /** True when the configuration is a synthetic setup's (config.synthetic). Set by compose. */
   synthetic?: boolean;
+  /** How a plan gate learns what a standing budget has had drawn on it and whether it was revoked (slice 20): the host's, over the cases it holds. */
+  standing?: StandingHost;
 }
 /** How the engine reaches the shared store: the host's. It reads at a bind and files proposals; it never accepts. */
 export interface MemoryHost {
@@ -554,7 +558,7 @@ export class Engine {
    * A person accepts the proposed plan, whole or in part, with budgets for its costly steps; at a plan gate with a rule, signing it as `seat`
    * (slice 17). Throws PlanRefused or SignRefused; advances nothing.
    */
-  acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string }): void {
+  acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean }): void {
     acceptPlan(this.session, input, this.bound);
   }
 

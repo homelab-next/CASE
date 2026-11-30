@@ -86,7 +86,7 @@ export const orgAt = (session: CaseSession, person: string): Org => boundOrg(ses
 
 // ---------- the gate ----------
 /** What a sign-off command reads the gate's rule from: the run's bound pipeline, and the loop it is a run of. */
-export type GateDeps = Pick<EngineDeps, "pipeline" | "loops" | "config">;
+export type GateDeps = Pick<EngineDeps, "pipeline" | "loops" | "config" | "standing">;
 
 /**
  * The rule of the gate the run waits at, recomputed from the run's bound stage manifest and the org the run bound, whenever `run.waiting` is

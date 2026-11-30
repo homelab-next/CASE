@@ -16,6 +16,8 @@ export { applyHandoffs, linksOf } from "./handoffs";
 export { applyClock } from "./clock";
 export { applyTrigger, recurrenceLinks } from "./trigger";
 export type { FiredState, TriggerState } from "./trigger";
+export { applyStanding } from "./standing";
+export type { StandingState } from "./standing";
 export type { HandoffsState, HandoffStatus, MadeState, ReceivedState } from "./handoffs";
 export { applyLoops, depthOf, initialLoop, loopOf, subloopKey } from "./loops";
 export { applyMemory, CASE_TYPE_ID, initialMemory, LESSON_ID, liveNotes, NOTE_CARDS_MAX, NOTE_TEXT_MAX } from "./memory";

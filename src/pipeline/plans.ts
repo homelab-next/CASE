@@ -13,6 +13,8 @@ import { planFromEdit } from "./explorer";
 import type { ProfileSpec } from "./manifests";
 import { ClockBehindError } from "../core/ledger";
 import { IdAllocator } from "../core/ids";
+import { grantProblem, STANDING_MAX_DAYS, DAY_MS, STANDING_DEFAULT_STEP_MAX } from "../core/standing";
+import type { GrantedPayload } from "../core/standing";
 import { checkSignoff, gateRule, NO_SEATS, orgAt, signedCommit, signedPayload, signsAnything } from "./signoff";
 import type { GateDeps } from "./signoff";
 import { pivotWeight } from "../modules/manifests";
@@ -229,11 +231,12 @@ const link = (session: CaseSession): { run?: string } => (session.state.run.id =
  * sign-off is written in the acceptance's commit; at a gate with none, a seat or a note is refused and nothing changes from before.
  */
 export function acceptPlan(
-  session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string }, deps: GateDeps,
+  session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean }, deps: GateDeps,
   /** A person's own explorer plan (slice 19), proposed in the same commit: it names the plan and the plan.proposed that carries it, and is built again on each attempt. */
   explorer?: () => { plan: Plan; lead: EntryInput },
 ): void {
   onlyAPerson(input.actor);
+  if ((input.standing !== undefined || input.use_standing === true) && input.actor.kind !== "human") throw new PlanRefused("only a person may grant or draw on a standing budget");
   const fixed = explorer === undefined ? proposedPlan(session) : null;
   for (let attempt = 0; attempt < SIGN_ATTEMPTS; attempt++) {
     const { plan, lead } = fixed !== null ? { plan: fixed, lead: undefined } : explorer!();
@@ -250,13 +253,17 @@ export function acceptPlan(
       if (typeof budget !== "number" || !Number.isFinite(budget) || budget <= 0) throw new PlanRefused(`the budget for ${step} must be a number above zero`);
       budgets[step] = budget;
     }
+    // slice 20: a standing budget drawn supplies the budgets a person would type for the steps it covers; one granted is written in this commit
+    const standing = input.use_standing === true ? drawOf(session, plan, steps, budgets, deps) : null;
+    if (standing !== null) for (const [k, v] of Object.entries(standing.steps)) budgets[k] = v;
+    const granted = input.standing === undefined ? null : grantOf(session, plan, steps, input.standing, deps);
     const sign = { ...(input.seat === undefined ? {} : { seat: input.seat }), ...(input.note === undefined ? {} : { note: input.note }) };
     // the rule from the run's bound stage and org, whatever the run's status: a paused gate keeps its rule
     const rule = gateRule(session, deps);
     if (rule === null) {
       if (signsAnything(sign)) throw new PlanRefused(NO_SEATS);
       try {
-        writeAcceptance(session, plan, steps, budgets, input.actor, undefined, lead);
+        writeAcceptance(session, plan, steps, budgets, input.actor, undefined, lead, { granted, drew: standing });
       } catch (err) {
         if (err instanceof StaleSign) continue;
         throw err;
@@ -268,7 +275,7 @@ export function acceptPlan(
     const checked = checkSignoff(session, orgAt(session, input.actor.id), input.actor, sign, at, rule);
     const signed: EntryInput = { type: "gate.signed", actor: input.actor, ...link(session), payload: signedPayload(checked, sign, { draft_hash: null, plan: plan.id }) };
     try {
-      writeAcceptance(session, plan, steps, budgets, input.actor, { signed, at, head: session.state.seq }, lead);
+      writeAcceptance(session, plan, steps, budgets, input.actor, { signed, at, head: session.state.seq }, lead, { granted, drew: standing });
       return;
     } catch (err) {
       if (err instanceof ClockBehindError || err instanceof StaleSign) continue;
@@ -276,6 +283,50 @@ export function acceptPlan(
     }
   }
   throw new PlanRefused("the case kept changing while the plan was being signed; try again");
+}
+
+/** What a person asks to grant at a plan gate: the pivots, the most per step, the uses, and when it ends (null: 400 days). */
+export interface StandingGrantInput { steps: string[]; per_step: number; uses: number; until: string | null }
+interface DrawPlan { grant: { case: string; id: string; hash: string }; steps: Record<string, number>; uses_after: number }
+
+/** The grant a person writes with this acceptance, or why not: only on a case a trigger fired, within the limits, over accepted non-free steps. */
+function grantOf(session: CaseSession, plan: Plan, accepted: string[], g: StandingGrantInput, deps: GateDeps): { loop: string; trigger: string; steps: string[]; per_step: number; uses: number; until: string | null } {
+  const fired = session.state.trigger?.fired;
+  if (fired === undefined || fired === null) throw new PlanRefused("a standing budget is granted for a trigger's runs, at the plan gate of a case a trigger fired; this case was not");
+  if (!Array.isArray(g.steps) || g.steps.some((x) => typeof x !== "string")) throw new PlanRefused("a standing budget names its steps (pivot ids) as a list");
+  const steps = [...new Set(g.steps)];
+  const at = session.now();
+  const until = g.until === null ? new Date(Date.parse(at) + STANDING_MAX_DAYS * DAY_MS).toISOString() : g.until;
+  const stepMax = deps.config.limits?.standing_step_max ?? STANDING_DEFAULT_STEP_MAX;
+  const problem = grantProblem({ steps, per_step: g.per_step, uses: g.uses, until }, at, stepMax);
+  if (problem !== null) throw new PlanRefused(problem);
+  for (const pivot of steps) {
+    const covered = plan.steps.filter((s) => s.pivot === pivot && accepted.includes(s.id));
+    if (covered.length === 0) throw new PlanRefused(`a standing budget names ${pivot}, which no accepted step of this plan uses`);
+    if (covered.every((s) => s.free)) throw new PlanRefused(`${pivot} is free and needs no standing budget`);
+  }
+  return { loop: fired.loop, trigger: fired.trigger, steps, per_step: g.per_step, uses: g.uses, until: g.until === null ? null : g.until };
+}
+
+/** What a draw on this case's bound grant pays for this plan, or why it cannot be made. The person still accepts the plan; this only supplies the budgets. */
+function drawOf(session: CaseSession, plan: Plan, accepted: string[], typed: Record<string, number>, deps: GateDeps): DrawPlan {
+  const bound = session.state.standing?.bound;
+  if (bound === undefined || bound === null) throw new PlanRefused("no standing budget is bound to this case");
+  const host = deps.standing;
+  if (host === undefined) throw new PlanRefused("this host holds no standing budgets");
+  const now = session.now();
+  const status = host.status(bound.grant);
+  if (status.revoked) throw new PlanRefused("the standing budget was revoked");
+  if (bound.terms.until <= now) throw new PlanRefused("the standing budget has expired");
+  if (status.used >= bound.terms.uses) throw new PlanRefused(`the standing budget's ${bound.terms.uses} uses are spent`);
+  const steps: Record<string, number> = {};
+  for (const s of plan.steps) {
+    if (!accepted.includes(s.id) || s.free || !bound.terms.steps.includes(s.pivot) || Object.hasOwn(typed, s.id)) continue;
+    if (s.estimate === null || !(s.estimate.amount > 0) || s.estimate.amount > bound.terms.per_step) continue;
+    steps[s.id] = s.estimate.amount;
+  }
+  if (Object.keys(steps).length === 0) throw new PlanRefused("no step of this plan can draw on the standing budget: each is outside it, unpriced or over its per-step amount");
+  return { grant: { ...bound.grant }, steps, uses_after: status.used + 1 };
 }
 
 const SIGN_ATTEMPTS = 3;
@@ -286,7 +337,10 @@ class StaleSign extends Error {}
  * A sign-off, when the gate has a rule, comes first in it, and the commit carries the time it was judged at. `lead`, a person's own plan.proposed
  * (slice 19), is written first of all, and the sign-off's bounds begin after it.
  */
-function writeAcceptance(session: CaseSession, plan: Plan, steps: string[], budgets: Record<string, number>, actor: Actor, sign?: { signed: EntryInput; at: string; head: number }, lead?: EntryInput): void {
+function writeAcceptance(
+  session: CaseSession, plan: Plan, steps: string[], budgets: Record<string, number>, actor: Actor, sign?: { signed: EntryInput; at: string; head: number }, lead?: EntryInput,
+  standing: { granted: Omit<GrantedPayload, "plan_seq" | "id" | "until"> & { until: string | null } | null; drew: DrawPlan | null } = { granted: null, drew: null },
+): void {
   const ordered = plan.steps.map((s) => s.id).filter((s) => steps.includes(s));
   session.commit((state, ids) => {
     // a sign-off is judged on the ledger as it was: an entry since then is judged again
@@ -303,6 +357,14 @@ function writeAcceptance(session: CaseSession, plan: Plan, steps: string[], budg
     }
     out.push({ type: "gate.passed", actor, ...link(session), payload: { gate: "plan" } });
     const head = lead === undefined ? [] : [lead];
+    // slice 20: the grant or the draw is written in this very commit, after the acceptance it belongs to, so a stop cannot leave one without the other
+    const firstSeq = state.seq + 1 + head.length + (sign === undefined ? 0 : 1);
+    if (standing.drew !== null) out.push({ type: "standing.drew", actor, ...link(session), payload: { grant: { ...standing.drew.grant }, plan: plan.id, steps: { ...standing.drew.steps }, uses_after: standing.drew.uses_after } });
+    if (standing.granted !== null) {
+      const g = standing.granted;
+      const until = g.until ?? new Date(Date.parse(session.now()) + STANDING_MAX_DAYS * DAY_MS).toISOString();
+      out.push({ type: "standing.granted", actor, ...link(session), payload: { id: `${session.id}/${plan.id}`, loop: g.loop, trigger: g.trigger, steps: [...g.steps], per_step: g.per_step, uses: g.uses, until, plan_seq: firstSeq } });
+    }
     return [...head, ...(sign === undefined ? out : signedCommit([sign.signed, ...out], state.seq + 1 + head.length))];
   }, sign === undefined ? {} : { at: sign.at });
 }

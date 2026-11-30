@@ -13,6 +13,8 @@ import type { Config } from "../modules/config";
 import { synthAnswer } from "../synth/answer";
 import { synthClock } from "../synth/clock";
 import { synthClockFire, synthClockRun } from "../synth/clock-run";
+import { synthStanding } from "../synth/standing";
+import type { StandingCommand } from "../synth/standing";
 import type { ClockCommand } from "../synth/clock";
 import { ambientConfig, buildSetup, SYNTH_RUN } from "../synth/build";
 import type { BuildOptions } from "../synth/build";
@@ -43,6 +45,9 @@ const USAGE = [
   "  bun run synth clock show|advance --config <dir>/config.yaml [--to ISO | --by 30m|1h|2d|1w]",
   "  bun run synth clock run --config <dir>/config.yaml --until ISO                         (tick: fire what is due, run each new case to its first gate)",
   "  bun run synth clock fire <loop> <trigger> --config <dir>/config.yaml                    (a manual trigger, at the clock's now)",
+  "  bun run synth standing grant CASE-n --config <dir>/config.yaml --steps pivot,pivot --per-step N --uses N [--until ISO] [--budget N]   (you accept the plan at its gate and grant a standing budget)",
+  "  bun run synth standing use CASE-n --config <dir>/config.yaml [--budget N]                                (you accept the plan at its gate, drawing on its bound standing budget)",
+  "  bun run synth standing revoke CASE-n <grant> --config <dir>/config.yaml --reason TEXT",
   "clock gives the setup a simulated clock: every entry's time is the simulated now and each query's window is clamped to it; it only goes forward.",
   "build writes only inside <dir>. Every other form needs --config and a synth.json beside it, and (but show) the server stopped.",
   "reviews makes a case per review loop, its package added as your statements, run to its decision gate; sign makes a persona of the",
@@ -56,7 +61,7 @@ const USAGE = [
 
 class UsageError extends Error {}
 
-type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock";
+type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing";
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | "word" | null; many?: string[]; more?: boolean }
 const SPECS: Record<Form, Spec> = {
@@ -69,6 +74,7 @@ const SPECS: Record<Form, Spec> = {
   queue: { values: ["config"], flags: ["score"], positional: null },
   reviews: { values: ["config", "marking"], flags: [], positional: null },
   clock: { values: ["config", "at", "to", "by", "until"], flags: [], positional: "word", more: true },
+  standing: { values: ["config", "steps", "per-step", "uses", "until", "budget", "reason"], flags: [], positional: "word", more: true },
   sign: { values: ["config", "persona", "option", "expiry", "note"], flags: [], positional: "case", many: ["condition"] },
 };
 const CASE_ID = /^CASE-[1-9][0-9]{0,8}$/;
@@ -106,6 +112,20 @@ function parseArgs(argv: string[]): Parsed {
     if (spec.positional === null || out.positional !== null) throw new UsageError(`unexpected argument: ${a}`);
     if (spec.positional === "case" && !CASE_ID.test(a)) throw new UsageError(`${a} is not a case id (CASE-1, CASE-2, ...)`);
     out.positional = a;
+  }
+  if (form === "standing") {
+    const sub = out.positional;
+    if (sub === null || !["grant", "use", "revoke"].includes(sub)) throw new UsageError("standing needs grant, use or revoke");
+    const rest = out.rest ?? [];
+    if (rest.length !== (sub === "revoke" ? 2 : 1) || !CASE_ID.test(rest[0] ?? "")) throw new UsageError(sub === "revoke" ? "standing revoke needs CASE-n and the grant id" : `standing ${sub} needs CASE-n`);
+    const only = (keys: string[]): void => { for (const k of Object.keys(out.one)) if (k !== "config" && !keys.includes(k)) throw new UsageError(`standing ${sub} takes no --${k}`); };
+    if (sub === "grant") {
+      only(["steps", "per-step", "uses", "until", "budget"]);
+      for (const k of ["steps", "per-step", "uses"]) if (out.one[k] === undefined) throw new UsageError(`standing grant needs --${k}`);
+    } else if (sub === "use") only(["budget"]);
+    else { only(["reason"]); if (out.one.reason === undefined) throw new UsageError("standing revoke needs --reason TEXT"); }
+    for (const k of ["per-step", "budget"]) if (out.one[k] !== undefined && !(Number(out.one[k]) > 0)) throw new UsageError(`--${k} wants a number above zero`);
+    if (out.one.uses !== undefined && !/^[1-9][0-9]*$/.test(out.one.uses)) throw new UsageError("--uses wants a whole number");
   }
   if (form === "clock") {
     if (out.positional === null || !["start", "show", "advance", "run", "fire"].includes(out.positional)) throw new UsageError("clock needs start, show, advance, run or fire");
@@ -336,6 +356,14 @@ async function main(argv: string[]): Promise<number> {
       config, dir, setup, human: { kind: "human", id: config.user } satisfies Actor,
       io: { log: (l) => console.log(l), error: (l) => console.error(l) },
     };
+    if (p.form === "standing") {
+      const rest = p.rest!;
+      const num = (k: string): number | null => (p.one[k] === undefined ? null : Number(p.one[k]));
+      const cmd: StandingCommand = p.positional === "grant"
+        ? { sub: "grant", case: rest[0]!, steps: p.one.steps!.split(",").map((x) => x.trim()).filter((x) => x !== ""), per_step: num("per-step")!, uses: num("uses")!, until: p.one.until ?? null, budget: num("budget") }
+        : p.positional === "use" ? { sub: "use", case: rest[0]!, budget: num("budget") } : { sub: "revoke", case: rest[0]!, grant: rest[1]!, reason: p.one.reason! };
+      return await synthStanding(ctx, cmd);
+    }
     if (p.form === "clock" && p.positional === "run") return await synthClockRun(ctx, { until: p.one.until! });
     if (p.form === "clock" && p.positional === "fire") return await synthClockFire(ctx, { loop: p.rest![0]!, trigger: p.rest![1]! });
     if (p.form === "clock") {

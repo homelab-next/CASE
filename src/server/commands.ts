@@ -1,3 +1,4 @@
+import { reconcileStanding } from "../pipeline/standing";
 import type { Json } from "../core/canonical";
 import { Refused } from "../core/refused";
 import { validate } from "../core/schema";
@@ -95,9 +96,14 @@ function shortOf(session: CaseSession, r: Approved, who: string): CommandOutcome
 }
 
 defineCommand("accept_plan", {
-  args: obj({ plan: str, steps: { type: "array", items: str }, budgets: { type: "object", additionalProperties: { type: "number" } }, ...SIGN_ARGS }, ["plan"]),
+  args: obj({
+    plan: str, steps: { type: "array", items: str }, budgets: { type: "object", additionalProperties: { type: "number" } },
+    // slice 20: a standing budget granted with this acceptance (a person's, bounded), or drawn on at this one (a person's too)
+    standing: obj({ steps: { type: "array", items: str }, per_step: { type: "number" }, uses: { type: "integer" }, until: str }, ["steps", "per_step", "uses"]), use_standing: { type: "boolean" },
+    ...SIGN_ARGS,
+  }, ["plan"]),
   then: then("acceptPlan"),
-  perform: ({ engine, session, actor }, a) => {
+  perform: ({ engine, session, actor, wb }, a) => {
     // the plan the person saw: a plan proposed since is not the one they accepted
     if (session.state.plan.current !== null && session.state.plan.current.id !== a.plan) throw new SettingRefused("a newer plan arrived; review it before accepting");
     const sign = signOf(a);
@@ -109,8 +115,25 @@ defineCommand("accept_plan", {
       actor,
       ...(a.steps === undefined ? {} : { steps: a.steps as string[] }),
       ...(a.budgets === undefined ? {} : { budgets: a.budgets as Record<string, number> }),
+      ...(a.standing === undefined ? {} : { standing: { ...(a.standing as { steps: string[]; per_step: number; uses: number; until?: string }), until: (a.standing as { until?: string }).until ?? null } }),
+      ...(a.use_standing === undefined ? {} : { use_standing: a.use_standing as boolean }),
       ...(sign.seat === undefined ? {} : { seat: sign.seat }), ...(sign.note === undefined ? {} : { note: sign.note }),
     });
+    // a draw is mirrored in its grant's ledger by code, at once when that case is here (idempotent; a stop between is completed by the next call)
+    if (a.use_standing === true) reconcileStanding(wb);
+  },
+});
+// slice 20: a person ends a standing budget their case granted; no later bind or draw
+defineCommand("revoke_standing", {
+  args: obj({ grant: str, reason: str }),
+  then: "nothing",
+  perform: ({ wb, case: caseId, actor }, a) => {
+    try {
+      wb.revokeStanding(caseId, a.grant as string, actor, a.reason as string);
+    } catch (err) {
+      if (err instanceof TypeError) throw new SettingRefused(err.message);
+      throw err;
+    }
   },
 });
 /** What the explorer's two commands share with accept_plan: the plan the person saw, and a sign-off that names a seat and a note only. */

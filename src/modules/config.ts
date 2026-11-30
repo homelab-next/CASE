@@ -53,6 +53,10 @@ export interface Config {
     /** The largest case a load accepts, in bytes. */
     max_bytes: number;
   };
+  /** Triggers on wall time (slice 20): off unless `enabled: true`. A tick (`serve --triggers-every`) fires schedule triggers of the loops for occurrences after it began. */
+  triggers: { enabled: boolean };
+  /** Limits (slice 20): the most a standing budget may allow per step, in the source's own cost unit (default 5, one small lookup); at most 1000. */
+  limits: { standing_step_max: number };
   loops: {
     /** The loop a case is for when nothing names one. */
     default: string;
@@ -144,6 +148,8 @@ const CONFIG_SCHEMA: Schema = {
         max_bytes: { type: "integer", minimum: 1 },
       },
     },
+    triggers: { type: "object", additionalProperties: false, properties: { enabled: { type: "boolean" } } },
+    limits: { type: "object", additionalProperties: false, properties: { standing_step_max: { type: "number", minimum: 0.001, maximum: 1000 } } },
     loops: {
       type: "object",
       additionalProperties: false,
@@ -238,6 +244,8 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
     secrets_file?: string; seeker?: string; marking_policy?: Partial<Record<Marking, Where[]>>;
     server?: { port?: number }; research?: { parallel?: number }; questions?: { max_open?: number }; glean?: { max_sendbacks?: number };
     cases?: { store?: string; on_complete?: "keep" | "unload"; max_bytes?: number };
+    triggers?: { enabled?: boolean };
+    limits?: { standing_step_max?: number };
     loops?: { default?: string; max_depth?: number; max_children?: number; max_fan_out?: number; max_fired_per_tick?: number; store?: string; imports?: string };
     memory?: { store?: string; files?: string; max_lessons?: number; max_notes?: number };
     improve?: { max_tasks?: number; max_candidates?: number; max_repeats?: number; probe_lookups?: number; probe_tokens?: number; own_tokens?: number;
@@ -275,6 +283,8 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
       on_complete: given.cases?.on_complete ?? "keep",
       max_bytes: given.cases?.max_bytes ?? DEFAULT_MAX_CASE_BYTES,
     },
+    triggers: { enabled: given.triggers?.enabled ?? false },
+    limits: { standing_step_max: given.limits?.standing_step_max ?? 5 },
     loops: {
       default: given.loops?.default ?? DEFAULT_LOOP,
       max_depth: given.loops?.max_depth ?? 2,

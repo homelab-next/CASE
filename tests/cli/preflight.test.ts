@@ -117,6 +117,27 @@ test("preflight reports each loop: usable with its version and hash, or its prob
   expect(by(plain, "loops")[0]!.detail).toMatch(/^investigation: usable, version 1, hash [0-9a-f]{12} \(no loop manifest: every stage manifest is the investigation loop\)$/);
 });
 
+test("preflight says what the loops' triggers will do on wall time: nothing unless triggers.enabled; nothing when no loop declares one", async () => {
+  const tmp = tmpDir();
+  const root = join(tmp, "sample");
+  copySample(root);
+  makeSampleData(join(root, "data"));
+  const config = join(tmp, "config.yaml");
+  const write = (extra: string[]): void => writeFileSync(config, [`data_dir: ${join(tmp, "data")}`, ...extra, "roots:", `  - { path: ${JSON.stringify(root)}, trusted: true, credentials: [] }`, ""].join("\n"));
+  write([]);
+  expect(by(await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO }), "triggers")).toEqual([]);
+  writeFileSync(join(root, "loops", "weekly.yaml"), JSON.stringify({
+    kind: "loop", id: "weekly", title: "Weekly", version: 1, profile: "investigation", entry: "frame", outputs: { findings: { from: "findings" } },
+    stages: [{ id: "frame", title: "Frame", order: 1, runs: "agent", role: "frame", tools: [], schema: "frame-output", model: { provider: "scripted", model: "sample-run", effort: null }, on_pass: null, on_fail: null }],
+    triggers: [{ id: "w", schedule: { oncalendar: "weekly" }, question: "What changed?" }, { id: "m", manual: true }],
+  }));
+  const off = by(await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO }), "triggers");
+  expect(off).toEqual([{ name: "triggers", level: "ok", detail: "2 declared in 1 loop (1 schedule, 0 event, 1 manual); off: triggers.enabled is false, so no schedule fires on wall time; at most 16 cases per trigger per tick" }]);
+  write(["triggers: { enabled: true }", "loops: { max_fired_per_tick: 4 }"]);
+  const on = by(await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO }), "triggers");
+  expect(on[0]!.detail).toBe("2 declared in 1 loop (1 schedule, 0 event, 1 manual); on: schedules fire on wall time while `serve --triggers-every` runs, from the tick's start, no backfill; at most 4 cases per trigger per tick");
+});
+
 test("a root from new-root on a loaded model is ready", async () => {
   const m = standin([GOOD()]);
   const e = env(m.url);

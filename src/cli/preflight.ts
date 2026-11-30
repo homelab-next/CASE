@@ -29,7 +29,7 @@ export interface Check { name: string; level: "ok" | "fail" | "note"; detail: st
 
 const USAGE = "usage: bun run preflight [--config <file>] [--min-context <tokens>] [--no-question]\nexit 0 ready, 1 not ready, 2 bad command line or configuration, 3 unexpected error";
 const DEFAULT_MIN_CONTEXT = 32768;
-const NAMES = ["configuration", "outside the repository", "secrets", "manifests", "pipeline", "loops", "checks", "lake sources", "pivots", "model listed", "model loaded", "context", "context fit", "marking policy", "model answers"] as const;
+const NAMES = ["configuration", "outside the repository", "secrets", "manifests", "pipeline", "loops", "triggers", "checks", "lake sources", "pivots", "model listed", "model loaded", "context", "context fit", "marking policy", "model answers"] as const;
 type Name = (typeof NAMES)[number];
 
 /** The command line is wrong. The process exits 2. */
@@ -259,6 +259,15 @@ export async function preflight(
       } else {
         for (const q of x.problems.filter((p) => p !== IMPLICIT_NOTE)) add("loops", "fail", `${x.id}: ${strip(q)}`);
       }
+    }
+    // slice 20: what the declared triggers will do on wall time (nothing, unless the configuration turns them on)
+    const declared = list.filter((x) => x.loop !== null && x.manifest !== null && (x.manifest.triggers ?? []).length > 0);
+    if (declared.length > 0) {
+      const all = declared.flatMap((x) => x.manifest!.triggers ?? []);
+      const n = (f: (d: (typeof all)[number]) => boolean): number => all.filter(f).length;
+      const kinds = `${n((d) => d.schedule !== undefined)} schedule, ${n((d) => d.event !== undefined)} event, ${n((d) => d.manual === true)} manual`;
+      const when = config.triggers.enabled ? "on: schedules fire on wall time while `serve --triggers-every` runs, from the tick's start, no backfill" : "off: triggers.enabled is false, so no schedule fires on wall time";
+      add("triggers", "ok", `${all.length} declared in ${declared.length} ${declared.length === 1 ? "loop" : "loops"} (${kinds}); ${when}; at most ${config.loops.max_fired_per_tick} cases per trigger per tick`);
     }
     if (!list.some((x) => x.id === config.loops.default)) add("loops", "fail", `there is no loop "${config.loops.default}", which the configuration's loops.default names`);
   } finally {

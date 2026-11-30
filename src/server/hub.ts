@@ -15,6 +15,9 @@ import { checkAccept, decidedPayload, HandoffRefused } from "../pipeline/handoff
 import type { AcceptInput } from "../pipeline/handoffs";
 import type { EngineDeps, RunSummary } from "../pipeline/engine";
 import { improveHost } from "../pipeline/improve/workbench-host";
+import { reconcileStanding } from "../pipeline/standing";
+import { tickCases } from "../pipeline/triggers";
+import type { TickReport } from "../pipeline/triggers";
 import type { ResolvedLoop } from "../pipeline/loops";
 import { loopCaseType } from "../pipeline/memory";
 import { notTheChild, readChild } from "../pipeline/subloop";
@@ -228,6 +231,7 @@ export class CaseHub {
     this.wb.reconcileHandoffs();
     for (const c of this.wb.listCases()) await this.serial(c.id, () => this.startDue(c.id));
     this.wb.reconcileHandoffs();
+    reconcileStanding(this.wb);
   }
 
   /** After work on a case: its declared handoffs fire if a signed publish left any, and the receivers they made are started. */
@@ -241,6 +245,29 @@ export class CaseHub {
         if (receiver !== undefined) this.background(this.serial(receiver, () => this.startDue(receiver)));
       }
     }));
+  }
+
+  /** Where wall-time triggers began: the first tick's instant (no backfill, R6). */
+  private triggersSince: string | null = null;
+  private ticking = false;
+
+  /**
+   * A wall-time tick (slice 20): null unless `triggers.enabled` (and a tick already running, or a synthetic setup, which has its clock command instead). Fires the
+   * schedule triggers of the loaded loops for occurrences after the first tick began, makes each case in one commit and starts its run to its first gate. It
+   * passes no gate and signs nothing. Event triggers have no source here. `now` is for tests.
+   */
+  async tickTriggers(now: string = new Date().toISOString()): Promise<TickReport | null> {
+    if (this.deps.config.triggers?.enabled !== true || this.deps.synthetic === true || this.ticking) return null;
+    this.ticking = true;
+    try {
+      this.triggersSince ??= now;
+      reconcileStanding(this.wb);
+      const report = await tickCases(this.wb, { loops: this.deps.loops }, (id) => this.engine(id), { now, since: this.triggersSince, cap: this.deps.config.loops.max_fired_per_tick, source: null, mode: "wall" });
+      for (const r of report.refused) this.handoffsRefused.set(r.id, [r.reason]);
+      return report;
+    } finally {
+      this.ticking = false;
+    }
   }
 
   /** The persona actor that may accept a request in this synthetic setup (the engine's check); throws SignRefused otherwise. */

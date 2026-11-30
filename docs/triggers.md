@@ -56,7 +56,33 @@ CASE adds, and the owner may raise with the format's owner before vendoring: a t
 `window {last}`, `marking` and `link {baseline: previous}` on a trigger, the OnCalendar subset above (UTC only; the time zone is not a field), and the event subjects
 `alert.item` and, reserved with no source, `product.published`.
 
+## Wall time (a real setup)
+
+A real setup has no simulated clock and no clamp. `triggers.enabled: true` in the configuration (default false) lets `serve --triggers-every <seconds>` tick
+`Hub.tickTriggers`: the first tick fixes where wall triggers began (no backfill: only occurrences after it), then each tick fires what is due (schedule triggers; event
+triggers have no source here and load without error), one commit per case, starts each run to its first gate, and passes none. `preflight` prints a `triggers` line (how
+many are declared, whether wall time is on, the per-tick cap). A tick does not run twice at once; a second tick at the same instant makes nothing. The recurrence link
+is on the links read (both sides, ids and status).
+
+## A standing budget
+
+A person, at the plan gate of a case a trigger fired, may grant a bounded standing budget: the pivots it covers, the most per step (at most `limits.standing_step_max`,
+default 5, in the source's own cost unit), 1 to 52 uses and an end within 400 days (none given means 400). It is written, in that person's name, in the SAME commit as
+`plan.accepted` (`standing.granted`, id `<case>/<plan>`); a persona, an agent and the system are refused. It only ever supplies the budget a person would type at a
+later plan gate: nothing spends unattended and every gate stays a person's (a persona's in a synthetic setup; a draw is a person's act, never a persona's).
+
+When the trigger next fires, the engine binds the earliest open grant of the same loop and trigger (not revoked, not ended at the occurrence, a use left) in the new
+case's first commit (`standing.bound`: the grant's case, id, hash and its terms, so a draw can be judged when the grantor's case is not loaded). At that case's plan gate
+the person accepts with `use_standing`: each accepted costly step whose pivot the grant names and whose priced estimate is above zero and at most the per-step amount gets
+its budget from the grant (steps with a budget typed are left as typed), written in the acceptance's own commit (`standing.drew`), and refused when the grant is revoked,
+ended or spent, or covers no step. The engine mirrors each draw in the grant's ledger (`standing.settled`, idempotent, completed by the next reconcile after a stop). A
+person revokes with `Workbench.revokeStanding` (the `revoke_standing` command, `synth standing revoke`); no bind or draw follows.
+
+Verify recomputes each grant, binding, draw and settlement (`standing <grant>: <k of N uses> open|revoked`, and a line on the drawing side); a draw not yet mirrored is a
+warning. What no ledger alone proves: a rewrite of the grant and its draws together with a consistent story; the configuration's per-step maximum; a draw whose grantor's
+case is not loaded (judged on the terms bound at fire time, its mirror checked when that case is, and a revoke made while it was away wins on the next reconcile).
+`synth standing grant|use|revoke` run as the setup's person.
+
 ## Not built yet in this slice
 
-The hub's wall-time tick (`Hub.tickTriggers`, `triggers.enabled`, `serve --triggers-every`), the recurrence link on the server's links read, a standing budget,
-deadline clocks, the ST and SR kinds and loops #38, #16 and #20 are later tasks of slice 20.
+Deadline clocks, the ST and SR kinds and loops #38, #16 and #20 are later tasks of slice 20.

@@ -104,3 +104,17 @@ test("what the case shows holds ids, edges, loops and statuses and no content", 
   await flush();
   expect(m.el.textContent).not.toContain("a".repeat(64));
 });
+
+test("a case a trigger fired shows its recurrence link in words, with the previous case to open", async () => {
+  const m = mount({ links: [], problems: [], awaiting: null });
+  const b = new EntryBuilder("CASE-2");
+  b.add("case.created", { id: "CASE-2", title: "T", asked: "Q?", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:AMBER" }, { actor: { kind: "system", id: "engine" } });
+  b.add("trigger.fired", { id: "posture/weekly/2026-12-07T00:00:00.000Z", loop: "posture", trigger: "weekly", kind: "schedule", occurrence: "2026-12-07T00:00:00.000Z", at: "2026-12-07T09:00:00.000Z", mode: "wall", oncalendar: "weekly", previous: { case: "CASE-1", product_hash: "p" }, baseline: null, coalesced: 0 }, { actor: { kind: "system", id: "engine" } });
+  const s = fold(b.entries);
+  expect(s.skipped).toEqual([]);
+  m.update(s);
+  const li = m.q("li[data-link]")!;
+  expect(li.dataset.edge).toBe("recurrence");
+  expect(li.textContent).toContain("recurrence from");
+  expect(li.textContent).toContain("CASE-1");
+});

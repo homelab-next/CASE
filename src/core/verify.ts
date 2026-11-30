@@ -363,7 +363,7 @@ export function verifyLinks(caseDir: string, casesDir: string): LinkReport {
 // ---------- the simulated clock (slice 20) ----------
 export interface ClockReport { ok: boolean; checked: boolean; queries: number; clamped: number; problems: string[]; warnings: string[] }
 /** What a case's first commit may hold before clock.bound: the entries a case is made with. */
-const FIRST_COMMIT: ReadonlySet<string> = new Set(["case.created", "case.loop_set", "subloop.child", "handoff.received", "improve.requested", "case.type_set", "probe.child", "budget.set", "card.created", "trigger.fired"]);
+const FIRST_COMMIT: ReadonlySet<string> = new Set(["case.created", "case.loop_set", "subloop.child", "handoff.received", "improve.requested", "case.type_set", "probe.child", "budget.set", "card.created", "trigger.fired", "standing.bound"]);
 
 /**
  * The simulated clock of a case, recomputed from its own ledger. For a ledger that holds `clock.bound`: it is the engine's, once, in the first commit (nothing
@@ -504,6 +504,158 @@ export function triggerLines(r: TriggerReport): string[] {
   const what = r.previous === null ? "no previous case" : r.previous_status === "not_loaded" ? `${r.previous} not available here, its ledger not checked` : `${r.previous} matches`;
   return [`trigger ${r.id}: ${what}`, ...r.problems.map((x) => `trigger BROKEN: ${x}`)];
 }
+
+// ---------- standing budgets (slice 20) ----------
+export interface StandingReport { ok: boolean; checked: boolean; lines: string[]; problems: string[]; warnings: string[] }
+/** What a plan commit holds besides the acceptance: its lanes, its gate, its sign-off and a grant or a draw. Anything else between plan.accepted and a standing entry is another commit. */
+const PLAN_COMMIT: ReadonlySet<string> = new Set(["plan.accepted", "lane.created", "gate.passed", "gate.signed", "decision.recorded", "standing.drew", "standing.granted"]);
+const MAX_USES = 52, MAX_DAYS = 400, DAY = 86_400_000;
+
+/**
+ * The standing budgets of a case, recomputed from its own ledger and, when they are beside it, the other side's. A grant: a person's, in the commit of the
+ * plan.accepted it names, of a case a trigger fired, for that trigger, with 1 to 52 uses and an end after its time and within 400 days. A binding: the engine's, in
+ * the first commit, its terms hash to the grant it names (and, when the grant's case is here, are that grant's, which was not revoked or expired then). A draw: a
+ * person's, in the commit of its plan.accepted, naming the bound grant, each amount at most the grant's per step on a step of a pivot the grant names, equal to
+ * that acceptance's budget, before the end and any revocation, within the uses; its mirror in the grant's ledger (when both are here) names the same draw and
+ * entry. Settled draws never exceed the uses, and each names a draw that is really there. What no ledger alone proves: a rewrite of the grant and its draws
+ * together with a consistent story; the per-step maximum (the configuration's `limits.standing_step_max`, not in a ledger); and a draw whose grantor's case is
+ * not here (it is judged on the terms bound at fire time, and its mirror is checked when that case is).
+ */
+export function verifyStanding(caseDir: string, casesDir: string): StandingReport {
+  const me = fullRows(join(caseDir, "ledger.sqlite"));
+  const mine = me.rows.filter((r) => r.type.startsWith("standing."));
+  const none: StandingReport = { ok: true, checked: false, lines: [], problems: [], warnings: [] };
+  if (mine.length === 0) return none;
+  const problems: string[] = [];
+  const warnings: string[] = [];
+  const lines: string[] = [];
+  const load = (id: string): ReturnType<typeof fullRows> | null => {
+    if (!CHILD_ID.test(id) || id === me.case) return null;
+    const path = join(casesDir, id, "ledger.sqlite");
+    if (!existsSync(path)) return null;
+    try { return fullRows(path); } catch { problems.push(`${id} cannot be read`); return null; }
+  };
+  const person = (r: FullRow): boolean => r.actor?.kind === "human";
+  const hashOf = (g: Record<string, unknown>): string => sha256Hex(canonical({ id: g.id, loop: g.loop, trigger: g.trigger, steps: g.steps, per_step: g.per_step, uses: g.uses, until: g.until, plan_seq: g.plan_seq } as unknown as Json));
+  const sameCommit = (a: number, b: number): boolean => me.rows.filter((r) => r.seq >= a && r.seq <= b).every((r) => PLAN_COMMIT.has(r.type));
+  const fired = me.rows.find((r) => r.type === "trigger.fired" && isObj(r.payload));
+  const firedP = fired !== undefined && isObj(fired.payload) ? fired.payload : null;
+  const planOf = (id: string): { steps: { id: string; pivot: string; free: boolean }[] } | null => {
+    const prop = me.rows.findLast((r) => r.type === "plan.proposed" && isObj(r.payload) && isObj(r.payload.plan) && r.payload.plan.id === id);
+    const plan = prop !== undefined && isObj(prop.payload) ? prop.payload.plan : null;
+    return isObj(plan) && Array.isArray(plan.steps) ? { steps: (plan.steps as unknown[]).filter(isObj).map((s) => ({ id: String(s.id), pivot: String(s.pivot), free: s.free === true })) } : null;
+  };
+  const accepted = (plan: string, before: number): FullRow | undefined => me.rows.findLast((r) => r.seq < before && r.type === "plan.accepted" && isObj(r.payload) && r.payload.plan === plan);
+
+  // ----- grants this case made
+  for (const g of mine.filter((r) => r.type === "standing.granted")) {
+    const p = isObj(g.payload) ? g.payload : {};
+    const name = `standing.granted (entry ${g.seq})`;
+    const id = String(p.id);
+    if (!person(g)) problems.push(`${name} was not written by a person`);
+    const planId = id.slice(id.indexOf("/") + 1);
+    if (id !== `${me.case}/${planId}`) problems.push(`${name}: its id is not ${me.case}/<plan>`);
+    const acc = typeof p.plan_seq === "number" ? me.rows.find((r) => r.seq === p.plan_seq) : undefined;
+    if (acc === undefined || acc.type !== "plan.accepted" || !isObj(acc.payload) || acc.payload.plan !== planId) problems.push(`${name}: it names no plan.accepted of plan ${planId} (entry ${String(p.plan_seq)})`);
+    else {
+      if (acc.actor?.kind !== "human" || g.actor?.id !== acc.actor.id) problems.push(`${name}: it is not by the person who accepted the plan`);
+      if (!sameCommit(acc.seq, g.seq)) problems.push(`${name} is not in the commit of the plan.accepted it names`);
+    }
+    if (firedP === null) problems.push(`${name}: this case was not fired by a trigger`);
+    else if (firedP.loop !== p.loop || firedP.trigger !== p.trigger) problems.push(`${name}: it is for ${String(p.loop)}/${String(p.trigger)}, not the trigger that fired this case`);
+    const uses = p.uses, until = Date.parse(String(p.until)), at = Date.parse(g.ts);
+    if (typeof uses !== "number" || !Number.isInteger(uses) || uses < 1 || uses > MAX_USES) problems.push(`${name}: ${String(uses)} uses is outside 1 to ${MAX_USES}`);
+    if (typeof p.per_step !== "number" || !(p.per_step > 0)) problems.push(`${name}: its amount per step is not above zero`);
+    if (Number.isNaN(until) || until <= at) problems.push(`${name}: it does not end after it was granted`);
+    else if (until > at + MAX_DAYS * DAY) problems.push(`${name}: it lasts more than ${MAX_DAYS} days`);
+    const settled = mine.filter((r) => r.type === "standing.settled" && isObj(r.payload) && r.payload.id === id);
+    const revoked = mine.find((r) => r.type === "standing.revoked" && isObj(r.payload) && r.payload.id === id);
+    if (revoked !== undefined && !person(revoked)) problems.push(`standing.revoked (entry ${revoked.seq}) was not written by a person`);
+    if (typeof uses === "number" && settled.length > uses) problems.push(`${id}: ${settled.length} draws are settled against ${uses} uses`);
+    const keys = settled.map((r) => `${String((r.payload as Record<string, unknown>).case)}/${String((r.payload as Record<string, unknown>).plan)}`);
+    if (new Set(keys).size !== keys.length) problems.push(`${id}: a draw is settled twice`);
+    for (const s of settled) {
+      const sp = s.payload as Record<string, unknown>;
+      if (s.actor?.kind !== "system") problems.push(`standing.settled (entry ${s.seq}) was not written by the workbench`);
+      const other = load(String(sp.case));
+      if (other === null) continue;
+      const head = isObj(sp.head) ? sp.head : {};
+      const d = other.rows.find((r) => r.seq === head.seq && r.type === "standing.drew");
+      if (d === undefined || d.hash !== head.hash) problems.push(`${id}: the draw settled from ${String(sp.case)} (entry ${String(head.seq)}) is not in that case's ledger`);
+      else if (!isObj(d.payload) || !isObj(d.payload.grant) || d.payload.grant.id !== id || d.payload.grant.case !== me.case || d.payload.plan !== sp.plan) problems.push(`${id}: ${String(sp.case)} drew on another grant or plan than the one settled`);
+      else if (Object.values(d.payload.steps as Record<string, number>).reduce((a, b) => a + b, 0) !== sp.amount) problems.push(`${id}: the settled amount ${String(sp.amount)} is not what ${String(sp.case)} drew`);
+      if (revoked !== undefined && d !== undefined && d.ts >= revoked.ts) problems.push(`${id}: ${String(sp.case)} drew at or after the grant was revoked`);
+    }
+    lines.push(`standing ${id}: ${settled.length} of ${String(uses)} uses ${revoked !== undefined ? "revoked" : "open"}`);
+  }
+  for (const s of mine.filter((r) => r.type === "standing.settled")) {
+    const id = isObj(s.payload) ? String(s.payload.id) : "";
+    if (!mine.some((g) => g.type === "standing.granted" && isObj(g.payload) && g.payload.id === id)) problems.push(`standing.settled (entry ${s.seq}) names a grant this case did not make`);
+  }
+
+  // ----- the binding and the draws of this case
+  const bound = mine.find((r) => r.type === "standing.bound");
+  const boundP = bound !== undefined && isObj(bound.payload) ? bound.payload : null;
+  if (bound !== undefined && boundP !== null) {
+    const name = `standing.bound (entry ${bound.seq})`;
+    if (bound.actor?.kind !== "system") problems.push(`${name} was not written by the workbench`);
+    const before = me.rows.filter((r) => r.seq < bound.seq);
+    if (fired === undefined || before.length === 0 || before[0]!.type !== "case.created" || before.some((r) => !FIRST_COMMIT.has(r.type))) problems.push(`${name} is not in the case's first commit, with the trigger that fired it`);
+    const grant = isObj(boundP.grant) ? boundP.grant : {};
+    const terms = isObj(boundP.terms) ? boundP.terms : {};
+    if (hashOf(terms) !== grant.hash) problems.push(`${name}: its terms do not hash to the grant it names`);
+    if (firedP !== null && (terms.loop !== firedP.loop || terms.trigger !== firedP.trigger)) problems.push(`${name}: the grant is for ${String(terms.loop)}/${String(terms.trigger)}, not the trigger that fired this case`);
+    const other = load(String(grant.case));
+    if (other !== null) {
+      const g = other.rows.find((r) => r.type === "standing.granted" && isObj(r.payload) && r.payload.id === grant.id);
+      if (g === undefined) problems.push(`${name}: ${String(grant.case)} holds no standing budget ${String(grant.id)}`);
+      else {
+        if (!isObj(g.payload) || hashOf(g.payload) !== grant.hash) problems.push(`${name}: the grant in ${String(grant.case)} is not the one bound (its hash differs)`);
+        const rv = other.rows.find((r) => r.type === "standing.revoked" && isObj(r.payload) && r.payload.id === grant.id);
+        if (rv !== undefined && rv.ts <= bound.ts) problems.push(`${name}: the grant was revoked before it was bound`);
+        if (fired !== undefined && isObj(g.payload) && String(g.payload.until) <= String(firedP?.occurrence ?? "")) problems.push(`${name}: the grant had ended at the occurrence`);
+      }
+    }
+    const grantRevoked = other?.rows.find((r) => r.type === "standing.revoked" && isObj(r.payload) && r.payload.id === grant.id) ?? null;
+    for (const d of mine.filter((r) => r.type === "standing.drew")) {
+      const p = isObj(d.payload) ? d.payload : {};
+      const dn = `standing.drew (entry ${d.seq})`;
+      if (!person(d)) problems.push(`${dn} was not written by a person`);
+      const dg = isObj(p.grant) ? p.grant : {};
+      if (dg.id !== grant.id || dg.case !== grant.case || dg.hash !== grant.hash) problems.push(`${dn}: it draws on a grant this case was not bound to`);
+      const acc = accepted(String(p.plan), d.seq);
+      const steps = isObj(p.steps) ? (p.steps as Record<string, number>) : {};
+      if (acc === undefined) problems.push(`${dn}: it names no plan.accepted of plan ${String(p.plan)}`);
+      else {
+        if (!sameCommit(acc.seq, d.seq)) problems.push(`${dn} is not in the commit of its plan.accepted`);
+        if (acc.actor?.kind !== "human" || d.actor?.id !== acc.actor.id) problems.push(`${dn}: it is not by the person who accepted the plan`);
+        const budgets = isObj(acc.payload) && isObj(acc.payload.budgets) ? (acc.payload.budgets as Record<string, number>) : {};
+        for (const [step, amount] of Object.entries(steps)) if (budgets[step] !== amount) problems.push(`${dn}: step ${step} drew ${amount} and the plan was accepted with ${String(budgets[step] ?? "no budget")}`);
+        const acceptedSteps = isObj(acc.payload) && Array.isArray(acc.payload.steps) ? (acc.payload.steps as string[]) : [];
+        for (const step of Object.keys(steps)) if (!acceptedSteps.includes(step)) problems.push(`${dn}: step ${step} was not an accepted step`);
+      }
+      const plan = planOf(String(p.plan));
+      for (const [step, amount] of Object.entries(steps)) {
+        if (typeof terms.per_step === "number" && amount > terms.per_step) problems.push(`${dn}: step ${step} drew ${amount}, above the grant's ${terms.per_step} per step`);
+        const ps = plan?.steps.find((s) => s.id === step);
+        if (plan !== null && (ps === undefined || ps.free || !Array.isArray(terms.steps) || !terms.steps.includes(ps.pivot))) problems.push(`${dn}: step ${step} is not a costly step of a pivot the grant names`);
+      }
+      if (typeof terms.until === "string" && d.ts >= terms.until) problems.push(`${dn}: the grant had ended at ${terms.until}`);
+      if (grantRevoked !== null && d.ts >= grantRevoked.ts) problems.push(`${dn}: the grant was revoked at or before this draw`);
+      if (typeof terms.uses === "number" && typeof p.uses_after === "number" && p.uses_after > terms.uses) problems.push(`${dn}: it is use ${String(p.uses_after)} of a grant of ${terms.uses}`);
+      if (other !== null) {
+        const s = other.rows.find((r) => r.type === "standing.settled" && isObj(r.payload) && r.payload.id === grant.id && r.payload.case === me.case && r.payload.plan === p.plan);
+        if (s === undefined) warnings.push(`${dn}: ${String(grant.case)} has not yet settled this draw`);
+        else if (!isObj(s.payload) || !isObj(s.payload.head) || s.payload.head.seq !== d.seq || s.payload.head.hash !== d.hash) problems.push(`${dn}: the mirror in ${String(grant.case)} names another entry`);
+      }
+      lines.push(`standing ${String(grant.id)}: drawn by this case, use ${String(p.uses_after)} of ${String(terms.uses)} ${other === null ? `(${String(grant.case)} not available here, its ledger not checked)` : "matches"}`);
+    }
+  } else {
+    for (const d of mine.filter((r) => r.type === "standing.drew")) problems.push(`standing.drew (entry ${d.seq}) draws on a grant this case was never bound to`);
+  }
+  return { ok: problems.length === 0, checked: true, lines: [...lines, ...problems.map((x) => `standing BROKEN: ${x}`)], problems, warnings };
+}
+export const standingLines = (r: StandingReport): string[] => (r.checked ? r.lines : []);
 
 // ---------- handoffs (slice 19) ----------
 export type HandoffLinkStatus = "matches" | "not_loaded" | "not_its_receiver" | "not_its_sender" | "head_differs" | "product_differs" | "accepted_by_wrong_seat" | "simulated_outside_synthetic" | "accepted_by_requester" | "org_binding_forged" | "org_not_the_setups";
