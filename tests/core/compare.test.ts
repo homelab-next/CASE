@@ -237,7 +237,7 @@ test("compareRulesProblem names what is wrong with a rule", () => {
   expect(compareRulesProblem([gapRule()])).toBeNull();
   expect(compareRulesProblem([gapRule({ bucket_ms: 2 * HOUR }), gapRule({ bucket_ms: 15 * 60_000 })])).toBeNull();
   expect(compareRulesProblem({})).toBe("compare rules are a list");
-  expect(compareRulesProblem([{ ...gapRule(), rule: "median" }])).toBe("rule 1's kind is not one of gap, coverage, duplicate");
+  expect(compareRulesProblem([{ ...gapRule(), rule: "median" }])).toBe("rule 1's kind is not one of gap, coverage, duplicate, no-rows, max, baseline");
   expect(compareRulesProblem([gapRule({ bucket_ms: 7 * 60_000 })])).toBe("rule 1's bucket_ms is a positive whole number of ms that divides an hour or is a whole number of hours");
   expect(compareRulesProblem([gapRule({ bucket_ms: 90 * 60_000 })])).toContain("bucket_ms");
   expect(compareRulesProblem([gapRule({ bucket_ms: 0 })])).toContain("bucket_ms");

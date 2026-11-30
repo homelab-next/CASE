@@ -17,8 +17,10 @@ import type { HandoffDecl } from "../core/handoff";
 import { CASE_TYPE_ID } from "../core/state/memory";
 import { loadProfile } from "../agents/context";
 import type { Profile } from "../agents/context";
-import { REGISTER_LIMITS, registerDeclShapeProblem, registersProblem } from "../core/registerguards";
-import type { RegisterDecl } from "../core/registerguards";
+import { REGISTER_LIMITS, REGISTERS, registerDeclShapeProblem, registersProblem } from "../core/registerguards";
+import type { RegisterDecl, RegisterName } from "../core/registerguards";
+import { baselineProblem, controlsProblem } from "../core/criterion";
+import { loadRoles } from "../reference/roles";
 import { describeErrors, parseManifestFile } from "../modules/manifests";
 import type { LoadedManifest } from "../modules/manifests";
 import type { Registry } from "../modules/registry";
@@ -47,6 +49,8 @@ export interface LoopManifest {
   deadlines?: DeadlineDecl[];
   /** The register clauses this loop declares (slice 21): the publish gate options that write a register entry; written only when the manifest has the key. */
   registers?: RegisterDecl[];
+  /** The registers this loop reads (slice 21): each run binds a snapshot of their active entries at its start; written only when the manifest has the key. */
+  register_reads?: RegisterName[];
 }
 export interface LoopLock {
   format: 1; loop: string; version: number; title: string; about: string; hash: string; legacy_hash: string | null;
@@ -58,6 +62,8 @@ export interface LoopLock {
   deadline_handoffs?: { id: string; deadline: string }[];
   /** The register clauses the manifest declares (slice 21), for verify to recompute a request from the case's own blobs; written only when there are some. */
   registers?: RegisterDecl[];
+  /** The registers the manifest reads (slice 21), for verify to hold a run's bound snapshot to the store; written only when there are some. */
+  register_reads?: RegisterName[];
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
 export interface LoopCaps { max_depth: number; max_children: number;
@@ -126,6 +132,7 @@ const LOOP_SCHEMA: Schema = {
     deadlines: { type: "array", items: { type: "object" } },
     // checked by registersProblem
     registers: { type: "array", items: { type: "object" } },
+    register_reads: { type: "array", maxItems: 2, items: { type: "string", enum: [...REGISTERS] } },
   },
 };
 
@@ -145,7 +152,7 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
   const b = m.body as unknown as {
     id: string; title: string; about?: string; version: number; profile: string; entry: string; stages: (string | Record<string, Json>)[];
     inputs?: Record<string, { type: LoopInput["type"]; required?: boolean }>; outputs?: Record<string, LoopOutput>; components?: Record<string, Record<string, Json>>;
-    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[];
+    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[];
   };
   const ids: string[] = [];
   for (const s of b.stages) {
@@ -223,6 +230,7 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
     ...(triggers.length === 0 ? {} : { triggers }),
     ...(deadlines.length === 0 ? {} : { deadlines }),
     ...(registers.length === 0 ? {} : { registers }),
+    ...((b.register_reads ?? []).length === 0 ? {} : { register_reads: [...b.register_reads!] }),
   };
 }
 
@@ -308,6 +316,7 @@ function componentsOf(stage: StageManifest, profile: Profile, checks: readonly s
   const entry = stage.runs === "loop" || !Object.hasOwn(profile.stages, stage.id) ? null : profile.stages[stage.id]!;
   if (entry !== null) out.push(...entryComponents(entry));
   if (stage.schema !== null) out.push(["schema", stage.schema]);
+  if (stage.role === "criterion" && stage.criterion !== undefined) out.push(["controls", stage.criterion.controls], ...(stage.criterion.baseline === undefined ? [] : [["baseline", stage.criterion.baseline] as [string, string]]));
   if (stage.role === "checks") {
     for (const id of checks) out.push(["check", id], [CHECK_SCRIPT, id]);
     out.push(["schema", PRODUCT_SCHEMA]);
@@ -599,6 +608,12 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     for (const [stage, given] of Object.entries(man.components)) {
       for (const k of Object.keys(given)) if (!(named.get(stage)?.has(k) ?? false)) problems.push(`components.${stage}: "${k}" is not a component of stage ${stage}`);
     }
+    // the controls and baseline files a criterion stage tests: each is a usable file, its owner seats the roles index's
+    const seats = new Set(loadRoles().roles.map((r) => r.seat));
+    for (const r of resolved) {
+      const bad = r.manifest.kind === "controls" ? controlsProblem(r.manifest.body, seats) : r.manifest.kind === "baseline" ? baselineProblem(r.manifest.body) : null;
+      if (bad !== null) problems.push(`${r.item.kind} "${r.item.id}": ${bad}`);
+    }
     if (problems.length > 0) return problems;
 
     // the bytes of everything the lock names are in the content store
@@ -618,11 +633,12 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
       manifest: draft.manifest, profile: man.profile, entry: man.entry, items, subloops,
       ...(man.triggers === undefined ? {} : { triggers: man.triggers }),
       ...(man.registers === undefined ? {} : { registers: man.registers }),
+      ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }),
       ...(man.deadlines === undefined ? {} : { deadlines: man.deadlines, deadline_handoffs: (man.handoffs ?? []).flatMap((h) => (h.on_deadline === undefined ? [] : [{ id: h.id, deadline: h.on_deadline }])) }),
     };
     ctx.content.put(canonical(lock as unknown as Json));
     return {
-      manifest: man, pipeline: { id: man.id, hash: lock.hash, legacy_hash: legacy, stages, ...(man.registers === undefined ? {} : { registers: man.registers }) }, profile, components: ItemComponents.of(resolved), lock,
+      manifest: man, pipeline: { id: man.id, hash: lock.hash, legacy_hash: legacy, stages, ...(man.registers === undefined ? {} : { registers: man.registers }), ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }) }, profile, components: ItemComponents.of(resolved), lock,
     };
   };
 
@@ -720,7 +736,7 @@ function fromLock(ctx: ResolveContext, lock: LoopLock, over?: BlobStore): Resolv
     if (profile === null) return `the lock of loop "${lock.loop}" names no profile`;
     const hash = hashOfLock(lock, stages);
     if (hash !== lock.hash) return `the lock of loop "${lock.loop}" does not hash to ${lock.hash.slice(0, 12)}`;
-    return { manifest: man, pipeline: { id: lock.loop, hash, legacy_hash: lock.legacy_hash, stages, ...(man.registers === undefined ? {} : { registers: man.registers }) }, profile, components: ItemComponents.of(entries), lock };
+    return { manifest: man, pipeline: { id: lock.loop, hash, legacy_hash: lock.legacy_hash, stages, ...(man.registers === undefined ? {} : { registers: man.registers }), ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }) }, profile, components: ItemComponents.of(entries), lock };
   } catch (err) {
     if (err instanceof Missing) return err.message;
     return `the lock of loop "${lock.loop}" cannot be rebuilt: ${err instanceof Error ? err.message : String(err)}`;

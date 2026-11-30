@@ -49,6 +49,9 @@ import { publishRunner } from "./stages/publish";
 import { subloopRunner } from "./stages/subloop";
 import { profileRunner } from "./stages/profile";
 import { compareRunner } from "./stages/compare";
+import { criterionRunner } from "./stages/criterion";
+import { RegisterBindRefused, registerBinding } from "./registers";
+import type { RegisterHost } from "./registers";
 import { childRefOf, childWaitReason, outputsOf } from "./subloop";
 import type { ChildCases } from "./subloop";
 import type { StandingHost } from "./standing";
@@ -78,6 +81,8 @@ export interface EngineDeps {
    */
   lock?: LoopLock;
   memory?: MemoryHost;
+  /** How a run reads the register store (slice 21): the version of the registers a loop reads, as of the case's now. The host's (compose). Without it a run binds the empty register. */
+  registers?: RegisterHost;
   case_types?: readonly CaseType[];
   /** How the improve loop reaches its tasks, its staging store and its probe children: the host's. A probe child's engine reads its staged version through it. */
   improve?: ImproveHost;
@@ -154,7 +159,7 @@ export class Engine {
 
   /** Builds an engine and writes nothing: a read (a status, a replay) can use one. A command that acts opens it with Engine.open. */
   constructor(private readonly session: CaseSession, private readonly deps: EngineDeps, opts: { runners?: Partial<Record<Role, StageRunner>> } = {}) {
-    this.runners = { frame: frameRunner, plan: planRunner, research: researchRunner, assemble: assembleRunner, checks: checksRunner, evaluate: evaluateRunner, challenge: challengeRunner, publish: publishRunner, feedback: feedbackRunner, subloop: subloopRunner, profile: profileRunner, compare: compareRunner, ...IMPROVE_RUNNERS, ...opts.runners };
+    this.runners = { frame: frameRunner, plan: planRunner, research: researchRunner, assemble: assembleRunner, checks: checksRunner, evaluate: evaluateRunner, challenge: challengeRunner, publish: publishRunner, feedback: feedbackRunner, subloop: subloopRunner, profile: profileRunner, compare: compareRunner, criterion: criterionRunner, ...IMPROVE_RUNNERS, ...opts.runners };
     this.bind();
   }
 
@@ -283,7 +288,8 @@ export class Engine {
       if (loops === undefined) {
         const { pipeline } = this.deps;
         const org = this.orgBinding(pipeline, pipeline.id, actor);
-        return [...org, { type: "run.started", actor, payload: { run: ids.next("run"), pipeline: pipeline.id, pipeline_hash: pipeline.hash, stages: stagesOf(pipeline) } }];
+        const reg = this.registerEntry(pipeline, actor);
+        return [...org, ...(reg === null ? [] : [reg]), { type: "run.started", actor, payload: { run: ids.next("run"), pipeline: pipeline.id, pipeline_hash: pipeline.hash, stages: stagesOf(pipeline) } }];
       }
       const id = loopOf(state, this.deps.config.loops.default);
       if (opts.loop !== undefined && opts.loop.lock.loop !== id) throw new RunRefused(`this case is for loop "${id}", not "${opts.loop.lock.loop}"`);
@@ -296,14 +302,27 @@ export class Engine {
       const lock = this.session.blobs.put(canonical(loop.lock as unknown as Json));
       // what the run is given from the shared store, chosen in code and locked into the case: read once, here
       const memory = bindEntry(this.session, state, loop, this.deps, actor);
+      // the register version the run reads (slice 21), a snapshot of the active entries at the case's now, kept in the case; too many entries refuse the start
+      const registers = this.registerEntry(pipeline, actor);
       return [
         { type: "loop.bound", actor, payload: { loop: id, version: loop.manifest.version, hash: pipeline.hash, lock } },
         ...(memory === null ? [] : [memory]),
+        ...(registers === null ? [] : [registers]),
         ...org,
         { type: "run.started", actor, payload: { run: ids.next("run"), pipeline: id, pipeline_hash: pipeline.hash, stages: stagesOf(pipeline) } },
       ];
     });
     this.bind();
+  }
+
+  /** The register.bound a run of `pipeline` starts with, or null when its loop reads no register. Throws RunRefused, before anything is written, when the snapshot is over its caps. */
+  private registerEntry(pipeline: Pipeline, actor: Actor): EntryInput | null {
+    try {
+      return registerBinding(this.session, pipeline, this.deps, actor);
+    } catch (err) {
+      if (err instanceof RegisterBindRefused) throw new RunRefused(err.message);
+      throw err;
+    }
   }
 
   /**

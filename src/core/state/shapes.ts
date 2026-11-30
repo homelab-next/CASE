@@ -27,7 +27,7 @@ export const isCard = (x: unknown): x is Card =>
 
 /** The shape of what a derived card names: made by compare, its inputs blob, and the cards it read. */
 export const isCardDerived = (x: unknown): x is CardDerived =>
-  isObj(x) && isOneOf(x.by, ["compare", "status"] as const) && isBlobRefShape(x.inputs) && isStrList(x.from) && (x.manifest === undefined || isBlobRefShape(x.manifest));
+  isObj(x) && isOneOf(x.by, ["compare", "status", "criterion"] as const) && isBlobRefShape(x.inputs) && isStrList(x.from) && (x.manifest === undefined || isBlobRefShape(x.manifest));
 
 /** The shape of a card's origin in another case: the case, the loop and run that made it, its card there or null, and that case's head hash. */
 export const isCardOrigin = (x: unknown): x is CardOrigin =>

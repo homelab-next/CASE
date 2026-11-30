@@ -84,6 +84,10 @@ export interface Amount { value: number; unit: string }
 export interface CrItem {
   entity: string; cause: Cause; check: string; expected: string; observed: string; verdict: ItemVerdict; basis: ItemBasis;
   interval: Interval | null; amount: Amount | null; cites: string[];
+  /** Slice 21, only on an item of the criterion (a control's test, `measured`): the control it tests. Absent in every product made before. */
+  control?: string;
+  /** Slice 21, only on a deviate item of the criterion that an active exception covers: the entry and its expiry. The verdict stays `deviate`. */
+  waived?: { entry: string; expiry: string };
 }
 export interface CrCoverage { checked: number; in_scope: number }
 /** One option of a decision gate, as the analyst analysed it: its id and title are the gate's, in the gate's order. */
@@ -206,6 +210,11 @@ function itemProblem(x: unknown, i: number): string | null {
     return `${at}'s amount is not a safe integer and a unit`;
   }
   if (!isCites(x.cites)) return `${at} cites no card`;
+  if (x.control !== undefined && !(isStr(x.control) && /^[a-z][a-z0-9-]{0,47}$/.test(x.control))) return `${at}'s control is a control id`;
+  if (x.waived !== undefined && !(isObj(x.waived) && Object.keys(x.waived).sort().join() === "entry,expiry" && isStr(x.waived.entry) && x.waived.entry !== "" && isStr(x.waived.expiry) && x.waived.expiry !== "")) return `${at}'s waived is an entry and an expiry`;
+  // a verdict the analyst states is not a control's: only a measured item carries a control, and only a measured deviation a waiver
+  if ((x.control !== undefined || x.waived !== undefined) && x.basis !== "measured") return `${at} is ${String(x.basis)}: only a measured item carries a control or a waiver`;
+  if (x.waived !== undefined && (x.control === undefined || x.verdict !== "deviate")) return `${at}: a waiver is on a deviate item of a control`;
   return null;
 }
 

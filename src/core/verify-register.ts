@@ -7,12 +7,13 @@ import { join } from "node:path";
 import { canonical } from "./canonical";
 import type { Json } from "./canonical";
 import { REGISTERS_CHAIN } from "./regstore";
-import { entryId, expiryProblem, foldRegister, isRequested, keyOf } from "./register";
-import type { RequestedPayload } from "./register";
+import { entryId, expiryProblem, foldRegister, isBody, isRegisterBound, isRequested, keyOf, REGISTER_LIMITS, snapshotOf } from "./register";
+import type { RegisterName, RequestedPayload, SnapshotEntry } from "./register";
+import { sha256Hex } from "./hash";
 import { fold } from "./state";
 import { isObj } from "./state/guards";
 import type { Entry } from "./types";
-import { entriesOf, loopsOfRuns, verifyLedger } from "./verify";
+import { blobOf, entriesOf, loopsOfRuns, verifyLedger } from "./verify";
 import type { VerifyReport } from "./verify";
 
 export interface RegisterReport {
@@ -102,7 +103,7 @@ interface Pair { caseId: string; row: Entry; payload: RequestedPayload }
 export function verifyRegisterRequests(caseDir: string, storeDir: string | null, opts: { strict?: boolean } = {}): RegisterReport {
   const entries = entriesOf(join(caseDir, "ledger.sqlite"));
   const requests = entries.map((e, i) => ({ e, i })).filter((x) => x.e.type === "register.requested");
-  const out: RegisterReport = { ok: true, checked: requests.length > 0 || entries.some((e) => e.type === "register.settled"), lines: [], problems: [], not_checked: [], pending: [] };
+  const out: RegisterReport = { ok: true, checked: requests.length > 0 || entries.some((e) => e.type === "register.settled" || e.type === "register.bound"), lines: [], problems: [], not_checked: [], pending: [] };
   if (!out.checked) return out;
   for (const s of registerSkips(entries)) out.problems.push(s);
   const store = storeDir !== null && existsSync(join(storeDir, "ledger.sqlite")) ? entriesOf(join(storeDir, "ledger.sqlite")) : null;
@@ -141,6 +142,7 @@ export function verifyRegisterRequests(caseDir: string, storeDir: string | null,
     }
     out.lines.push(`register ${id}: entered as ${entered.id}${mine === undefined ? ", not yet mirrored here" : ""}`);
   }
+  boundChecks(caseDir, entries, store, out);
   for (const [id, m] of settled) if (!requests.some((x) => payloadId(x.e) === id)) { out.problems.push(`register ${id}: settled with no request in this case`); void m; }
   if (opts.strict === true && out.not_checked.length > 0) out.problems.push(`${out.not_checked.length} register request(s) not checked: the store is not loaded (--strict)`);
   out.ok = out.problems.length === 0;
@@ -211,3 +213,51 @@ export function verifyRegisters(storeDir: string, casesDir: string, opts: { stri
 
 /** One line per request or entry, then each problem the lines do not already say. */
 export const registerLines = (r: RegisterReport): string[] => (r.checked ? [...r.lines, ...r.problems.filter((p) => !r.lines.some((l) => l.includes(p.replace(/^register [^:]+: /, ""))))] : []);
+
+// ---------- the register version a run was bound to (slice 21) ----------
+const START_ENTRIES: ReadonlySet<string> = new Set(["loop.bound", "memory.bound", "register.bound", "org.bound"]);
+const isSnapshotEntry = (x: unknown): x is SnapshotEntry =>
+  isObj(x) && ["id", "register", "key", "n", "op", "body"].every((k) => Object.hasOwn(x, k)) && Object.keys(x).every((k) => ["id", "register", "key", "n", "op", "body", "simulated"].includes(k))
+  && typeof x.id === "string" && typeof x.key === "string" && (x.register === "exceptions" || x.register === "poam") && Number.isSafeInteger(x.n) && (x.n as number) >= 1
+  && typeof x.op === "string" && isBody(x.body) && (x.simulated === undefined || x.simulated === true);
+
+/** Each `register.bound` of a case, recomputed: its shape, its start commit, its blob (canonical, within the caps, its hash the version, its entries its ids), each entry active at the bind's instant, and, with the store, the fold of the store up to the head it names. */
+function boundChecks(caseDir: string, entries: readonly Entry[], store: readonly Entry[] | null, out: RegisterReport): void {
+  for (const [i, e] of entries.entries()) {
+    if (e.type !== "register.bound") continue;
+    const say = (why: string): void => { out.problems.push(`register.bound at seq ${e.seq}: ${why}`); };
+    const p = e.payload as unknown;
+    if (!isRegisterBound(p)) { say("it is not the shape a register.bound has (a field of the wrong type, a missing or extra field, or a list over its cap)"); out.lines.push(`register.bound seq ${e.seq}: BROKEN: shape`); continue; }
+    const before = out.problems.length;
+    let j = i + 1;
+    while (j < entries.length && entries[j]!.ts === e.ts && entries[j]!.type !== "run.started" && START_ENTRIES.has(entries[j]!.type)) j++;
+    if (!(j < entries.length && entries[j]!.type === "run.started" && entries[j]!.ts === e.ts)) say("it is not in a run's start commit, right before its run.started");
+    const bytes = blobOf(caseDir, p.blob);
+    const text = bytes === null ? null : new TextDecoder().decode(bytes);
+    let snap: Record<string, unknown> | null = null;
+    try { const parsed: unknown = text === null ? null : JSON.parse(text); snap = isObj(parsed) ? parsed : null; } catch { snap = null; }
+    if (bytes === null || text === null || !isObj(snap) || snap.format !== 1 || !Array.isArray(snap.entries) || Object.keys(snap).sort().join() !== "entries,format" || !snap.entries.every(isSnapshotEntry)) {
+      say("its snapshot blob is missing or is not a register snapshot");
+    } else {
+      const list = snap.entries as SnapshotEntry[];
+      if (canonical(snap as unknown as Json) !== text) say("its snapshot blob is not in canonical form");
+      if (sha256Hex(bytes) !== p.version) say("its version is not the hash of the snapshot it binds");
+      if (list.length > REGISTER_LIMITS.snapshot_entries || bytes.byteLength > REGISTER_LIMITS.snapshot_bytes) say(`its snapshot is over ${REGISTER_LIMITS.snapshot_entries} entries or ${REGISTER_LIMITS.snapshot_bytes} bytes`);
+      if (canonical(list.map((x) => x.id) as unknown as Json) !== canonical(p.entries as unknown as Json)) say("its entries are not the snapshot's ids");
+      for (const x of list) {
+        if (x.id !== entryId(x.register, x.key, x.n) || keyOf(x.body.subject) !== x.key) say(`snapshot entry ${x.id} is not its register, key and version`);
+        else if (!["grant", "renew", "open"].includes(x.op) || x.body.expiry === null || !(Date.parse(p.at) < Date.parse(x.body.expiry))) say(`snapshot entry ${x.id} is not active at the bind's instant ${p.at}`);
+      }
+      if (out.problems.length === before && store !== null) {
+        const at = store.find((x) => x.seq === p.head.seq);
+        const zero = p.head.seq === 0 && p.head.hash === "0".repeat(64);
+        if (!zero && (at === undefined || at.hash !== p.head.hash)) { say("the store does not hold the head it names (not in the store)"); out.lines.push(`register.bound ${p.version.slice(0, 12)}: BROKEN: not in the store`); continue; }
+        const state = foldRegister([...store], p.head.seq);
+        const bound = loopsOfRuns(caseDir, entries).get(entries[j]?.seq ?? -1);
+        const named = bound !== undefined && isObj(bound.lock) && Array.isArray(bound.lock.register_reads) ? (bound.lock.register_reads as RegisterName[]) : [...new Set(list.map((x) => x.register))];
+        if (canonical(snapshotOf(state, p.at, named) as unknown as Json) !== text) { say("its snapshot is not what the store holds at the head it names (store differs)"); out.lines.push(`register.bound ${p.version.slice(0, 12)}: BROKEN: store differs`); continue; }
+      }
+    }
+    out.lines.push(out.problems.length > before ? `register.bound ${p.version.slice(0, 12)}: BROKEN: ${out.problems[before]!.replace(/^register\.bound at seq \d+: /, "")}` : `register.bound ${p.version.slice(0, 12)}: ${store === null ? "store not loaded here, not checked against it" : "matches the store"}`);
+  }
+}

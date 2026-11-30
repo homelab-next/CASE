@@ -12,6 +12,7 @@ import { PRODUCT_KINDS, envelopeProblem } from "./envelope";
 import { baselineValues, computeMetrics, isStatusInputs, STATUS_COLUMNS, statusRow } from "./status";
 import type { ResultRows, StatusInputs } from "./status";
 import { COMPARE_COLUMNS, compareRows, itemRow, queryRowLimit } from "./compare";
+import { criterionRows, isCriterionInputs } from "./criterion";
 import type { CompareInputs } from "./compare";
 import type { Json } from "./canonical";
 import { GENESIS, sha256Hex } from "./hash";
@@ -981,7 +982,7 @@ export function linkLines(r: LinkReport): string[] {
 export interface ProbeReport { ok: boolean; probes: { probe: string; child: string; status: "matches" | "not_loaded" | "head_differs" | "not_its_child" | "version_differs" | "output_differs" }[] }
 
 /** The bytes of a blob of a case folder, read-only (a store that is not there is made by nothing here); null when it is missing or corrupt. */
-function blobOf(caseDir: string, ref: unknown): Uint8Array | null {
+export function blobOf(caseDir: string, ref: unknown): Uint8Array | null {
   const dir = join(caseDir, "blobs");
   if (!isObj(ref) || typeof ref.blob !== "string" || !existsSync(dir)) return null;
   try {
@@ -1738,7 +1739,7 @@ export interface SeatsReport {
   problem: { seq: number; reason: string } | null;
 }
 
-const SEAT_START: ReadonlySet<string> = new Set(["loop.bound", "memory.bound", "org.bound"]);
+const SEAT_START: ReadonlySet<string> = new Set(["loop.bound", "memory.bound", "register.bound", "org.bound"]);
 /** What a persona may write: its sign-off, the gate that sign-off passes and its decision, and the publication's entries in that commit. */
 const PERSONA_SIGNS: ReadonlySet<string> = new Set(["gate.signed", "gate.passed", "decision.recorded"]);
 const PERSONA_PUBLISHES: ReadonlySet<string> = new Set(["decision.recorded", "register.requested", "card.kept", "lane.created", "product.published"]);
@@ -2105,4 +2106,137 @@ export function seatLines(r: SeatsReport): string[] {
   if (!r.checked) return [];
   if (!r.ok) return [`seats: BROKEN at seq ${r.problem!.seq}: ${r.problem!.reason}`];
   return [`seats: ok, ${r.gates} ${r.gates === 1 ? "gate" : "gates"} signed by seat (${r.real} real, ${r.simulated} simulated and not counted, ${r.by_policy} by policy)`];
+}
+
+// ---------- the criterion (slice 21) ----------
+
+export interface CriterionReport { ok: boolean; cards: number; problem: string | null }
+
+/** The register.bound of the run a card was made in: the last one in that run's start commit, or null (a run that read no register). */
+function boundOfRun(entries: readonly Entry[], run: string | null): Entry | null {
+  const started = entries.find((e) => e.type === "run.started" && isObj(e.payload) && e.payload.run === run);
+  if (started === undefined) return null;
+  for (let i = entries.indexOf(started) - 1; i >= 0 && entries[i]!.ts === started.ts && SEAT_START.has(entries[i]!.type); i--) if (entries[i]!.type === "register.bound") return entries[i]!;
+  return null;
+}
+
+/** The manifest a run's lock names for (stage, kind, id): its hash, or null. */
+function lockItemHash(entries: readonly Entry[], caseDir: string, run: string | null, stage: string, kind: string, id: string): string | null {
+  const started = entries.find((e) => e.type === "run.started" && isObj(e.payload) && e.payload.run === run);
+  if (started === undefined) return null;
+  const bound = loopsOfRuns(caseDir, entries).get(started.seq);
+  const items = bound !== undefined && isObj(bound.lock) && Array.isArray(bound.lock.items) ? bound.lock.items : [];
+  const item = items.find((x) => isObj(x) && x.kind === kind && x.id === id && x.stage === stage);
+  return isObj(item) && typeof item.hash === "string" ? item.hash : null;
+}
+
+const yamlBody = (bytes: Uint8Array | null): Record<string, unknown> | null => {
+  if (bytes === null) return null;
+  try { const b = Bun.YAML.parse(new TextDecoder().decode(bytes)); return isObj(b) ? b : null; } catch { return null; }
+};
+
+/** Why one criterion card is not what its recorded inputs give, or null. */
+function criterionCardProblem(caseDir: string, entries: readonly Entry[], at: Entry, card: Card): string | null {
+  const bytes = blobOf(caseDir, card.derived?.inputs);
+  let inputs: unknown = null;
+  try { inputs = bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes)); } catch { inputs = null; }
+  if (!isCriterionInputs(inputs)) return "its inputs blob is missing or is not criterion inputs";
+  const before = fold(entries as Entry[], at.seq - 1);
+  const plan = before.plan;
+  if (plan.current === null || plan.status !== "accepted") return "there was no accepted plan when it was made";
+  const current = plan.current;
+  const accepted = entries.findLast((e) => e.seq < at.seq && e.type === "plan.accepted" && isObj(e.payload) && e.payload.plan === current.id);
+  const actor = accepted?.actor as Actor | null | undefined;
+  const byProbe = isObj(actor) && actor.kind === "system" && actor.id === "improve-probe" && before.improve.probe_of?.plan_gate === "accept";
+  if (!isObj(actor) || (actor.kind !== "human" && !byProbe)) return `the plan it tests was accepted by ${isObj(actor) ? `${actor.kind} ${actor.id}` : "nobody"}, not by a person or improve-probe in a probe child`;
+  const rows = new Map<string, { columns: string[]; rows: Json[][] }>();
+  for (const r of inputs.results) {
+    const q = Object.values(before.queries).find((x) => x.status === "done" && x.purpose === "result" && x.result?.blob === r.blob);
+    if (q === undefined) return `the result blob ${r.blob} is not the query.result of a finished query of this case`;
+    if (q.step !== r.step || q.pivot !== r.pivot || q.card !== r.card) return `the result blob ${r.blob} is not the result of step ${r.step}, pivot ${r.pivot}, card ${r.card}`;
+    if (!plan.accepted_steps.includes(r.step) || !current.steps.some((s) => s.id === r.step)) return `step ${r.step} is not an accepted step of the plan`;
+    const partial = q.coverage !== null && q.coverage.kind === "partial" ? q.coverage.reason : null;
+    if ((r.partial ?? null) !== partial) return `the result blob ${r.blob} is recorded with another coverage than its query's`;
+    const own = queryRowLimit(q.text);
+    if (own !== null && (r.limit === undefined || r.limit > own)) return `the result blob ${r.blob} is recorded with a row limit above its query's own`;
+    const back = rowsBack(caseDir, entries, q);
+    if (back === null) return `the result blob ${r.blob} is missing, or does not read back to the rows its query recorded`;
+    rows.set(r.blob, back);
+  }
+  // every accepted step of a pivot a control names that finished is among those listed, as the stage reads them
+  const named = new Set(inputs.controls.controls.flatMap((c) => (c.test.rule === "coverage" ? [c.test.pivot, c.test.expected_pivot] : [c.test.pivot])));
+  for (const step of current.steps) {
+    if (!named.has(step.pivot) || !plan.accepted_steps.includes(step.id)) continue;
+    const st = Object.hasOwn(plan.steps, step.id) ? plan.steps[step.id]! : null;
+    if (st === null || !COMPARE_READ.has(st.status)) continue;
+    const q = Object.values(before.queries).filter((x) => x.step === step.id && x.pivot === step.pivot && x.purpose === "result" && x.status === "done" && x.result !== null && x.card !== null && st.cards.includes(x.card))
+      .sort((a, b) => b.issued_seq - a.issued_seq)[0];
+    if (q === undefined || !Object.hasOwn(before.cards, q.card!)) continue;
+    if (!inputs.results.some((r) => r.step === step.id && r.blob === q.result!.blob)) return `step ${step.id} (${step.pivot}) was accepted and finished, but its result is not among those it lists`;
+  }
+  // the controls (and baseline) the run's lock names: the very bytes, in the case, under the hash the lock gives; the recorded controls are theirs
+  const stage = at.stage ?? "";
+  const lockHash = lockItemHash(entries, caseDir, at.run, stage, "controls", inputs.controls.id);
+  if (lockHash !== null && lockHash !== inputs.controls.hash) return "the controls it records are not the version its run's lock names";
+  const file = blobOf(caseDir, { blob: inputs.controls.hash });
+  if (file === null || sha256Hex(file) !== inputs.controls.hash) return "the controls file it records is not recorded in the case under its hash";
+  const body = yamlBody(file);
+  const theirs = body !== null && Array.isArray(body.controls) ? body.controls.map((c) => (isObj(c) ? { id: c.id, title: c.title, owner_seat: c.owner_seat, severity: c.severity, test: c.test } : null)) : null;
+  if (canonical((theirs ?? null) as Json) !== canonical(inputs.controls.controls as unknown as Json)) return "the controls it records are not the controls of the file recorded under their hash";
+  if (inputs.baseline !== null) {
+    const bh = lockItemHash(entries, caseDir, at.run, stage, "baseline", inputs.baseline.id);
+    if (bh !== null && bh !== inputs.baseline.hash) return "the baseline it records is not the version its run's lock names";
+  }
+  // the register: only the snapshot its run was bound to
+  const bound = boundOfRun(entries, at.run);
+  if (inputs.register === null) {
+    if (bound !== null) return "its run was bound to a register version and it records none";
+  } else {
+    if (bound === null || (bound.payload as { version?: unknown }).version !== inputs.register.version) return "the register version it records is not the one its run was bound to";
+    const snap = blobOf(caseDir, (bound.payload as { blob?: unknown }).blob);
+    if (snap === null || new TextDecoder().decode(snap) !== canonical(inputs.register.snapshot as unknown as Json)) return "the register snapshot it records is not the one its run was bound to";
+  }
+  let made: ReturnType<typeof criterionRows>;
+  try { made = criterionRows(inputs, (blob) => rows.get(blob) ?? null); } catch (err) { return `the criterion cannot run on its inputs: ${err instanceof Error ? err.message : String(err)}`; }
+  const columns = [...COMPARE_COLUMNS, "control", "waived_entry", "waived_expiry"];
+  if (canonical(card.columns as Json) !== canonical(columns)) return "its columns are not the criterion's";
+  const again = made.items.map((i) => [...itemRow(i), i.control, i.waived?.entry ?? null, i.waived?.expiry ?? null]);
+  if (!Array.isArray(card.rows) || card.rows.length !== again.length) return `${Array.isArray(card.rows) ? card.rows.length : 0} rows are recorded, ${again.length} recomputed`;
+  for (let i = 0; i < again.length; i++) {
+    if (canonical(card.rows[i] as Json) !== canonical(again[i]! as Json)) return `row ${i + 1} is recorded as ${JSON.stringify(card.rows[i])}, recomputed ${JSON.stringify(again[i])}`;
+  }
+  if (card.row_count !== again.length) return `its row count is ${card.row_count}, recomputed ${again.length}`;
+  const from = [...new Set(inputs.results.map((r) => r.card))].sort(byText);
+  const said = Array.isArray(card.derived?.from) ? card.derived.from : [];
+  if (canonical(said as Json) !== canonical(from)) return `it says it read ${listed(said)}, its inputs name ${listed(from)}`;
+  const floor = strictest(...from.map((id) => before.cards[id]?.marking ?? null));
+  if (strictest(card.marking, floor) !== card.marking) return `it is marked ${card.marking}, below ${floor}, the strictest of the cards it read`;
+  const finished = entries.find((e) => e.seq > at.seq && e.type === "stage.finished" && e.run === at.run && isObj(e.payload) && e.payload.stage === at.stage);
+  const output = finished !== undefined && isObj(finished.payload) ? (finished.payload as Record<string, unknown>).output : null;
+  if (isObj(output)) {
+    const out = blobOf(caseDir, output);
+    if (out === null) return "the output its stage recorded is missing";
+    if (new TextDecoder().decode(out) !== canonical({ items: made.items, coverage: made.coverage, waived: made.waived } as unknown as Json)) return "the items its stage recorded are not the ones recomputed";
+  }
+  return null;
+}
+
+/** Recomputes every criterion card of a case (derived by criterion) from its inputs blob, the stored results, the controls its run's lock names and the register snapshot its run was bound to. */
+export function verifyCriterion(caseDir: string): CriterionReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  let cards = 0;
+  for (const e of entries) {
+    if (e.type !== "card.created" || !isObj(e.payload) || !isObj(e.payload.card)) continue;
+    const card = e.payload.card as Card;
+    if (!isObj(card.derived) || card.derived.by !== "criterion") continue;
+    const problem = criterionCardProblem(caseDir, entries, e, card);
+    if (problem !== null) return { ok: false, cards, problem: `${card.id}: ${problem}` };
+    cards += 1;
+  }
+  return { ok: true, cards, problem: null };
+}
+
+export function criterionLines(r: CriterionReport): string[] {
+  if (r.ok && r.cards === 0) return [];
+  return [r.ok ? `criterion: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} recomputed` : `criterion: BROKEN: ${r.problem ?? "it differs"}`];
 }

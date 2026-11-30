@@ -138,7 +138,7 @@ test("a stack setup's compare stage is the stack layout's: a gap rule per profil
   const rules = rulesOf(join(built.dir, "root", "stages", "compare.yaml"));
   const shape = rules.map((r) => (r.rule === "coverage"
     ? [r.rule, r.pivot, r.entity, r.key, r.count, r.expected_pivot, r.expected_key]
-    : [r.rule, r.pivot, r.entity, r.bucket, r.count, r.bucket_ms]));
+    : r.rule === "gap" || r.rule === "duplicate" ? [r.rule, r.pivot, r.entity, r.bucket, r.count, r.bucket_ms] : [r.rule]));
   const gap = (pivot: string, entity: string, ms = DAY) => ["gap", pivot, entity, "hour", "row_count", ms];
   expect(shape).toEqual([
     gap("wazuh_events_decoder_hourly", "wazuh-archive"),

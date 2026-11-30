@@ -64,20 +64,16 @@ export function boundManifest(env: StageEnv): Uint8Array | null {
   return null;
 }
 
-export async function compareRunner(env: StageEnv): Promise<StageEnd> {
-  const { session, deps, stage } = env;
-  const title = titleOf(env);
-  const spec = stage.compare;
-  if (spec === undefined) return { kind: "stalled", reason: `${title}: the stage does not say what it compares` };
+
+/**
+ * The results of the accepted steps of the plan whose pivot is in `named`: each step that finished with rows, empty, or partial, its finished lookup and its card,
+ * in plan order, with what may cut its rows recorded (a partial coverage, the row limit). Null when there is no accepted plan. Compare and the criterion read alike.
+ */
+export function acceptedResults(session: CaseSession, deps: Pick<StageEnv["deps"], "registry">, named: ReadonlySet<string>): { results: CompareResult[]; read: Card[] } | null {
   const state = session.state;
   const plan = state.plan;
-  if (plan.current === null || plan.status !== "accepted") return { kind: "stalled", reason: `${title}: there is no accepted plan` };
+  if (plan.current === null || plan.status !== "accepted") return null;
   const current = plan.current;
-  const { from, to } = current.window;
-  if (from === null || to === null) return { kind: "stalled", reason: `${title}: the plan's window is open; compare needs both ends` };
-
-  // each accepted step of a pivot a rule names that finished, with the finished lookup that ran it and its card, in plan order
-  const named = new Set(spec.rules.flatMap((r) => (r.rule === "coverage" ? [r.pivot, r.expected_pivot] : [r.pivot])));
   const results: CompareResult[] = [];
   const read: Card[] = [];
   for (const step of current.steps) {
@@ -98,6 +94,24 @@ export async function compareRunner(env: StageEnv): Promise<StageEnd> {
     results.push({ card: card.id, step: step.id, pivot: step.pivot, blob: q.result!.blob, ...(partial === null ? {} : { partial }), ...(limit === null ? {} : { limit }) });
     read.push(card);
   }
+  return { results, read };
+}
+
+export async function compareRunner(env: StageEnv): Promise<StageEnd> {
+  const { session, deps, stage } = env;
+  const title = titleOf(env);
+  const spec = stage.compare;
+  if (spec === undefined) return { kind: "stalled", reason: `${title}: the stage does not say what it compares` };
+  const state = session.state;
+  const plan = state.plan;
+  if (plan.current === null || plan.status !== "accepted") return { kind: "stalled", reason: `${title}: there is no accepted plan` };
+  const current = plan.current;
+  const { from, to } = current.window;
+  if (from === null || to === null) return { kind: "stalled", reason: `${title}: the plan's window is open; compare needs both ends` };
+
+  // each accepted step of a pivot a rule names that finished, with the finished lookup that ran it and its card, in plan order
+  const named = new Set(spec.rules.flatMap((r) => (r.rule === "coverage" ? [r.pivot, r.expected_pivot] : [r.pivot])));
+  const { results, read } = acceptedResults(session, deps, named)!;
   // the profiled sources: those the plan's steps profile, in id order
   const sources = [...new Set(current.steps.map((s) => s.source))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const declared = spec.declared ? sources.flatMap((s) => declaredOf(deps.registry, s)) : [];

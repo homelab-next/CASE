@@ -38,7 +38,7 @@ function cutWindow(env: StageEnv, plan: Plan): string | null {
     const limits = [queryRowLimit(pivot.query), deps.registry.source(pivot.source)?.limits.max_rows ?? null].filter((n): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0);
     if (limits.length === 0) continue;
     const limit = Math.min(...limits);
-    const sizes = [...new Set(rules.flatMap((r) => (r.rule !== "coverage" && r.pivot === step.pivot ? [r.bucket_ms] : [])))].sort((a, b) => a - b);
+    const sizes = [...new Set(rules.flatMap((r) => ((r.rule === "gap" || r.rule === "duplicate") && r.pivot === step.pivot ? [r.bucket_ms] : [])))].sort((a, b) => a - b);
     for (const ms of sizes) {
       const n = bucketCount(w0, w1, ms);
       if (n > limit) return `the window is ${n} buckets of ${span(ms)} for ${step.pivot}, more than the ${limit} rows its row limit returns; profile a window of at most ${span(limit * ms)}`;

@@ -6,7 +6,7 @@ import type { Json } from "./canonical";
 import { isInstant } from "./clock";
 import { ID_PATTERN } from "./org";
 import { isBool, isObj, isOneOf, isStr } from "./state/guards";
-import { isCount } from "./state/shapes";
+import { isBlobRefShape, isCount } from "./state/shapes";
 
 export const REGISTERS = ["exceptions", "poam"] as const;
 export type RegisterName = (typeof REGISTERS)[number];
@@ -188,4 +188,9 @@ const ENTRY_ID = /^(exceptions|poam)\/[a-z][a-z0-9-]{0,47}\.[0-9a-f]{12}\/[1-9]\
 export const isRegisterSettled = (x: unknown): x is SettledPayload =>
   isObj(x) && onlyKeys(x, "id,entry,head") && isStr(x.id) && REQUEST_ID.test(x.id) && isStr(x.entry) && ENTRY_ID.test(x.entry) && isHead(x.head);
 export const isOpened = (x: unknown): x is OpenedPayload => isObj(x) && onlyKeys(x, "synthetic") && isBool(x.synthetic);
+/** In a run's start commit, by the engine: the register version the run was bound to, the snapshot of the active entries as a blob of the case. */
+export interface BoundPayload { version: string; head: { seq: number; hash: string }; blob: { blob: string; bytes: number; media?: string }; at: string; entries: string[] }
+export const isRegisterBound = (x: unknown): x is BoundPayload =>
+  isObj(x) && onlyKeys(x, "version,head,blob,at,entries") && isStr(x.version) && HASH.test(x.version) && (isObj(x.head) && Object.keys(x.head).sort().join() === "hash,seq" && isCount(x.head.seq) && isStr(x.head.hash) && (HASH.test(x.head.hash)))
+  && isBlobRefShape(x.blob) && isInstant(x.at) && Array.isArray(x.entries) && x.entries.length <= REGISTER_LIMITS.snapshot_entries && x.entries.every((e) => isStr(e) && ENTRY_ID.test(e));
 export { entryId };

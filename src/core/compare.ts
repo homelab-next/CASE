@@ -13,6 +13,10 @@
 // - duplicate: over the window's buckets (aligned as a gap's), each maximal run of buckets whose count of rows written more than once is
 //   over 0 is a deviate item over those buckets; with none, one conform item. The profile pivot counts per bucket (pivot v0.4.1's
 //   dns_duplicate_keys gives one row per hour), so no duplicate is lost to a row limit however many there are.
+// - no-rows (slice 21): every row of the pivot's result is a deviate item keyed by a named column (the control for critical findings); none gives one conform item.
+// - max (slice 21): per value of a key column, an aggregate (status.ts's `aggregate`) of a column at most N; each value over it is a deviate item.
+// - baseline (slice 21): the members a bound baseline declares of a kind against the values of a key column observed: a declared member not observed is a deviate
+//   item of cause coverage, an observed one not declared of cause other. The three give at most RULE_ITEMS_MAX items; past it, one merged item counts the rest.
 // Declared notes with a kind are declared deviate items; a dated one only when it overlaps the window, clipped to it. A rule whose result did
 // not finish, or may be cut (partial, or as many rows as its row limit), gives an unknown item with cause other.
 import type { Json } from "./canonical";
@@ -20,6 +24,8 @@ import { CAUSES } from "./envelope";
 import type { Cause, CrCoverage, CrItem, Interval } from "./envelope";
 import { roundDiv } from "./score";
 import { isObj, isStr } from "./state/guards";
+import { aggregate, METRIC_AGGS } from "./status";
+import type { MetricAgg } from "./status";
 
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
@@ -27,8 +33,20 @@ const MINUTE_MS = 60_000;
 export type CompareRule =
   | { rule: "gap"; pivot: string; entity: string; bucket: string; count: string; bucket_ms: number; min: number; from_hour?: number; to_hour?: number }
   | { rule: "coverage"; pivot: string; entity: string; key: string; count: string; expected_pivot: string; expected_key: string }
-  | { rule: "duplicate"; pivot: string; entity: string; bucket: string; count: string; bucket_ms: number };
-export const RULE_KINDS = ["gap", "coverage", "duplicate"] as const;
+  | { rule: "duplicate"; pivot: string; entity: string; bucket: string; count: string; bucket_ms: number }
+  /** Slice 21: every row of the pivot's result is a deviate item keyed by `key`; none gives one conform item (the control for critical findings). */
+  | { rule: "no-rows"; pivot: string; entity: string; key: string }
+  /** Slice 21: per value of `key`, the aggregate `agg` of `column` is at most `max`. */
+  | { rule: "max"; pivot: string; entity: string; key: string; column: string; agg: MetricAgg; max: number }
+  /** Slice 21: the members the bound baseline declares of `kind` against the values of `key` the pivot observed. */
+  | { rule: "baseline"; pivot: string; entity: string; key: string; baseline: string; kind: string };
+export const RULE_KINDS = ["gap", "coverage", "duplicate", "no-rows", "max", "baseline"] as const;
+/** The most items one no-rows, max or baseline rule gives; past it, one merged item names the first of them and counts the rest (slice 21). */
+export const RULE_ITEMS_MAX = 16;
+/** The rule kinds a compare stage takes (slice 16): the three of its report. The others (slice 21) are a control's test, run by the criterion. */
+export const COMPARE_STAGE_KINDS = ["gap", "coverage", "duplicate"] as const;
+/** A baseline a rule reads, recorded with the inputs: its id, its content hash and what it declares. */
+export interface BaselineInput { id: string; hash: string; declared: { kind: string; members: string[] }[] }
 /** The most items one coverage rule gives one a missing value; past it, the rule gives one item listing them, their count its amount. */
 export const COVERAGE_ITEMS_MAX = 8;
 /** The most missing values that one merged coverage item names; the rest are counted. */
@@ -56,6 +74,8 @@ export function queryRowLimit(text: string): number | null {
 export interface CompareInputs {
   format: 1; rules: CompareRule[]; declared: { source: string; note: QualityNoteLike }[]; window: { from: string; to: string };
   results: CompareResult[];
+  /** Only when a rule reads one (slice 21). */
+  baseline?: BaselineInput;
 }
 export type RowsOf = (blob: string) => { columns: string[]; rows: Json[][] } | null;
 
@@ -63,24 +83,31 @@ const RULE_KEYS: Record<CompareRule["rule"], readonly string[]> = {
   gap: ["pivot", "entity", "bucket", "count", "bucket_ms", "min"],
   coverage: ["pivot", "entity", "key", "count", "expected_pivot", "expected_key"],
   duplicate: ["pivot", "entity", "bucket", "count", "bucket_ms"],
+  "no-rows": ["pivot", "entity", "key"],
+  max: ["pivot", "entity", "key", "column", "agg", "max"],
+  baseline: ["pivot", "entity", "key", "baseline", "kind"],
 };
 /** Keys a rule of that kind may leave out. */
-const OPTIONAL_KEYS: Record<CompareRule["rule"], readonly string[]> = { gap: ["from_hour", "to_hour"], coverage: [], duplicate: [] };
-const INTEGER_KEYS = new Set(["bucket_ms", "min", "from_hour", "to_hour"]);
+const OPTIONAL_KEYS: Record<CompareRule["rule"], readonly string[]> = { gap: ["from_hour", "to_hour"], coverage: [], duplicate: [], "no-rows": [], max: [], baseline: [] };
+const INTEGER_KEYS = new Set(["bucket_ms", "min", "from_hour", "to_hour", "max"]);
 
 /** Why `x` is not a list of compare rules, or null. */
-export function compareRulesProblem(x: unknown): string | null {
+export function compareRulesProblem(x: unknown, kinds: readonly string[] = RULE_KINDS): string | null {
   if (!Array.isArray(x)) return "compare rules are a list";
   for (const [i, r] of x.entries()) {
     const at = `rule ${i + 1}`;
     if (!isObj(r)) return `${at} is not an object`;
-    if (!(RULE_KINDS as readonly unknown[]).includes(r.rule)) return `${at}'s kind is not one of ${RULE_KINDS.join(", ")}`;
+    if (!(kinds as readonly unknown[]).includes(r.rule)) return `${at}'s kind is not one of ${kinds.join(", ")}`;
     const keys = RULE_KEYS[r.rule as CompareRule["rule"]];
     const optional = OPTIONAL_KEYS[r.rule as CompareRule["rule"]];
     for (const key of Object.keys(r)) if (key !== "rule" && !keys.includes(key) && !optional.includes(key)) return `${at} has an unknown key "${key}"`;
     for (const key of keys) {
       if (!Object.hasOwn(r, key)) return `${at} needs ${key}`;
       if (!INTEGER_KEYS.has(key) && !(isStr(r[key]) && r[key] !== "")) return `${at}'s ${key} is a name`;
+    }
+    if (r.rule === "max") {
+      if (!(METRIC_AGGS as readonly unknown[]).includes(r.agg)) return `${at}'s agg is one of ${METRIC_AGGS.join(", ")}`;
+      if (!(Number.isSafeInteger(r.max) && (r.max as number) >= 0)) return `${at}'s max is a whole number of at least 0`;
     }
     if (r.rule === "gap" || r.rule === "duplicate") {
       const ms = r.bucket_ms;
@@ -155,7 +182,7 @@ function hoursOf(rule: Extract<CompareRule, { rule: "gap" }>): string {
 }
 
 function checkOf(rule: CompareRule): string {
-  return rule.rule === "coverage" ? `coverage on ${rule.pivot} against ${rule.expected_pivot}` : `${rule.rule} on ${rule.pivot}`;
+  return rule.rule === "coverage" ? `coverage on ${rule.pivot} against ${rule.expected_pivot}` : rule.rule === "baseline" ? `baseline ${rule.baseline} on ${rule.pivot}` : `${rule.rule} on ${rule.pivot}`;
 }
 
 function expectedOf(rule: CompareRule, window: Interval): string {
@@ -163,12 +190,15 @@ function expectedOf(rule: CompareRule, window: Interval): string {
     case "gap": { const h = hoursOf(rule); return `at least ${rule.min} rows in each ${span(rule.bucket_ms)}${h === "" ? "" : `${h},`} from ${window.from} to ${window.to}`; }
     case "coverage": return `a row for each ${rule.expected_key} of ${rule.expected_pivot}`;
     case "duplicate": return "no row more than once";
+    case "no-rows": return `no row for any ${rule.key}`;
+    case "max": return `${rule.agg} of ${rule.column} at most ${rule.max} for each ${rule.key}`;
+    case "baseline": return `each ${rule.kind} the baseline ${rule.baseline} declares observed, and no other`;
   }
 }
 
 function item(rule: CompareRule, window: Interval, over: Pick<CrItem, "observed" | "verdict" | "interval" | "amount" | "cites"> & { cause?: Cause }): CrItem {
   return {
-    entity: rule.entity, cause: over.cause ?? rule.rule, check: checkOf(rule), expected: expectedOf(rule, window), observed: over.observed,
+    entity: rule.entity, cause: over.cause ?? (rule.rule === "gap" || rule.rule === "coverage" || rule.rule === "duplicate" ? rule.rule : "other"), check: checkOf(rule), expected: expectedOf(rule, window), observed: over.observed,
     verdict: over.verdict, basis: "measured", interval: over.interval, amount: over.amount, cites: over.cites,
   };
 }
@@ -281,6 +311,71 @@ function duplicateItems(rule: Extract<CompareRule, { rule: "duplicate" }>, read:
   return out;
 }
 
+/** Past RULE_ITEMS_MAX values, one merged item: the first named, the rest counted (its amount is the count). */
+function merged(rule: CompareRule, window: Interval, values: string[], what: string, cites: string[], over: { cause?: Cause } = {}): CrItem {
+  const named = values.slice(0, COVERAGE_NAMED_MAX).join(", ");
+  const more = values.length > COVERAGE_NAMED_MAX ? `, and ${values.length - COVERAGE_NAMED_MAX} more` : "";
+  return item(rule, window, { ...over, observed: `${what} ${values.length} ${(rule as { key: string }).key} values: ${named}${more}`, verdict: "deviate", interval: null, amount: { value: values.length, unit: "values" }, cites });
+}
+
+function noRowsItems(rule: Extract<CompareRule, { rule: "no-rows" }>, read: Read, window: Interval): CrItem[] {
+  const cites = [read.result.card];
+  const k = read.columns.indexOf(rule.key);
+  const keys = new Set<string>();
+  for (const row of read.rows) {
+    const key = keyOf(row[k] ?? null);
+    if (key === null) return [unknown(rule, window, `the result's ${rule.key} holds a value that is not a name`, cites)];
+    keys.add(key);
+  }
+  if (keys.size === 0) return [item(rule, window, { observed: "no rows", verdict: "conform", interval: null, amount: null, cites })];
+  const sorted = [...keys].sort(lt);
+  if (sorted.length > RULE_ITEMS_MAX) return [merged(rule, window, sorted, "a row for", cites, { cause: "other" })];
+  return sorted.map((key) => ({ ...item(rule, window, { cause: "other", observed: `a row for ${rule.key} ${key}`, verdict: "deviate", interval: null, amount: null, cites }), entity: key }));
+}
+
+function maxItems(rule: Extract<CompareRule, { rule: "max" }>, read: Read, window: Interval): CrItem[] {
+  const cites = [read.result.card];
+  const k = read.columns.indexOf(rule.key);
+  const groups = new Map<string, Json[][]>();
+  for (const row of read.rows) {
+    const key = keyOf(row[k] ?? null);
+    if (key === null) return [unknown(rule, window, `the result's ${rule.key} holds a value that is not a name`, cites)];
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const over: { key: string; value: number }[] = [];
+  for (const key of [...groups.keys()].sort(lt)) {
+    const made = aggregate({ id: "max", definition: "max", from: { pivot: rule.pivot, agg: rule.agg, field: rule.column } }, [{ columns: read.columns, rows: groups.get(key)! }]);
+    if (typeof made === "string") return [unknown(rule, window, `the result's ${rule.column} holds a value that is not a whole number`, cites)];
+    if (made.value > rule.max) over.push({ key, value: made.value });
+  }
+  if (over.length === 0) return [item(rule, window, { observed: `${rule.agg} of ${rule.column} at most ${rule.max} for every ${rule.key} (${groups.size})`, verdict: "conform", interval: null, amount: null, cites })];
+  if (over.length > RULE_ITEMS_MAX) return [merged(rule, window, over.map((o) => o.key), `${rule.agg} of ${rule.column} over ${rule.max} for`, cites, { cause: "other" })];
+  return over.map((o) => ({ ...item(rule, window, { cause: "other", observed: `${rule.agg} of ${rule.column} is ${o.value}, over ${rule.max}`, verdict: "deviate", interval: null, amount: { value: o.value, unit: rule.column }, cites }), entity: o.key }));
+}
+
+function baselineItems(rule: Extract<CompareRule, { rule: "baseline" }>, read: Read, baseline: BaselineInput | undefined, window: Interval): CrItem[] {
+  const cites = [read.result.card];
+  const declared = baseline !== undefined && baseline.id === rule.baseline ? baseline.declared.find((d) => d.kind === rule.kind) : undefined;
+  if (declared === undefined) return [unknown(rule, window, `not measured: no baseline ${rule.baseline} declaring ${rule.kind} is bound`, cites)];
+  const k = read.columns.indexOf(rule.key);
+  const seen = new Set<string>();
+  for (const row of read.rows) {
+    const key = keyOf(row[k] ?? null);
+    if (key === null) return [unknown(rule, window, `the result's ${rule.key} holds a value that is not a name`, cites)];
+    seen.add(key);
+  }
+  const want = new Set(declared.members);
+  const missing = [...want].filter((m) => !seen.has(m)).sort(lt);
+  const extra = [...seen].filter((m) => !want.has(m)).sort(lt);
+  if (missing.length === 0 && extra.length === 0) return [item(rule, window, { observed: `every ${rule.kind} declared was observed, and no other (${want.size})`, verdict: "conform", interval: null, amount: null, cites })];
+  const out: CrItem[] = [];
+  if (missing.length > RULE_ITEMS_MAX) out.push(merged(rule, window, missing, `declared ${rule.kind} not observed:`, cites, { cause: "coverage" }));
+  else for (const m of missing) out.push({ ...item(rule, window, { cause: "coverage", observed: `declared ${rule.kind} ${m} was not observed`, verdict: "deviate", interval: null, amount: null, cites }), entity: m });
+  if (extra.length > RULE_ITEMS_MAX) out.push(merged(rule, window, extra, `observed ${rule.kind} not declared:`, cites, { cause: "other" }));
+  else for (const m of extra) out.push({ ...item(rule, window, { cause: "other", observed: `observed ${rule.kind} ${m} is not declared`, verdict: "deviate", interval: null, amount: null, cites }), entity: m });
+  return out;
+}
+
 /**
  * The declared item of a note over the window, or null when the note is dated and its [from, to) does not overlap the window. A dated note is
  * clipped to the window (an end inside it is the note's own text, an end outside it is the window's); an undated one is as the note gives it.
@@ -333,7 +428,10 @@ export function compareRows(inputs: CompareInputs, rowsOf: RowsOf): { items: CrI
     return reads.get(pivot)!;
   };
   const columnsOf = (rule: CompareRule): string[] =>
-    rule.rule === "coverage" ? [rule.key, rule.count] : [rule.bucket, rule.count];
+    rule.rule === "coverage" ? [rule.key, rule.count]
+      : rule.rule === "no-rows" || rule.rule === "baseline" ? [rule.key]
+      : rule.rule === "max" ? [rule.key, rule.column]
+      : [rule.bucket, rule.count];
 
   const items: CrItem[] = [];
   const citesBy = new Map<string, Set<string>>();
@@ -360,7 +458,10 @@ export function compareRows(inputs: CompareInputs, rowsOf: RowsOf): { items: CrI
     }
     if (rule.rule === "gap") items.push(...gapItems(rule, read, w0, w1, window));
     else if (rule.rule === "coverage") items.push(...coverageItems(rule, read, expected!, window));
-    else items.push(...duplicateItems(rule, read, w0, w1, window));
+    else if (rule.rule === "duplicate") items.push(...duplicateItems(rule, read, w0, w1, window));
+    else if (rule.rule === "no-rows") items.push(...noRowsItems(rule, read, window));
+    else if (rule.rule === "max") items.push(...maxItems(rule, read, window));
+    else items.push(...baselineItems(rule, read, inputs.baseline, window));
   }
   for (const { source, note } of inputs.declared) {
     if (note.kind === undefined) continue;

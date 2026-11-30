@@ -11,7 +11,8 @@ import { GENESIS, sha256Hex } from "../../src/core/hash";
 import { entryHash } from "../../src/core/ledger";
 import { orgOf, orgProblem, REQUESTER } from "../../src/core/org";
 import type { Org } from "../../src/core/org";
-import type { RegisterDecl } from "../../src/core/register";
+import type { RegisterDecl, RegisterName } from "../../src/core/register";
+import type { RegisterHost } from "../../src/pipeline/registers";
 import type { BlobRef } from "../../src/core/types";
 import type { CaseSession } from "../../src/core/session";
 import { latestDraft } from "../../src/core/state";
@@ -100,7 +101,7 @@ export const DESIGN = {
     { id: "reject", title: "Reject", conditions: "none" as const, expiry: "none" as const },
   ],
 };
-export type Gates = { plan?: Partial<StageManifest>; publish?: Partial<StageManifest>; registers?: RegisterDecl[] };
+export type Gates = { plan?: Partial<StageManifest>; publish?: Partial<StageManifest>; registers?: RegisterDecl[]; register_reads?: RegisterName[] };
 export const AO_GATE: Partial<StageManifest> = { signers: { seats: ["authorizing-official"], quorum: 1, sod: [] }, decision: AUTHORIZE };
 export const BOARD: Partial<StageManifest> = { signers: { seats: ["security-architect", "enterprise-architect"], quorum: 2, sod: ["not-author"] }, decision: DESIGN };
 export const EXPIRY = "2027-06-01T00:00:00.000Z";
@@ -110,7 +111,7 @@ export interface Signing {
   s: CaseSession;
   wb: Workbench;
   dir: string;
-  rig(g: Gates, opts?: { org?: LoadedOrg | null; synthetic?: boolean; product?: (n: number) => Product }): Rig;
+  rig(g: Gates, opts?: { org?: LoadedOrg | null; synthetic?: boolean; product?: (n: number) => Product; registers?: RegisterHost }): Rig;
   toPlanGate(r: Rig): Promise<void>;
   toPublishGate(r: Rig): Promise<void>;
   record(n: number, gate: typeof AUTHORIZE | typeof DESIGN): Product;
@@ -156,7 +157,7 @@ export function signing(opts: SigningOptions = {}): Signing {
   const pipelineWith = (g: Gates): Pipeline => {
     const { pipeline, problems } = loadPipeline(sample.registry);
     if (pipeline === null) throw new Error(problems.join("; "));
-    return { ...pipeline, ...(g.registers === undefined ? {} : { registers: g.registers }), stages: pipeline.stages.map((m) => (m.gate === "plan" && g.plan ? { ...m, ...g.plan } : m.gate === "publish" && g.publish ? { ...m, ...g.publish } : m)) };
+    return { ...pipeline, ...(g.registers === undefined ? {} : { registers: g.registers }), ...(g.register_reads === undefined ? {} : { register_reads: g.register_reads }), stages: pipeline.stages.map((m) => (m.gate === "plan" && g.plan ? { ...m, ...g.plan } : m.gate === "publish" && g.publish ? { ...m, ...g.publish } : m)) };
   };
   const rig: Signing["rig"] = (g, opts = {}) => {
     const deps: EngineDeps = {
@@ -164,6 +165,7 @@ export function signing(opts: SigningOptions = {}): Signing {
       providers: new Providers([new ScriptedProvider({ id: "scripted", scripts: [{ id: "sample-run", turns: TITLES.map((reply) => ({ actor: "publisher", reply })) }] })]),
       pipeline: pipelineWith(g), profile: loadProfile(sample.registry, "investigation"), onError: () => {},
       ...(opts.org === undefined ? {} : { org: opts.org }), ...(opts.synthetic === undefined ? {} : { synthetic: opts.synthetic }),
+      ...(opts.registers === undefined ? {} : { registers: opts.registers }),
     };
     const product = opts.product ?? assessment;
     const pass = (): StageEnd => ({ ...PASS, draft_hash: latestDraft(s.state)?.hash ?? null });

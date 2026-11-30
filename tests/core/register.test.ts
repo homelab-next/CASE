@@ -2,7 +2,7 @@
 // register entries and the fold with its computed status. Synthetic values only (control ids and *.example hosts).
 import { expect, test } from "bun:test";
 import {
-  activeEntries, applyRegister, bodyOf, foldRegister, initialRegister, isBody, isEntered, isOpened, isRegisterSettled, isRequested, isSubject, keyOf, REGISTER_LIMITS,
+  activeEntries, applyRegister, bodyOf, foldRegister, initialRegister, isBody, isEntered, isOpened, isRegisterBound, isRegisterSettled, isRequested, isSubject, keyOf, REGISTER_LIMITS,
   REGISTER_TABLE, REGISTERS, registerDeclProblem, registersProblem, snapshotOf, statusOf, versionOf,
 } from "../../src/core/register";
 import type { Entry } from "../../src/core/types";
@@ -270,4 +270,14 @@ test("a snapshot holds the active entries by id, and its version is the hash of 
   expect(snapshotOf(s, day(31)).entries).toEqual([]);
   expect(snapshotOf(s, day(1), ["poam"]).entries).toEqual([]);
   expect({ ...applyRegister(initialRegister(), E("lesson.proposed", {})), seq: 0 }).toEqual(initialRegister());
+});
+
+test("register.bound: exactly the documented shape, entries capped at 200", () => {
+  const BOUND = () => ({ version: "a".repeat(64), head: { seq: 3, hash: "b".repeat(64) }, blob: { blob: "a".repeat(64), bytes: 120 }, at: AT, entries: [`exceptions/${KEY}/1`] });
+  shapeCases(BOUND, isRegisterBound, {
+    version: ["a".repeat(63), 4, ""], head: [null, { seq: -1, hash: "b".repeat(64) }, { seq: 1, hash: "b" }, { seq: 1, hash: "b".repeat(64), extra: 1 }], blob: [null, { blob: 4, bytes: 1 }, "x"],
+    at: ["yesterday", 5], entries: ["x", [4], ["exceptions/x/1"], Array.from({ length: 201 }, (_, i) => `exceptions/${KEY.replace(/\d$/, String(i % 10))}/${i + 1}`)],
+  }, ["version", "head", "blob", "at", "entries"]);
+  expect(isRegisterBound({ ...BOUND(), entries: [] })).toBe(true);
+  expect(isRegisterBound({ ...BOUND(), entries: Array.from({ length: 200 }, (_, i) => `exceptions/${KEY}/${i + 1}`) })).toBe(true);
 });

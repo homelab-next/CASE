@@ -64,3 +64,15 @@ test("register.settled: by the engine, for a request this case made, once", () =
 test("PIN: an old ledger folds as it always did, with no registers key", () => {
   expect(Object.hasOwn(initial(), "registers")).toBe(false);
 });
+
+test("register.bound: kept in a start commit by the workbench or a person, never by an agent or a persona, never during a run, and only well formed", () => {
+  const BOUND = { version: "a".repeat(64), head: { seq: 3, hash: "b".repeat(64) }, blob: { blob: "a".repeat(64), bytes: 120 }, at: AT, entries: [] };
+  const kept = applyRegisters(initial(), E("register.bound", BOUND, engine, 5));
+  expect(kept.skipped).toEqual([]);
+  expect(kept.registers!.bound).toMatchObject({ version: BOUND.version, seq: 5, entries: [] });
+  expect(applyRegisters(initial(), E("register.bound", BOUND, person, 5)).skipped).toEqual([]);
+  expect(reasonOf(applyRegisters(initial(), E("register.bound", BOUND, persona, 5)))[0]).toMatch(/bound by a person or the workbench/);
+  expect(reasonOf(applyRegisters(initial(), E("register.bound", { ...BOUND, extra: 1 }, engine, 5)))).toEqual(["malformed register.bound"]);
+  const running = { ...initial(), run: { ...initial().run, status: "running" as const } };
+  expect(reasonOf(applyRegisters(running, E("register.bound", BOUND, engine, 5)))[0]).toMatch(/when it starts/);
+});

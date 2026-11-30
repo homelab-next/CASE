@@ -242,6 +242,8 @@ export function compose(config: Config, wb: Workbench, opts: { refuse_hosts?: ()
     },
   };
   // the store is taken from the workbench each time (an export or a load reopens it); what a proposal is checked against is the deps' now
+  // a run reads a register through the version the workbench computes at the case's now (slice 21)
+  deps.registers = { version: (at, registers) => wb.registerVersion(at, registers) };
   deps.memory = storeHost(() => wb.memory, {
     secrets: () => secretValues(config, deps.registry),
     case_types: () => (deps.case_types ?? []).map((t) => t.id),

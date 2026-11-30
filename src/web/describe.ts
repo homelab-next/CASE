@@ -133,6 +133,7 @@ const TABLE: Record<EntryType, [string | ((p: Loose) => string), Say]> = {
   "standing.settled": ["standing draw settled", (p) => `${str(p.case)} ${str(p.plan)}`],
   "standing.revoked": ["standing budget revoked", (p) => str(p.id)],
   "register.requested": ["register entry requested", (p) => join(str(p.register), str(p.op), str(p.key))],
+  "register.bound": ["register version bound", (p) => (Array.isArray(p.entries) ? plural(p.entries.length, "active entries") : "")],
   "register.settled": ["register entry mirrored", (p) => str(p.entry)],
   "register.opened": ["register store opened", (p) => (p.synthetic === true ? "synthetic" : "")],
   "register.entered": ["register entry made", (p) => str(p.id)],

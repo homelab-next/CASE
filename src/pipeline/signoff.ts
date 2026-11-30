@@ -58,7 +58,7 @@ export function ruleOfStage(session: CaseSession, pipeline: Pipeline, loop: stri
 }
 
 // ---------- the bound org ----------
-const START_COMMIT: ReadonlySet<string> = new Set(["loop.bound", "memory.bound", "org.bound"]);
+const START_COMMIT: ReadonlySet<string> = new Set(["loop.bound", "memory.bound", "register.bound", "org.bound"]);
 
 /**
  * The org the run in progress bound: the org.bound in its start commit (just before its run.started), read from its blob in the case. Null

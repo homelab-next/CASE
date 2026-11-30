@@ -2,7 +2,7 @@ import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
 import type { CappedPayload, DecidedPayload, MadePayload, ReceivedPayload, SettledPayload } from "./handoff";
 import type { ClockBoundPayload } from "./clock";
-import type { EnteredPayload as RegisterEntered, OpenedPayload as RegisterOpened, RequestedPayload as RegisterRequested, SettledPayload as RegisterSettled } from "./registerguards";
+import type { EnteredPayload as RegisterEntered, OpenedPayload as RegisterOpened, RequestedPayload as RegisterRequested, BoundPayload as RegisterBound, SettledPayload as RegisterSettled } from "./registerguards";
 import type { FiredPayload, FollowedPayload, SkippedPayload } from "./trigger";
 import type { StartedPayload as DeadlineStarted, MetPayload as DeadlineMet, LapsedPayload as DeadlineLapsed } from "./deadline";
 import type { BoundPayload as StandingBound, DrewPayload as StandingDrew, GrantedPayload as StandingGranted, RevokedPayload as StandingRevoked, SettledPayload as StandingSettled } from "./standing";
@@ -68,7 +68,7 @@ export interface Card {
 }
 /** How a derived card was made: by `compare`, from the inputs blob it names (rules, declared notes, result blobs) and the cards it read. */
 export interface CardDerived {
-  by: "compare" | "status"; inputs: BlobRef; from: string[];
+  by: "compare" | "status" | "criterion"; inputs: BlobRef; from: string[];
   /** The bytes of the compare stage manifest the run's lock names, copied into the case; absent for a run that bound no loop. */
   manifest?: BlobRef;
 }
@@ -387,6 +387,8 @@ export interface Payloads {
   "register.requested": RegisterRequested;
   /** In the source case, by the engine: the mirror of the entry the register store made from the request. */
   "register.settled": RegisterSettled;
+  /** In a run's start commit, by the engine: the register version the run reads, the snapshot of its active entries as a blob of the case (slice 21). */
+  "register.bound": RegisterBound;
   /** The register store's ledger only (chain id registers): its first entry, the stamp. A case fold ignores it. */
   "register.opened": RegisterOpened;
   /** The register store's ledger only: one version of one key, by the engine, from a request. A case fold ignores it. */
@@ -560,6 +562,7 @@ export const BLOB_FIELDS: { readonly [T in EntryType as BlobField<Payloads[T]> e
   "loop.output": ["value"],
   "builder.proposed": ["bundle"],
   "memory.bound": ["lock"],
+  "register.bound": ["blob"],
   "improve.selected": ["lock"],
   "improve.task": ["inputs", "record"],
   "improve.candidate": ["lock"],
@@ -618,6 +621,7 @@ export const BLOB_NULLABLE: { readonly [T in keyof typeof BLOB_FIELDS]: { readon
   "loop.output": { value: false },
   "builder.proposed": { bundle: false },
   "memory.bound": { lock: false },
+  "register.bound": { blob: false },
   "improve.selected": { lock: false },
   "improve.task": { inputs: false, record: false },
   "improve.candidate": { lock: true },
@@ -711,7 +715,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "clock.bound": true, "trigger.fired": true, "trigger.followed": true, "trigger.skipped": true,
   "deadline.started": true, "deadline.met": true, "deadline.lapsed": true,
   "standing.granted": true, "standing.bound": true, "standing.drew": true, "standing.settled": true, "standing.revoked": true,
-  "register.requested": true, "register.settled": true, "register.opened": true, "register.entered": true,
+  "register.requested": true, "register.settled": true, "register.bound": true, "register.opened": true, "register.entered": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);
