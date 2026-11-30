@@ -1,0 +1,514 @@
+{
+  "account": [
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "proven-negative",
+          "free": true,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_asset",
+          "source": "assets",
+          "source_title": "Asset list",
+          "title": "Asset with the address, by asset list",
+          "to": "asset",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "asset",
+          "needs_window": true,
+          "pivot": "asset_to_accounts",
+          "source": "signins",
+          "source_title": "Account sign-ins",
+          "title": "Accounts that signed in to the asset",
+          "to": "account",
+          "unit": "seconds",
+          "weight": 0
+        }
+      ],
+      "weight": 0
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_internal_peers",
+          "source": "flows",
+          "source_title": "Network flows",
+          "title": "Hosts that connected to the address",
+          "to": "address",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "proven-negative",
+          "free": true,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_asset",
+          "source": "assets",
+          "source_title": "Asset list",
+          "title": "Asset with the address, by asset list",
+          "to": "asset",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "asset",
+          "needs_window": true,
+          "pivot": "asset_to_accounts",
+          "source": "signins",
+          "source_title": "Account sign-ins",
+          "title": "Accounts that signed in to the asset",
+          "to": "account",
+          "unit": "seconds",
+          "weight": 0
+        }
+      ],
+      "weight": 0
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_domains",
+          "source": "dns-logs",
+          "source_title": "DNS resolver logs",
+          "title": "Names that resolved to the address",
+          "to": "domain",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "domain",
+          "needs_window": true,
+          "pivot": "domain_to_clients",
+          "source": "dns-logs",
+          "source_title": "DNS resolver logs",
+          "title": "Clients that looked the name up",
+          "to": "address",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "proven-negative",
+          "free": true,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_asset",
+          "source": "assets",
+          "source_title": "Asset list",
+          "title": "Asset with the address, by asset list",
+          "to": "asset",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "asset",
+          "needs_window": true,
+          "pivot": "asset_to_accounts",
+          "source": "signins",
+          "source_title": "Account sign-ins",
+          "title": "Accounts that signed in to the asset",
+          "to": "account",
+          "unit": "seconds",
+          "weight": 0
+        }
+      ],
+      "weight": 0
+    }
+  ],
+  "capped": [
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "proven-negative",
+          "free": true,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_asset",
+          "source": "assets",
+          "source_title": "Asset list",
+          "title": "Asset with the address, by asset list",
+          "to": "asset",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "asset",
+          "needs_window": true,
+          "pivot": "asset_to_accounts",
+          "source": "signins",
+          "source_title": "Account sign-ins",
+          "title": "Accounts that signed in to the asset",
+          "to": "account",
+          "unit": "seconds",
+          "weight": 0
+        }
+      ],
+      "weight": 0
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_internal_peers",
+          "source": "flows",
+          "source_title": "Network flows",
+          "title": "Hosts that connected to the address",
+          "to": "address",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "proven-negative",
+          "free": true,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_asset",
+          "source": "assets",
+          "source_title": "Asset list",
+          "title": "Asset with the address, by asset list",
+          "to": "asset",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "asset",
+          "needs_window": true,
+          "pivot": "asset_to_accounts",
+          "source": "signins",
+          "source_title": "Account sign-ins",
+          "title": "Accounts that signed in to the asset",
+          "to": "account",
+          "unit": "seconds",
+          "weight": 0
+        }
+      ],
+      "weight": 0
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_domains",
+          "source": "dns-logs",
+          "source_title": "DNS resolver logs",
+          "title": "Names that resolved to the address",
+          "to": "domain",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "domain",
+          "needs_window": true,
+          "pivot": "domain_to_clients",
+          "source": "dns-logs",
+          "source_title": "DNS resolver logs",
+          "title": "Clients that looked the name up",
+          "to": "address",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "proven-negative",
+          "free": true,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_asset",
+          "source": "assets",
+          "source_title": "Asset list",
+          "title": "Asset with the address, by asset list",
+          "to": "asset",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "asset",
+          "needs_window": true,
+          "pivot": "asset_to_accounts",
+          "source": "signins",
+          "source_title": "Account sign-ins",
+          "title": "Accounts that signed in to the asset",
+          "to": "account",
+          "unit": "seconds",
+          "weight": 0
+        }
+      ],
+      "weight": 0
+    }
+  ],
+  "refused": [
+    "unknown type \"nope\""
+  ],
+  "verdict": [
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_verdict",
+          "source": "reputation",
+          "source_title": "Reputation service",
+          "title": "Reputation verdict for the address",
+          "to": "verdict",
+          "unit": "lookups",
+          "weight": 5
+        }
+      ],
+      "weight": 5
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_internal_peers",
+          "source": "flows",
+          "source_title": "Network flows",
+          "title": "Hosts that connected to the address",
+          "to": "address",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_verdict",
+          "source": "reputation",
+          "source_title": "Reputation service",
+          "title": "Reputation verdict for the address",
+          "to": "verdict",
+          "unit": "lookups",
+          "weight": 5
+        }
+      ],
+      "weight": 5
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_domains",
+          "source": "dns-logs",
+          "source_title": "DNS resolver logs",
+          "title": "Names that resolved to the address",
+          "to": "domain",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "domain",
+          "needs_window": true,
+          "pivot": "domain_to_clients",
+          "source": "dns-logs",
+          "source_title": "DNS resolver logs",
+          "title": "Clients that looked the name up",
+          "to": "address",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_verdict",
+          "source": "reputation",
+          "source_title": "Reputation service",
+          "title": "Reputation verdict for the address",
+          "to": "verdict",
+          "unit": "lookups",
+          "weight": 5
+        }
+      ],
+      "weight": 5
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "proven-negative",
+          "free": true,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_asset",
+          "source": "assets",
+          "source_title": "Asset list",
+          "title": "Asset with the address, by asset list",
+          "to": "asset",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "asset",
+          "needs_window": true,
+          "pivot": "asset_to_accounts",
+          "source": "signins",
+          "source_title": "Account sign-ins",
+          "title": "Accounts that signed in to the asset",
+          "to": "account",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "account",
+          "needs_window": true,
+          "pivot": "account_to_signin_addresses",
+          "source": "signins",
+          "source_title": "Account sign-ins",
+          "title": "Addresses the account signed in from",
+          "to": "address",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_verdict",
+          "source": "reputation",
+          "source_title": "Reputation service",
+          "title": "Reputation verdict for the address",
+          "to": "verdict",
+          "unit": "lookups",
+          "weight": 5
+        }
+      ],
+      "weight": 5
+    },
+    {
+      "hops": [
+        {
+          "confirmed": false,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_asset_by_lease",
+          "source": "leases",
+          "source_title": "Address leases",
+          "title": "Asset holding the address, by lease record",
+          "to": "asset",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "asset",
+          "needs_window": true,
+          "pivot": "asset_to_accounts",
+          "source": "signins",
+          "source_title": "Account sign-ins",
+          "title": "Accounts that signed in to the asset",
+          "to": "account",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "account",
+          "needs_window": true,
+          "pivot": "account_to_signin_addresses",
+          "source": "signins",
+          "source_title": "Account sign-ins",
+          "title": "Addresses the account signed in from",
+          "to": "address",
+          "unit": "seconds",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": false,
+          "pivot": "address_to_verdict",
+          "source": "reputation",
+          "source_title": "Reputation service",
+          "title": "Reputation verdict for the address",
+          "to": "verdict",
+          "unit": "lookups",
+          "weight": 5
+        }
+      ],
+      "weight": 5
+    }
+  ]
+}

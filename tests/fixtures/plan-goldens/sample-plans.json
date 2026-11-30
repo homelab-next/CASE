@@ -1,0 +1,151 @@
+{
+  "playbook": {
+    "goal": "g",
+    "id": "plan-1",
+    "steps": [
+      {
+        "empty_means": "proven-negative",
+        "estimate": null,
+        "free": true,
+        "from": {
+          "type": "address",
+          "value": "198.51.100.77"
+        },
+        "id": "s1",
+        "needs_window": true,
+        "pins": "0ef837a4ec913424c5afa8da916903dca3effaf6648f9e29c00021b25b738ea2",
+        "pivot": "",
+        "playbook": {
+          "hash": "f5c6051ed039e05d8b027f6ca3a33b4c4633dcde610f5687aa312f0fb1a54caa",
+          "id": "address-triage",
+          "inputs": [
+            {
+              "type": "address",
+              "value": "198.51.100.77"
+            }
+          ]
+        },
+        "source": "",
+        "subgoal": "g1",
+        "to": "asset",
+        "warnings": [
+          "uses the unconfirmed source leases"
+        ],
+        "weight": 0,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      }
+    ],
+    "subgoals": [
+      {
+        "id": "g1",
+        "question": "What is it?",
+        "steps": [
+          "s1"
+        ],
+        "title": "Triage"
+      }
+    ],
+    "window": {
+      "from": "2026-11-17T00:00:00.000Z",
+      "to": "2026-11-24T00:00:00.000Z"
+    }
+  },
+  "route": {
+    "goal": "who is behind the address",
+    "id": "plan-1",
+    "steps": [
+      {
+        "empty_means": "proven-negative",
+        "estimate": null,
+        "free": true,
+        "from": {
+          "type": "address",
+          "value": "198.51.100.77"
+        },
+        "id": "s1",
+        "needs_window": false,
+        "pins": "d3ada6cfecfe33082040cb976f3f49678debcf09b3c49f010bd76f91d9eab88f",
+        "pivot": "address_to_asset",
+        "source": "assets",
+        "subgoal": "g1",
+        "to": "asset",
+        "warnings": [],
+        "weight": 0,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": true,
+        "from": {
+          "type": "asset",
+          "value": ""
+        },
+        "id": "s2",
+        "needs_window": true,
+        "pins": "a7076838763a04c82949ffa75de016eb2a6a453498e568ee6a9ee53284b111e7",
+        "pivot": "asset_to_accounts",
+        "source": "signins",
+        "subgoal": "g1",
+        "to": "account",
+        "warnings": [],
+        "weight": 0,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "address",
+          "value": "198.51.100.77"
+        },
+        "id": "s3",
+        "needs_window": false,
+        "pins": "8930586b91359c55191fbc13a02632b5ead2dc07ea49f98c01b6a8586566afbc",
+        "pivot": "address_to_verdict",
+        "source": "reputation",
+        "subgoal": "g2",
+        "to": "verdict",
+        "warnings": [],
+        "weight": 5,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      }
+    ],
+    "subgoals": [
+      {
+        "id": "g1",
+        "question": "Which accounts use it?",
+        "steps": [
+          "s1",
+          "s2"
+        ],
+        "title": "Is it internal"
+      },
+      {
+        "id": "g2",
+        "question": "What is its reputation?",
+        "steps": [
+          "s3"
+        ],
+        "title": "Reputation"
+      }
+    ],
+    "window": {
+      "from": "2026-11-17T00:00:00.000Z",
+      "to": "2026-11-24T00:00:00.000Z"
+    }
+  }
+}

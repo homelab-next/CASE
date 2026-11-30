@@ -1,0 +1,722 @@
+{
+  "profile": {
+    "goal": "Profile the sources over the case's window",
+    "id": "plan-1",
+    "steps": [
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": true,
+        "from": {
+          "type": "source",
+          "value": "honeypot"
+        },
+        "id": "s1",
+        "needs_window": true,
+        "pins": "be36335b6a43a8de4aa158fc18e30e84010fa2c0168a53be71f9da829520e486",
+        "pivot": "honeypot_profile_hourly",
+        "source": "honeypot",
+        "subgoal": "g1",
+        "to": "source",
+        "warnings": [],
+        "weight": 0,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "ocsf"
+        },
+        "id": "s2",
+        "needs_window": true,
+        "pins": "9bae2273a0e8203057c2522decaa523475a52ba687ca384b13d4450ee773936b",
+        "pivot": "ocsf_authentication_profile_hourly",
+        "source": "ocsf",
+        "subgoal": "g2",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.001,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "ocsf"
+        },
+        "id": "s3",
+        "needs_window": true,
+        "pins": "06fd2a216707654aacc47042989beedeb76adff2da90d926856a5322fbcc4fdd",
+        "pivot": "ocsf_detection_finding_profile_hourly",
+        "source": "ocsf",
+        "subgoal": "g2",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.001,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "ocsf"
+        },
+        "id": "s4",
+        "needs_window": true,
+        "pins": "b9ee25fb678d4192aa878092acfb3fddeaf7306c9aae43553162d04c36d7c159",
+        "pivot": "ocsf_dns_activity_profile_hourly",
+        "source": "ocsf",
+        "subgoal": "g2",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.001,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "ocsf"
+        },
+        "id": "s5",
+        "needs_window": true,
+        "pins": "a5abe0231810e9549bfbd9e7671e67dd7e04342d0958067a6536f0b1fdd7c220",
+        "pivot": "ocsf_file_activity_profile_hourly",
+        "source": "ocsf",
+        "subgoal": "g2",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.001,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "ocsf"
+        },
+        "id": "s6",
+        "needs_window": true,
+        "pins": "a8f98e76029cbd649058c627dc70a9b500719fd3cbfefe0026cec4b655669c63",
+        "pivot": "ocsf_http_activity_profile_hourly",
+        "source": "ocsf",
+        "subgoal": "g2",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.001,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "ocsf"
+        },
+        "id": "s7",
+        "needs_window": true,
+        "pins": "fd233c9289bd5a981cd7f31a53a4b15c4c15673133636ff59b06665371c4e93e",
+        "pivot": "ocsf_network_activity_profile_hourly",
+        "source": "ocsf",
+        "subgoal": "g2",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.001,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "ocsf"
+        },
+        "id": "s8",
+        "needs_window": true,
+        "pins": "c6356bb177924d0cddcf113b1661fe110abbfd9a3f676fb78f60f1942fb8d8bf",
+        "pivot": "ocsf_vulnerability_finding_profile_hourly",
+        "source": "ocsf",
+        "subgoal": "g2",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.001,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "ocsf"
+        },
+        "id": "s9",
+        "needs_window": true,
+        "pins": "d063883c7fffda3eb273939d62efac23873bfa1379288251bd353c68eae0f8ca",
+        "pivot": "ocsf_network_sensor_daily",
+        "source": "ocsf",
+        "subgoal": "g2",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.001,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": true,
+        "from": {
+          "type": "source",
+          "value": "safeline"
+        },
+        "id": "s10",
+        "needs_window": true,
+        "pins": "193b147965362257a5c9e1b0d43b1893c8b7388450567206e7b10f1264b97132",
+        "pivot": "safeline_profile_hourly",
+        "source": "safeline",
+        "subgoal": "g3",
+        "to": "source",
+        "warnings": [],
+        "weight": 0,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": true,
+        "from": {
+          "type": "source",
+          "value": "safeline"
+        },
+        "id": "s11",
+        "needs_window": true,
+        "pins": "5de82681e83c9a71b28530de1b47994f8cefab7c38c46bab2f404b3f66274f53",
+        "pivot": "waf_requests_profile_hourly",
+        "source": "safeline",
+        "subgoal": "g3",
+        "to": "source",
+        "warnings": [],
+        "weight": 0,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": true,
+        "from": {
+          "type": "source",
+          "value": "wazuh-agents"
+        },
+        "id": "s12",
+        "needs_window": false,
+        "pins": "9c0416a3907278edc547b2e0a816d724b11ae09bbad88a6d8cc302faf883ad53",
+        "pivot": "wazuh_agents_sites",
+        "source": "wazuh-agents",
+        "subgoal": "g4",
+        "to": "source",
+        "warnings": [],
+        "weight": 0,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "wazuh-alerts"
+        },
+        "id": "s13",
+        "needs_window": true,
+        "pins": "80695e2c35713cfa3b2215a27972cc579dcf442174f4fbaed3355408bb609900",
+        "pivot": "wazuh_alerts_profile_hourly",
+        "source": "wazuh-alerts",
+        "subgoal": "g5",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.001,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "wazuh-archive"
+        },
+        "id": "s14",
+        "needs_window": true,
+        "pins": "1ebd5ed9cc441960e42b39a8ce8f0d97196816b9d447c79b37407832b7162ca4",
+        "pivot": "wazuh_events_decoder_hourly",
+        "source": "wazuh-archive",
+        "subgoal": "g6",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.002,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "source",
+          "value": "wazuh-archive"
+        },
+        "id": "s15",
+        "needs_window": true,
+        "pins": "aad0edabd8604995979239e0bf680fb4b4410f2525f265eec4ffbfb6fb31ee65",
+        "pivot": "wazuh_events_duplicate_keys",
+        "source": "wazuh-archive",
+        "subgoal": "g6",
+        "to": "source",
+        "warnings": [],
+        "weight": 0.002,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      }
+    ],
+    "subgoals": [
+      {
+        "id": "g1",
+        "question": "Is Honeypot complete, unique and on time over the window, and where is it not?",
+        "steps": [
+          "s1"
+        ],
+        "title": "Profile Honeypot"
+      },
+      {
+        "id": "g2",
+        "question": "Is OCSF tables complete, unique and on time over the window, and where is it not?",
+        "steps": [
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8",
+          "s9"
+        ],
+        "title": "Profile OCSF tables"
+      },
+      {
+        "id": "g3",
+        "question": "Is WAF (SafeLine) complete, unique and on time over the window, and where is it not?",
+        "steps": [
+          "s10",
+          "s11"
+        ],
+        "title": "Profile WAF (SafeLine)"
+      },
+      {
+        "id": "g4",
+        "question": "Is Wazuh agent list complete, unique and on time over the window, and where is it not?",
+        "steps": [
+          "s12"
+        ],
+        "title": "Profile Wazuh agent list"
+      },
+      {
+        "id": "g5",
+        "question": "Is Wazuh alert index complete, unique and on time over the window, and where is it not?",
+        "steps": [
+          "s13"
+        ],
+        "title": "Profile Wazuh alert index"
+      },
+      {
+        "id": "g6",
+        "question": "Is Wazuh archive complete, unique and on time over the window, and where is it not?",
+        "steps": [
+          "s14",
+          "s15"
+        ],
+        "title": "Profile Wazuh archive"
+      }
+    ],
+    "window": {
+      "from": "2026-11-17T00:00:00.000Z",
+      "to": "2026-11-24T00:00:00.000Z"
+    }
+  },
+  "route": [
+    "address_to_unifi_client",
+    "mac_to_unifi_clients"
+  ],
+  "route_plan": {
+    "goal": "g",
+    "id": "plan-1",
+    "steps": [
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "address",
+          "value": "198.51.100.77"
+        },
+        "id": "s1",
+        "needs_window": true,
+        "pins": "19acda3272034f9f95f6620770623830d342189ecb21445d0259ca3552032c87",
+        "pivot": "address_to_unifi_client",
+        "source": "wazuh-archive",
+        "subgoal": "g1",
+        "to": "mac",
+        "warnings": [],
+        "weight": 0.002,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      },
+      {
+        "empty_means": "not-seen",
+        "estimate": null,
+        "free": false,
+        "from": {
+          "type": "mac",
+          "value": ""
+        },
+        "id": "s2",
+        "needs_window": true,
+        "pins": "736ca332393c2070621a87e784b778ec29fd309aaa325384dca4bff8502d6979",
+        "pivot": "mac_to_unifi_clients",
+        "source": "wazuh-archive",
+        "subgoal": "g1",
+        "to": "access_point",
+        "warnings": [],
+        "weight": 0.002,
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      }
+    ],
+    "subgoals": [
+      {
+        "id": "g1",
+        "question": "Q",
+        "steps": [
+          "s1",
+          "s2"
+        ],
+        "title": "T"
+      }
+    ],
+    "window": {
+      "from": "2026-11-17T00:00:00.000Z",
+      "to": "2026-11-24T00:00:00.000Z"
+    }
+  },
+  "routes": [
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_unifi_client",
+          "source": "wazuh-archive",
+          "source_title": "Wazuh archive",
+          "title": "UniFi client events of the address",
+          "to": "mac",
+          "unit": "USD",
+          "weight": 0.002
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "mac",
+          "needs_window": true,
+          "pivot": "mac_to_unifi_clients",
+          "source": "wazuh-archive",
+          "source_title": "Wazuh archive",
+          "title": "UniFi client events of the MAC",
+          "to": "access_point",
+          "unit": "USD",
+          "weight": 0.002
+        }
+      ],
+      "weight": 0.004
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_conns_in",
+          "source": "ocsf",
+          "source_title": "OCSF tables",
+          "title": "Connections to the address, by OCSF network activity",
+          "to": "address",
+          "unit": "USD",
+          "weight": 0.001
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_unifi_client",
+          "source": "wazuh-archive",
+          "source_title": "Wazuh archive",
+          "title": "UniFi client events of the address",
+          "to": "mac",
+          "unit": "USD",
+          "weight": 0.002
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "mac",
+          "needs_window": true,
+          "pivot": "mac_to_unifi_clients",
+          "source": "wazuh-archive",
+          "source_title": "Wazuh archive",
+          "title": "UniFi client events of the MAC",
+          "to": "access_point",
+          "unit": "USD",
+          "weight": 0.002
+        }
+      ],
+      "weight": 0.005
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_conns_out",
+          "source": "ocsf",
+          "source_title": "OCSF tables",
+          "title": "Connections from the address, by OCSF network activity",
+          "to": "address",
+          "unit": "USD",
+          "weight": 0.001
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_unifi_client",
+          "source": "wazuh-archive",
+          "source_title": "Wazuh archive",
+          "title": "UniFi client events of the address",
+          "to": "mac",
+          "unit": "USD",
+          "weight": 0.002
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "mac",
+          "needs_window": true,
+          "pivot": "mac_to_unifi_clients",
+          "source": "wazuh-archive",
+          "source_title": "Wazuh archive",
+          "title": "UniFi client events of the MAC",
+          "to": "access_point",
+          "unit": "USD",
+          "weight": 0.002
+        }
+      ],
+      "weight": 0.005
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_dns_queries",
+          "source": "ocsf",
+          "source_title": "OCSF tables",
+          "title": "Names the address looked up, by Zeek",
+          "to": "domain",
+          "unit": "USD",
+          "weight": 0.001
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "domain",
+          "needs_window": true,
+          "pivot": "domain_to_waf_events",
+          "source": "safeline",
+          "source_title": "WAF (SafeLine)",
+          "title": "WAF attack events on the site",
+          "to": "address",
+          "unit": "USD",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_unifi_client",
+          "source": "wazuh-archive",
+          "source_title": "Wazuh archive",
+          "title": "UniFi client events of the address",
+          "to": "mac",
+          "unit": "USD",
+          "weight": 0.002
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "mac",
+          "needs_window": true,
+          "pivot": "mac_to_unifi_clients",
+          "source": "wazuh-archive",
+          "source_title": "Wazuh archive",
+          "title": "UniFi client events of the MAC",
+          "to": "access_point",
+          "unit": "USD",
+          "weight": 0.002
+        }
+      ],
+      "weight": 0.005
+    },
+    {
+      "hops": [
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": true,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_honeypot",
+          "source": "honeypot",
+          "source_title": "Honeypot",
+          "title": "Honeypot hits from the address",
+          "to": "signature",
+          "unit": "USD",
+          "weight": 0
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "signature",
+          "needs_window": true,
+          "pivot": "signature_to_alerts",
+          "source": "wazuh-alerts",
+          "source_title": "Wazuh alert index",
+          "title": "Suricata alerts of the signature, by the alert index",
+          "to": "address",
+          "unit": "USD",
+          "weight": 0.001
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "address",
+          "needs_window": true,
+          "pivot": "address_to_unifi_client",
+          "source": "wazuh-archive",
+          "source_title": "Wazuh archive",
+          "title": "UniFi client events of the address",
+          "to": "mac",
+          "unit": "USD",
+          "weight": 0.002
+        },
+        {
+          "confirmed": true,
+          "empty_means": "not-seen",
+          "free": false,
+          "from": "mac",
+          "needs_window": true,
+          "pivot": "mac_to_unifi_clients",
+          "source": "wazuh-archive",
+          "source_title": "Wazuh archive",
+          "title": "UniFi client events of the MAC",
+          "to": "access_point",
+          "unit": "USD",
+          "weight": 0.002
+        }
+      ],
+      "weight": 0.005
+    }
+  ],
+  "want": "access_point"
+}

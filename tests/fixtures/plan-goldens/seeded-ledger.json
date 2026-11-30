@@ -1,0 +1,100 @@
+{
+  "accepted": [
+    {
+      "budgets": {},
+      "plan": "plan-1",
+      "steps": [
+        "s1",
+        "s2"
+      ]
+    }
+  ],
+  "hashes": {
+    "accepted": [
+      "ccb44235df00cb9a36ac60dcdaf1865fcd37973af1ce0a0122d7fc10110afd18"
+    ],
+    "proposed": [
+      "421a8a577a25b52e32aefb49aefc561bd8935f9e386140c963e43198bff9ddc0"
+    ]
+  },
+  "proposed": [
+    {
+      "plan": {
+        "goal": "who is behind the address",
+        "id": "plan-1",
+        "steps": [
+          {
+            "empty_means": "proven-negative",
+            "estimate": null,
+            "free": true,
+            "from": {
+              "type": "address",
+              "value": "198.51.100.77"
+            },
+            "id": "s1",
+            "needs_window": false,
+            "pins": "d3ada6cfecfe33082040cb976f3f49678debcf09b3c49f010bd76f91d9eab88f",
+            "pivot": "address_to_asset",
+            "source": "assets",
+            "subgoal": "g1",
+            "to": "asset",
+            "warnings": [],
+            "weight": 0,
+            "window": {
+              "from": "2026-11-17T00:00:00.000Z",
+              "to": "2026-11-24T00:00:00.000Z"
+            }
+          },
+          {
+            "empty_means": "not-seen",
+            "estimate": null,
+            "free": true,
+            "from": {
+              "type": "asset",
+              "value": ""
+            },
+            "id": "s2",
+            "needs_window": true,
+            "pins": "a7076838763a04c82949ffa75de016eb2a6a453498e568ee6a9ee53284b111e7",
+            "pivot": "asset_to_accounts",
+            "source": "signins",
+            "subgoal": "g1",
+            "to": "account",
+            "warnings": [],
+            "weight": 0,
+            "window": {
+              "from": "2026-11-17T00:00:00.000Z",
+              "to": "2026-11-24T00:00:00.000Z"
+            }
+          }
+        ],
+        "subgoals": [
+          {
+            "id": "g1",
+            "question": "Which accounts use it?",
+            "steps": [
+              "s1",
+              "s2"
+            ],
+            "title": "Is it internal"
+          }
+        ],
+        "window": {
+          "from": "2026-11-17T00:00:00.000Z",
+          "to": "2026-11-24T00:00:00.000Z"
+        }
+      }
+    }
+  ],
+  "verify": {
+    "blobs": {
+      "bad": [],
+      "lookalikes": 0,
+      "referenced": 0
+    },
+    "entries": 7,
+    "firstBad": null,
+    "ok": true,
+    "published": true
+  }
+}
