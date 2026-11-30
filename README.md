@@ -573,6 +573,14 @@ In the stack org, persona-ir holds the seat ir-lead. Under `not-requester`, the 
 
 Open items: an AR stays prose plus a verify plan; links reveal that a case exists until compartments exist; loops #27 and #28 wait for slice 21; and the action-request receiver is a stand-in. The details are in [docs/handoffs.md](docs/handoffs.md).
 
+## Triggers, recurrence and a simulated clock
+
+A loop may declare triggers (a UTC calendar schedule, an `alert.item` event, or a manual fire). A trigger starts a case and runs it to its first gate, and passes nothing:
+a person still passes every gate. Recurring cases link to their previous run and carry its last product as a baseline. A person may grant a bounded standing budget at a
+plan gate, used only when a person ticks "use standing budget"; a deadline clock can lapse and notify, and signs and closes nothing. A synthetic setup has a simulated clock
+that clamps each query's window to the instant it was asked. Stack loops `posture-report`, `vm-weekly`, `warning-watch` and `intake-triage` (version 3) use these.
+The details, the commands and what `verify` can and cannot prove are in [docs/triggers.md](docs/triggers.md).
+
 ## A synthetic company
 
 A **synthetic setup** is a whole workbench over an invented company: pivot's fake lake (a month of thirteen log sources, with their noise,
