@@ -3,6 +3,7 @@ import type { Json } from "./canonical";
 import type { CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
+import type { Disposition, Route, TnCause } from "./triage";
 
 // ---------- primitives ----------
 // The vocabulary shared with pivot is pivot's (pivot docs/design.md §4): the same shapes, re-exported so every import here stays.
@@ -123,12 +124,15 @@ export interface Product {
    * written only when it holds something, so a product of today keeps its hash. An assessment may state `verdict`, `entities` and `window`;
    * a conformance report must carry `items`, `coverage` and `method`.
    */
-  kind?: "conformance-report" | "decision-record"; variant?: string;
+  kind?: "conformance-report" | "decision-record" | "triage-note"; variant?: string;
   verdict?: Verdict; entities?: Entity[]; window?: FactWindow;
   items?: CrItem[]; coverage?: CrCoverage; method?: string;
   /** A decision record's (slice 17): the gate's options analysed, a recommendation among them, the statements it rests on and the seats that
    *  decide. Never the decision itself, its conditions, expiry or signers: code records those at the gate (`decision.recorded`). */
   options?: DrOption[]; recommendation?: string; package?: PackageItem[]; authority_ref?: string; risk?: DrRisk[];
+  /** A triage note's (slice 18, src/core/triage.ts): the analyst proposes a disposition and a route; code fills `route_seats` (the seat kinds the
+   *  route reaches, from the stage) and `alerts` (the case's starting alerts). `entities` is shared with an assessment. */
+  disposition?: Disposition; route?: Route; route_seats?: string[]; alerts?: string[]; cause?: TnCause; duplicate_of?: string;
 }
 /** `hash` is sha256Hex(canonical(product)). */
 /**

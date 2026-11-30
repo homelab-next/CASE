@@ -6,10 +6,11 @@
 // may carry `risk`. The other envelope names are reserved: a product holding one is refused until the slice that defines it. No product
 // ever holds a decision, its conditions or expiry: the signers decide, and code records it at the gate (`decision.recorded`).
 import type { Product } from "./types";
+import { CAUSE_MAX, DISPOSITIONS, ROUTES, ROUTE_ALLOWED, TN_ALERTS_MAX } from "./triage";
 import { isObj, isOneOf, isStr } from "./state/guards";
 import { isCount } from "./state/shapes";
 
-export const PRODUCT_KINDS = ["assessment", "conformance-report", "decision-record"] as const;
+export const PRODUCT_KINDS = ["assessment", "conformance-report", "decision-record", "triage-note"] as const;
 export type ProductKind = (typeof PRODUCT_KINDS)[number];
 /** The investigation's answer, not a triage disposition. */
 export const VERDICTS = ["hostile", "benign", "undetermined"] as const;
@@ -66,6 +67,8 @@ export interface DrGate {
 
 const ASSESSMENT_FIELDS = ["verdict", "entities", "window"] as const;
 const REPORT_FIELDS = ["items", "coverage", "method"] as const;
+/** A triage note's own fields (slice 18); `entities` it shares with an assessment. */
+const TN_FIELDS = ["disposition", "route", "route_seats", "alerts", "cause", "duplicate_of"] as const;
 const DR_FIELDS = ["options", "recommendation", "package", "authority_ref", "risk"] as const;
 const DR_REQUIRED = ["options", "recommendation", "package", "authority_ref"] as const;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -81,7 +84,7 @@ function isInterval(x: unknown): x is Interval {
 
 /** A product's kind: absent is an assessment. */
 export function kindOf(p: Product): ProductKind {
-  return p.kind === "conformance-report" ? "conformance-report" : p.kind === "decision-record" ? "decision-record" : "assessment";
+  return p.kind === "conformance-report" ? "conformance-report" : p.kind === "decision-record" ? "decision-record" : p.kind === "triage-note" ? "triage-note" : "assessment";
 }
 
 const firstTwice = (ids: readonly string[]): string | null => ids.find((id, i) => ids.indexOf(id) !== i) ?? null;
@@ -162,29 +165,83 @@ function itemProblem(x: unknown, i: number): string | null {
   return null;
 }
 
+/** A list of entities, each well formed, at most ENTITIES_MAX; null when it is. `what` names the product kind in the sentences. */
+function entitiesProblem(x: unknown, what: string): string | null {
+  if (!Array.isArray(x)) return `${what}'s entities are a list`;
+  if (x.length > ENTITIES_MAX) return `${what} holds at most ${ENTITIES_MAX} entities`;
+  for (const [i, e] of x.entries()) { const why = entityProblem(e, i); if (why !== null) return why; }
+  return null;
+}
+
+const LIVE = "which is not a live card";
+
+/** Why a triage note's fields are not well formed, or null; with the case's cards, also why a cite is not a live card. */
+function triageNoteProblem(x: Record<string, unknown>, cards: Pick<DrGate, "card"> | null): string | null {
+  for (const key of ASSESSMENT_FIELDS) if (key !== "entities" && Object.hasOwn(x, key)) return `a triage note may not hold "${key}": it is an assessment's`;
+  for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key)) return `a triage note may not hold "${key}": it is a conformance report's`;
+  for (const key of DR_FIELDS) if (Object.hasOwn(x, key)) return `a triage note may not hold "${key}": it is a decision record's`;
+  if (x.variant !== "alert") return `a triage note's variant is "alert"`;
+  if (!isOneOf(x.disposition, DISPOSITIONS)) return `a triage note's disposition is one of ${DISPOSITIONS.join(", ")}`;
+  const disposition = x.disposition;
+  if (!isOneOf(x.route, ROUTES)) return `a triage note's route is one of ${ROUTES.join(", ")}`;
+  const allowed: readonly string[] = ROUTE_ALLOWED[disposition];
+  if (!allowed.includes(x.route)) return `a triage note's route for ${disposition} is one of ${allowed.join(", ")}`;
+  const seats = x.route_seats;
+  if (!Array.isArray(seats) || seats.length > 4 || !seats.every(isStr)) return "a triage note's route_seats are a list of 0 to 4 seat kinds";
+  const alerts = x.alerts;
+  if (!Array.isArray(alerts) || alerts.length < 1 || alerts.length > TN_ALERTS_MAX || !alerts.every(isStr)) return `a triage note disposes 1 to ${TN_ALERTS_MAX} alerts`;
+  const twice = firstTwice(alerts as string[]);
+  if (twice !== null) return `alert ${twice} is named twice`;
+  const cause = x.cause;
+  if (cause !== undefined) {
+    if (!isObj(cause) || !isStr(cause.text) || cause.text.trim() === "" || cause.text.length > CAUSE_MAX || !isCites(cause.cites)) {
+      return `a triage note's cause is a text of 1 to ${CAUSE_MAX} characters and at least one cite`;
+    }
+  } else if (disposition === "fp" || disposition === "benign-tp") return `a triage note for ${disposition} needs a cause`;
+  const entities = x.entities;
+  if (entities !== undefined) {
+    const why = entitiesProblem(entities, "a triage note");
+    if (why !== null) return why;
+  }
+  if (disposition === "tp-escalate" && !(Array.isArray(entities) && (entities as Entity[]).some((e) => e.role === "affected" || e.role === "actor"))) {
+    return "a triage note for tp-escalate names at least one affected or actor entity";
+  }
+  if (disposition === "duplicate") {
+    if (!isStr(x.duplicate_of) || x.duplicate_of.trim() === "") return "a triage note for duplicate names the item it duplicates in duplicate_of";
+  } else if (x.duplicate_of !== undefined) return "a triage note's duplicate_of is for a duplicate only";
+  if (cards === null) return null;
+  const live = (id: string): boolean => cards.card(id)?.live === true;
+  if (isObj(cause)) for (const c of cause.cites as string[]) if (!live(c)) return `the cause cites ${c}, ${LIVE}`;
+  for (const [i, e] of ((entities ?? []) as Entity[]).entries()) for (const c of e.cites) if (!live(c)) return `entity ${i + 1} cites ${c}, ${LIVE}`;
+  return null;
+}
+
 /**
  * Why a product's envelope is not one this slice defines, or null. Each kind has its own fields: a conformance report needs items, coverage
  * and method, a decision record its options, recommendation, package and authority, and an assessment holds none of them; none holds
  * another kind's fields, a reserved name, or what is decided at the gate. With `gate`, a decision record is also checked against its gate's
  * options and the case's cards.
  */
-export function envelopeProblem(p: Product, gate: DrGate | null = null): string | null {
+export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: Pick<DrGate, "card"> | null = null): string | null {
   const x = p as unknown as Record<string, unknown>;
   for (const name of RESERVED_ENVELOPE) if (Object.hasOwn(x, name)) return `a product may not hold "${name}" yet: it is a reserved envelope name`;
   for (const name of DECIDED_AT_GATE) if (Object.hasOwn(x, name)) return `a product never holds "${name}": the signers decide, and code records it at the gate`;
   if (Object.hasOwn(x, "kind")) {
     if (x.kind === "assessment") return `kind "assessment" is never written: a product with no kind is an assessment`;
-    if (x.kind !== "conformance-report" && x.kind !== "decision-record") return `a product's kind is "conformance-report", "decision-record" or absent`;
+    if (x.kind !== "conformance-report" && x.kind !== "decision-record" && x.kind !== "triage-note") return `a product's kind is "conformance-report", "decision-record" or absent`;
   }
   if (Object.hasOwn(x, "variant") && !isStr(x.variant)) return "a product's variant is a string";
   const kind = kindOf(p);
+  if (kind === "triage-note") return triageNoteProblem(x, cards ?? gate);
   if (kind === "decision-record") {
+    for (const key of TN_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is a triage note's`;
     for (const key of ASSESSMENT_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is an assessment's`;
     for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is a conformance report's`;
     return decisionRecordProblem(x, gate);
   }
   const name = kind === "assessment" ? "an assessment" : "a conformance report";
   for (const key of DR_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a decision record's`;
+  for (const key of TN_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a triage note's`;
   if (kind === "assessment") {
     for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key)) return `an assessment may not hold "${key}": it is a conformance report's`;
     if (Object.hasOwn(x, "verdict") && !isOneOf(x.verdict, VERDICTS)) return `an assessment's verdict is one of ${VERDICTS.join(", ")}`;
