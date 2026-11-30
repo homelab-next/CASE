@@ -42,6 +42,13 @@ afterEach(() => {
   expect(errors).toEqual([]);
 });
 
+// the receiver binds its synthetic org (as the engine does before a persona decides)
+const bindOrg = (id: string): void => {
+  const s = wb.session(id);
+  const bytes = new TextEncoder().encode(JSON.stringify(org()));
+  const blob = s.blobs.put(bytes);
+  s.commit(() => [{ type: "org.bound", actor: { kind: "system", id: "engine" }, payload: { org: "acme", version: 1, hash: sha256Hex(bytes), blob, synthetic: true as const } }]);
+};
 const base = (sender: string, slot = 0) => ({ sender, state: wb.session(sender).state, run: "run-1", stage: "publish", product, draft: { hash, n: 1 }, slot, item: null, inputs: { question: "q" }, requested_by: { person: "alex" } as const, to: null });
 const rule = () => { const r = handoffRule({ seats: ["incident-commander"], sod: ["not-requester"] }, null, "intake-triage", "tp-hub"); if (r === null || "problem" in r) throw new Error("rule"); return r; };
 const hub = (sender: string): MadeHandoff => makeHandoff({ ...base(sender), decl: { id: "tp-hub", edge: "request", loop: "incident-response" }, rule: rule() });
@@ -89,6 +96,11 @@ test("a request's receiver has no run; a person without the seat and the request
   // alex holds the L1 seat only
   expect(() => checkAccept({ ...check, requested_by: rr.requested_by }, person, {})).toThrow("holds no seat this gate accepts");
   const c = checkAccept({ ...check, requested_by: rr.requested_by }, bot, {});
+  // with no org bound the persona's decision is refused, writing nothing
+  const before = wb.session("CASE-2").head();
+  expect(() => wb.decideHandoff("CASE-2", bot, decidedPayload(rr.id, c, {}, "alex"), true)).toThrow("must bind its org first");
+  expect(wb.session("CASE-2").head()).toEqual(before);
+  bindOrg("CASE-2");
   expect(wb.decideHandoff("CASE-2", bot, decidedPayload(rr.id, c, {}, "alex"), true)).toEqual({ id: rr.id, settled: true });
   expect(wb.session("CASE-2").state.handoffs?.received).toMatchObject({ status: "accepted", decided: { seat: "ic", simulated: true, played_by: "alex", signer: { persona: "persona-ic" } } });
   expect(wb.session("CASE-1").state.handoffs?.made[rr.id]?.status).toBe("accepted");
@@ -218,7 +230,9 @@ test("a persona's decision with no org bound is flagged, in the receiver and the
   const s = wb.createCase(sample, person, { loop: "intake-triage" });
   wb.handOff(s.id, hub(s.id), receiver);
   const rr = wb.session("CASE-2").state.handoffs!.received!;
-  wb.decideHandoff("CASE-2", bot, { id: rr.id, seat: "ic", simulated: true, played_by: "sam" }, true);
+  // the live path refuses it; a ledger forged past the host is still flagged
+  expect(() => wb.decideHandoff("CASE-2", bot, { id: rr.id, seat: "ic", simulated: true, played_by: "sam" }, true)).toThrow("must bind its org first");
+  wb.session("CASE-2").commit(() => [{ type: "handoff.accepted", actor: bot, payload: { id: rr.id, seat: "ic", simulated: true, played_by: "sam" } }]);
   wb.close();
   expect(statusesOf("CASE-2")).toContain("in:simulated_outside_synthetic");
   expect(statusesOf("CASE-1")).toEqual(["out:simulated_outside_synthetic"]);

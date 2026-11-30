@@ -780,6 +780,8 @@ export class Workbench {
     this.open();
     if (actor.kind === "persona" && !this.synthetic) throw new CaseRefused("a persona accepts a handoff only in a synthetic setup");
     const session = this.session(caseId);
+    // a persona's decision is judged against the org the ledger bound, as verify judges it: the receiver binds its synthetic org first
+    if (actor.kind === "persona" && session.state.org.bound?.synthetic !== true) throw new CaseRefused("a persona decides a handoff only once the receiver has bound its synthetic org; the receiver must bind its org first");
     session.commit(() => [{ type: accepted ? "handoff.accepted" : "handoff.declined", actor, payload: decided }]);
     const last = session.state.handoffs;
     const r = last?.received;

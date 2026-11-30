@@ -271,6 +271,7 @@ export class CaseHub {
       if (rec === null) throw new HandoffRefused(`handoff ${id} names no seats to decide it`);
       if (actor.kind === "persona" && this.deps.synthetic !== true) throw new HandoffRefused("a persona accepts a handoff only in a synthetic setup; this configuration is not one");
       const rule: EffectiveRule = { gate: "handoff", stage: `handoff-${id}`, seats: [...rec.seats], quorum: 1, sod: [...rec.sod], options: null, from: { stage: true, org: [] } };
+      if (actor.kind === "persona") { try { this.engine(caseId).bindHandoffOrg(); } catch (err) { throw new HandoffRefused(err instanceof Error ? err.message : String(err)); } }
       const checked = checkAccept({ org: this.deps.org?.org ?? null, rule, requested_by, at }, actor, input);
       this.wb.decideHandoff(caseId, actor, decidedPayload(id, checked, input, played_by), accepted);
     });

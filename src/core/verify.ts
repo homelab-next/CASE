@@ -1153,29 +1153,40 @@ interface SeatWait {
 function orgsOfRuns(caseDir: string, entries: readonly Entry[]): Map<number, Org> {
   const out = new Map<number, Org>();
   const inStart = new Set<number>();
+  const read = (b: Entry): Org => {
+    const p = b.payload as unknown as Record<string, unknown>;
+    const bytes = blobOf(caseDir, p.blob);
+    if (bytes === null) throw new SeatBroken(b.seq, "the org blob org.bound names is missing or corrupt");
+    if (sha256Hex(bytes) !== p.hash) throw new SeatBroken(b.seq, "the org blob's sha256 is not the hash org.bound records");
+    const body = parseJson(new TextDecoder().decode(bytes))?.value;
+    if (!isObj(body) || typeof body.id !== "string" || !Array.isArray(body.seats) || !Array.isArray(body.persons) || !Array.isArray(body.personas) || !isObj(body.policy)) {
+      throw new SeatBroken(b.seq, "the org blob org.bound names is not an org");
+    }
+    if (body.id !== p.org || body.version !== p.version || (body.synthetic === true) !== (p.synthetic === true)) {
+      throw new SeatBroken(b.seq, "org.bound does not name the org its blob holds (its id, version and synthetic mark)");
+    }
+    // the org the loader would load, and exactly the bytes it binds: a forged org (a policy its persons forbid, a seat no role justifies) is not one
+    const problem = orgProblem(body, { synthetic: body.synthetic === true, ...orgKinds() });
+    if (problem !== null) throw new SeatBroken(b.seq, `the org blob org.bound names does not load: ${problem}`);
+    if (canonical(orgOf(body) as unknown as Json) !== new TextDecoder().decode(bytes)) throw new SeatBroken(b.seq, "the org blob org.bound names is not the org as the loader binds it");
+    return body as unknown as Org;
+  };
   entries.forEach((e, i) => {
     if (e.type !== "run.started") return;
     for (let j = i - 1; j >= 0 && entries[j]!.ts === e.ts && SEAT_START.has(entries[j]!.type); j--) {
       const b = entries[j]!;
       if (b.type !== "org.bound") continue;
       inStart.add(b.seq);
-      const p = b.payload as unknown as Record<string, unknown>;
-      const bytes = blobOf(caseDir, p.blob);
-      if (bytes === null) throw new SeatBroken(b.seq, "the org blob org.bound names is missing or corrupt");
-      if (sha256Hex(bytes) !== p.hash) throw new SeatBroken(b.seq, "the org blob's sha256 is not the hash org.bound records");
-      const body = parseJson(new TextDecoder().decode(bytes))?.value;
-      if (!isObj(body) || typeof body.id !== "string" || !Array.isArray(body.seats) || !Array.isArray(body.persons) || !Array.isArray(body.personas) || !isObj(body.policy)) {
-        throw new SeatBroken(b.seq, "the org blob org.bound names is not an org");
-      }
-      if (body.id !== p.org || body.version !== p.version || (body.synthetic === true) !== (p.synthetic === true)) {
-        throw new SeatBroken(b.seq, "org.bound does not name the org its blob holds (its id, version and synthetic mark)");
-      }
-      // the org the loader would load, and exactly the bytes it binds: a forged org (a policy its persons forbid, a seat no role justifies) is not one
-      const problem = orgProblem(body, { synthetic: body.synthetic === true, ...orgKinds() });
-      if (problem !== null) throw new SeatBroken(b.seq, `the org blob org.bound names does not load: ${problem}`);
-      if (canonical(orgOf(body) as unknown as Json) !== new TextDecoder().decode(bytes)) throw new SeatBroken(b.seq, "the org blob org.bound names is not the org as the loader binds it");
-      out.set(e.seq, body as unknown as Org);
+      out.set(e.seq, read(b));
     }
+  });
+  // the one other place an org is bound: a receiver binds its synthetic org just before a persona decides its request (the entry right before the decision), read like any other
+  entries.forEach((e, i) => {
+    if (e.type !== "org.bound" || inStart.has(e.seq)) return;
+    const next = entries[i + 1];
+    if (next === undefined || (next.type !== "handoff.accepted" && next.type !== "handoff.declined") || next.actor?.kind !== "persona") return;
+    read(e);
+    inStart.add(e.seq);
   });
   for (const e of entries) if (e.type === "org.bound" && !inStart.has(e.seq)) throw new SeatBroken(e.seq, "an org.bound outside a run's start commit");
   return out;

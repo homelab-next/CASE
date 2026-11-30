@@ -685,6 +685,21 @@ export class Engine {
     return { kind: "persona", id: p.id, seat: p.seat };
   }
 
+  /**
+   * The receiver binds its synthetic org before a persona decides its request (slice 19): a persona's decision is judged against the org the ledger bound, so the
+   * org is bound first, by the engine, and the run's own start binds the same org again. Nothing when an org is already bound; SignRefused when this is not a
+   * synthetic setup with a synthetic org.
+   */
+  bindHandoffOrg(): void {
+    if (this.deps.synthetic !== true) throw new SignRefused("a persona accepts a handoff only in a synthetic setup; this configuration is not one");
+    const loaded = this.deps.org ?? null;
+    if (loaded === null || !loaded.org.synthetic) throw new SignRefused("a persona accepts a handoff only in a synthetic org");
+    if (this.session.state.org.bound !== null) return;
+    const blob = this.session.blobs.put(loaded.bytes);
+    const { id, version } = loaded.org;
+    this.session.commit(() => [{ type: "org.bound", actor: { kind: "system", id: "engine" }, payload: { org: id, version, hash: loaded.hash, blob, synthetic: true as const } }]);
+  }
+
   /** A person sends the draft back to the stage the pipeline names, or stops the run. Throws PublishRefused. */
   reject(input: { reason: string; stop: boolean; actor: Actor }): void {
     reject(this.session, this.bound.pipeline, input);
