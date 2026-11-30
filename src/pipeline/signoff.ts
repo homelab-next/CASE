@@ -204,7 +204,7 @@ export function checkSignoff(session: CaseSession, org: Org, actor: Actor, input
 export function signedPayload(c: CheckedSignOff, input: SignInput, place: { draft_hash: string | null; plan: string | null }, played_by?: string): Payloads["gate.signed"] {
   const conditions = input.conditions ?? [];
   return {
-    gate: c.rule.gate, stage: c.rule.stage, seat: c.seat, draft_hash: place.draft_hash, plan: place.plan,
+    gate: c.rule.gate === "handoff" ? "publish" : c.rule.gate, stage: c.rule.stage, seat: c.seat, draft_hash: place.draft_hash, plan: place.plan,
     ...(input.option !== undefined ? { option: input.option } : {}),
     ...(conditions.length > 0 ? { conditions: [...conditions] } : {}),
     ...(input.expiry !== undefined && input.expiry !== null ? { expiry: input.expiry } : {}),

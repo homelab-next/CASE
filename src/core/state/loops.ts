@@ -11,7 +11,8 @@ export function initialLoop(): LoopState {
   return { id: null, pending: null, bound: null, parent: null, children: {}, child_count: 0 };
 }
 
-export const subloopKey = (run: string, stage: string, attempt: number): string => `${run}/${stage}/${attempt}`;
+/** `run/stage/attempt`, and `/slot` only for a slotted start (a fan-out, slice 19), so every key of an unslotted start is what it was. */
+export const subloopKey = (run: string, stage: string, attempt: number, slot?: number): string => (slot === undefined ? `${run}/${stage}/${attempt}` : `${run}/${stage}/${attempt}/${slot}`);
 
 /** The id of the loop a case is for: its own, or `fallback` for a ledger that names none. */
 export function loopOf(state: Readonly<CaseState>, fallback: string): string {
@@ -35,10 +36,10 @@ const isChild = (x: unknown): x is Payloads["subloop.child"] =>
   isObj(x) && isId(x.parent) && isId(x.run) && isId(x.stage) && isAttempt(x.attempt) && isId(x.loop) && isStr(x.input_hash) && isCount(x.depth) && isMarking(x.floor);
 const isStarted = (x: unknown): x is Payloads["subloop.started"] =>
   isObj(x) && isId(x.stage) && isAttempt(x.attempt) && isId(x.child) && isId(x.loop) && isStr(x.loop_hash) && isStr(x.input_hash)
-  && isBlobRefShape(x.inputs) && isCount(x.depth) && (x.origin === undefined || isStr(x.origin));
+  && isBlobRefShape(x.inputs) && isCount(x.depth) && (x.origin === undefined || isStr(x.origin)) && (x.slot === undefined || isCount(x.slot));
 const isFinished = (x: unknown): x is Payloads["subloop.finished"] =>
   isObj(x) && isId(x.stage) && isAttempt(x.attempt) && isId(x.child) && isStr(x.child_run) && isHead(x.head) && isOneOf(x.outcome, SUBLOOP_OUTCOMES)
-  && isStr(x.output_hash) && isBlobRefShape(x.output) && isStrList(x.cards);
+  && isStr(x.output_hash) && isBlobRefShape(x.output) && isStrList(x.cards) && (x.slot === undefined || isCount(x.slot));
 
 const withLoop = (s: CaseState, l: Partial<LoopState>): CaseState => ({ ...s, loop: { ...s.loop, ...l } });
 /** A run is in progress: started, and not finished. */
@@ -91,20 +92,20 @@ export function applyLoops(s: CaseState, entry: Entry): CaseState {
       if (entry.actor.kind === "agent") return recordSkip(s, entry, BY_WORKBENCH);
       if (!inProgress(s) || !s.run.stages.some((st) => st.id === p.stage)) return recordSkip(s, entry, "a sub-loop starts at a stage of the run in progress");
       const run = s.run.id!;
-      const key = subloopKey(run, p.stage, p.attempt);
+      const key = subloopKey(run, p.stage, p.attempt, p.slot);
       if (Object.hasOwn(s.loop.children, key)) return recordSkip(s, entry, "a sub-loop starts once for a stage's attempt");
       const child: SubloopState = {
         key, run, stage: p.stage, attempt: p.attempt, child: p.child, loop: p.loop, loop_hash: p.loop_hash, input_hash: p.input_hash,
-        inputs: copyRef(p.inputs), depth: p.depth, started_seq: entry.seq, origin: p.origin ?? null, finished: null,
+        inputs: copyRef(p.inputs), depth: p.depth, started_seq: entry.seq, origin: p.origin ?? null, ...(p.slot === undefined ? {} : { slot: p.slot }), finished: null,
       };
       // a computed key defines an own property, so a key holding "__proto__" is an ordinary key
-      return withLoop(s, { children: { ...s.loop.children, [key]: child }, child_count: s.loop.child_count + 1 });
+      return withLoop(s, { children: { ...s.loop.children, [key]: child }, ...(p.slot === undefined ? { child_count: s.loop.child_count + 1 } : { fan_count: (s.loop.fan_count ?? 0) + 1 }) });
     }
     case "subloop.finished": {
       const p = entry.payload as unknown;
       if (!isFinished(p)) return malformed(s, entry);
       if (entry.actor.kind === "agent") return recordSkip(s, entry, BY_WORKBENCH);
-      const key = s.run.id === null ? null : subloopKey(s.run.id, p.stage, p.attempt);
+      const key = s.run.id === null ? null : subloopKey(s.run.id, p.stage, p.attempt, p.slot);
       const open = key !== null && Object.hasOwn(s.loop.children, key) ? s.loop.children[key]! : null;
       if (open === null || open.finished !== null || open.child !== p.child) return recordSkip(s, entry, "a sub-loop finishes once, as the child it started");
       const finished: SubloopState["finished"] = {

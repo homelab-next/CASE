@@ -315,7 +315,7 @@ export function verifyLinks(caseDir: string, casesDir: string): LinkReport {
   for (const r of parent.rows) {
     const p = r.payload;
     if ((r.type !== "subloop.started" && r.type !== "subloop.finished") || !isObj(p) || typeof p.stage !== "string" || typeof p.attempt !== "number" || typeof p.child !== "string") continue;
-    const key = `${r.run ?? ""}/${p.stage}/${p.attempt}`;
+    const key = `${r.run ?? ""}/${p.stage}/${p.attempt}${typeof p.slot === "number" ? `/${p.slot}` : ""}`;
     if (r.type === "subloop.started") {
       if (typeof p.input_hash === "string" && !started.has(key)) {
         started.set(key, { child: p.child, input_hash: p.input_hash, loop_hash: typeof p.loop_hash === "string" ? p.loop_hash : null, origin: typeof p.origin === "string" ? p.origin : null });
@@ -353,6 +353,120 @@ export function verifyLinks(caseDir: string, casesDir: string): LinkReport {
     out(at !== undefined && at.hash === head!.hash ? "matches" : "head_differs");
   }
   return { ok: links.every((l) => l.status === "matches" || l.status === "not_loaded"), links };
+}
+
+// ---------- handoffs (slice 19) ----------
+export type HandoffLinkStatus = "matches" | "not_loaded" | "not_its_receiver" | "not_its_sender" | "head_differs" | "product_differs" | "accepted_by_wrong_seat" | "simulated_outside_synthetic";
+export interface HandoffReport { ok: boolean; links: { id: string; edge: string; direction: "out" | "in"; case: string; status: HandoffLinkStatus }[] }
+
+interface FullRow { seq: number; ts: string; type: string; hash: string; actor: Actor | null; payload: unknown }
+function fullRows(ledgerPath: string): { case: string; rows: FullRow[] } {
+  const db = new Database(ledgerPath, { readonly: true });
+  try {
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+    const meta = db.query("SELECT value FROM meta WHERE key = 'case_id'").get() as { value: string } | null;
+    const rows = (db.query("SELECT seq, ts, type, hash, actor, payload FROM entries ORDER BY seq ASC").all() as { seq: number; ts: string; type: string; hash: string; actor: string; payload: string }[])
+      .map((r) => ({ seq: r.seq, ts: r.ts, type: r.type, hash: r.hash, actor: (parseJson(r.actor)?.value ?? null) as Actor | null, payload: parseJson(r.payload)?.value ?? null }));
+    return { case: meta?.value ?? "", rows };
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * The handoffs of a case, both sides. In a sender: each `handoff.made` that names a receiver in `casesDir` finds it, its first entry is the origin recorded, its
+ * `handoff.received` names this handoff, this case and the same product, and a `handoff.settled` is the receiver's decision at the receiver's recorded head. In a
+ * receiver: its `handoff.received` is named by a `handoff.made` of the sender (when the sender is in `casesDir`), the delivered blob hashes to the product hash, an
+ * acceptance is by a seat of the rule (the seat acts as one of its kinds in the org the ledger bound, else is one of its kinds), and a simulated one is in a
+ * synthetic setup only. A case at the other end that is not in `casesDir` is not_loaded and does not fail the report. Reads only.
+ */
+export function verifyHandoffs(caseDir: string, casesDir: string): HandoffReport {
+  const me = fullRows(join(caseDir, "ledger.sqlite"));
+  const links: HandoffReport["links"] = [];
+  const push = (id: string, edge: string, direction: "out" | "in", other: string, status: HandoffLinkStatus): void => void links.push({ id, edge, direction, case: other, status });
+  const load = (id: string): ReturnType<typeof fullRows> | null | "broken" => {
+    if (!CHILD_ID.test(id)) return "broken";
+    const path = join(casesDir, id, "ledger.sqlite");
+    if (!existsSync(path)) return null;
+    try { return fullRows(path); } catch { return "broken"; }
+  };
+  const org = ((): Org | null => {
+    const row = me.rows.find((r) => r.type === "org.bound");
+    const blob = row === undefined || !isObj(row.payload) ? null : blobOf(caseDir, row.payload.blob);
+    const parsed = blob === null ? null : parseJson(new TextDecoder().decode(blob))?.value;
+    return isObj(parsed) ? (parsed as unknown as Org) : null;
+  })();
+  // a simulated acceptance is outside a synthetic setup only when the ledger bound an org that is not synthetic (before a run, no org is bound; a real workbench refuses to load a persona's entry at all)
+  const realOrg = me.rows.some((r) => r.type === "org.bound" && isObj(r.payload) && r.payload.synthetic !== true);
+  const received = me.rows.find((r) => r.type === "handoff.received" && r.seq <= 4);
+  const rec = received !== undefined && isObj(received.payload) ? received.payload : null;
+  for (const r of me.rows) {
+    const p = r.payload;
+    if (!isObj(p)) continue;
+    if (r.type === "handoff.made" && typeof p.id === "string") {
+      const edge = String(p.edge);
+      if (!isObj(p.receiver) || typeof p.receiver.case !== "string") { push(p.id, edge, "out", "", "matches"); continue; }
+      const other = load(p.receiver.case);
+      if (other === null) { push(p.id, edge, "out", p.receiver.case, "not_loaded"); continue; }
+      if (other === "broken") { push(p.id, edge, "out", p.receiver.case, "not_its_receiver"); continue; }
+      const got = other.rows.find((x) => x.type === "handoff.received" && x.seq <= 4)?.payload;
+      const from = isObj(p.from) ? p.from : {};
+      if (other.case !== p.receiver.case || !isObj(got) || got.id !== p.id || !isObj(got.sender) || got.sender.case !== me.case || other.rows[0]?.hash !== p.receiver.origin) { push(p.id, edge, "out", p.receiver.case, "not_its_receiver"); continue; }
+      if (got.product_hash !== from.draft_hash || got.input_hash !== p.input_hash) { push(p.id, edge, "out", p.receiver.case, "product_differs"); continue; }
+      const settled = me.rows.find((x) => x.type === "handoff.settled" && isObj(x.payload) && x.payload.id === p.id)?.payload;
+      if (isObj(settled) && isObj(settled.head)) {
+        const decision = other.rows.find((x) => (x.type === "handoff.accepted" || x.type === "handoff.declined") && isObj(x.payload) && x.payload.id === p.id);
+        const head = settled.head as { seq?: unknown; hash?: unknown };
+        const at = other.rows.find((x) => x.seq === head.seq);
+        if (decision === undefined || decision.type !== `handoff.${String(settled.outcome)}` || at === undefined || at.hash !== head.hash) { push(p.id, edge, "out", p.receiver.case, "head_differs"); continue; }
+      }
+      push(p.id, edge, "out", p.receiver.case, "matches");
+    }
+  }
+  if (rec !== null && typeof rec.id === "string" && isObj(rec.sender) && typeof rec.sender.case === "string") {
+    const edge = String(rec.edge);
+    const status = ((): HandoffLinkStatus => {
+      const blob = blobOf(caseDir, rec.delivered);
+      if (blob === null || sha256Hex(blob) !== rec.product_hash) return "product_differs";
+      const other = load(rec.sender.case as string);
+      if (other === "broken") return "not_its_sender";
+      if (other === null) return "not_loaded";
+      const made = other.rows.find((x) => x.type === "handoff.made" && isObj(x.payload) && x.payload.id === rec.id)?.payload;
+      if (!isObj(made) || !isObj(made.receiver) || made.receiver.case !== me.case || made.receiver.origin !== me.rows[0]?.hash) return "not_its_sender";
+      if (!isObj(made.from) || made.from.draft_hash !== rec.product_hash) return "product_differs";
+      return "matches";
+    })();
+    push(rec.id, edge, "in", rec.sender.case, status);
+  }
+  // an acceptance, in a receiver (a request) or in the sender's own ledger (an escalate): by a seat of the rule, simulated only in a synthetic setup
+  for (const r of me.rows) {
+    if ((r.type !== "handoff.accepted" && r.type !== "handoff.declined") || !isObj(r.payload) || typeof r.payload.id !== "string" || typeof r.payload.seat !== "string") continue;
+    const id = r.payload.id;
+    const made = me.rows.find((x) => x.type === "handoff.made" && isObj(x.payload) && x.payload.id === id)?.payload;
+    const ruleSrc = rec !== null && rec.id === id ? rec.rule : isObj(made) ? made.rule : undefined;
+    const rule = isObj(ruleSrc) && Array.isArray(ruleSrc.seats) ? (ruleSrc as unknown as { seats: string[]; sod: string[] }) : null;
+    const signer = r.actor === null ? null : signerOf(r.actor);
+    const simulated = r.payload.simulated === true || r.actor?.kind === "persona";
+    const other = rec !== null && rec.id === id && isObj(rec.sender) ? String(rec.sender.case) : "";
+    const edge = rec !== null && rec.id === id ? String(rec.edge) : isObj(made) ? String(made.edge) : "";
+    if (simulated && realOrg) { push(id, edge, "in", other, "simulated_outside_synthetic"); continue; }
+    if (rule === null || signer === null) { push(id, edge, "in", other, "accepted_by_wrong_seat"); continue; }
+    const wrong = org === null
+      ? false // no org bound yet (a request is decided before the receiver's run starts): the seat is the org's, and only the host that checked it could judge
+      : qualifies(org, { gate: "handoff", stage: `handoff-${id}`, seats: rule.seats, quorum: 1, sod: [], options: null, from: { stage: false, org: [] } }, signer, r.payload.seat, r.ts) !== null;
+    push(id, edge, "in", other, wrong ? "accepted_by_wrong_seat" : "matches");
+  }
+  return { ok: links.every((l) => l.status === "matches" || l.status === "not_loaded"), links };
+}
+
+/** One line per handoff link: `handoff <id>: <case> <status>`. */
+export function handoffLines(r: HandoffReport): string[] {
+  const said: Record<HandoffLinkStatus, string> = {
+    matches: "matches", not_loaded: "not loaded here, not checked", not_its_receiver: "BROKEN: it is not the receiver this case recorded", not_its_sender: "BROKEN: it is not the sender that names this case",
+    head_differs: "BROKEN: its ledger does not hold the decision this case settled", product_differs: "BROKEN: what was delivered is not the product signed",
+    accepted_by_wrong_seat: "BROKEN: accepted by a seat the handoff does not name", simulated_outside_synthetic: "BROKEN: a simulated acceptance outside a synthetic setup",
+  };
+  return r.links.map((l) => `handoff ${l.id}: ${l.direction === "out" ? "to" : "from"} ${l.case === "" ? "no case" : l.case} ${said[l.status]}`);
 }
 
 /** One line per link: `link <key>: <child> <status>`. */

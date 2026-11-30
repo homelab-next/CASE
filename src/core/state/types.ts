@@ -3,6 +3,7 @@ import type {
   Place, Plan, ProposedFile, Proposal, Question, QueryPurpose, ReviewConflict, RunHold, ScoreRow, StageDef, StepOutcome, TimeWindow,
 } from "../types";
 import type { AnswerPart } from "../parts";
+import type { HandoffsState } from "./handoffs";
 import type { OrgState } from "./org";
 
 export type IdKind = "card" | "lane" | "query" | "job" | "proposal" | "challenge" | "request" | "call" | "turn" | "run" | "plan" | "conflict" | "question" | "change" | "probe" | "memory";
@@ -150,6 +151,8 @@ export interface SubloopState {
   key: string; run: string; stage: string; attempt: number; child: string; loop: string; loop_hash: string; input_hash: string; inputs: BlobRef; depth: number; started_seq: number;
   /** The hash of the child's first entry, as subloop.started recorded it; null when it recorded none. */
   origin: string | null;
+  /** The slot of a fanned-out start (slice 19); absent for an unslotted one. */
+  slot?: number;
   finished: null | { child_run: string; head: { seq: number; hash: string }; outcome: "published" | "completed" | "stopped"; output_hash: string; output: BlobRef; cards: string[]; seq: number };
 }
 /** The loop a case is for, the version its run is bound to, its parent when it is a child, and the children its runs made (slice 12). */
@@ -165,6 +168,8 @@ export interface LoopState {
   children: Record<string, SubloopState>;
   /** Every subloop.started of the case, over all its runs. */
   child_count: number;
+  /** Sub-loops started in a slot (a fan-out, slice 19); absent until one is, so an old ledger folds as it did. `child_count` counts the unslotted starts only. */
+  fan_count?: number;
 }
 
 /** A change the builder proposed (builder.proposed), with each file's decision by a person once made. */
@@ -299,4 +304,6 @@ export interface CaseState {
   improve: ImproveState;
   /** The bound org, the sign-offs of the gate the run waits at, the decisions and the requester (slice 17); empty with no org and no rule. */
   org: OrgState;
+  /** What the case made for others and was handed (slice 19); absent until a handoff entry is applied, so a ledger without one folds as it always did. */
+  handoffs?: HandoffsState;
 }

@@ -1,5 +1,6 @@
 import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
+import type { CappedPayload, DecidedPayload, MadePayload, ReceivedPayload, SettledPayload } from "./handoff";
 import type { AaChange, ArChange, CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
@@ -352,12 +353,24 @@ export interface Payloads {
    * In the parent: a sub-loop stage made (or adopted) a child case for this attempt, with its inputs as a blob of the parent. `origin` is the hash of the
    * child's first entry: with the id, it is which case the child is (ids repeat across workbenches).
    */
-  "subloop.started": { stage: string; attempt: number; child: string; loop: string; loop_hash: string; input_hash: string; inputs: BlobRef; depth: number; origin?: string };
+  "subloop.started": { stage: string; attempt: number; child: string; loop: string; loop_hash: string; input_hash: string; inputs: BlobRef; depth: number; origin?: string; slot?: number };
   /** In the parent: what the child gave back, at the child's head then, in one commit with the cards and proposals made from it. */
   "subloop.finished": {
-    stage: string; attempt: number; child: string; child_run: string; head: { seq: number; hash: string };
+    stage: string; attempt: number; slot?: number; child: string; child_run: string; head: { seq: number; hash: string };
     outcome: "published" | "completed" | "stopped"; output_hash: string; output: BlobRef; cards: string[];
   };
+  // handoffs (slice 19), all by code except the acceptance, which a person (or a persona in a synthetic setup) writes
+  /** In the sender: a handoff made after the product was signed, its inputs as a blob, and the receiver it created (null for a notify or an escalate). */
+  "handoff.made": MadePayload;
+  /** In the receiver's first commit (after case.created and case.loop_set): what it was handed, the sender's canonical product as a blob. */
+  "handoff.received": ReceivedPayload;
+  /** In the receiver (or, for an escalate, the sender's own ledger): the named seat accepts the request, as a sign-off carries it. */
+  "handoff.accepted": DecidedPayload;
+  "handoff.declined": DecidedPayload;
+  /** In the sender: the mirror of the receiver's acceptance or refusal, by the engine. */
+  "handoff.settled": SettledPayload;
+  /** In the sender: a fan-out offered more than its cap; the rest were never started. */
+  "handoff.capped": CappedPayload;
   // workbench chain only; a case fold ignores them
   /** A loop version as the registry resolved it: its two pipeline hashes and its lock. */
   "loop.recorded": { loop: string; version: number; hash: string; legacy_hash: string | null; lock: BlobRef };
@@ -493,6 +506,8 @@ export const BLOB_FIELDS: { readonly [T in EntryType as BlobField<Payloads[T]> e
   "loop.bound": ["lock"],
   "subloop.started": ["inputs"],
   "subloop.finished": ["output"],
+  "handoff.made": ["inputs"],
+  "handoff.received": ["delivered"],
   "loop.recorded": ["lock"],
   "loop.output": ["value"],
   "builder.proposed": ["bundle"],
@@ -548,6 +563,8 @@ export const BLOB_NULLABLE: { readonly [T in keyof typeof BLOB_FIELDS]: { readon
   "loop.bound": { lock: false },
   "subloop.started": { inputs: false },
   "subloop.finished": { output: false },
+  "handoff.made": { inputs: false },
+  "handoff.received": { delivered: false },
   "loop.recorded": { lock: false },
   "loop.output": { value: false },
   "builder.proposed": { bundle: false },
@@ -641,6 +658,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "lesson.proposed": true, "lesson.accepted": true, "lesson.rejected": true, "lesson.retired": true, "memory.exported": true, "memory.loaded": true,
   "answer.known": true, "answer.withdrawn": true, "improve.requested": true, "improve.selected": true, "improve.task": true, "improve.candidate": true,
   "probe.child": true, "probe.started": true, "probe.finished": true, "compose.chosen": true, "judge.scored": true,
+  "handoff.made": true, "handoff.received": true, "handoff.accepted": true, "handoff.declined": true, "handoff.settled": true, "handoff.capped": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);

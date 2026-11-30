@@ -12,6 +12,8 @@ export { apply, applyCase, countedKind, REDUCERS } from "./apply";
 export type { Reducer } from "./apply";
 export { applyArchive, initialArchive, unloadDue } from "./archive";
 export { applyBuilder, builderMarking, builderOpen, initialBuilder } from "./builder";
+export { applyHandoffs, linksOf } from "./handoffs";
+export type { HandoffsState, HandoffStatus, MadeState, ReceivedState } from "./handoffs";
 export { applyLoops, depthOf, initialLoop, loopOf, subloopKey } from "./loops";
 export { applyMemory, CASE_TYPE_ID, initialMemory, LESSON_ID, liveNotes, NOTE_CARDS_MAX, NOTE_TEXT_MAX } from "./memory";
 export { applyRun, runUsage, stageFinishedCounts, subgoalAnswered } from "./run";

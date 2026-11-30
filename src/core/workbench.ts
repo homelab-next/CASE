@@ -22,9 +22,10 @@ import type { CaseState, RunState } from "./state";
 import { CaseStoreFolder } from "./store";
 import type { StoreListing } from "./store";
 import { ID_PATTERN } from "./org";
-import type { Signer } from "./org";
+import type { EffectiveRule, Signer } from "./org";
+import type { ReceivedPayload } from "./handoff";
 import { isMarking, strictest } from "./types";
-import type { Actor, Card, Entry, EntryInput, Marking, Observable, TimeWindow } from "./types";
+import type { Actor, BlobRef, Card, Entry, EntryInput, Marking, Observable, Payloads, TimeWindow } from "./types";
 import { formatReport, seatLines, verifyCase, verifyMemory, verifySeats } from "./verify";
 
 export class CaseNotFoundError extends Error {
@@ -431,7 +432,7 @@ export class Workbench {
    */
   createCase(
     input: NewCase, actor: Actor,
-    opts: { loop?: string; default_loop?: string; link?: ChildLink; cards?: Card[]; type?: string; type_by?: Actor; probe?: ProbeMark; improve?: ImproveRequest; requested_by?: Signer } = {},
+    opts: { loop?: string; default_loop?: string; link?: ChildLink; cards?: Card[]; type?: string; type_by?: Actor; probe?: ProbeMark; improve?: ImproveRequest; requested_by?: Signer; handoff?: ReceivedFor } = {},
   ): CaseSession {
     this.open();
     if (!isMarking(input?.marking)) throw new TypeError(`unknown marking ${JSON.stringify(input?.marking)}`);
@@ -454,7 +455,13 @@ export class Workbench {
     } else if (cards.length > 0) {
       throw new TypeError("only a child case is made with cards");
     }
-    const { probe, improve } = opts;
+    const { probe, improve, handoff } = opts;
+    if (handoff !== undefined) {
+      // slice 19: a case made by a handoff names its loop, is no child, probe or improve case, and is marked at least as strictly as the floor it was handed
+      if (loop === undefined) throw new TypeError("a case made by a handoff names the loop it is for");
+      if (link !== undefined || probe !== undefined || improve !== undefined || opts.requested_by !== undefined) throw new TypeError("a case made by a handoff is no child, probe or improve case, and names no requester");
+      if (strictest(input.marking, handoff.floor) !== input.marking) throw new TypeError(`a case made by a handoff is marked at least ${handoff.floor}, its floor; this one is ${input.marking}`);
+    }
     if (probe !== undefined) this.checkProbe(input.marking, link, probe);
     if (improve !== undefined) {
       if (probe !== undefined || link !== undefined) throw new TypeError("an improve case is no child and no probe");
@@ -506,6 +513,7 @@ export class Workbench {
           const { parent, run, stage, attempt, input_hash, depth, floor } = link;
           entries.push({ type: "subloop.child", payload: { parent, run, stage, attempt, loop: link.loop, input_hash, depth, floor }, actor: ENGINE });
         }
+        if (handoff !== undefined) entries.push({ type: "handoff.received", payload: handoff.build(session.blobs.put(handoff.delivered_text)), actor: ENGINE });
         if (improve !== undefined) {
           const { target, case_type, tasks, candidates, repeats } = improve;
           entries.push({ type: "improve.requested", payload: { target, case_type, tasks, candidates, ...(repeats === undefined || repeats === 1 ? {} : { repeats }) }, actor });
@@ -715,6 +723,96 @@ export class Workbench {
     }
   }
 
+  /** The loaded case whose `handoff.received` names this handoff of this sender; null when there is none. Reads ledgers, opens no session it does not hold. */
+  findReceiver(handoff: string, sender: string): string | null {
+    this.open();
+    for (const n of this.caseNumbers().sort((a, b) => a - b)) {
+      const id = `CASE-${n}`;
+      if (!existsSync(join(this.dataDir, "cases", id, "ledger.sqlite"))) continue;
+      try {
+        const r = this.summaryOf(id).state.handoffs?.received;
+        if (r !== undefined && r !== null && r.id === handoff && r.sender.case === sender) return id;
+      } catch (err) {
+        this.reportError(new Error(`case ${id} could not be read while looking for the receiver of ${handoff}: ${firstLine(err)}`, { cause: err }));
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Makes a handoff of the case `senderId`, idempotently: a handoff already recorded in the sender is returned as it was; the receiver (for a spawn or a
+   * request) is adopted when a stopped process made it, else created with `handoff.received` in its first commit and, for a request, no run; then the sender
+   * names it in `handoff.made`. A request's receiver never starts a run here: that waits for `acceptHandoff`. The receiver exists before the sender
+   * records it, and a retry adopts it by its link identity, so no receiver is ever made twice.
+   */
+  handOff(senderId: string, made: MadeHandoffLike, receiver: { input: NewCase; loop: string; default_loop?: string } | null): { id: string; receiver: string | null; made: boolean } {
+    this.open();
+    const sender = this.session(senderId);
+    const had = sender.state.handoffs?.made[made.id];
+    if (had !== undefined) return { id: made.id, receiver: had.receiver?.case ?? null, made: false };
+    const wants = made.received(placeholderRef()) !== null;
+    if (wants && receiver === null) throw new TypeError(`handoff ${made.id} makes a case: name its input and loop`);
+    if (!wants && receiver !== null) throw new TypeError(`handoff ${made.id} makes no case`);
+    let rid: string | null = null;
+    if (wants) {
+      rid = this.findReceiver(made.id, senderId) ?? this.createCase(receiver!.input, ENGINE, {
+        loop: receiver!.loop, ...(receiver!.default_loop === undefined ? {} : { default_loop: receiver!.default_loop }),
+        handoff: { floor: made.floor, delivered_text: made.delivered_text, build: (delivered) => made.received(delivered)! },
+      }).id;
+    }
+    const origin = rid === null ? null : this.originOf(rid);
+    if (rid !== null && origin === null) throw new CaseRefused(`the receiver ${rid} cannot be read`);
+    sender.commit((s) => {
+      if (s.handoffs?.made[made.id] !== undefined) return [];
+      return [{ type: "handoff.made", actor: ENGINE, payload: made.made(sender.blobs.put(made.inputs_text), rid === null ? null : { case: rid, origin: origin! }) }];
+    });
+    return { id: made.id, receiver: rid, made: true };
+  }
+
+  /**
+   * The named seat accepts (or declines) a handoff awaiting it: in the receiver of a request, or in the sender's own ledger for an escalate. The caller has
+   * checked the seat with `checkAccept` and gives the entry's payload; a persona acts only in a synthetic workbench. A request's acceptance is mirrored in the
+   * sender by `handoff.settled` when the sender is loaded here (else the next `reconcileHandoffs` does it). The run of an accepted request is the host's to start.
+   */
+  decideHandoff(caseId: string, actor: Actor, decided: DecidedLike, accepted: boolean): { id: string; settled: boolean } {
+    this.open();
+    if (actor.kind === "persona" && !this.synthetic) throw new CaseRefused("a persona accepts a handoff only in a synthetic setup");
+    const session = this.session(caseId);
+    session.commit(() => [{ type: accepted ? "handoff.accepted" : "handoff.declined", actor, payload: decided }]);
+    const last = session.state.handoffs;
+    const r = last?.received;
+    if (r !== undefined && r !== null && r.id === decided.id && r.decided !== null) return { id: decided.id, settled: this.settle(r) };
+    return { id: decided.id, settled: false };
+  }
+
+  /** Mirrors a decided request into its sender when the sender is loaded here; false when it is not, or it is already settled. */
+  private settle(r: NonNullable<NonNullable<CaseState["handoffs"]>["received"]>): boolean {
+    if (r.decided === null || !Object.hasOwn(this.sessions, r.sender.case) && !existsSync(join(this.dataDir, "cases", r.sender.case, "ledger.sqlite"))) return false;
+    const sender = this.session(r.sender.case);
+    if (sender.state.handoffs?.made[r.id]?.status !== "made") return false;
+    const receiverId = this.findReceiver(r.id, r.sender.case);
+    if (receiverId === null) return false;
+    const head = this.session(receiverId).head();
+    sender.commit((s) => (s.handoffs?.made[r.id]?.status !== "made" ? [] : [{ type: "handoff.settled", actor: ENGINE, payload: { id: r.id, outcome: r.decided!.outcome, head: { seq: head.seq, hash: head.hash } } }]));
+    return true;
+  }
+
+  /** For every decided request whose sender is here and not yet settled, writes the sender's `handoff.settled`. Idempotent: what is settled is left alone. */
+  reconcileHandoffs(): number {
+    this.open();
+    let n = 0;
+    for (const num of this.caseNumbers().sort((a, b) => a - b)) {
+      const id = `CASE-${num}`;
+      try {
+        const r = this.summaryOf(id).state.handoffs?.received;
+        if (r !== undefined && r !== null && r.decided !== null && this.settle(r)) n++;
+      } catch (err) {
+        this.reportError(new Error(`case ${id} could not be read while settling its handoff: ${firstLine(err)}`, { cause: err }));
+      }
+    }
+    return n;
+  }
+
   /** The loaded case whose subloop.child names exactly this link; null when there is none. Reads ledgers, opens no session it does not already hold. */
   findChild(link: ChildLink): string | null {
     this.open();
@@ -752,6 +850,8 @@ export class Workbench {
         return `${c.child}, a child of this case, is running; wait for it or pause it first`;
       }
     }
+    // slice 19: a request that awaits its seat's acceptance is not unloaded: its sender names it, and it would be gone when the seat looks
+    if (state.handoffs?.received?.status === "requested") return `it holds a request awaiting acceptance by ${state.handoffs.received.rule?.seats.join(" or ") ?? "its seat"}; decide it first`;
     const parentId = state.loop.parent?.case;
     if (parentId !== undefined) {
       const parent = this.linkedState(parentId);
@@ -1344,6 +1444,16 @@ export class Workbench {
 
 /** The engine, which writes a child's link and its input cards. */
 const ENGINE: Actor = { kind: "system", id: "engine" };
+/** What `handOff` takes of a made handoff (pipeline/handoffs.ts's MadeHandoff, which src/core may not import). */
+export interface MadeHandoffLike {
+  id: string; floor: Marking; inputs_text: string; delivered_text: string;
+  made(inputs: BlobRef, receiver: { case: string; origin: string } | null): Payloads["handoff.made"];
+  received(delivered: BlobRef): ReceivedPayload | null;
+}
+export type DecidedLike = Payloads["handoff.accepted"];
+/** A receiver made by a handoff: its floor, the delivered product's text and how to build `handoff.received` from the blob that holds it. */
+export interface ReceivedFor { floor: Marking; delivered_text: string; build(delivered: BlobRef): ReceivedPayload }
+const placeholderRef = (): BlobRef => ({ blob: "0".repeat(64), bytes: 0 });
 
 const isLinkText = (x: unknown): x is string => typeof x === "string" && x !== "";
 const isCap = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 1;

@@ -39,7 +39,7 @@ export interface Org {
 }
 export type Signer = { person: string } | { persona: string };
 export interface EffectiveRule {
-  gate: "plan" | "publish"; stage: string; seats: string[]; quorum: number; sod: SodClause[]; options: DecisionOption[] | null;
+  gate: "plan" | "publish" | "handoff"; stage: string; seats: string[]; quorum: number; sod: SodClause[]; options: DecisionOption[] | null;
   from: { stage: boolean; org: string[] };
 }
 /** Who requested the case and who authored it, from the case's own ledger (computed by the fold). The requester's team is judged at
@@ -420,6 +420,18 @@ export function effectiveRule(stage: StageGate, org: Org | null, loop: string, s
     options = stage.decision.options.map((o) => ({ id: o.id, title: o.title, conditions: o.conditions, expiry: o.expiry }));
   }
   return { gate: stage.gate, stage: stageId, seats, quorum, sod, options, from: { stage: stage.signers !== undefined, org: orgRule ? [orgRule.id] : [] } };
+}
+
+/**
+ * The rule a handoff's acceptance follows (slice 19): its declared signers strengthened by the org's rule for the stage key `handoff-<id>`, as a stage's
+ * are. Null for a handoff that names none (a spawn, a notify); a problem when the rule cannot be used. Quorum is 1, and the only clause is not-requester.
+ */
+export function handoffRule(signers: Partial<Signers> | undefined, org: Org | null, loop: string, handoffId: string): EffectiveRule | null | Problem {
+  if (signers === undefined) return null;
+  const r = effectiveRule({ gate: "publish", signers }, org, loop, `handoff-${handoffId}`);
+  if (r === null || "problem" in r) return r;
+  if (r.quorum !== 1) return { problem: `${loop}/handoff-${handoffId}: a handoff is accepted by one signer (quorum 1)` };
+  return { ...r, gate: "handoff" };
 }
 
 // ---------- separation of duties ----------
