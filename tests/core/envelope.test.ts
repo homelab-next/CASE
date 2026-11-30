@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { canonical } from "../../src/core/canonical";
 import type { Json } from "../../src/core/canonical";
-import { CAUSES, DR_VARIANTS, ENTITIES_MAX, ENTITY_ROLES, envelopeProblem, ITEM_BASES, ITEM_VERDICTS, ITEMS_MAX, kindOf, PRODUCT_KINDS, RESERVED_ENVELOPE, VERDICTS } from "../../src/core/envelope";
+import { AA_CHANGE_TYPES, AA_CHANGES_MAX, AA_VARIANTS, AR_CHANGES_MAX, AR_VARIANTS, CAUSES, DR_VARIANTS, ENTITIES_MAX, ENTITY_ROLES, envelopeProblem, ITEM_BASES, ITEM_VERDICTS, ITEMS_MAX, kindOf, PRODUCT_KINDS, RESERVED_ENVELOPE, VERDICTS } from "../../src/core/envelope";
 import type { CrItem, DrGate, DrOption, DrRisk } from "../../src/core/envelope";
 import { sha256Hex } from "../../src/core/hash";
 import { cardFields, isCard } from "../../src/core/state";
@@ -31,7 +31,7 @@ const report = (over: Record<string, unknown> = {}): Product =>
 const without = (p: Product, key: string): Product => { const q = { ...p } as Record<string, unknown>; delete q[key]; return q as unknown as Product; };
 
 test("the vocabularies are the slice's", () => {
-  expect([...PRODUCT_KINDS]).toEqual(["assessment", "conformance-report", "decision-record", "triage-note"]);
+  expect([...PRODUCT_KINDS]).toEqual(["assessment", "conformance-report", "decision-record", "triage-note", "action-request", "after-action"]);
   expect([...VERDICTS]).toEqual(["hostile", "benign", "undetermined"]);
   expect([...ENTITY_ROLES]).toEqual(["actor", "affected", "infrastructure", "context"]);
   expect([...ITEM_VERDICTS]).toEqual(["conform", "deviate", "unknown"]);
@@ -222,4 +222,79 @@ test("a product never holds the decision, its conditions, its expiry or its sign
     expect(envelopeProblem({ ...today, [name]: "x" } as Product)).toBe(`a product never holds "${name}": the signers decide, and code records it at the gate`);
   }
   expect(envelopeProblem(dr({ signed_by: [] }))).toBe(`a product may not hold "signed_by" yet: it is a reserved envelope name`);
+});
+
+// ---------- slice 19: the action request and the after-action ----------
+const AR_BASE = {
+  objective: "o", question: "q", marking: "TLP:AMBER", summary: "s", key_findings: [], gaps_and_limits: "g", alternatives: "a", assessment: "x", sources: [], assumptions: [], change: "",
+};
+const ar = (over: Record<string, unknown> = {}): Product => ({
+  ...AR_BASE, kind: "action-request", variant: "block", changes: [{ target: "198.51.100.7", action: "block egress", reason: "contacted by the host" }],
+  fix_by: "2026-12-15", rollback: "remove the rule", verify_plan: "check the firewall log shows no egress", affected: [{ role: "affected", type: "host", value: "ws-0001", cites: ["c1"] }], ...over,
+}) as unknown as Product;
+const aa = (over: Record<string, unknown> = {}): Product => ({
+  ...AR_BASE, kind: "after-action", variant: "incident", objectives: ["contain within an hour"], went_well: ["the alert fired"],
+  to_change: [{ type: "detection", summary: "alert on the beacon earlier", owner: "detection-engineer", cites: ["c1"] }], ...over,
+}) as unknown as Product;
+const cardsOf = { card: (id: string) => (id === "c1" ? { live: true, statement: false, sha256: "a".repeat(64) } : id === "c2" ? { live: false, statement: false, sha256: "b".repeat(64) } : null) };
+
+test("the action request and after-action are product kinds, and a valid one of each is taken", () => {
+  expect(kindOf(ar())).toBe("action-request");
+  expect(kindOf(aa())).toBe("after-action");
+  expect(envelopeProblem(ar(), null, cardsOf)).toBeNull();
+  expect(envelopeProblem(aa(), null, cardsOf)).toBeNull();
+  expect(envelopeProblem(ar({ backtest: "ran on last week's logs" }))).toBeNull();
+  expect(isProduct(ar())).toBe(true);
+  expect(isProduct(aa())).toBe(true);
+  for (const v of AR_VARIANTS) expect(envelopeProblem(ar({ variant: v }))).toBeNull();
+  for (const v of AA_VARIANTS) expect(envelopeProblem(aa({ variant: v }))).toBeNull();
+});
+
+test("an action request that is malformed is refused with its sentence", () => {
+  const without = (k: string): Product => { const p = { ...ar() } as Record<string, unknown>; delete p[k]; return p as unknown as Product; };
+  expect(envelopeProblem(without("rollback"))).toBe(`an action request needs "rollback"`);
+  expect(envelopeProblem(ar({ rollback: " " }))).toBe("an action request's rollback says how to undo it");
+  expect(envelopeProblem(ar({ fix_by: "tomorrow" }))).toBe("an action request's fix_by is an ISO date (YYYY-MM-DD)");
+  expect(envelopeProblem(ar({ fix_by: "2026-02-30" }))).toBe("an action request's fix_by is an ISO date (YYYY-MM-DD)");
+  const many = Array.from({ length: AR_CHANGES_MAX + 1 }, (_, i) => ({ target: `t${i}`, action: "a", reason: "r" }));
+  expect(envelopeProblem(ar({ changes: many }))).toBe(`an action request asks for 1 to ${AR_CHANGES_MAX} changes`);
+  expect(envelopeProblem(ar({ changes: [] }))).toBe(`an action request asks for 1 to ${AR_CHANGES_MAX} changes`);
+  expect(envelopeProblem(ar({ changes: [{ target: "t", action: "", reason: "r" }] }))).toBe("change 1 needs a target, an action and a reason");
+  expect(envelopeProblem(ar({ variant: "delete" }))).toBe(`an action request's variant is one of ${AR_VARIANTS.join(", ")}`);
+  expect(envelopeProblem(ar({ verify_plan: "" }))).toBe("an action request's verify_plan says how a person checks it was done");
+  expect(envelopeProblem(without("affected"))).toBe(`an action request needs "affected"`);
+  expect(envelopeProblem(ar({ affected: [{ role: "affected", type: "host", value: "x", cites: [] }] }))).toBe("entity 1 cites no card");
+  expect(envelopeProblem(ar({ affected: [{ role: "affected", type: "host", value: "x", cites: ["c2"] }] }), null, cardsOf)).toBe("affected 1 cites c2, which is not a live card");
+  expect(envelopeProblem(ar({ verdict: "hostile" }))).toBe(`an action request may not hold "verdict": it is an assessment's`);
+});
+
+test("an after-action that is malformed is refused with its sentence", () => {
+  const change = (over: Record<string, unknown>) => ({ type: "lesson", summary: "s", owner: "soc-analyst", cites: ["c1"], ...over });
+  expect(envelopeProblem(aa({ to_change: [change({ type: "other" })] }))).toBe(`to_change 1's type is one of ${AA_CHANGE_TYPES.join(", ")}`);
+  expect(envelopeProblem(aa({ to_change: [change({ summary: "  " })] }))).toBe("to_change 1 needs a summary");
+  expect(envelopeProblem(aa({ to_change: [change({ owner: "" })] }))).toBe("to_change 1 needs an owner, a seat kind");
+  expect(envelopeProblem(aa({ to_change: [change({ cites: ["c2"] })] }), null, cardsOf)).toBe("to_change 1 cites c2, which is not a live card");
+  expect(envelopeProblem(aa({ to_change: [change({ cites: ["c9"] })] }), null, cardsOf)).toBe("to_change 1 cites c9, which is not a live card");
+  expect(envelopeProblem(aa({ to_change: [] }))).toBe(`an after-action lists 1 to ${AA_CHANGES_MAX} things to change`);
+  expect(envelopeProblem(aa({ objectives: [] }))).toBe("an after-action's objectives are a list of at least one text");
+  expect(envelopeProblem(aa({ variant: "drill" }))).toBe(`an after-action's variant is one of ${AA_VARIANTS.join(", ")}`);
+  expect(envelopeProblem(aa({ items: [] }))).toBe(`an after-action may not hold "items": it is a conformance report's`);
+});
+
+test("every kind refuses the action request's and the after-action's fields, and they refuse each other's and the others'", () => {
+  for (const key of ["changes", "fix_by", "rollback", "verify_plan", "affected", "backtest"]) {
+    for (const base of [today, { ...today, kind: "triage-note" }, { ...today, kind: "decision-record" }, { ...today, kind: "conformance-report" }, aa()]) {
+      expect(envelopeProblem({ ...base, [key]: "x" } as unknown as Product)).toContain(`may not hold "${key}"`);
+    }
+  }
+  for (const key of ["objectives", "went_well", "to_change"]) {
+    for (const base of [today, { ...today, kind: "triage-note" }, { ...today, kind: "decision-record" }, { ...today, kind: "conformance-report" }, ar()]) {
+      expect(envelopeProblem({ ...base, [key]: [] } as unknown as Product)).toContain(`may not hold "${key}"`);
+    }
+  }
+  for (const key of ["disposition", "options", "items", "verdict", "entities", "window"]) {
+    expect(envelopeProblem(ar({ [key]: "x" }))).toContain(`may not hold "${key}"`);
+    expect(envelopeProblem(aa({ [key]: "x" }))).toContain(`may not hold "${key}"`);
+  }
+  expect(envelopeProblem({ ...today, kind: "no-such" } as unknown as Product)).not.toBeNull();
 });

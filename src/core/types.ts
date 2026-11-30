@@ -1,6 +1,6 @@
 import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
-import type { CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, Verdict } from "./envelope";
+import type { AaChange, ArChange, CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
 import type { Disposition, Route, TnCause } from "./triage";
@@ -141,7 +141,7 @@ export interface Product {
    * written only when it holds something, so a product of today keeps its hash. An assessment may state `verdict`, `entities` and `window`;
    * a conformance report must carry `items`, `coverage` and `method`.
    */
-  kind?: "conformance-report" | "decision-record" | "triage-note"; variant?: string;
+  kind?: "conformance-report" | "decision-record" | "triage-note" | "action-request" | "after-action"; variant?: string;
   verdict?: Verdict; entities?: Entity[]; window?: FactWindow;
   items?: CrItem[]; coverage?: CrCoverage; method?: string;
   /** A decision record's (slice 17): the gate's options analysed, a recommendation among them, the statements it rests on and the seats that
@@ -150,6 +150,10 @@ export interface Product {
   /** A triage note's (slice 18, src/core/triage.ts): the analyst proposes a disposition and a route; code fills `route_seats` (the seat kinds the
    *  route reaches, from the stage) and `alerts` (the case's starting alerts). `entities` is shared with an assessment. */
   disposition?: Disposition; route?: Route; route_seats?: string[]; alerts?: string[]; cause?: TnCause; duplicate_of?: string;
+  /** An action request's (slice 19): prose plus a verify plan a person carries out; `changes` (the product's `change` is the change-from-earlier text). */
+  changes?: ArChange[]; fix_by?: string; rollback?: string; verify_plan?: string; affected?: Entity[]; backtest?: string;
+  /** An after-action's (slice 19): the scores are the Judge's, in code, never a field. */
+  objectives?: string[]; went_well?: string[]; to_change?: AaChange[];
 }
 /** `hash` is sha256Hex(canonical(product)). */
 /**

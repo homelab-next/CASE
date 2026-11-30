@@ -4,11 +4,11 @@ import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverr
 import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/types";
 import type { Schema } from "../../core/schema";
 import { composeStatement, likelihoodMatches } from "../draft";
-import type { DispositionProposal, DraftWork, OptionsProposal, TextSection } from "../draft";
-import { CAUSES, DR_IMPACTS, DR_OPTIONS_MAX, DR_OPTIONS_MIN, DR_RISKS_MAX, ENTITIES_MAX, ENTITY_ROLES, VERDICTS } from "../../core/envelope";
+import type { ActionProposal, AfterActionProposal, DispositionProposal, DraftWork, OptionsProposal, TextSection } from "../draft";
+import { AA_CHANGES_MAX, AA_CHANGE_TYPES, AA_VARIANTS, AR_AFFECTED_MAX, AR_CHANGES_MAX, AR_VARIANTS, CAUSES, DR_IMPACTS, DR_OPTIONS_MAX, DR_OPTIONS_MIN, DR_RISKS_MAX, ENTITIES_MAX, ENTITY_ROLES, VERDICTS } from "../../core/envelope";
 import { CAUSE_MAX, DISPOSITIONS, ROUTES } from "../../core/triage";
 import type { Disposition, Route } from "../../core/triage";
-import type { CrItem, DrRisk, Entity, EntityRole, FactWindow, Verdict } from "../../core/envelope";
+import type { AaChange, ArChange, CrItem, DrRisk, Entity, EntityRole, FactWindow, Verdict } from "../../core/envelope";
 import { escapeRe } from "../../modules/sqlguard";
 import type { ToolContext, ToolDef, ToolResult } from "./index";
 import { idArg, MAX_TEXT, params, str, ToolError } from "./kit";
@@ -194,6 +194,50 @@ async function proposeDisposition(ctx: ToolContext, a: Record<string, Json>): Pr
   return done(`disposition ${proposal.disposition}, route ${proposal.route}`, { disposition: proposal.disposition, route: proposal.route });
 }
 
+/** The cards a handoff product rests on must exist and be seen, as a disposition's do. */
+function restsOn(ctx: ToolContext, lists: string[][]): void {
+  for (const ids of lists) {
+    cardsExist(ctx, ids);
+    for (const c of ids) if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): a request or an after-action may not rest on it`);
+  }
+}
+const cardsLive = (ctx: ToolContext): { card: (id: string) => { live: boolean; statement: boolean; sha256: string } | null } => {
+  const cards = ctx.session.state.cards;
+  return { card: (id) => (Object.hasOwn(cards, id) ? { live: cards[id]!.place !== "discarded", statement: false, sha256: "" } : null) };
+};
+
+/**
+ * An action request's changes (slice 19): what to change where and why, when by, how to undo it and how a person checks it was done. Prose: the
+ * workbench changes nothing. The latest call replaces the one before.
+ */
+async function proposeAction(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
+  const work = drafting(ctx);
+  if (work.handoff?.kind !== "action-request") throw new ToolError("this draft is not an action request: propose_action drafts one");
+  const changes: ArChange[] = (Array.isArray(a.changes) ? a.changes as Record<string, Json>[] : []).map((c) => ({ target: str(c.target), action: str(c.action), reason: str(c.reason) }));
+  const affected = (Array.isArray(a.affected) ? a.affected as Record<string, Json>[] : []).map((e) => ({ role: str(e.role) as EntityRole, type: str(e.type), value: str(e.value), cites: strings(e.cites) }));
+  restsOn(ctx, affected.map((e) => e.cites));
+  const proposal: ActionProposal = {
+    kind: "action-request", variant: str(a.variant) as ActionProposal["variant"], changes, fix_by: str(a.fix_by), rollback: str(a.rollback), verify_plan: str(a.verify_plan), affected,
+    ...(typeof a.backtest === "string" ? { backtest: a.backtest } : {}),
+  };
+  work.setHandoff(proposal, cardsLive(ctx));
+  return done(`action request, ${changes.length} change${changes.length === 1 ? "" : "s"}`, { changes: changes.length, fix_by: proposal.fix_by });
+}
+
+/**
+ * An after-action's account (slice 19): the objectives, what went well and what to change, each change with its type, its owner seat kind and
+ * the cards it rests on. The scores are the Judge's, in code; never a field. The latest call replaces the one before.
+ */
+async function proposeAfterAction(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
+  const work = drafting(ctx);
+  if (work.handoff?.kind !== "after-action") throw new ToolError("this draft is not an after-action: propose_after_action drafts one");
+  const to_change: AaChange[] = (Array.isArray(a.to_change) ? a.to_change as Record<string, Json>[] : []).map((c) => ({ type: str(c.type) as AaChange["type"], summary: str(c.summary), owner: str(c.owner), cites: strings(c.cites) }));
+  restsOn(ctx, to_change.map((c) => c.cites));
+  const proposal: AfterActionProposal = { kind: "after-action", variant: (typeof a.variant === "string" ? a.variant : "incident") as AfterActionProposal["variant"], objectives: strings(a.objectives), went_well: strings(a.went_well), to_change };
+  work.setHandoff(proposal, cardsLive(ctx));
+  return done(`after-action, ${to_change.length} to change`, { to_change: to_change.length });
+}
+
 async function requestResearch(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
   const work = drafting(ctx);
   const question = str(a.question);
@@ -293,6 +337,22 @@ function dispositionParameters(): Schema {
   }, ["disposition", "route"]);
 }
 
+/** propose_action's parameters: prose and a plan a person carries out; no script, no connector. */
+function actionParameters(): Schema {
+  const change: Schema = { type: "object", additionalProperties: false, required: ["target", "action", "reason"], properties: { target: text, action: text, reason: text } };
+  return params({
+    variant: { type: "string", enum: [...AR_VARIANTS] }, changes: { type: "array", items: change, minItems: 1, maxItems: AR_CHANGES_MAX }, fix_by: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "an ISO date, YYYY-MM-DD" },
+    rollback: text, verify_plan: text, affected: { type: "array", items: entity, maxItems: AR_AFFECTED_MAX }, backtest: text,
+  }, ["variant", "changes", "fix_by", "rollback", "verify_plan", "affected"]);
+}
+/** propose_after_action's parameters: the owner is a seat kind (checked against the roles index); no score. */
+function afterActionParameters(): Schema {
+  const change: Schema = { type: "object", additionalProperties: false, required: ["type", "summary", "owner", "cites"], properties: { type: { type: "string", enum: [...AA_CHANGE_TYPES] }, summary: text, owner: idArg, cites: citesOne } };
+  return params({
+    variant: { type: "string", enum: [...AA_VARIANTS] }, objectives: { type: "array", items: text, minItems: 1 }, went_well: { type: "array", items: text }, to_change: { type: "array", items: change, minItems: 1, maxItems: AA_CHANGES_MAX },
+  }, ["objectives", "went_well", "to_change"]);
+}
+
 export const ANALYSIS_TOOLS: ToolDef[] = [
   {
     name: "propose_assessment",
@@ -337,6 +397,16 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
     name: "propose_disposition",
     description: "Say what should become of the alert group this case disposes: its disposition (fp, benign-tp, tp-escalate, duplicate or needs-info) and the route (close or detection-engineering for fp and benign-tp; investigation, incident-response or insider-inquiry for tp-escalate; merge for duplicate; hold for needs-info). For fp and benign-tp give the cause, what the activity was, citing the cards that show it. For tp-escalate name the entities with their roles, at least one affected or actor. For duplicate give duplicate_of. Code adds the alerts and the seats the route reaches. You propose: a person signs the publish gate, and the signed publish is the decision. Call it again to replace the proposal.",
     parameters: dispositionParameters(), call: proposeDisposition, refused: refusedProposal,
+  },
+  {
+    name: "propose_action",
+    description: "Draft the action request: its variant, the changes it asks for (a target, the action and why), the date to fix it by, how to roll it back, how a person verifies it was done, and the entities it affects, citing the cards each rests on. It is prose and a plan a person carries out: the workbench changes nothing. Call it again to replace the request.",
+    parameters: actionParameters(), call: proposeAction, refused: refusedProposal,
+  },
+  {
+    name: "propose_after_action",
+    description: "Draft the after-action: its variant (incident unless an exercise, purple-team or near-miss), its objectives, what went well, and what to change, each with a type (lesson, detection, telemetry, playbook or process), a summary, the seat kind that owns it and the cards it rests on. You do not score it: the Judge does. Call it again to replace the account.",
+    parameters: afterActionParameters(), call: proposeAfterAction, refused: refusedProposal,
   },
   { name: "request_research", description: "Ask for more research on a question the draft cannot answer yet.", parameters: params({ question: text }, ["question"]), call: requestResearch },
   {

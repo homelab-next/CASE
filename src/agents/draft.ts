@@ -5,7 +5,7 @@ import { sha256Hex } from "../core/hash";
 import { byItem } from "../core/compare";
 import type { CompareInputs } from "../core/compare";
 import { ITEMS_MAX, envelopeProblem } from "../core/envelope";
-import type { CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, Verdict } from "../core/envelope";
+import type { AaChange, AaVariant, ArChange, ArVariant, CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, Verdict } from "../core/envelope";
 import type { Disposition, Route, TnCause } from "../core/triage";
 import type { DecisionOption } from "../core/org";
 import { CARD_REF, cardRefs } from "../core/state/cites";
@@ -33,6 +33,8 @@ export function lackingOf(work: DraftWork): string[] {
   if (work.decision !== null && work.proposal === null) out.push("options");
   // a triage note is not drafted until its disposition is proposed
   if (work.triage !== null && work.disposition === null) out.push("disposition");
+  // an action request or an after-action is not drafted until it is proposed
+  if (work.handoff !== null && work.handoffProposal === null) out.push(work.handoff.kind === "action-request" ? "action" : "after_action");
   return out;
 }
 
@@ -50,6 +52,8 @@ export function forcedProposal(missing: readonly string[]): Forced | null {
   }
   if (missing.includes("findings")) return { tool: "propose_assessment" };
   if (missing.includes("options")) return { tool: "propose_options" };
+  if (missing.includes("action")) return { tool: "propose_action" };
+  if (missing.includes("after_action")) return { tool: "propose_after_action" };
   return missing.includes("disposition") ? { tool: "propose_disposition" } : null;
 }
 
@@ -204,6 +208,17 @@ const copyDisposition = (d: DispositionProposal): DispositionProposal => ({
   ...(d.duplicate_of === undefined ? {} : { duplicate_of: d.duplicate_of }),
 });
 
+/** What an action request or an after-action is drafted as (slice 19): the kind, and the seat kinds an after-action's owners may name (null: not checked). */
+export interface HandoffBasis { kind: "action-request" | "after-action"; owners: ReadonlySet<string> | null }
+/** The analyst's proposal for an action request (propose_action): prose and a verify plan, never a script. */
+export interface ActionProposal { kind: "action-request"; variant: ArVariant; changes: ArChange[]; fix_by: string; rollback: string; verify_plan: string; affected: Entity[]; backtest?: string }
+/** The analyst's proposal for an after-action (propose_after_action): the scores are the Judge's, not a field. */
+export interface AfterActionProposal { kind: "after-action"; variant: AaVariant; objectives: string[]; went_well: string[]; to_change: AaChange[] }
+export type HandoffProposal = ActionProposal | AfterActionProposal;
+const copyHandoff = (p: HandoffProposal): HandoffProposal => p.kind === "action-request"
+  ? { kind: p.kind, variant: p.variant, changes: p.changes.map((c) => ({ ...c })), fix_by: p.fix_by, rollback: p.rollback, verify_plan: p.verify_plan, affected: p.affected.map((e) => ({ ...e, cites: [...e.cites] })), ...(p.backtest === undefined ? {} : { backtest: p.backtest }) }
+  : { kind: p.kind, variant: p.variant, objectives: [...p.objectives], went_well: [...p.went_well], to_change: p.to_change.map((c) => ({ ...c, cites: [...c.cites] })) };
+
 /** The draft an analyst is assembling. Nothing here is a revision until the engine builds one from it. */
 export class DraftWork {
   readonly findings: Finding[];
@@ -240,9 +255,21 @@ export class DraftWork {
   readonly triage: TriageBasis | null;
   /** A triage note's disposition: carried from the note before, and replaced whole by propose_disposition. */
   disposition: DispositionProposal | null = null;
+  /** Set when the stage makes an action request or an after-action (slice 19). Null for the other kinds. */
+  readonly handoff: HandoffBasis | null;
+  /** The action request's or after-action's fields: carried from the product before, and replaced whole by its tool. */
+  handoffProposal: HandoffProposal | null = null;
 
-  constructor(previous: Product | null, terms: StandardTerms | null = null, reserved: readonly string[] = [], report: ReportBasis | null = null, decision: DecisionBasis | null = null, triage: TriageBasis | null = null) {
+  constructor(previous: Product | null, terms: StandardTerms | null = null, reserved: readonly string[] = [], report: ReportBasis | null = null, decision: DecisionBasis | null = null, triage: TriageBasis | null = null, handoff: HandoffBasis | null = null) {
     this.previous = previous;
+    this.handoff = handoff === null ? null : { ...handoff };
+    if (handoff !== null && previous !== null && previous.kind === handoff.kind) {
+      if (handoff.kind === "action-request" && previous.changes !== undefined && previous.fix_by !== undefined && previous.rollback !== undefined && previous.verify_plan !== undefined && previous.affected !== undefined) {
+        this.handoffProposal = copyHandoff({ kind: "action-request", variant: previous.variant as ArVariant, changes: previous.changes, fix_by: previous.fix_by, rollback: previous.rollback, verify_plan: previous.verify_plan, affected: previous.affected, ...(previous.backtest === undefined ? {} : { backtest: previous.backtest }) });
+      } else if (handoff.kind === "after-action" && previous.objectives !== undefined && previous.went_well !== undefined && previous.to_change !== undefined) {
+        this.handoffProposal = copyHandoff({ kind: "after-action", variant: previous.variant as AaVariant, objectives: previous.objectives, went_well: previous.went_well, to_change: previous.to_change });
+      }
+    }
     this.triage = triage === null ? null : { alerts: [...triage.alerts], routes: Object.fromEntries(Object.entries(triage.routes).map(([k, v]) => [k, [...v]])) };
     if (triage !== null && previous !== null && previous.kind === "triage-note" && previous.disposition !== undefined && previous.route !== undefined) {
       this.disposition = copyDisposition({
@@ -258,7 +285,7 @@ export class DraftWork {
     this.reserved = [...reserved];
     this.report = report === null ? null : { ...report, items: report.items.map(copyItem), coverage: { ...report.coverage } };
     this.facts = {};
-    if (report === null && decision === null && triage === null && previous !== null) {
+    if (report === null && decision === null && triage === null && handoff === null && previous !== null) {
       if (previous.verdict !== undefined) this.facts.verdict = previous.verdict;
       if (previous.entities !== undefined) this.facts.entities = previous.entities.map((e) => ({ ...e, cites: [...e.cites] }));
       if (previous.window !== undefined) this.facts.window = { ...previous.window, cites: [...previous.window.cites] };
@@ -296,7 +323,25 @@ export class DraftWork {
 
   /** The kind of product this draft is: a conformance report or a decision record when the stage makes one, else an assessment. */
   get kind(): ProductKind {
-    return this.report !== null ? "conformance-report" : this.decision !== null ? "decision-record" : this.triage !== null ? "triage-note" : "assessment";
+    return this.report !== null ? "conformance-report" : this.decision !== null ? "decision-record" : this.triage !== null ? "triage-note" : this.handoff !== null ? this.handoff.kind : "assessment";
+  }
+
+  /**
+   * Sets the action request's or after-action's fields, replacing any before (the latest call wins). Refused outside such a stage, for the other kind,
+   * for what the envelope refuses, for a variant the stage does not make, and, for an after-action, an owner that is not a seat kind of the roles index.
+   */
+  setHandoff(p: HandoffProposal, cards: Pick<DrGate, "card"> | null): void {
+    const basis = this.handoff;
+    const tool = p.kind === "action-request" ? "propose_action" : "propose_after_action";
+    if (basis === null || basis.kind !== p.kind) throw new ToolError(`this draft is not ${p.kind === "action-request" ? "an action request" : "an after-action"}: ${tool} drafts one`);
+    const probe = { ...p } as unknown as Product;
+    const why = envelopeProblem(probe, null, cards);
+    if (why !== null) throw new ToolError(why);
+    if (p.kind === "after-action" && basis.owners !== null) {
+      const bad = p.to_change.find((c) => !basis.owners!.has(c.owner));
+      if (bad !== undefined) throw new ToolError(`to_change owner ${JSON.stringify(bad.owner)} is not a seat kind of the roles index`);
+    }
+    this.handoffProposal = copyHandoff(p);
   }
 
   /**
@@ -334,6 +379,7 @@ export class DraftWork {
     if (this.report !== null) throw new ToolError("this draft is a conformance report: state its items with propose_item, not facts");
     if (this.decision !== null) throw new ToolError("this draft is a decision record: analyse its options with propose_options, not facts");
     if (this.triage !== null) throw new ToolError("this draft is a triage note: give its disposition with propose_disposition, not facts");
+    if (this.handoff !== null) throw new ToolError(`this draft is ${this.handoff.kind === "action-request" ? "an action request: state it with propose_action" : "an after-action: state it with propose_after_action"}, not facts`);
     if (f.verdict !== undefined) this.facts.verdict = f.verdict;
     if (f.entities !== undefined) this.facts.entities = f.entities.map((e) => ({ ...e, cites: [...e.cites] }));
     if (f.window !== undefined) this.facts.window = { ...f.window, cites: [...f.window.cites] };
@@ -406,7 +452,12 @@ export function buildProduct(work: DraftWork, facts: {
   const cite = (ids: readonly string[], what: string): void => { for (const id of ids) { const c = live(id, what); if (c !== null) found.set(id, c); } };
   const dr = work.decision === null ? null : work.proposal;
   const tn = work.triage === null ? null : work.disposition;
-  if (work.triage !== null) {
+  const hp = work.handoff === null ? null : work.handoffProposal;
+  if (work.handoff !== null) {
+    if (hp === null) throw new ToolError(`the ${work.handoff.kind === "action-request" ? "action request has no changes yet: propose them with propose_action" : "after-action has no objectives yet: propose them with propose_after_action"}`);
+    if (hp.kind === "action-request") for (const e of hp.affected) cite(e.cites, `affected ${e.type}:${e.value}`);
+    else for (const [i, c] of hp.to_change.entries()) cite(c.cites, `to_change ${i + 1}`);
+  } else if (work.triage !== null) {
     if (tn === null) throw new ToolError("the triage note has no disposition yet: propose it with propose_disposition");
     cite(tn.cause?.cites ?? [], "the cause");
     for (const e of tn.entities ?? []) cite(e.cites, `entity ${e.type}:${e.value}`);
@@ -447,7 +498,19 @@ export function buildProduct(work: DraftWork, facts: {
     alternatives: work.sections.alternatives, assessment: work.sections.assessment, sources: allSources, assumptions: [...facts.assumptions], change: facts.change,
   };
   // an assessment holds a fact only when one was stated, so a draft that stated none hashes as before slice 16
-  if (work.triage !== null && tn !== null) {
+  if (work.handoff !== null && hp !== null) {
+    product.kind = hp.kind;
+    product.variant = hp.variant;
+    if (hp.kind === "action-request") {
+      product.changes = hp.changes.map((c) => ({ ...c }));
+      product.fix_by = hp.fix_by; product.rollback = hp.rollback; product.verify_plan = hp.verify_plan;
+      product.affected = hp.affected.map((e) => ({ ...e, cites: [...e.cites] }));
+      if (hp.backtest !== undefined) product.backtest = hp.backtest;
+    } else {
+      product.objectives = [...hp.objectives]; product.went_well = [...hp.went_well];
+      product.to_change = hp.to_change.map((c) => ({ ...c, cites: [...c.cites] }));
+    }
+  } else if (work.triage !== null && tn !== null) {
     // the alerts and the seat kinds are code's: the case's starting alerts, and what the stage says the route reaches
     product.kind = "triage-note";
     product.variant = "alert";

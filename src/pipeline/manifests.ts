@@ -50,7 +50,7 @@ export interface ProfileSpec { sources: string[] | "all"; pivots?: string[] }
 /** What a compare stage compares (slice 16): its rules, whether the profiled sources' declared quality notes become items, and the report's variant. */
 export interface CompareSpec { rules: CompareRule[]; declared: boolean; variant?: string }
 /** The product kinds an assemble stage may say it makes; with none it makes an assessment. */
-export const STAGE_PRODUCTS = ["conformance-report", "decision-record", "triage-note"] as const;
+export const STAGE_PRODUCTS = ["conformance-report", "decision-record", "triage-note", "action-request", "after-action"] as const;
 /** A decision gate's record variant is one of the envelope's DR_VARIANTS (one list) and its options, fixed in the loop. */
 export interface StageDecision { variant: DrVariant; options: DecisionOption[] }
 

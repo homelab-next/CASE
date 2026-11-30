@@ -594,3 +594,39 @@ test("the latest disposition wins, a revision starts from the one before, and a 
   // a draft with no disposition proposed is not built
   expect(() => buildProduct(triaging(), facts(TN_CARDS))).toThrow("the triage note has no disposition yet: propose it with propose_disposition");
 });
+
+// ---------- slice 19: an action request's and an after-action's draft ----------
+const HB_CARDS = { c1: live("c1", "dns", "TLP:GREEN"), c2: live("c2", "assets", "TLP:AMBER") };
+const hbCards = { card: (id: string) => (id in HB_CARDS ? { live: true, statement: false, sha256: "a".repeat(64) } : null) };
+const requestWork = (): DraftWork => new DraftWork(null, null, [], null, null, null, { kind: "action-request", owners: null });
+const lookWork = (owners: ReadonlySet<string> | null = null): DraftWork => new DraftWork(null, null, [], null, null, null, { kind: "after-action", owners });
+
+test("an action request's product holds its fields as proposed, takes the strictest cited marking, and a revision starts from it", () => {
+  const w = requestWork();
+  w.setFinding(f("a"), null);
+  w.setHandoff({
+    kind: "action-request", variant: "block", changes: [{ target: "198.51.100.7", action: "block egress", reason: "beacon" }], fix_by: "2026-12-15", rollback: "remove the rule",
+    verify_plan: "check the log", affected: [{ role: "affected", type: "host", value: "ws-0001", cites: ["c2"] }], backtest: "last week's logs",
+  }, hbCards);
+  const p = buildProduct(w, facts(HB_CARDS));
+  expect(p).toMatchObject({ kind: "action-request", variant: "block", fix_by: "2026-12-15", rollback: "remove the rule", verify_plan: "check the log", backtest: "last week's logs", marking: "TLP:AMBER" });
+  expect(p.changes).toEqual([{ target: "198.51.100.7", action: "block egress", reason: "beacon" }]);
+  for (const k of ["verdict", "window", "items", "disposition", "objectives", "entities"]) expect(Object.hasOwn(p, k)).toBe(false);
+  expect(envelopeProblem(p, null, hbCards)).toBeNull();
+  expect(draftOf(p, 1, analyst, "r").cited).toEqual(["c1", "c2"]);
+  const next = new DraftWork(p, null, [], null, null, null, { kind: "action-request", owners: null });
+  expect(next.handoffProposal).toMatchObject({ kind: "action-request", variant: "block", fix_by: "2026-12-15" });
+  expect(() => buildProduct(requestWork(), facts(HB_CARDS))).toThrow("the action request has no changes yet");
+});
+
+test("an after-action's product holds its objectives, what went well and its changes; an owner outside the seat kinds is refused", () => {
+  const w = lookWork(new Set(["detection-engineer"]));
+  w.setFinding(f("a"), null);
+  expect(() => w.setHandoff({ kind: "after-action", variant: "incident", objectives: ["o"], went_well: [], to_change: [{ type: "lesson", summary: "s", owner: "nobody", cites: ["c1"] }] }, hbCards)).toThrow("is not a seat kind of the roles index");
+  w.setHandoff({ kind: "after-action", variant: "incident", objectives: ["o"], went_well: ["w"], to_change: [{ type: "detection", summary: "s", owner: "detection-engineer", cites: ["c1", "c2"] }] }, hbCards);
+  const p = buildProduct(w, facts(HB_CARDS));
+  expect(p).toMatchObject({ kind: "after-action", variant: "incident", objectives: ["o"], went_well: ["w"], marking: "TLP:AMBER" });
+  expect(p.to_change).toEqual([{ type: "detection", summary: "s", owner: "detection-engineer", cites: ["c1", "c2"] }]);
+  expect(envelopeProblem(p, null, hbCards)).toBeNull();
+  expect(() => buildProduct(lookWork(), facts(HB_CARDS))).toThrow("the after-action has no objectives yet");
+});

@@ -754,3 +754,28 @@ test("an assessment's and a conformance report's product.md has no Disposition s
   const md = buildBundle(f.s, draftOf(productFor(1), 1, human, "r"), { title: "T", note: "n" }, { seq: 1, hash: "x" }, 1).files["product.md"]!;
   expect(md).not.toContain("## Disposition");
 });
+
+// ---------- slice 19: an action request's and an after-action's product.md ----------
+test("an action request's product.md has an Action request section; an after-action's an After-action section with its changes and owners", () => {
+  cards();
+  const ar = {
+    ...productFor(1), kind: "action-request", variant: "block", changes: [{ target: "198.51.100.7", action: "block egress", reason: "beacon" }], fix_by: "2026-12-15",
+    rollback: "remove the rule", verify_plan: "check the log", affected: [{ role: "affected", type: "host", value: "ws-0001", cites: ["c1"] }],
+  } as unknown as Product;
+  const md = buildBundle(f.s, draftOf(ar, 1, human, "r"), { title: "T", note: "n" }, { seq: 1, hash: "x" }, 1).files["product.md"]!;
+  expect(md).toContain([
+    "## Action request", "", "Variant: block.", "Fix by: 2026\\-12\\-15.", "", "Changes:", "", "- Target 198\\.51\\.100\\.7: block egress. Reason: beacon", "",
+    "Rollback: remove the rule", "Verify plan: check the log", "", "Affected:", "", "- affected host ws\\-0001 [c1]", "",
+  ].join("\n"));
+  expect(md).not.toContain("## After-action");
+  const aa = {
+    ...productFor(1), kind: "after-action", variant: "incident", objectives: ["contain it"], went_well: [],
+    to_change: [{ type: "detection", summary: "alert earlier", owner: "detection-engineer", cites: ["c1"] }],
+  } as unknown as Product;
+  const text = buildBundle(f.s, draftOf(aa, 1, human, "r"), { title: "T", note: "n" }, { seq: 1, hash: "x" }, 1).files["product.md"]!;
+  expect(text).toContain("## After-action\n\nVariant: incident.\n\nObjectives:\n\n- contain it\n\nWent well:\n\nNone.\n\nTo change:\n\n| Type | Summary | Owner | Cites |\n| --- | --- | --- | --- |\n| detection | alert earlier | detection\\-engineer | [c1] |\n");
+  expect(text).not.toContain("## Action request");
+  const plainMd = buildBundle(f.s, draftOf(productFor(1), 1, human, "r"), { title: "T", note: "n" }, { seq: 1, hash: "x" }, 1).files["product.md"]!;
+  expect(plainMd).not.toContain("## Action request");
+  expect(plainMd).not.toContain("## After-action");
+});

@@ -121,3 +121,34 @@ test("a conformance-report Assemble with no compare card stalls with the sentenc
   await run(r);
   expect(ofType(r.s, "run.paused").map((e) => e.payload.reason)).toEqual([expect.stringContaining("there is no compare card")]);
 });
+
+// ---------- slice 19: an action request and an after-action ----------
+const AR_TOOLS = ["list_cards", "read_card", "propose_assessment", "propose_narrative", "propose_action"];
+const AA_TOOLS = ["list_cards", "read_card", "propose_assessment", "propose_narrative", "propose_after_action"];
+const arCall = call("propose_action", {
+  variant: "block", changes: [{ target: "198.51.100.7", action: "block egress", reason: "beacon" }], fix_by: "2026-12-15", rollback: "remove the rule", verify_plan: "check the log",
+  affected: [{ role: "affected", type: "host", value: "ws-0001", cites: ["c1"] }],
+});
+const aaCall = (owner: string) => call("propose_after_action", {
+  objectives: ["contain it"], went_well: ["the alert fired"], to_change: [{ type: "detection", summary: "alert earlier", owner, cites: ["c1"] }],
+});
+
+test("an action-request Assemble drafts an action request with propose_action and tells the analyst so", async () => {
+  const r = make(pipelineWith({ product: "action-request", tools: AR_TOOLS }), [calls(finding(["c1"]), ...FILL, arCall), OUT]);
+  expect(await run(r)).toMatchObject({ status: "finished", outcome: "completed" });
+  const p = latestDraft(r.s.state)!.product;
+  expect(p).toMatchObject({ kind: "action-request", variant: "block", fix_by: "2026-12-15" });
+  expect(envelopeProblem(p)).toBeNull();
+  expect(r.sent[0]).toContain("propose_action");
+  expect(r.sent[0]).toContain("no script");
+});
+
+test("an after-action Assemble drafts an after-action; an owner that is not a seat kind of the roles index is refused, and the draft stalls for want of one", async () => {
+  const ok = make(pipelineWith({ product: "after-action", tools: AA_TOOLS }), [calls(finding(["c1"]), ...FILL, aaCall("infrastructure-engineer")), OUT]);
+  expect(await run(ok)).toMatchObject({ status: "finished", outcome: "completed" });
+  expect(latestDraft(ok.s.state)!.product).toMatchObject({ kind: "after-action", variant: "incident", to_change: [{ owner: "infrastructure-engineer" }] });
+  expect(ok.sent[0]).toContain("propose_after_action");
+  const bad = make(pipelineWith({ product: "after-action", tools: AA_TOOLS }), [calls(finding(["c1"]), ...FILL, aaCall("wizard")), OUT, calls(aaCall("wizard")), OUT, calls(aaCall("wizard")), OUT]);
+  await run(bad);
+  expect(latestDraft(bad.s.state)).toBeNull();
+});

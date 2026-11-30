@@ -120,6 +120,8 @@ const REPORT_FIELDS = ["kind", "variant", "items", "coverage", "method"] as cons
 /** A decision record's fields (slice 17): never its decision, conditions, expiry or signers, which are code's at the gate. */
 const RECORD_FIELDS = ["kind", "variant", "options", "recommendation", "package", "authority_ref", "risk"] as const;
 /** A triage note's fields (slice 18): never the seats' decision, which is the signed publish. */
+const AR_SCHEMA_FIELDS = ["kind", "variant", "changes", "fix_by", "rollback", "verify_plan", "affected", "backtest"] as const;
+const AA_SCHEMA_FIELDS = ["kind", "variant", "objectives", "went_well", "to_change"] as const;
 const TRIAGE_FIELDS = ["kind", "variant", "disposition", "route", "route_seats", "alerts", "cause", "duplicate_of", "entities"] as const;
 
 /**
@@ -151,6 +153,11 @@ function envelopeProblems(registry: Registry, stages: readonly StageManifest[]):
       // the stage needs its tool (the routes it names are the manifest's own); the case's starting alerts are a case's, checked when Assemble runs
       if (!st.tools.includes("propose_disposition" as never)) out.push(`stage ${st.id} makes triage notes, and does not offer the tool propose_disposition`);
       needs.push({ what: "makes triage notes", fields: TRIAGE_FIELDS, kind: "triage-note" });
+    }
+    for (const [kind, tool, fields, what] of [["action-request", "propose_action", AR_SCHEMA_FIELDS, "makes action requests"], ["after-action", "propose_after_action", AA_SCHEMA_FIELDS, "makes after-actions"]] as const) {
+      if (st.role !== "assemble" || st.product !== kind) continue;
+      if (!st.tools.includes(tool as never)) out.push(`stage ${st.id} ${what}, and does not offer the tool ${tool}`);
+      needs.push({ what, fields, kind });
     }
     if (st.tools.includes("propose_facts" as never)) needs.push({ what: "offers propose_facts", fields: FACT_FIELDS, kind: "" });
     for (const n of needs) {

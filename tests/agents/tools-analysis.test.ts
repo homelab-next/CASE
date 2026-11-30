@@ -4,7 +4,7 @@ import { canonical } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildProduct, DraftWork, draftOf, reportBasis, termsOf } from "../../src/agents/draft";
+import { buildProduct, DraftWork, draftOf, forcedProposal, lackingOf, reportBasis, termsOf } from "../../src/agents/draft";
 import type { DecisionBasis } from "../../src/agents/draft";
 import { ITEMS_MAX } from "../../src/core/envelope";
 import { STAGE_TOOL_NAMES, toolSpecs } from "../../src/agents/tools";
@@ -651,4 +651,63 @@ test("propose_disposition's parameters are the closed vocabularies, and the tool
   expect(view(extra).error).toContain("invalid arguments");
   const noCites = await f.call("propose_disposition", dispose({ cause: { text: "x", cites: [] } }));
   expect(view(noCites).error).toContain("invalid arguments");
+});
+
+// ---------- slice 19: propose_action and propose_after_action ----------
+const HANDOFF_OWNERS = new Set(["detection-engineer", "soc-analyst"]);
+const requesting = (): DraftWork => new DraftWork(null, termsOf(f.sample.registry.get("standard", "icd203")!.body), [], null, null, null, { kind: "action-request", owners: HANDOFF_OWNERS });
+const afterActing = (): DraftWork => new DraftWork(null, termsOf(f.sample.registry.get("standard", "icd203")!.body), [], null, null, null, { kind: "after-action", owners: HANDOFF_OWNERS });
+const request = (over: Record<string, Json> = {}): Record<string, Json> => ({
+  why: "w", variant: "block", changes: [{ target: "198.51.100.7", action: "block egress", reason: "contacted by the host" }], fix_by: "2026-12-15",
+  rollback: "remove the rule", verify_plan: "check the log shows no egress", affected: [{ role: "affected", type: "host", value: "ws-0001", cites: ["c1"] }], ...over,
+});
+const lookBack = (over: Record<string, Json> = {}): Record<string, Json> => ({
+  why: "w", objectives: ["contain within an hour"], went_well: ["the alert fired"],
+  to_change: [{ type: "detection", summary: "alert earlier", owner: "detection-engineer", cites: ["c1"] }], ...over,
+});
+
+test("propose_action drafts an action request, and propose_after_action an after-action; each only in its own stage", async () => {
+  f.ctx.draft = requesting();
+  const ok = await f.call("propose_action", request());
+  expect(ok.ok).toBe(true);
+  expect(f.ctx.draft.handoffProposal).toMatchObject({ kind: "action-request", variant: "block", fix_by: "2026-12-15", changes: [{ target: "198.51.100.7" }] });
+  const wrong = await f.call("propose_after_action", lookBack());
+  expect(view(wrong).error).toBe("refused: this draft is not an after-action: propose_after_action drafts one; the draft now has no findings and no section set");
+  f.ctx.draft = afterActing();
+  expect((await f.call("propose_after_action", lookBack())).ok).toBe(true);
+  expect(f.ctx.draft.handoffProposal).toMatchObject({ kind: "after-action", variant: "incident", to_change: [{ owner: "detection-engineer" }] });
+  expect(view(await f.call("propose_action", request())).error).toContain("this draft is not an action request");
+  f.ctx.draft = drafting();
+  expect(view(await f.call("propose_action", request())).error).toContain("this draft is not an action request");
+  expect(STAGE_TOOL_NAMES).toContain("propose_action");
+  expect(STAGE_TOOL_NAMES).toContain("propose_after_action");
+});
+
+test("propose_action and propose_after_action refuse what the envelope refuses, and an owner that is not a seat kind", async () => {
+  f.ctx.draft = requesting();
+  expect(view(await f.call("propose_action", request({ fix_by: "tomorrow" }))).error).toContain("invalid arguments");
+  expect(view(await f.call("propose_action", request({ fix_by: "2026-02-30" }))).error).toContain("fix_by is an ISO date");
+  expect(view(await f.call("propose_action", request({ affected: [{ role: "affected", type: "host", value: "x", cites: ["c99"] }] }))).error).toContain("unknown card: c99");
+  expect(f.ctx.draft.handoffProposal).toBeNull();
+  f.ctx.draft = afterActing();
+  expect(view(await f.call("propose_after_action", lookBack({ to_change: [{ type: "detection", summary: "x", owner: "wizard", cites: ["c1"] }] }))).error).toContain(`owner "wizard" is not a seat kind of the roles index`);
+  expect(view(await f.call("propose_after_action", lookBack({ to_change: [{ type: "other", summary: "x", owner: "soc-analyst", cites: ["c1"] }] }))).error).toContain("invalid arguments");
+  expect(f.ctx.draft.handoffProposal).toBeNull();
+  // no script or score is a parameter
+  const props = toolSpecs(["propose_action", "propose_after_action"], f.ctx).flatMap((s) => Object.keys(s.parameters.properties!));
+  expect(props.filter((k) => /script|score|command/.test(k))).toEqual([]);
+});
+
+test("a draft for an action request or after-action is of that kind, lacks its proposal until made, is forced to propose it, and builds the product", () => {
+  const w = requesting();
+  expect(w.kind).toBe("action-request");
+  expect(lackingOf(w)).toContain("action");
+  expect(forcedProposal(["action"])).toEqual({ tool: "propose_action" });
+  expect(forcedProposal(["after_action"])).toEqual({ tool: "propose_after_action" });
+  expect(lackingOf(afterActing())).toContain("after_action");
+  expect(lackingOf(drafting())).not.toContain("action");
+  const cards = f.s.state.cards;
+  w.setHandoff({ kind: "action-request", variant: "block", changes: [{ target: "t", action: "a", reason: "r" }], fix_by: "2026-12-15", rollback: "x", verify_plan: "y", affected: [{ role: "affected", type: "host", value: "h", cites: ["c1"] }] }, { card: (id) => (Object.hasOwn(cards, id) ? { live: true, statement: false, sha256: "" } : null) });
+  expect(lackingOf(w)).not.toContain("action");
+  expect(() => w.setFacts({ verdict: "benign" }, ["c1"])).toThrow("an action request");
 });

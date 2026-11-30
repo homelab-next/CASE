@@ -136,6 +136,29 @@ function dispositionMarkdown(p: Draft["product"]): string[] {
   ];
 }
 
+/** The "Action request" or "After-action" section of an AR's or AA's product.md (slice 19): plain sections; the workbench changes nothing. */
+function handoffMarkdown(p: Draft["product"]): string[] {
+  const cites = (ids: string[]): string => ids.map((c) => `[${c}]`).join(" ");
+  if (p.kind === "action-request") {
+    const affected = p.affected ?? [];
+    return [
+      "## Action request", "", `Variant: ${p.variant ?? ""}.`, `Fix by: ${plain(p.fix_by ?? "")}.`, "",
+      "Changes:", "", ...(p.changes ?? []).map((c) => `- Target ${plain(c.target)}: ${plain(c.action)}. Reason: ${plain(c.reason)}`), "",
+      `Rollback: ${plain(p.rollback ?? "")}`, `Verify plan: ${plain(p.verify_plan ?? "")}`,
+      ...(p.backtest === undefined ? [] : [`Backtest: ${plain(p.backtest)}`]),
+      ...(affected.length === 0 ? [] : ["", "Affected:", "", ...affected.map((e) => `- ${e.role} ${plain(e.type)} ${plain(e.value)} ${cites(e.cites)}`)]), "",
+    ];
+  }
+  if (p.kind !== "after-action") return [];
+  const list = (items: string[]): string[] => (items.length === 0 ? ["None."] : items.map((x) => `- ${plain(x)}`));
+  return [
+    "## After-action", "", `Variant: ${p.variant ?? ""}.`, "",
+    "Objectives:", "", ...list(p.objectives ?? []), "", "Went well:", "", ...list(p.went_well ?? []), "",
+    "To change:", "", "| Type | Summary | Owner | Cites |", "| --- | --- | --- | --- |",
+    ...(p.to_change ?? []).map((c) => `| ${c.type} | ${plain(c.summary)} | ${plain(c.owner)} | ${cites(c.cites)} |`), "",
+  ];
+}
+
 /** The "Decision" section of a decision record's product.md: the option code recorded, its conditions, its expiry and who signed. */
 function decisionMarkdown(seal: Seal): string[] {
   const d = seal.decision;
@@ -175,6 +198,7 @@ function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<st
     "## Assumptions", "", list(p.assumptions), "",
     "## Change from earlier judgments", "", p.change, "",
     ...dispositionMarkdown(p),
+    ...handoffMarkdown(p),
     ...(seal === null ? [] : decisionMarkdown(seal)),
     p.marking, "",
   ].join("\n");

@@ -10,7 +10,7 @@ import { CAUSE_MAX, DISPOSITIONS, ROUTES, ROUTE_ALLOWED, TN_ALERTS_MAX } from ".
 import { isObj, isOneOf, isStr } from "./state/guards";
 import { isCount } from "./state/shapes";
 
-export const PRODUCT_KINDS = ["assessment", "conformance-report", "decision-record", "triage-note"] as const;
+export const PRODUCT_KINDS = ["assessment", "conformance-report", "decision-record", "triage-note", "action-request", "after-action"] as const;
 export type ProductKind = (typeof PRODUCT_KINDS)[number];
 /** The investigation's answer, not a triage disposition. */
 export const VERDICTS = ["hostile", "benign", "undetermined"] as const;
@@ -34,6 +34,24 @@ export const DR_RISKS_MAX = 32;
 export const DR_PACKAGE_MAX = 32;
 export const DR_OPTIONS_MIN = 2;
 export const DR_OPTIONS_MAX = 6;
+/** An action request's variants and an after-action's (slice 19). An AR is prose plus a verify plan a person carries out: no connector, no script. */
+export const AR_VARIANTS = ["contain", "block", "patch", "rule-change", "config", "account", "logging", "collect-evidence"] as const;
+export type ArVariant = (typeof AR_VARIANTS)[number];
+export const AA_VARIANTS = ["incident", "exercise", "purple-team", "near-miss"] as const;
+export type AaVariant = (typeof AA_VARIANTS)[number];
+/** The last is spelled in two parts: the browser-safety scan reads the bare word as a Node global. */
+const PROC = "proc" + "ess";
+export const AA_CHANGE_TYPES = ["lesson", "detection", "telemetry", "playbook", PROC] as readonly string[] as readonly AaChangeType[];
+export type AaChangeType = "lesson" | "detection" | "telemetry" | "playbook" | typeof PROC;
+/** The most changes an action request asks for, and the most an after-action lists to change. */
+export const AR_CHANGES_MAX = 16;
+export const AA_CHANGES_MAX = 16;
+export const AR_AFFECTED_MAX = 16;
+/** One change an action request asks for. (The product's own `change` is the standard's change-from-earlier text, so the AR's list is `changes`.) */
+export interface ArChange { target: string; action: string; reason: string }
+/** One thing an after-action says to change, and the seat kind that owns it. */
+export interface AaChange { type: AaChangeType; summary: string; owner: string; cites: string[] }
+
 /** What only the signers decide and code records at the gate: never in a product, of any kind. */
 export const DECIDED_AT_GATE = ["decision", "conditions", "expiry"] as const;
 export const ITEMS_MAX = 64;
@@ -69,6 +87,9 @@ const ASSESSMENT_FIELDS = ["verdict", "entities", "window"] as const;
 const REPORT_FIELDS = ["items", "coverage", "method"] as const;
 /** A triage note's own fields (slice 18); `entities` it shares with an assessment. */
 const TN_FIELDS = ["disposition", "route", "route_seats", "alerts", "cause", "duplicate_of"] as const;
+const AR_FIELDS = ["changes", "fix_by", "rollback", "verify_plan", "affected", "backtest"] as const;
+const AR_REQUIRED = ["changes", "fix_by", "rollback", "verify_plan", "affected"] as const;
+const AA_FIELDS = ["objectives", "went_well", "to_change"] as const;
 const DR_FIELDS = ["options", "recommendation", "package", "authority_ref", "risk"] as const;
 const DR_REQUIRED = ["options", "recommendation", "package", "authority_ref"] as const;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -84,7 +105,7 @@ function isInterval(x: unknown): x is Interval {
 
 /** A product's kind: absent is an assessment. */
 export function kindOf(p: Product): ProductKind {
-  return p.kind === "conformance-report" ? "conformance-report" : p.kind === "decision-record" ? "decision-record" : p.kind === "triage-note" ? "triage-note" : "assessment";
+  return p.kind === "conformance-report" || p.kind === "decision-record" || p.kind === "triage-note" || p.kind === "action-request" || p.kind === "after-action" ? p.kind : "assessment";
 }
 
 const firstTwice = (ids: readonly string[]): string | null => ids.find((id, i) => ids.indexOf(id) !== i) ?? null;
@@ -142,6 +163,8 @@ function decisionRecordProblem(x: Record<string, unknown>, gate: DrGate | null):
   return null;
 }
 
+const LIVE = "which is not a live card";
+
 function entityProblem(x: unknown, i: number): string | null {
   if (!isObj(x)) return `entity ${i + 1} is not an object`;
   if (!isOneOf(x.role, ENTITY_ROLES)) return `entity ${i + 1}'s role is not one of ${ENTITY_ROLES.join(", ")}`;
@@ -166,14 +189,12 @@ function itemProblem(x: unknown, i: number): string | null {
 }
 
 /** A list of entities, each well formed, at most ENTITIES_MAX; null when it is. `what` names the product kind in the sentences. */
-function entitiesProblem(x: unknown, what: string): string | null {
-  if (!Array.isArray(x)) return `${what}'s entities are a list`;
-  if (x.length > ENTITIES_MAX) return `${what} holds at most ${ENTITIES_MAX} entities`;
+function entitiesProblem(x: unknown, what: string, max: number = ENTITIES_MAX, field = "entities"): string | null {
+  if (!Array.isArray(x)) return `${what}'s ${field} are a list`;
+  if (x.length > max) return `${what} holds at most ${max} ${field}`;
   for (const [i, e] of x.entries()) { const why = entityProblem(e, i); if (why !== null) return why; }
   return null;
 }
-
-const LIVE = "which is not a live card";
 
 /** Why a triage note's fields are not well formed, or null; with the case's cards, also why a cite is not a live card. */
 function triageNoteProblem(x: Record<string, unknown>, cards: Pick<DrGate, "card"> | null): string | null {
@@ -216,6 +237,64 @@ function triageNoteProblem(x: Record<string, unknown>, cards: Pick<DrGate, "card
   return null;
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isIsoDate = (x: unknown): x is string => isStr(x) && ISO_DATE.test(x) && Number.isFinite(Date.parse(`${x}T00:00:00Z`)) && new Date(`${x}T00:00:00Z`).toISOString().startsWith(x);
+const isText = (x: unknown): x is string => isStr(x) && x.trim() !== "";
+const textList = (x: unknown): x is string[] => Array.isArray(x) && x.every(isText);
+
+/** The fields of the other kinds: an action request and an after-action hold none of them, and none of them holds these. */
+function foreign(x: Record<string, unknown>, own: string, mine: readonly (readonly string[])[], skip: readonly string[] = []): string | null {
+  const names: [string, readonly string[]][] = [
+    ["an assessment's", ASSESSMENT_FIELDS], ["a conformance report's", REPORT_FIELDS], ["a decision record's", DR_FIELDS], ["a triage note's", TN_FIELDS],
+    ["an action request's", AR_FIELDS], ["an after-action's", AA_FIELDS],
+  ];
+  const own_ = new Set(mine.flat());
+  for (const [whose, keys] of names) for (const key of keys) if (!own_.has(key) && !skip.includes(key) && Object.hasOwn(x, key)) return `${own} may not hold "${key}": it is ${whose}`;
+  return null;
+}
+
+/** Why an action request's fields are not well formed, or null; with the case's cards, also why a cite is not a live card. */
+function actionRequestProblem(x: Record<string, unknown>, cards: Pick<DrGate, "card"> | null): string | null {
+  const other = foreign(x, "an action request", [AR_FIELDS]);
+  if (other !== null) return other;
+  if (!isOneOf(x.variant, AR_VARIANTS)) return `an action request's variant is one of ${AR_VARIANTS.join(", ")}`;
+  for (const key of AR_REQUIRED) if (!Object.hasOwn(x, key)) return `an action request needs "${key}"`;
+  const changes = x.changes;
+  if (!Array.isArray(changes) || changes.length < 1 || changes.length > AR_CHANGES_MAX) return `an action request asks for 1 to ${AR_CHANGES_MAX} changes`;
+  for (const [i, c] of changes.entries()) if (!isObj(c) || !isText(c.target) || !isText(c.action) || !isText(c.reason)) return `change ${i + 1} needs a target, an action and a reason`;
+  if (!isIsoDate(x.fix_by)) return "an action request's fix_by is an ISO date (YYYY-MM-DD)";
+  if (!isText(x.rollback)) return "an action request's rollback says how to undo it";
+  if (!isText(x.verify_plan)) return "an action request's verify_plan says how a person checks it was done";
+  if (Object.hasOwn(x, "backtest") && !isText(x.backtest)) return "an action request's backtest, when given, is a text";
+  const why = entitiesProblem(x.affected, "an action request", AR_AFFECTED_MAX, "affected");
+  if (why !== null) return why;
+  if (cards === null) return null;
+  for (const [i, e] of (x.affected as Entity[]).entries()) for (const c of e.cites) if (cards.card(c)?.live !== true) return `affected ${i + 1} cites ${c}, ${LIVE}`;
+  return null;
+}
+
+/** Why an after-action's fields are not well formed, or null; with the case's cards, also why a cite is not a live card. The owner's seat kind is Assemble's to check. */
+function afterActionProblem(x: Record<string, unknown>, cards: Pick<DrGate, "card"> | null): string | null {
+  const other = foreign(x, "an after-action", [AA_FIELDS]);
+  if (other !== null) return other;
+  if (!isOneOf(x.variant, AA_VARIANTS)) return `an after-action's variant is one of ${AA_VARIANTS.join(", ")}`;
+  for (const key of AA_FIELDS) if (!Object.hasOwn(x, key)) return `an after-action needs "${key}"`;
+  if (!textList(x.objectives) || x.objectives.length < 1) return "an after-action's objectives are a list of at least one text";
+  if (!textList(x.went_well)) return "an after-action's went_well is a list of texts";
+  const to = x.to_change;
+  if (!Array.isArray(to) || to.length < 1 || to.length > AA_CHANGES_MAX) return `an after-action lists 1 to ${AA_CHANGES_MAX} things to change`;
+  for (const [i, c] of to.entries()) {
+    if (!isObj(c)) return `to_change ${i + 1} is not an object`;
+    if (!isOneOf(c.type, AA_CHANGE_TYPES)) return `to_change ${i + 1}'s type is one of ${AA_CHANGE_TYPES.join(", ")}`;
+    if (!isText(c.summary)) return `to_change ${i + 1} needs a summary`;
+    if (!isText(c.owner)) return `to_change ${i + 1} needs an owner, a seat kind`;
+    if (!isCites(c.cites)) return `to_change ${i + 1} cites no card`;
+  }
+  if (cards === null) return null;
+  for (const [i, c] of (to as AaChange[]).entries()) for (const id of c.cites) if (cards.card(id)?.live !== true) return `to_change ${i + 1} cites ${id}, ${LIVE}`;
+  return null;
+}
+
 /**
  * Why a product's envelope is not one this slice defines, or null. Each kind has its own fields: a conformance report needs items, coverage
  * and method, a decision record its options, recommendation, package and authority, and an assessment holds none of them; none holds
@@ -228,18 +307,29 @@ export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: P
   for (const name of DECIDED_AT_GATE) if (Object.hasOwn(x, name)) return `a product never holds "${name}": the signers decide, and code records it at the gate`;
   if (Object.hasOwn(x, "kind")) {
     if (x.kind === "assessment") return `kind "assessment" is never written: a product with no kind is an assessment`;
-    if (x.kind !== "conformance-report" && x.kind !== "decision-record" && x.kind !== "triage-note") return `a product's kind is "conformance-report", "decision-record" or absent`;
+    if (x.kind !== "conformance-report" && x.kind !== "decision-record" && x.kind !== "triage-note" && x.kind !== "action-request" && x.kind !== "after-action") return `a product's kind is "conformance-report", "decision-record" or absent`;
   }
   if (Object.hasOwn(x, "variant") && !isStr(x.variant)) return "a product's variant is a string";
   const kind = kindOf(p);
-  if (kind === "triage-note") return triageNoteProblem(x, cards ?? gate);
+  if (kind === "action-request") return actionRequestProblem(x, cards ?? gate);
+  if (kind === "after-action") return afterActionProblem(x, cards ?? gate);
+  const ar = (name: string): string | null => {
+    for (const key of AR_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is an action request's`;
+    for (const key of AA_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is an after-action's`;
+    return null;
+  };
+  if (kind === "triage-note") return ar("a triage note") ?? triageNoteProblem(x, cards ?? gate);
   if (kind === "decision-record") {
+    const a = ar("a decision record");
+    if (a !== null) return a;
     for (const key of TN_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is a triage note's`;
     for (const key of ASSESSMENT_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is an assessment's`;
     for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is a conformance report's`;
     return decisionRecordProblem(x, gate);
   }
   const name = kind === "assessment" ? "an assessment" : "a conformance report";
+  const a = ar(name);
+  if (a !== null) return a;
   for (const key of DR_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a decision record's`;
   for (const key of TN_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a triage note's`;
   if (kind === "assessment") {

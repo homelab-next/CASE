@@ -7,11 +7,12 @@ import type { CaseSession } from "../../core/session";
 import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
 import { buildProduct, forcedProposal, lackingOf, carriedCites, composeChange, DEFAULT_VARIANT, DraftWork, draftOf, reportBasis, termsOf } from "../../agents/draft";
-import type { DecisionBasis, ReportBasis, TriageBasis } from "../../agents/draft";
+import type { DecisionBasis, HandoffBasis, ReportBasis, TriageBasis } from "../../agents/draft";
 import type { CompareInputs } from "../../core/compare";
 import { envelopeProblem } from "../../core/envelope";
 import type { DrGate } from "../../core/envelope";
 import { ALERT_TYPE, ROUTE_ALLOWED } from "../../core/triage";
+import { orgKinds } from "../../reference/roles";
 import { sha256Hex } from "../../core/hash";
 import { canonical } from "../../core/canonical";
 import { effectiveRule } from "../../core/org";
@@ -135,7 +136,18 @@ function cardHashes(session: StageEnv["session"]): Map<string, string> {
 }
 
 /** What the analyst is told it may state, only in a stage that makes a conformance report, a decision record or lists propose_facts (so a sample run's task is as before). */
-function statesLines(env: StageEnv, report: ReportBasis | null, decision: DecisionBasis | null = null, triage: TriageBasis | null = null): string[] {
+function statesLines(env: StageEnv, report: ReportBasis | null, decision: DecisionBasis | null = null, triage: TriageBasis | null = null, handoff: HandoffBasis | null = null): string[] {
+  if (handoff !== null) {
+    return handoff.kind === "action-request" ? [
+      "This draft is an action request.",
+      "With propose_action give its variant (contain, block, patch, rule-change, config, account, logging or collect-evidence) and list the changes (a target, the action and why), the ISO date to fix it by, how to roll it back, how a person verifies it was done, and the entities it affects, citing the cards each rests on.",
+      "It is prose and a plan a person carries out: the workbench changes nothing, so write no script and no configuration text.",
+    ] : [
+      "This draft is an after-action.",
+      "With propose_after_action give the objectives (its variant is incident unless it is an exercise, a purple-team or a near-miss), what went well, and what to change: each a lesson, detection, telemetry, playbook or process item with its summary, the seat kind that owns it and the cards it rests on.",
+      "You do not score it: the Judge does.",
+    ];
+  }
   if (triage !== null) {
     return [
       `This draft is a triage note on ${triage.alerts.length === 1 ? "1 alert" : `${triage.alerts.length} alerts`}: ${triage.alerts.join(", ")}. Code puts them in it.`,
@@ -217,7 +229,12 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     if (typeof made === "string") return { kind: "stalled", reason: `${titleOf(env)}: ${made}` };
     triage = made;
   }
-  const work = new DraftWork(latest?.product ?? null, terms, reserved, report, decision, triage);
+  // an action request or an after-action (slice 19): its variant is the stage's, its owners are seat kinds of the roles index
+  let handoff: HandoffBasis | null = null;
+  if (stage.product === "action-request" || stage.product === "after-action") {
+    handoff = { kind: stage.product, owners: orgKinds().seatKinds };
+  }
+  const work = new DraftWork(latest?.product ?? null, terms, reserved, report, decision, triage, handoff);
 
   const extras: PackPart[] = [];
   let fixes: PackPart | null;
@@ -252,7 +269,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     latest === null ? "There is no draft yet." : `Start from draft ${latest.n}; change only what needs changing. Its sections are kept unless you set them again. Its findings are not kept: this draft holds only the findings you propose now, so propose again each one you keep (name it in replaces to keep its id).`,
     "Propose one finding at a time, set each section, answer each open challenge, then reply with the output.",
     "A finding's claim is the plain assertion; its likelihood is one of the standard's terms; the statement is worded from them by code. The change from earlier judgments is a change_kind and a change_detail.",
-    ...statesLines(env, report, decision, triage),
+    ...statesLines(env, report, decision, triage, handoff),
   ].join("\n");
   const actorId = deps.profile.stages[stage.id]?.agent ?? "analyst";
   // the change follows the record: with nothing published in this case, the only change is a first judgment
@@ -265,10 +282,10 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   // an answer over an empty required section or no finding is not accepted; a request for research is not a draft, so it is not held to it
   const lacking = (): string[] => (work.research.length > 0 ? [] : lackingOf(work));
   const lackingAsk = (missing: string[]): string => {
-    const sections = missing.filter((x) => x !== "findings" && x !== "options" && x !== "disposition");
+    const sections = missing.filter((x) => x !== "findings" && x !== "options" && x !== "disposition" && x !== "action" && x !== "after_action");
     const tools = [
       ...(sections.length > 0 ? ["propose_narrative"] : []), ...(missing.includes("findings") ? ["propose_assessment"] : []), ...(missing.includes("options") ? ["propose_options"] : []),
-      ...(missing.includes("disposition") ? ["propose_disposition"] : []),
+      ...(missing.includes("disposition") ? ["propose_disposition"] : []), ...(missing.includes("action") ? ["propose_action"] : []), ...(missing.includes("after_action") ? ["propose_after_action"] : []),
     ].join(" and ");
     return `The draft still has no ${missing.join(", ")}; propose ${missing.length === 1 && missing[0] === "findings" ? "one" : "them"} with ${tools}, then answer`;
   };
