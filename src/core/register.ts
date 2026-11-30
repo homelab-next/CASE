@@ -43,7 +43,7 @@ const sourceOf = (p: EnteredPayload): string => `${p.source.case}#${p.source.seq
 const ms = (iso: string): number => Date.parse(iso);
 
 /** The version a version stands on: itself, or (for a reject) the nearest earlier version that is not one. */
-function baseOf(versions: readonly RegisterEntry[], at: number): RegisterEntry | null {
+export function baseOf(versions: readonly RegisterEntry[], at: number): RegisterEntry | null {
   for (let i = at; i >= 0; i--) if (versions[i]!.op !== "reject") return versions[i]!;
   return null;
 }

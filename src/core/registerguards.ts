@@ -152,6 +152,9 @@ const HASH = /^[0-9a-f]{64}$/;
 const CASE_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const entryId = (register: string, key: string, n: number): string => `${register}/${key}/${n}`;
 const isKey = (x: unknown): x is string => isStr(x) && KEY.test(x);
+/** A register key (a control id, a dot, 12 hex digits) and a case id, for the entries that name them (a firing's register). */
+export const isRegisterKey = isKey;
+export const isCaseId = (x: unknown): x is string => isStr(x) && CASE_ID.test(x);
 const isHead = (x: unknown): boolean => isObj(x) && Object.keys(x).sort().join() === "hash,seq" && isCount(x.seq) && isStr(x.hash) && HASH.test(x.hash);
 const onlyKeys = (x: Record<string, unknown>, required: string, optional: readonly string[] = []): boolean => {
   const have = Object.keys(x);

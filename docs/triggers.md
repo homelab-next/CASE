@@ -30,7 +30,7 @@ inbox lane"). Each trigger has an `id`, unique in its loop.
 - **schedule** takes `oncalendar` (UTC only: `hourly`, `daily`, `weekly` = Monday 00:00, or `[Dow[,Dow...] ]*-*-* HH:MM[:SS]`; anything else is refused at load with a
   sentence; several times a day are several triggers), `priority` (an opaque string, kept, unused) and `coalesce` (default true). `cron` is not accepted. There is no time zone field:
   the calendar is UTC.
-- **event** takes a subject. CASE's subjects are `alert.item` (a queue item has closed: its public task window has ended) and, reserved with no source, `product.published`.
+- **event** takes a subject. CASE's subjects are `alert.item` (a queue item has closed: its public task window has ended) `register.expiry` and `register.claim` (slice 21, see registers.md) and, reserved with no source, `product.published`.
   An occurrence of an event trigger is keyed by the item it concerns, so each item fires once. The stack's intake-triage loop (version 3) declares
   `{ id: new-item, event: alert.item, overlap: allow }`, so each item is its own case.
 - **manual** fires at the clock's now (`synth clock fire <loop> <trigger>`), takes no cap and ignores overlap.

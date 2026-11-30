@@ -17,7 +17,7 @@ import type { MemoryFileManifest } from "./memfile";
 import { MemoryRefused, MemoryStore } from "./memstore";
 import { RegisterRefused, RegisterStore } from "./regstore";
 import { snapshotOf, versionOf } from "./register";
-import type { RegisterEntry, RegisterName, Snapshot } from "./register";
+import type { RegisterEntry, RegisterName, RegisterState, Snapshot } from "./register";
 import type { RequestedPayload } from "./registerguards";
 import { Refused } from "./refused";
 import { CaseSession } from "./session";
@@ -482,7 +482,7 @@ export class Workbench {
     if (trigger !== undefined) {
       // slice 20: a case a trigger fired names its loop, is no child, probe, improve or handoff case, and is marked at least as strictly as its floor
       if (loop === undefined) throw new TypeError("a case a trigger fired names the loop it is for");
-      if (link !== undefined || probe !== undefined || improve !== undefined || handoff !== undefined || opts.requested_by !== undefined) throw new TypeError("a case a trigger fired is no child, probe, improve or handoff case, and names no requester");
+      if (link !== undefined || probe !== undefined || improve !== undefined || handoff !== undefined || opts.requested_by !== undefined) throw new TypeError("a case a trigger fired is no child, probe, improve or handoff case, and names no requester of its own");
       if (actor?.kind !== "system") throw new TypeError("a case a trigger fired is made by the workbench");
       if (strictest(input.marking, trigger.floor) !== input.marking) throw new TypeError(`a case a trigger fired is marked at least ${trigger.floor}, its floor; this one is ${input.marking}`);
     }
@@ -513,7 +513,8 @@ export class Workbench {
     if (default_loop !== undefined && (typeof default_loop !== "string" || default_loop === "")) throw new TypeError("a default loop is a loop's id");
     const fields = caseFields({ title, asked, why, starting, window, objective, marking, id });
     // slice 17: who asked for the case, when not its creator (a person of the bound org, or a persona in a synthetic setup); set once, here
-    const { requested_by } = opts;
+    // slice 21: a case a claim fired is asked for by the claimant (the trigger names them, never the caller)
+    const requested_by = opts.requested_by ?? trigger?.requested_by;
     if (requested_by !== undefined) {
       const ok = isPlainObject(requested_by) && Object.keys(requested_by).length === 1
         && ((typeof (requested_by as { person?: unknown }).person === "string" && ID_PATTERN.test((requested_by as { person: string }).person))
@@ -1010,6 +1011,13 @@ export class Workbench {
     const snapshot = snapshotOf(store.state, at, registers);
     const entries = store.state.entries.filter((e) => snapshot.entries.some((x) => x.id === e.id));
     return { version: versionOf(snapshot), head: store.head(), entries, snapshot };
+  }
+
+  /** The register store's state (slice 21), or null when this workbench has no store (asking makes none). Read-only: for a source of register events. */
+  registerState(): Readonly<RegisterState> | null {
+    this.open();
+    if (this.registerStore === null && !existsSync(join(this.registersDir, "ledger.sqlite"))) return null;
+    return this.registers.state;
   }
 
   /**
@@ -1585,7 +1593,7 @@ export type DecidedLike = Payloads["handoff.accepted"];
 /** A receiver made by a handoff: its floor, the delivered product's text and how to build `handoff.received` from the blob that holds it. */
 export interface ReceivedFor { floor: Marking; delivered_text: string; build(delivered: BlobRef): ReceivedPayload }
 /** A case a trigger fired: the floor its marking holds, the baseline's text (a product's canonical JSON; null for none) and how to build `trigger.fired` from the blob that holds it and the commit's time. */
-export interface TriggeredFor { floor: Marking; baseline_text: string | null; standing?: Payloads["standing.bound"] | null; deadlines?: (at: string, firedSeq: number) => Payloads["deadline.started"][]; build(baseline: BlobRef | null, at: string): Payloads["trigger.fired"] }
+export interface TriggeredFor { floor: Marking; requested_by?: Signer; baseline_text: string | null; standing?: Payloads["standing.bound"] | null; deadlines?: (at: string, firedSeq: number) => Payloads["deadline.started"][]; build(baseline: BlobRef | null, at: string): Payloads["trigger.fired"] }
 const placeholderRef = (): BlobRef => ({ blob: "0".repeat(64), bytes: 0 });
 
 const isLinkText = (x: unknown): x is string => typeof x === "string" && x !== "";

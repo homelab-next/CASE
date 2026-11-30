@@ -2,7 +2,7 @@
 // sign-off (a person's, a persona's, by policy), with the case folder copied out once the workbench is closed. And `rewrite`, which edits a
 // copied case's entries and re-chains them, so the chain verifies and only what the edit broke is seen.
 import { Database } from "bun:sqlite";
-import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Json } from "../../src/core/canonical";
@@ -116,7 +116,7 @@ export interface Signing {
   toPublishGate(r: Rig): Promise<void>;
   record(n: number, gate: typeof AUTHORIZE | typeof DESIGN): Product;
   /** Closes everything and returns a copy of the case folder under `into` (named `name`). */
-  finish(into: string, name: string): string;
+  finish(into: string, name: string, opts?: { all?: boolean }): string;
   close(): void;
 }
 
@@ -126,13 +126,15 @@ export interface SigningOptions {
   synthetic?: boolean;
   /** The case was handed a subject: its received handoff's delivered blob names this control and these entities (slice 21). */
   subject?: { control: string; entities: string[] };
+  /** A clock the test moves (slice 21): while `override` is an instant, every entry is stamped with it; null, the helper's own ticking clock. */
+  clock?: { override: string | null };
 }
 export function signing(opts: SigningOptions = {}): Signing {
   const dir = mkdtempSync(join(tmpdir(), "signed-case-"));
   const sample = sampleRoot(dir);
   let t = Date.parse("2026-11-20T10:00:00.000Z");
   const tick = (): string => new Date((t += 1000)).toISOString();
-  const wb = Workbench.open(join(dir, "wb"), { onError: () => {}, now: tick, ...(opts.synthetic === true ? { synthetic: true } : {}) });
+  const wb = Workbench.open(join(dir, "wb"), { onError: () => {}, now: () => opts.clock?.override ?? tick(), ...(opts.synthetic === true ? { synthetic: true } : {}) });
   const made = { title: "t", asked: "a", why: "w", starting: [{ type: "address" as const, value: START }], window: WINDOW, objective: null, marking: "TLP:GREEN" as const };
   const delivered_text = canonical({ subject: opts.subject ?? null } as unknown as Json);
   const s = opts.subject === undefined ? wb.createCase(made, human) : wb.createCase(made, human, {
@@ -213,7 +215,7 @@ export function signing(opts: SigningOptions = {}): Signing {
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  const finish = (into: string, name: string): string => {
+  const finish = (into: string, name: string, more: { all?: boolean } = {}): string => {
     const from = s.dir;
     for (const e of engines) e.close();
     engines.length = 0;
@@ -221,6 +223,8 @@ export function signing(opts: SigningOptions = {}): Signing {
     wb.close();
     const to = join(into, name);
     cpSync(from, to, { recursive: true });
+    // every other case of the workbench (a case a trigger fired), beside it under its own id
+    if (more.all === true) for (const id of readdirSync(join(dir, "wb", "cases")).filter((n) => /^CASE-\d+$/.test(n) && n !== s.id)) cpSync(join(dir, "wb", "cases", id), join(into, id), { recursive: true });
     // the register store (slice 21), when this workbench made one, beside the cases as _registers
     if (existsSync(join(dir, "wb", "registers"))) cpSync(join(dir, "wb", "registers"), join(into, "_registers"), { recursive: true });
     close();

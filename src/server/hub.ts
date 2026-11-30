@@ -16,6 +16,7 @@ import type { AcceptInput } from "../pipeline/handoffs";
 import type { EngineDeps, RunSummary } from "../pipeline/engine";
 import { improveHost } from "../pipeline/improve/workbench-host";
 import { reconcileStanding } from "../pipeline/standing";
+import { registerExpirySource } from "../pipeline/register-events";
 import { tickCases } from "../pipeline/triggers";
 import type { TickReport } from "../pipeline/triggers";
 import type { ResolvedLoop } from "../pipeline/loops";
@@ -256,7 +257,7 @@ export class CaseHub {
   /**
    * A wall-time tick (slice 20): null unless `triggers.enabled` (and a tick already running, or a synthetic setup, which has its clock command instead). Fires the
    * schedule triggers of the loaded loops for occurrences after the first tick began, makes each case in one commit and starts its run to its first gate. It
-   * passes no gate and signs nothing. Event triggers have no source here. `now` is for tests.
+   * passes no gate and signs nothing. The only event source here is `register.expiry` (slice 21), read from the register store on wall time, with no backfill: `alert.item` and `register.claim` have none. `now` is for tests.
    */
   async tickTriggers(now: string = new Date().toISOString()): Promise<TickReport | null> {
     if (this.deps.config.triggers?.enabled !== true || this.deps.synthetic === true || this.ticking) return null;
@@ -264,7 +265,7 @@ export class CaseHub {
     try {
       this.triggersSince ??= now;
       reconcileStanding(this.wb);
-      const report = await tickCases(this.wb, this.deps, (id) => this.engine(id), { now, since: this.triggersSince, cap: this.deps.config.loops.max_fired_per_tick, source: null, mode: "wall" });
+      const report = await tickCases(this.wb, this.deps, (id) => this.engine(id), { now, since: this.triggersSince, cap: this.deps.config.loops.max_fired_per_tick, source: registerExpirySource(() => this.wb.registerState()), mode: "wall" });
       for (const r of report.refused) this.handoffsRefused.set(r.id, [r.reason]);
       return report;
     } finally {

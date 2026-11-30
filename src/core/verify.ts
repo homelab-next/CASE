@@ -5,7 +5,8 @@ import { rowsOfBlob } from "pivot/connectors/rows";
 import type { SourceManifest } from "pivot/catalogue/manifests";
 import { BlobStore, collectBlobRefs, isBlobRef } from "./blobs";
 import { canonical, parseJson } from "./canonical";
-import { isFired, isFollowed, isSkipped, occurrences } from "./trigger";
+import { isFired, isFiredRegister, isFollowed, isSkipped, occurrences, registerOccurrence } from "./trigger";
+import { baseOf, foldRegister } from "./register";
 import { isClockBound, isInstant } from "./clock";
 import { withinMs } from "./deadline";
 import { PRODUCT_KINDS, envelopeProblem } from "./envelope";
@@ -426,7 +427,7 @@ export function clockLines(r: ClockReport): string[] {
 }
 
 // ---------- triggers (slice 20) ----------
-export interface TriggerReport { ok: boolean; checked: boolean; id: string | null; previous: string | null; previous_status: "none" | "matches" | "not_loaded"; problems: string[]; warnings: string[] }
+export interface TriggerReport { ok: boolean; checked: boolean; id: string | null; previous: string | null; previous_status: "none" | "matches" | "not_loaded"; problems: string[]; warnings: string[]; /** Slice 21: register facts the check could not reach (the store or the source case not loaded here); a failure under `strict`. */ not_checked: string[]; /** Slice 21: lines about a register event firing. */ register_lines: string[] }
 
 /**
  * The trigger firing of a case, recomputed from its own ledger and, when it is beside it, the previous case's. `trigger.fired` is the engine's, once, in the first
@@ -436,9 +437,9 @@ export interface TriggerReport { ok: boolean; checked: boolean; id: string | nul
  * holds the same firing. A previous case that is not here is not a failure. What no ledger alone proves: a rewrite of the case, its calendar and its previous
  * case together with a consistent story.
  */
-export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCheck | null = null): TriggerReport {
+export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCheck | null = null, opts: { store?: string | null; strict?: boolean } = {}): TriggerReport {
   const me = fullRows(join(caseDir, "ledger.sqlite"));
-  const none: TriggerReport = { ok: true, checked: false, id: null, previous: null, previous_status: "none", problems: [], warnings: [] };
+  const none: TriggerReport = { ok: true, checked: false, id: null, previous: null, previous_status: "none", problems: [], warnings: [], not_checked: [], register_lines: [] };
   const firedRows = me.rows.filter((r) => r.type === "trigger.fired");
   if (firedRows.length === 0) return none;
   const problems: string[] = [];
@@ -504,22 +505,103 @@ export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCh
       }
     }
   }
+  // slice 21: a firing a register event made, recomputed from the register store and the case that wrote the entry
+  const not_checked: string[] = [];
+  const register_lines: string[] = [];
+  if (p.register !== undefined && isFired(row.payload)) {
+    const prevCase = prev;
+    if (prevCase !== null || p.baseline !== null) problems.push(`${name}: a register firing names no previous case and binds no baseline`);
+    firedRegister(me, row, casesDir, opts.store ?? null, problems, not_checked, register_lines);
+    if (opts.strict === true && not_checked.length > 0) problems.push(`${not_checked.length} register fact(s) of this firing not checked: the register store or the source case is not loaded (--strict)`);
+  }
   // the same firing in two loaded cases
   if (existsSync(casesDir)) {
     for (const name2 of readdirSync(casesDir).filter((n) => CHILD_ID.test(n) && n !== me.case && n !== basename(resolve(caseDir))).sort()) {
       const path = join(casesDir, name2, "ledger.sqlite");
       if (!existsSync(path)) continue;
       try {
-        if (fullRows(path).rows.some((r) => r.type === "trigger.fired" && isObj(r.payload) && r.payload.id === p.id)) problems.push(`${str("id")} is fired in ${name2} too`);
+        const there = fullRows(path).rows;
+        if (there.some((r) => r.type === "trigger.fired" && isObj(r.payload) && r.payload.id === p.id)) problems.push(`${str("id")} is fired in ${name2} too`);
+        // slice 21: one register occurrence fires once, whatever the loop or trigger it was fired under
+        else if (isObj(p.register) && there.some((r) => r.type === "trigger.fired" && isObj(r.payload) && isObj(r.payload.register) && r.payload.occurrence === p.occurrence)) problems.push(`the occurrence ${str("occurrence")} is fired in ${name2} too`);
       } catch { /* an unreadable sibling is that case's own report */ }
     }
   }
-  return { ok: problems.length === 0, checked: true, id: str("id"), previous: prev?.case ?? null, previous_status, problems, warnings: [] };
+  return { ok: problems.length === 0, checked: true, id: str("id"), previous: prev?.case ?? null, previous_status, problems, warnings: [], not_checked, register_lines };
 }
 export function triggerLines(r: TriggerReport): string[] {
   if (!r.checked) return [];
   const what = r.previous === null ? "no previous case" : r.previous_status === "not_loaded" ? `${r.previous} not available here, its ledger not checked` : `${r.previous} matches`;
-  return [`trigger ${r.id}: ${what}`, ...r.problems.map((x) => `trigger BROKEN: ${x}`)];
+  return [`trigger ${r.id}: ${what}`, ...r.register_lines, ...r.problems.map((x) => `trigger BROKEN: ${x}`)];
+}
+
+/**
+ * What a firing by a register event claims, recomputed (slice 21). From the register store, when it is loaded: the entry it names exists at that version, was written by
+ * the case its `reopens` link names, is about the subject it carries, and, for an `expiry`, was the version standing at the firing with its expiry at or before it
+ * (nothing later decided by then); for a `claim`, was an open POA&M item with nothing decided after it. From the source case, when it is loaded: it holds the settled
+ * entry and records it was reopened by this case. A claim's claimant is the person who asked for the case. A fact whose store or case is not here is NOT CHECKED
+ * (a failure under strict). What no ledger alone proves: that the source case or the store says today what it said then.
+ */
+function firedRegister(me: { case: string; rows: FullRow[] }, row: FullRow, casesDir: string, storeDir: string | null, problems: string[], notChecked: string[], lines: string[]): void {
+  const reg = (row.payload as Record<string, unknown>).register;
+  if (!isFiredRegister(reg)) return;
+  const fired = row.payload as unknown as { id: string; at: string; occurrence: string };
+  const id = `${reg.register}/${reg.key}/${reg.n}`;
+  const say = (why: string): void => { problems.push(`register ${id}: ${why}`); };
+  const before = problems.length;
+  if (fired.occurrence !== registerOccurrence(reg.register, reg.key, reg.n, reg.reason)) say("the occurrence is not the entry and the reason");
+  const created = me.rows.find((r) => r.type === "case.created");
+  const asked = isObj(created?.payload) ? (created!.payload as Record<string, unknown>).requested_by : undefined;
+  if (reg.reason === "claim" && canonical((reg.claimed_by ?? null) as unknown as Json) !== canonical((asked ?? null) as unknown as Json)) say("claimed_by is not the person who asked for this case");
+  if (reg.reason === "expiry" && asked !== undefined) say("an expiry firing is asked for by no one, and this case names a requester");
+  let store: Entry[] | null = null;
+  if (storeDir !== null && existsSync(join(storeDir, "ledger.sqlite"))) { try { store = entriesOf(join(storeDir, "ledger.sqlite")); } catch { say("the register store cannot be read"); } }
+  let via = "";
+  if (store !== null) {
+    const versions = foldRegister(store).byKey[`${reg.register}/${reg.key}`] ?? [];
+    const entry = versions.find((v) => v.n === reg.n);
+    if (entry === undefined) say(`the firing names ${id}, which the register store does not hold`);
+    else {
+      if (entry.source.case !== reg.source_case) say(`the firing reopens ${reg.source_case}, and the entry was written by ${entry.source.case}`);
+      if (canonical({ control: entry.body.subject.control, entities: [...entry.body.subject.entities].sort() } as unknown as Json) !== canonical({ control: reg.subject.control, entities: [...reg.subject.entities].sort() } as unknown as Json)) say("its subject is not the entry's");
+      const stood = versions.filter((v) => v.body.at <= fired.at);
+      const latest = stood.at(-1);
+      const base = stood.length === 0 ? null : baseOf(stood, stood.length - 1);
+      if (entry.body.at > fired.at) say("the entry was decided after the firing");
+      else if (reg.reason === "claim" && (base === null || base.op !== "open")) say(`${reg.key} is not an open item at the firing`);
+      else if (latest !== undefined && (reg.reason === "claim" ? latest.n !== reg.n : base === null || base.n !== reg.n) && latest.n > reg.n) say(`${id} was superseded: version ${stood.find((v) => v.n > reg.n)!.n} stood at the firing`);
+      else if (reg.reason === "expiry") {
+        if (base === null || base.n !== reg.n || (base.op !== "grant" && base.op !== "renew" && base.op !== "open")) say("it is not the standing grant, renewal or opening of its key at the firing");
+        else if (base.body.expiry === null || base.body.expiry > fired.at) say(`its expiry ${String(base.body.expiry)} is after the firing at ${fired.at}`);
+      }
+    }
+    via = "the register store";
+  } else {
+    // no store: the case that wrote the entry still has to hold it, settled; and a claim is held to the snapshot this case was bound to
+    const srcPath = CHILD_ID.test(reg.source_case) ? join(casesDir, reg.source_case, "ledger.sqlite") : "";
+    if (srcPath !== "" && existsSync(srcPath)) {
+      const src = fullRows(srcPath).rows;
+      if (!src.some((r) => r.type === "register.settled" && isObj(r.payload) && r.payload.entry === id)) say(`${reg.source_case} holds no settled entry ${id}`);
+    }
+    const bound = me.rows.find((r) => r.type === "register.bound");
+    if (reg.reason === "claim" && bound !== undefined && isObj(bound.payload)) {
+      const bytes = blobOf(join(casesDir, me.case), bound.payload.blob);
+      const parsed = bytes === null ? null : parseJson(new TextDecoder().decode(bytes))?.value;
+      const entries = isObj(parsed) && Array.isArray(parsed.entries) ? (parsed.entries as unknown[]) : [];
+      if (!entries.some((x) => isObj(x) && x.register === "poam" && x.key === reg.key && (x.op === "open"))) say("the key is not an open item of the case's bound snapshot");
+      else via = "the case's bound snapshot";
+    } else {
+      notChecked.push(id);
+      lines.push(`register ${id}: ${reg.reason} firing; the register store is not loaded here, so NOT CHECKED`);
+    }
+  }
+  // the case that wrote the entry records that this one reopens it
+  const srcPath = CHILD_ID.test(reg.source_case) ? join(casesDir, reg.source_case, "ledger.sqlite") : "";
+  if (srcPath !== "" && existsSync(srcPath) && reg.source_case !== me.case) {
+    const src = fullRows(srcPath).rows;
+    if (!src.some((r) => r.type === "trigger.followed" && isObj(r.payload) && r.payload.id === fired.id && r.payload.next === me.case && r.payload.edge === "reopens")) say(`${reg.source_case} does not record that it was reopened by this case`);
+  }
+  if (problems.length === before && via !== "") lines.push(`register ${id}: ${reg.reason} firing matches ${via}`);
 }
 
 // ---------- standing budgets (slice 20) ----------

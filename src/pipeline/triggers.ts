@@ -7,7 +7,7 @@ import { dueAt, passDeadlines } from "./deadlines";
 import type { PassReport } from "./deadlines";
 import type { DeadlineDecl } from "../core/deadline";
 import { occurrences, spanMs } from "../core/trigger";
-import type { TriggerDecl } from "../core/trigger";
+import type { FiredRegister, TriggerDecl } from "../core/trigger";
 import { strictest } from "../core/types";
 import type { Actor, BlobRef, Marking, Payloads, Product, TimeWindow } from "../core/types";
 import type { Workbench } from "../core/workbench";
@@ -18,7 +18,7 @@ export interface TriggerRef { loop: string; decl: TriggerDecl }
 /** What one trigger has made so far: its cases by occurrence (ascending), whether each is still open, and the occurrences a skip consumed. */
 export interface TriggerHistory { fired: { occurrence: string; case: string; open: boolean }[]; skipped: string[] }
 /** An event the source says is due: its key (the occurrence's name), when it happened, and what the case it starts is about. */
-export interface EventDue { key: string; at: string; title?: string; question?: string; observables: { type: string; value: string }[]; window: TimeWindow; marking?: Marking }
+export interface EventDue { register?: FiredRegister; key: string; at: string; title?: string; question?: string; observables: { type: string; value: string }[]; window: TimeWindow; marking?: Marking }
 /** Where an event trigger's subject comes from; none in a real setup. Reads no truth. */
 export interface EventSource { due(subject: string, afterExclusive: string, untilInclusive: string): EventDue[] }
 
@@ -126,7 +126,8 @@ function lastPublished(wb: Workbench, h: TriggerHistory): { case: string; produc
 
 function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mode: "sim" | "wall" }): string {
   const decl = d.trigger;
-  const prev = lastPublished(wb, h);
+  // slice 21: a register event is its own subject: no previous case, no baseline
+  const prev = d.event?.register !== undefined ? null : lastPublished(wb, h);
   const wantsBaseline = decl.link?.baseline === "previous" && prev !== null;
   const floor = strictest(decl.marking ?? DEFAULT_MARKING, prev?.product.marking ?? DEFAULT_MARKING);
   const span = decl.window === undefined ? null : spanMs(decl.window.last);
@@ -140,6 +141,7 @@ function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mod
   const s = wb.createCase(input, ENGINE, {
     loop: d.loop, ...(ref.case_type === undefined ? {} : { type: ref.case_type, type_by: ENGINE }),
     trigger: {
+      ...(d.event?.register?.claimed_by === undefined ? {} : { requested_by: d.event.register.claimed_by }),
       floor, baseline_text: wantsBaseline ? canonical(prev!.product as unknown as Json) : null,
       // slice 20: the earliest open standing grant of this loop and trigger a person made, bound in the same commit; none when there is none
       standing: bindingFor(wb, d.loop, decl.id, d.at),
@@ -150,6 +152,7 @@ function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mod
       build: (baseline: BlobRef | null, at: string): Payloads["trigger.fired"] => ({
         id: d.id, loop: d.loop, trigger: decl.id, kind: d.kind, occurrence: d.occurrence, at, mode: o.mode, oncalendar,
         previous: prev === null ? null : { case: prev.case, product_hash: prev.hash }, baseline, coalesced: d.coalesced,
+        ...(d.event?.register === undefined ? {} : { register: JSON.parse(JSON.stringify(d.event.register)) as FiredRegister }),
       }),
     },
   });
@@ -161,7 +164,18 @@ export function reconcileTriggers(wb: Workbench): number {
   let n = 0;
   for (const c of wb.listCases()) {
     const f = wb.session(c.id).state.trigger?.fired;
-    if (f === null || f === undefined || f.previous === null) continue;
+    if (f === null || f === undefined) continue;
+    // slice 21: the case that wrote the register entry records that this one reopens it, once, by the same completing write
+    if (f.register !== undefined) {
+      try {
+        const src = wb.session(f.register.source_case);
+        if (!src.state.trigger?.followed.some((x) => x.id === f.id)) {
+          src.commit((s) => (s.trigger?.followed.some((x) => x.id === f.id) ? [] : [{ type: "trigger.followed", actor: ENGINE, payload: { id: f.id, next: c.id, edge: "reopens" } }]));
+          n++;
+        }
+      } catch { /* a source case this workbench does not hold is not written to: verify says NOT CHECKED */ }
+    }
+    if (f.previous === null) continue;
     const prev = wb.session(f.previous.case);
     if (prev.state.trigger?.followed.some((x) => x.id === f.id)) continue;
     prev.commit((s) => (s.trigger?.followed.some((x) => x.id === f.id) ? [] : [{ type: "trigger.followed", actor: ENGINE, payload: { id: f.id, next: c.id } }]));

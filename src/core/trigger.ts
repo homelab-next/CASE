@@ -7,10 +7,17 @@ import { isBool, isObj, isOneOf, isStr } from "./state/guards";
 import { isMarking } from "./types";
 import type { BlobRef, Marking } from "./types";
 import { isBlobRefShape, isCount } from "./state/shapes";
+import { isCaseId, isRegisterKey, isSubject, REGISTERS } from "./registerguards";
+import type { RegisterName, RegisterSubject } from "./registerguards";
+import type { Signer } from "./org";
 
 export const TRIGGER_KINDS = ["schedule", "event", "inbox", "manual"] as const;
 /** The subjects an `event` trigger may name: a queue item has closed (`alert.item`), and, reserved with no source yet, a product was published. */
-export const EVENT_SUBJECTS = ["alert.item", "product.published"] as const;
+export const EVENT_SUBJECTS = ["alert.item", "product.published", "register.expiry", "register.claim"] as const;
+/** Slice 21: why a register event fires: an entry's expiry (or due) instant passed unrenewed, or a claim that a POA&M item is fixed. */
+export const REGISTER_REASONS = ["expiry", "claim"] as const;
+/** The occurrence of a register event: it fires once for this name. */
+export const registerOccurrence = (register: string, key: string, n: number, reason: string): string => `${register}/${key}/${n}/${reason}`;
 export const OVERLAPS = ["skip", "allow"] as const;
 export const OCCURRENCES_MAX = 1000;
 export const SCHEDULE_SPAN_MAX_DAYS = 400;
@@ -133,20 +140,36 @@ export function triggerProblem(decl: unknown): string | null {
 
 // ---------- the three entries ----------
 export type FiredKind = "schedule" | "event" | "manual";
+/**
+ * Slice 21, on a firing by a register event: which entry (`<register>/<key>/<n>`), why (`expiry` or `claim`), the case that wrote the entry (the one a `reopens` link names),
+ * the subject (control and 1 to 16 entities) the new case is about, and, for a claim, who claimed.
+ */
+export interface FiredRegister { register: RegisterName; key: string; n: number; reason: "expiry" | "claim"; source_case: string; subject: RegisterSubject; claimed_by?: Signer }
 /** In the new case's first commit, by the engine: what fired it. `at` is the entry's own time; `oncalendar` the calendar the trigger declared (null unless a schedule). */
 export interface FiredPayload {
   id: string; loop: string; trigger: string; kind: FiredKind; occurrence: string; at: string; mode: "sim" | "wall"; oncalendar: string | null;
   previous: { case: string; product_hash: string } | null; baseline: BlobRef | null; coalesced: number;
+  /** Only on an event firing made by a register event (slice 21). */
+  register?: FiredRegister;
 }
-/** In the previous case, by the engine: the firing that followed it. */
-export interface FollowedPayload { id: string; next: string }
+/** In the previous case (or, with `edge: "reopens"`, the case that wrote a register entry), by the engine: the firing that followed it. */
+export interface FollowedPayload { id: string; next: string; edge?: "reopens" }
 /** In an open previous case, by the engine: an occurrence it made a trigger skip. */
 export interface SkippedPayload { id: string; occurrence: string; reason: "previous run open" }
 
 const isId = (x: unknown): x is string => isStr(x) && x !== "";
+const FIRED_KEYS = ["id", "loop", "trigger", "kind", "occurrence", "at", "mode", "oncalendar", "previous", "baseline", "coalesced", "register"];
+const hasOnly = (x: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(x).every((k) => keys.includes(k));
+export const isSigner = (x: unknown): x is Signer => isObj(x) && Object.keys(x).length === 1 && ((isStr(x.person) && ID_PATTERN.test(x.person)) || (isStr(x.persona) && ID_PATTERN.test(x.persona)));
+export const isFiredRegister = (x: unknown): x is FiredRegister =>
+  isObj(x) && hasOnly(x, ["register", "key", "n", "reason", "source_case", "subject", "claimed_by"]) && isOneOf(x.register, REGISTERS) && isRegisterKey(x.key) && isCount(x.n) && x.n >= 1
+  && isOneOf(x.reason, REGISTER_REASONS) && isCaseId(x.source_case) && isSubject(x.subject)
+  // a claim names who claimed, and nothing else does; a claim is on a POA&M item
+  && (x.reason === "claim" ? x.register === "poam" && isSigner(x.claimed_by) : x.claimed_by === undefined);
 export const isFired = (x: unknown): x is FiredPayload =>
-  isObj(x) && isId(x.id) && isId(x.loop) && isId(x.trigger) && isOneOf(x.kind, ["schedule", "event", "manual"] as const) && isId(x.occurrence) && isId(x.at)
+  isObj(x) && hasOnly(x, FIRED_KEYS) && isId(x.id) && isId(x.loop) && isId(x.trigger) && isOneOf(x.kind, ["schedule", "event", "manual"] as const) && isId(x.occurrence) && isId(x.at)
   && isOneOf(x.mode, ["sim", "wall"] as const) && (x.oncalendar === null || isId(x.oncalendar))
-  && (x.previous === null || (isObj(x.previous) && isId(x.previous.case) && isId(x.previous.product_hash))) && (x.baseline === null || isBlobRefShape(x.baseline)) && isCount(x.coalesced);
-export const isFollowed = (x: unknown): x is FollowedPayload => isObj(x) && isId(x.id) && isId(x.next);
+  && (x.previous === null || (isObj(x.previous) && isId(x.previous.case) && isId(x.previous.product_hash))) && (x.baseline === null || isBlobRefShape(x.baseline)) && isCount(x.coalesced)
+  && (x.register === undefined || (x.kind === "event" && isFiredRegister(x.register) && x.occurrence === registerOccurrence(x.register.register, x.register.key, x.register.n, x.register.reason) && x.id === `${x.loop}/${x.trigger}/${x.occurrence}`));
+export const isFollowed = (x: unknown): x is FollowedPayload => isObj(x) && hasOnly(x, ["id", "next", "edge"]) && isId(x.id) && isId(x.next) && (x.edge === undefined || x.edge === "reopens");
 export const isSkipped = (x: unknown): x is SkippedPayload => isObj(x) && isId(x.id) && isId(x.occurrence) && x.reason === "previous run open";

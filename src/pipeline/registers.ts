@@ -13,10 +13,16 @@ import type { CaseSession } from "../core/session";
 /** What reads a blob's text (a case's blob store). */
 export interface TextOf { text(hash: string): string }
 
-/** The subject a case was handed: the `subject` its received handoff's delivered blob names ({ control, entities[] }); null for a case with none or one that is not well formed. */
+/**
+ * The subject a case was handed: the `subject` its received handoff's delivered blob names ({ control, entities[] }), or, for a case a register event fired, the subject
+ * its `trigger.fired.register` carries (the engine's, from the entry the event is about); null for a case with none or one that is not well formed.
+ */
 export function subjectOf(state: Readonly<CaseState>, blobs: TextOf): RegisterSubject | null {
   const ref = state.handoffs?.received?.delivered;
-  if (ref === undefined) return null;
+  if (ref === undefined) {
+    const fired = state.trigger?.fired?.register?.subject;
+    return fired === undefined || !isSubject(fired) ? null : { control: fired.control, entities: [...fired.entities] };
+  }
   let text: string;
   try { text = blobs.text(ref.blob); } catch { return null; }
   const parsed = parseJson(text);
