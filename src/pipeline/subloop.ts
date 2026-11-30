@@ -125,13 +125,16 @@ export const fill = (template: string, t: FanItem["text"]): string =>
 /**
  * The items a fan-out stage makes children of, from the parent's latest draft, in product order: an assessment's or triage note's entities (only the
  * `roles` asked for), or an after-action's `to_change`. An item the draft states twice is one. The first `cap` are `items`; the rest are `capped`, and
- * `offered` is how many there were: nothing past the cap is started, and nothing is dropped unrecorded.
+ * `offered` is how many there were: nothing past the cap is started, and nothing is dropped unrecorded. With no draft, `delivered` (the product the case was handed,
+ * when it was handed one) is what it fans out over.
  */
-export function fanItems(state: Readonly<CaseState>, spec: Pick<SubloopSpec, "fan_out">): { items: FanItem[]; capped: FanItem[]; offered: number } {
+export function fanItems(state: Readonly<CaseState>, spec: Pick<SubloopSpec, "fan_out">, delivered: Product | null = null): { items: FanItem[]; capped: FanItem[]; offered: number } {
   if (spec.fan_out === undefined) throw new Refused("this stage fans out over nothing");
   const draft = latestDraft(state as CaseState);
-  if (draft === null) throw new Refused("the parent has no draft to fan out over");
-  return fanItemsOf(draft.product, spec.fan_out);
+  // a case with no draft of its own yet (a hub, which scopes before it assembles) fans out over what it was handed: the sender's signed product
+  const product = draft === null ? delivered : draft.product;
+  if (product === null) throw new Refused("the parent has no draft to fan out over");
+  return fanItemsOf(product, spec.fan_out);
 }
 
 /** The same over a product (a handoff fans out over the product the run published). */

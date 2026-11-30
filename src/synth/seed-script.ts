@@ -5,6 +5,7 @@
 // accepted profile steps returned, and its analyst states no item and one finding that says the profile ran and judges nothing, citing the
 // compare card.
 import type { PublicTask } from "pivot/synth/truth";
+import { SECTIONS } from "../core/types";
 import { COMPARE_CARD_TITLE } from "../pipeline/stages/compare";
 
 export const SEED_SCRIPT = "synth-seed";
@@ -27,7 +28,7 @@ export const HEALTH_CONTEXT = 65536;
 export interface HealthSeed { tasks: PublicTask[]; subgoals: number }
 const SEEDED = "This is a seeded synthetic task: the lookup the plan named was run and no judgment was made";
 
-interface Turn { actor: string; when: string[]; reply: { content: string } | { tool_calls: { tool: string; args: Record<string, unknown> }[] } }
+export interface Turn { actor: string; when: string[]; reply: { content: string } | { tool_calls: { tool: string; args: Record<string, unknown> }[] } }
 
 /** The turns of one task, each one of its actor's turns only for a request that holds the task's question. */
 function taskTurns(t: PublicTask, pivotTitle: (id: string) => string | null, pivotTo: (id: string) => string | null): Turn[] {
@@ -227,4 +228,141 @@ export function seedScript(tasks: PublicTask[], pivotTitle: (id: string) => stri
     "",
   ];
   return lines.join("\n");
+}
+
+// ---------- slice 19: the turns of the incident hub, its scoped investigations, the after-action and the action requests ----------
+
+/**
+ * The words each new loop's profile puts at the start of its stage goals, which the model is sent: the turns of a loop's agents hold its mark in `when`, so
+ * the hub's, the after-action's and an action request's turns are never taken for a triage note's, which carries the same question.
+ */
+export const INCIDENT_MARK = "(incident response)";
+export const AFTER_ACTION_MARK = "(after-action)";
+export const ACTION_REQUEST_MARK = "(action request)";
+/** The card every handed-off case holds first: the first card of the case that was handed to it, kept under its own id. */
+const FIRST_CARD = "c1";
+const HANDOFF_SEEDED = "This is a synthetic run: what was handed over was read and no judgment was made beyond what the lookups show";
+
+/** An entity a hub names: the role it has in the incident, and the host or address. */
+export interface IncidentEntity { role: "affected" | "actor"; type: string; value: string }
+/** One thing an after-action says to change, and the seat kind that owns it. */
+export interface WantedChange { type: "lesson" | "detection" | "telemetry" | "playbook" | "process"; summary: string; owner: string }
+
+const asContent = (x: unknown): Turn["reply"] => ({ content: JSON.stringify(x) });
+const sectionCalls = (cites: string[], text: string): { tool: string; args: Record<string, unknown> }[] =>
+  SECTIONS.filter((x) => x !== "key_findings").map((section) => ({ tool: "propose_narrative", args: { why: `Write the ${section}.`, section, text: `${text}.`, cites } }));
+const findingCall = (claim: string, cites: string[]): { tool: string; args: Record<string, unknown> } => ({
+  tool: "propose_assessment",
+  args: { why: "Record what was read.", claim, likelihood: "roughly even chance", confidence: "low", confidence_basis: `${HANDOFF_SEEDED}.`, cites, assumptions: [], reasoning: `${HANDOFF_SEEDED}; the card holds what the lookup returned.` },
+});
+const doneTurn = (when: string[], note: string): Turn => ({ actor: "analyst", when, reply: asContent({ done: true, change_kind: "first judgment", change_detail: "on this question", assumptions: ["The handed-over cards are complete."], note }) });
+const publisherTurn = (when: string[], title: string): Turn => ({ actor: "publisher", when, reply: asContent({ title: `[synthetic] ${title}`, note: "Synthetic run." }) });
+const frameTurn = (when: string[], title: string, question: string, want: string, window: { from: string | null; to: string | null }): Turn => ({
+  actor: "orchestrator", when,
+  reply: asContent({ goals: [{ title, question, want }], window: { from: window.from, to: window.to }, limits: { allow_unconfirmed: true, max_weight: null }, notes: "A synthetic run: read what was handed over, and judge nothing." }),
+});
+
+/**
+ * The turns of one investigation the hub scoped, for the entity it was asked about: its question is the hub's template filled with the entity, which is what
+ * the turns hold in `when`. One free lookup (the host's CMDB entry), a finding that says it ran, the two reviewers' passes and a title. A host only; the
+ * turns are made from the question and the entity, both public.
+ */
+export function scopeTurns(question: string, entity: { type: string; value: string }, window: { from: string | null; to: string | null }, pivotTitle: (id: string) => string | null): Turn[] {
+  const when = [question];
+  const title = pivotTitle("host_to_ci");
+  if (entity.type !== "host" || title === null) throw new Error(`the scoped investigation of ${entity.type}:${entity.value} reads a pivot that is not loaded, or is no host`);
+  const card = `{{card:${title}: ${entity.value}}}`;
+  return [
+    frameTurn(when, `Scope ${entity.value}`, question, "account", window),
+    { actor: "planner", when, reply: asContent({ goal: `Scope ${entity.value}`, subgoals: [{ title, question: `How critical is ${entity.value} and who owns it?`, have: [{ type: entity.type, value: entity.value }], want: "account", route: ["host_to_ci"] }] }) },
+    { actor: "researcher-g1", when, reply: asContent({ outcome: "answered", found: [], note: "The seeded lookup ran; its card holds what it returned." }) },
+    { actor: "analyst", when, reply: { tool_calls: [{ tool: "list_cards", args: { why: "See what the lookup collected." } }] } },
+    { actor: "analyst", when, reply: { tool_calls: [findingCall(`The host's CMDB entry was read for ${entity.value}; this note records what it returned and states no view of what it means.`, [card]), ...sectionCalls([card], `${HANDOFF_SEEDED}, so the note shows only the entry`)] } },
+    doneTurn(when, "A synthetic scope."),
+    { actor: "evaluator", when, reply: asContent({ pass: true, findings: [] }) },
+    { actor: "adversary", when, reply: asContent({ done: true, summary: "Nothing to challenge: the finding says only that the lookup ran." }) },
+    publisherTurn(when, `Scope ${entity.value}`),
+  ];
+}
+
+/**
+ * The turns of the incident hub for one escalated queue item: frame, a plan of one free lookup (the plan only says what the scope is; the hub runs none), and
+ * an assessment of the incident that names the entities it was handed, citing the first card the triage note left. Made from the item's public task and the
+ * entities the triage note named; no truth.
+ */
+export function incidentTurns(t: PublicTask, entities: IncidentEntity[], pivotTitle: (id: string) => string | null): Turn[] {
+  const when = [t.question, INCIDENT_MARK];
+  const first = entities[0];
+  const title = pivotTitle("host_to_ci");
+  if (first === undefined || title === null) throw new Error(`the incident of ${t.storyline} has no entity, or reads a pivot that is not loaded`);
+  const cites = [FIRST_CARD];
+  return [
+    frameTurn(when, t.title, t.question, t.want, t.window),
+    { actor: "planner", when, reply: asContent({ goal: t.title, subgoals: [{ title, question: `Which entities does the incident reach, starting from ${first.value}?`, have: [{ type: first.type, value: first.value }], want: "account", route: ["host_to_ci"] }] }) },
+    { actor: "analyst", when, reply: { tool_calls: [{ tool: "list_cards", args: { why: "See what the triage note and the scoped investigations left." } }] } },
+    {
+      actor: "analyst", when,
+      reply: {
+        tool_calls: [
+          findingCall("The escalated alert group was scoped by one investigation for each entity the triage note named; this assessment records that and states no view of how far it reaches.", cites),
+          ...sectionCalls(cites, `${HANDOFF_SEEDED}; the entities are those the triage note named`),
+          { tool: "propose_facts", args: { why: "State the entities the incident was scoped over.", verdict: "undetermined", entities: entities.map((e) => ({ role: e.role, type: e.type, value: e.value, cites })), window: { from: t.window.from, to: t.window.to, cites }, cites } },
+        ],
+      },
+    },
+    doneTurn(when, "A synthetic incident assessment."),
+    publisherTurn(when, `Incident: ${t.title}`),
+  ];
+}
+
+/** The turns of the after-action the hub spawned: frame, and an after-action that lists each wanted change, owned by a seat kind and citing the first card. */
+export function afterActionTurns(t: PublicTask, changes: WantedChange[]): Turn[] {
+  const when = [t.question, AFTER_ACTION_MARK];
+  const cites = [FIRST_CARD];
+  return [
+    frameTurn(when, t.title, t.question, t.want, t.window),
+    { actor: "analyst", when, reply: { tool_calls: [{ tool: "list_cards", args: { why: "See what the incident left." } }] } },
+    {
+      actor: "analyst", when,
+      reply: {
+        tool_calls: [
+          findingCall("The incident was assessed and scoped; this after-action lists what is to change and who owns each change, and judges nothing of how it went.", cites),
+          ...sectionCalls(cites, `${HANDOFF_SEEDED}; the changes are those a synthetic run lists`),
+          { tool: "propose_after_action", args: { why: "List what is to change, and who owns it.", variant: "incident", objectives: ["Find the incident sooner and scope it with fewer steps."], went_well: ["The alert group was escalated and scoped."], to_change: changes.map((c) => ({ ...c, cites })) } },
+        ],
+      },
+    },
+    doneTurn(when, "A synthetic after-action."),
+    publisherTurn(when, `After-action: ${t.title}`),
+  ];
+}
+
+/** The turns of one action request: its question is the after-action's template filled with the change, which is what the turns hold in `when`. */
+export function actionRequestTurns(question: string, change: WantedChange, entity: { type: string; value: string }, window: { from: string | null; to: string | null }): Turn[] {
+  const when = [question, ACTION_REQUEST_MARK];
+  const cites = [FIRST_CARD];
+  return [
+    frameTurn(when, change.summary, question, "account", window),
+    { actor: "analyst", when, reply: { tool_calls: [{ tool: "list_cards", args: { why: "See what the after-action left." } }] } },
+    {
+      actor: "analyst", when,
+      reply: {
+        tool_calls: [
+          findingCall(`The change to make is the one the after-action lists: ${change.summary}.`, cites),
+          ...sectionCalls(cites, `${HANDOFF_SEEDED}; the request is prose a person carries out`),
+          {
+            tool: "propose_action",
+            args: {
+              why: "Say exactly what is to be changed and how it is checked.", variant: "config",
+              changes: [{ target: entity.value, action: change.summary, reason: "The after-action lists it as a change to make." }], fix_by: "2026-12-31",
+              rollback: "Put back the setting that was there; the change is recorded beside the request.", verify_plan: "A person looks at the setting on the host and compares it with the request.",
+              affected: [{ role: "affected", type: entity.type, value: entity.value, cites }],
+            },
+          },
+        ],
+      },
+    },
+    doneTurn(when, "A synthetic action request."),
+    publisherTurn(when, `Action request: ${change.summary}`),
+  ];
 }

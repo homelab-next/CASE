@@ -343,6 +343,11 @@ test("a generic setup holds no triage file: no loop intake-triage, no stage asse
   expect(readFileSync(join(root, "case-types.yaml"), "utf8")).not.toContain("alert-triage");
   expect(readFileSync(join(root, "case-types.yaml"), "utf8")).toBe(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8"));
   expect(existsSync(join(scripted.dir, "truth", "triage"))).toBe(false);
+  // slice 19's loops, stages, profiles and case types are the stack layout's too: a generic setup is as it was, with eleven case types and the root's org
+  for (const f of ["loops/incident-response.yaml", "loops/after-action.yaml", "loops/action-request.yaml", "stages/assemble-incident.yaml", "stages/assemble-after-action.yaml", "stages/assemble-action-request.yaml",
+    "context/incident-response-profile.yaml", "context/after-action-profile.yaml", "context/action-request-profile.yaml"]) expect({ f, there: existsSync(join(root, f)) }).toEqual({ f, there: false });
+  for (const t of ["incident", "after-action", "action-request"]) expect(readFileSync(join(root, "case-types.yaml"), "utf8")).not.toContain(`id: ${t}`);
+  expect(readFileSync(join(root, "orgs", "acme.yaml"), "utf8")).toBe(readFileSync(join(REPO, "synth", "root", "orgs", "acme.yaml"), "utf8"));
   expect(readFileSync(join(root, "scripts", "synth-seed.yaml"), "utf8")).not.toContain("propose_disposition");
   expect(readFileSync(join(root, "context", "schemas", "product.yaml"), "utf8")).not.toContain("triage-note");
   expect(readFileSync(join(root, "context", "schemas", "product.yaml"), "utf8")).toBe(readFileSync(join(REPO, "synth", "root", "context", "schemas", "product.yaml"), "utf8"));

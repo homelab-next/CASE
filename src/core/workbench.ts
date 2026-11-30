@@ -745,7 +745,7 @@ export class Workbench {
    * names it in `handoff.made`. A request's receiver never starts a run here: that waits for `acceptHandoff`. The receiver exists before the sender
    * records it, and a retry adopts it by its link identity, so no receiver is ever made twice.
    */
-  handOff(senderId: string, made: MadeHandoffLike, receiver: { input: NewCase; loop: string; default_loop?: string; cards?: Card[] } | null): { id: string; receiver: string | null; made: boolean } {
+  handOff(senderId: string, made: MadeHandoffLike, receiver: { input: NewCase; loop: string; default_loop?: string; cards?: Card[]; type?: string; type_by?: Actor } | null): { id: string; receiver: string | null; made: boolean } {
     this.open();
     const sender = this.session(senderId);
     const had = sender.state.handoffs?.made[made.id];
@@ -757,6 +757,8 @@ export class Workbench {
     if (wants) {
       rid = this.findReceiver(made.id, senderId) ?? this.createCase(receiver!.input, ENGINE, {
         loop: receiver!.loop, ...(receiver!.default_loop === undefined ? {} : { default_loop: receiver!.default_loop }), ...(receiver!.cards === undefined ? {} : { cards: receiver!.cards }),
+        // the receiver's case type is its loop's own, recorded as the loop's default (the sender's type is no business of the receiver's)
+        ...(receiver!.type === undefined ? {} : { type: receiver!.type, type_by: receiver!.type_by ?? ENGINE }),
         handoff: { floor: made.floor, delivered_text: made.delivered_text, build: (delivered) => made.received(delivered)! },
       }).id;
     }

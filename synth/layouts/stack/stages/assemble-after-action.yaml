@@ -1,0 +1,18 @@
+# Synthetic, the stack layout: the after-action loop's assemble stage. Its product is an after-action: the analyst states its objectives, what went well and
+# what to change with propose_after_action (each change a lesson, detection, telemetry, playbook or process item, the seat kind that owns it and the cards it
+# rests on), and writes the findings and the narrative. It does not score itself: a judge scores it, in code.
+kind: stage
+id: assemble-after-action
+title: Assemble the after-action
+order: 2
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: after-action
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_after_action, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: frame

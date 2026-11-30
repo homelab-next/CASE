@@ -1,0 +1,18 @@
+# Synthetic, the stack layout: the action-request loop's assemble stage. Its product is an action request: the analyst states its variant, the changes it asks
+# for (a target, the action and why), the date to fix it by, how to roll it back, how a person verifies it was done and the entities it affects with
+# propose_action, and writes the findings and the narrative. It is prose and a plan: no script, no configuration text, nothing the workbench carries out.
+kind: stage
+id: assemble-action-request
+title: Assemble the action request
+order: 2
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: action-request
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_action, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: frame

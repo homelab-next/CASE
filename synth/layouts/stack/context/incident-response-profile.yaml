@@ -1,0 +1,34 @@
+# Synthetic, the stack layout: the incident-response loop's profile. The incident commander's analyst frames the escalated alert group as an incident,
+# plans the scope, and writes an assessment from the triage note's cards and what each scoped investigation found. It proposes; a person signs.
+kind: profile
+id: incident-response
+title: Incident response
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: "(incident response) Turn the escalated alert group into one question about the incident: what is happening, to what, and how far it reaches."
+  plan:
+    agent: planner
+    persona: planner
+    goal: "(incident response) Say what the scope is: which affected or acting entities each need their own investigation. A person accepts the plan."
+    skills: [ask-the-person]
+  assemble-incident:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      (incident response) Write the incident assessment: what is happening, to which entities, and what you could not tell. Cite the cards the triage note
+      and the scoped investigations left. You propose; a person signs the publish gate.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: "(incident response) Give the reviewed incident assessment a title and a short note for its bundle."
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

@@ -1,0 +1,29 @@
+# Synthetic, the stack layout: the after-action loop's profile. The analyst reads the incident's cards and writes what should change, each with an owner. It
+# proposes; the incident commander's seat signs the publish gate.
+kind: profile
+id: after-action
+title: After-action
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: "(after-action) Turn the incident into one question: what should change so it is found sooner and costs less next time."
+  assemble-after-action:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      (after-action) Write the after-action: the objectives, what went well, and what to change, each with the seat kind that owns it and the cards it
+      rests on. You do not score it. You propose; the incident commander's seat signs the publish gate.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: "(after-action) Give the reviewed after-action a title and a short note for its bundle."
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

@@ -1,0 +1,29 @@
+# Synthetic, the stack layout: the action-request loop's profile. The analyst turns one thing to change into a request an owner can carry out and a person can
+# check. It proposes; a seat that can own the change signs the publish gate.
+kind: profile
+id: action-request
+title: Action request
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: "(action request) Turn the one change you are asked for into a question: what exactly is to be changed, by when, and how is it checked."
+  assemble-action-request:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      (action request) Write the action request: its variant, the changes (a target, the action and why), the date to fix it by, how to roll it back, how a person
+      verifies it was done and the entities it affects, citing the cards each rests on. It is prose a person carries out; write no script. You propose; the owner signs.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: "(action request) Give the reviewed action request a title and a short note for its bundle."
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

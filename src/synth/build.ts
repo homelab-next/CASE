@@ -28,8 +28,13 @@ const REPO = resolve(import.meta.dir, "..", "..");
 /** The scripted model every stage of a --scripted setup names; no script of that name is shipped. */
 export const SYNTH_RUN = "synth-run";
 const CASE_TYPES = ["authorization", "blocked-connection", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device", "web-attack"];
-/** The case types a setup of each layout has: a generic setup exactly today's eleven; a stack setup those and alert-triage, the queue's (slice 18). */
-const CASE_TYPES_OF: Record<"generic" | "stack", readonly string[]> = { generic: CASE_TYPES, stack: ["alert-triage", ...CASE_TYPES] };
+/**
+ * The case types a setup of each layout has, in the order the registry lists them (by id): a generic setup exactly today's eleven; a stack setup those,
+ * alert-triage (the queue's, slice 18) and incident, after-action and action-request (the hub's, slice 19): fifteen.
+ */
+const CASE_TYPES_OF: Record<"generic" | "stack", readonly string[]> = {
+  generic: CASE_TYPES, stack: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request"].sort(),
+};
 /** The person a new setup runs as, and the synthetic org it names (slice 17): synth/root/orgs/acme.yaml. A setup built before keeps its configuration. */
 export const SYNTH_USER = "synth-person";
 export const SYNTH_ORG = "acme";
@@ -251,7 +256,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
   }
 }
 
-/** The root loads clean, has its layout's case types (eleven; a stack setup's also alert-triage), and composes with no problem but, scripted, the ones that name the missing script. */
+/** The root loads clean, has its layout's case types (eleven; a stack setup's fifteen), and composes with no problem but, scripted, the ones that name the missing script. */
 function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack"): void {
   const problems: string[] = [];
   const registry = loadRegistry([{ path: join(dir, "root"), trusted: true, credentials: [] }]);

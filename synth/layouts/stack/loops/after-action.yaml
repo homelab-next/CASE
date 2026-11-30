@@ -1,0 +1,88 @@
+# Synthetic, the stack layout: loop #59 after-action (slice 19). It is spawned by a signed incident assessment and is given its question, its window and
+# the hub's cards and product; it reads no ledger. It frames, assembles an after-action (what the incident set out to do, what went well, what to change,
+# each change with the seat kind that owns it), checks it, and publishes it at the incident commander's gate. Each thing to change then asks the owner's
+# seat for an action request: a request, one case per item (up to eight), accepted by the owner's seat before its run starts.
+kind: loop
+id: after-action
+title: After-action
+about: >-
+  What should change after the incident? Frame the question, write an after-action from the incident's cards and assessment, publish it at the incident
+  commander's gate, and ask each owner for the change that is theirs.
+version: 1
+profile: after-action
+entry: frame
+case_type: after-action
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-after-action
+    on_fail: null
+  - assemble-after-action
+  - id: checks
+    title: Checks
+    order: 3
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-after-action
+  - id: publish
+    title: Publish
+    order: 4
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [incident-commander], quorum: 1 }
+    on_pass: feedback
+    on_fail: assemble-after-action
+  - id: feedback
+    title: Feedback
+    order: 5
+    phase: feedback
+    runs: human
+    role: feedback
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: null
+    on_fail: null
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+  cards: { type: cards, required: false }
+  hub: { type: product, required: false }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
+handoffs:
+  - id: aa-action-request
+    edge: request
+    loop: action-request
+    inputs: { question: case.question, observables: case.observables, window: case.window, cards: cards.kept }
+    on_product: { kind: after-action }
+    fan_out: { per: to_change, cap: 8 }
+    question: "Carry out: {value} ({action}; owner {owner})"
+    signers: { seats_from: owner, sod: [not-requester] }

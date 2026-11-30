@@ -380,16 +380,61 @@ test("a stack root holds the loop intake-triage: case type alert-triage, a publi
   });
 });
 
-test("the stack root's case types are twelve: the root's eleven and alert-triage; the generic overlay's file keeps its eleven", () => {
+test("the stack root's case types are fifteen: the root's eleven, alert-triage, and slice 19's incident, after-action and action-request; the generic overlay's file keeps its eleven", () => {
   const types = loadCaseTypes(registryOf(built));
   expect(types.problems).toEqual([]);
   const ids = types.types.map((t) => t.id);
-  expect(ids).toHaveLength(12);
+  expect(ids).toHaveLength(15);
   expect(ids).toContain("alert-triage");
   expect(types.types.find((t) => t.id === "alert-triage")).toMatchObject({ title: "Alert triage", about: "One alert group from the queue: dispose of it and say where it goes" });
-  expect(ids.filter((id) => id !== "alert-triage")).toEqual((Bun.YAML.parse(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8")) as { types: { id: string }[] }).types.map((t) => t.id).sort());
+  for (const id of ["incident", "after-action", "action-request"]) expect(ids).toContain(id);
+  const NEW = ["alert-triage", "incident", "after-action", "action-request"];
+  expect(ids.filter((id) => !NEW.includes(id))).toEqual((Bun.YAML.parse(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8")) as { types: { id: string }[] }).types.map((t) => t.id).sort());
   expect(readFileSync(join(built.dir, "root", "case-types.yaml"), "utf8")).toBe(readFileSync(join(REPO, "synth", "layouts", "stack", "case-types.yaml"), "utf8"));
-  expect(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8")).not.toContain("alert-triage");
+  for (const id of NEW) expect(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8")).not.toContain(id);
+});
+
+test("slice 19: a stack root loads clean with the loops incident-response, after-action and action-request and version 2 of intake-triage, each with its handoffs and its gates", () => {
+  composedOf(config, (c) => {
+    expect(loadProblems(c)).toEqual([]);
+    const loops = c.deps.loops!;
+    const triage = loops.current(TRIAGE)!;
+    expect(triage.manifest.version).toBe(2);
+    expect(triage.manifest.handoffs!.map((h) => [h.id, h.edge, h.loop, h.when])).toEqual([
+      ["tp-escalate-hub", "request", "incident-response", { disposition: "tp-escalate", route: "incident-response" }],
+      ["tp-escalate-investigation", "spawn", "investigation", { disposition: "tp-escalate", route: "investigation" }],
+    ]);
+    expect(triage.manifest.handoffs![0]!.signers).toEqual({ seats: ["incident-commander"], quorum: 1, sod: ["not-requester"] });
+    const hub = loops.current("incident-response")!;
+    expect(hub.manifest.case_type).toBe("incident");
+    expect(hub.pipeline.stages.map((s) => s.id)).toEqual(["frame", "plan", "scope", "collect", "assemble-incident", "checks", "publish", "feedback"]);
+    const scope = hub.pipeline.stages.find((s) => s.id === "scope")!;
+    expect(scope.subloop).toMatchObject({ loop: "investigation", edge: "async", fan_out: { per: "entities", roles: ["affected", "actor"], cap: 6 } });
+    expect(hub.pipeline.stages.find((s) => s.id === "collect")!.subloop!.collect).toBe("scope");
+    expect(hub.pipeline.stages.find((s) => s.id === "publish")!.signers).toMatchObject({ seats: ["incident-commander"], quorum: 1 });
+    expect(hub.pipeline.stages.find((s) => s.id === "assemble-incident")!.product).toBeUndefined();
+    expect(hub.manifest.handoffs!.map((h) => [h.id, h.edge, h.loop])).toEqual([["hub-after-action", "spawn", "after-action"]]);
+    const aa = loops.current("after-action")!;
+    expect(aa.manifest.case_type).toBe("after-action");
+    expect(aa.pipeline.stages.find((s) => s.id === "assemble-after-action")!.product).toBe("after-action");
+    expect(aa.pipeline.stages.find((s) => s.id === "publish")!.signers).toMatchObject({ seats: ["incident-commander"], quorum: 1 });
+    expect(aa.manifest.handoffs![0]).toMatchObject({ id: "aa-action-request", edge: "request", loop: "action-request", fan_out: { per: "to_change", cap: 8 }, signers: { seats_from: "owner", sod: ["not-requester"] } });
+    const ar = loops.current("action-request")!;
+    expect(ar.manifest.case_type).toBe("action-request");
+    expect(ar.pipeline.stages.find((s) => s.id === "assemble-action-request")!.product).toBe("action-request");
+    expect(ar.pipeline.stages.find((s) => s.id === "publish")!.gate).toBe("publish");
+    // nothing here reads a ledger or a truth: the loops' inputs are the case's own
+    for (const l of [hub, aa, ar]) expect(Object.keys(l.manifest.inputs)).toEqual(expect.arrayContaining(["question", "observables", "window"]));
+  });
+});
+
+test("slice 19: the stack's org has persona-ir for the incident commander's seat, the root's org does not, and the generic overlay is as it was", () => {
+  const org = Bun.YAML.parse(readFileSync(join(built.dir, "root", "orgs", "acme.yaml"), "utf8")) as { personas: { id: string; seat: string }[] };
+  expect(org.personas).toContainEqual({ id: "persona-ir", seat: "ir-lead" });
+  expect(readFileSync(join(REPO, "synth", "root", "orgs", "acme.yaml"), "utf8")).not.toContain("persona-ir");
+  for (const f of ["loops/incident-response.yaml", "loops/after-action.yaml", "loops/action-request.yaml", "stages/assemble-incident.yaml", "stages/assemble-after-action.yaml", "stages/assemble-action-request.yaml"]) {
+    expect({ f, there: existsSync(join(REPO, "synth", "root", f)) }).toEqual({ f, there: false });
+  }
 });
 
 test("a stack setup whose root misses the case type alert-triage is refused at build, naming it, and leaves no folder", () => {
@@ -405,6 +450,9 @@ test("a stack setup built before the queue (no triage files, eleven case types, 
   const old = join(tmp, "old-setup");
   cpSync(built.dir, old, { recursive: true });
   for (const f of ["loops/intake-triage.yaml", "stages/assemble-triage.yaml", "context/intake-triage-profile.yaml"]) rmSync(join(old, "root", f));
+  // nor slice 19's loops, stages and profiles, which a setup built before it has none of
+  for (const f of ["loops/incident-response.yaml", "loops/after-action.yaml", "loops/action-request.yaml", "stages/assemble-incident.yaml", "stages/assemble-after-action.yaml", "stages/assemble-action-request.yaml",
+    "context/incident-response-profile.yaml", "context/after-action-profile.yaml", "context/action-request-profile.yaml"]) rmSync(join(old, "root", f));
   cpSync(join(REPO, "synth", "root", "case-types.yaml"), join(old, "root", "case-types.yaml"));
   cpSync(join(REPO, "synth", "root", "context", "schemas", "product.yaml"), join(old, "root", "context", "schemas", "product.yaml"));
   rmSync(join(old, "truth", "triage"), { recursive: true, force: true });

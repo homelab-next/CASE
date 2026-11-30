@@ -18,7 +18,7 @@ import { blockers, latestDraft } from "../../src/core/state";
 import { buildSetup, healthSeedOf } from "../../src/synth/build";
 import { COMPARE_CARD_TITLE } from "../../src/pipeline/stages/compare";
 import type { Built } from "../../src/synth/build";
-import { HEALTH_CONTEXT, HEALTH_FINDING, SEED_FINDING, seedScript } from "../../src/synth/seed-script";
+import { ACTION_REQUEST_MARK, actionRequestTurns, AFTER_ACTION_MARK, afterActionTurns, HEALTH_CONTEXT, HEALTH_FINDING, incidentTurns, INCIDENT_MARK, scopeTurns, SEED_FINDING, seedScript } from "../../src/synth/seed-script";
 import type { HealthSeed } from "../../src/synth/seed-script";
 
 let tmp: string;
@@ -272,4 +272,32 @@ test("the same turns are made for every item and carry the item's own question; 
   for (const t of s.turns) expect(t.when!.filter((w) => items.some((i) => i.question === w))).toHaveLength(1);
   expect(seedScript(tasks(), pivotTitle, pivotTo, health, [])).toBe(seedScript(tasks(), pivotTitle, pivotTo, health));
   expect(seedScript(tasks(), pivotTitle, pivotTo)).not.toContain("queue item");
+});
+
+// ---------- slice 19: the turns of the incident hub, its scoped investigations, the after-action and the action requests ----------
+
+const TASK = { storyline: "q-1", title: "Alert group q-1", question: "Is the alert group q-1 on srv-a.example a real incident?", want: "account", window: { from: "2026-10-01T00:00:00.000Z", to: "2026-10-02T00:00:00.000Z" }, starting: [{ type: "host", value: "srv-a.example" }], seed_route: [] } as unknown as PublicTask;
+const CHANGE = { type: "detection" as const, summary: "Alert on a second sign-in", owner: "threat-analyst" };
+
+test("the new loops' turns are made from a public task and the entities alone: each holds its loop's mark and the question in when, and names no answer", () => {
+  const entities = [{ role: "affected" as const, type: "host", value: "srv-a.example" }, { role: "actor" as const, type: "host", value: "srv-b.example" }];
+  const hub = incidentTurns(TASK, entities, titleOf);
+  const aa = afterActionTurns(TASK, [CHANGE]);
+  const ar = actionRequestTurns("Carry out: Alert on a second sign-in (detection; owner threat-analyst)", CHANGE, { type: "host", value: "srv-a.example" }, TASK.window);
+  const scope = scopeTurns("What did srv-b.example do in the window?", { type: "host", value: "srv-b.example" }, TASK.window, titleOf);
+  for (const [turns, mark] of [[hub, INCIDENT_MARK], [aa, AFTER_ACTION_MARK], [ar, ACTION_REQUEST_MARK]] as const) {
+    expect(turns.every((t) => t.when!.includes(mark))).toBe(true);
+    expect(new Set(turns.map((t) => t.actor))).toEqual(new Set(["orchestrator", "analyst", "publisher", ...(turns === hub ? ["planner"] : [])]));
+  }
+  expect(hub.every((t) => t.when!.includes(TASK.question))).toBe(true);
+  expect(scope.map((t) => t.actor)).toEqual(["orchestrator", "planner", "researcher-g1", "analyst", "analyst", "analyst", "evaluator", "adversary", "publisher"]);
+  expect(scope.every((t) => t.when!.length === 1 && t.when![0]!.startsWith("What did srv-b.example"))).toBe(true);
+  expect(JSON.stringify(hub)).toContain("propose_facts");
+  expect(JSON.stringify(hub)).toContain("srv-b.example");
+  expect(JSON.stringify(aa)).toContain("threat-analyst");
+  expect(JSON.stringify(ar)).toContain("propose_action");
+  // every turn parses back as JSON text and none names a disposition, a score or a truth
+  for (const turn of [...hub, ...aa, ...ar, ...scope]) expect(JSON.stringify(turn)).not.toMatch(/truth|score|malicious|benign-tp/);
+  expect(() => scopeTurns("q", { type: "address", value: "192.0.2.1" }, TASK.window, titleOf)).toThrow(/no host/);
+  expect(() => incidentTurns(TASK, [], titleOf)).toThrow(/no entity/);
 });

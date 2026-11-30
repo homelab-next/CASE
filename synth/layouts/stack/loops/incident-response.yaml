@@ -1,0 +1,121 @@
+# Synthetic, the stack layout: loop #4 incident-response (slice 19), a hub with no actions of its own: no containment and no situation report (those are
+# later slices). A triage note that escalates asks for it with a request, and the incident commander's seat accepts before it starts. It frames the
+# incident, plans, fans an investigation out for each affected or acting entity of the triage note (up to six; the rest are recorded as capped), holds
+# on them, assembles an incident assessment, checks it, and publishes it at the incident commander's gate; the after-action is then spawned.
+kind: loop
+id: incident-response
+title: Incident response
+about: >-
+  What is going on, and how far does it reach? Frame the incident from the escalated triage note, plan, scope an investigation for each affected
+  or acting entity, hold on them, write an incident assessment and publish it at the incident commander's gate. The after-action follows.
+version: 1
+profile: incident-response
+entry: frame
+case_type: incident
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: scope
+    on_fail: null
+  - id: scope
+    title: Scope
+    order: 3
+    phase: collection
+    runs: loop
+    role: subloop
+    loop: investigation
+    edge: async
+    inputs: { question: case.question, observables: case.observables, window: case.window }
+    returns: {}
+    fan_out: { per: entities, roles: [affected, actor], cap: 6, question: "What did {value} do in the window, and how does it bear on the incident?" }
+    on_pass: collect
+    on_fail: null
+  - id: collect
+    title: Collect
+    order: 4
+    phase: collection
+    runs: loop
+    role: subloop
+    collect: scope
+    returns: { cards: { as: cards } }
+    on_pass: assemble-incident
+    on_fail: null
+  - assemble-incident
+  - id: checks
+    title: Checks
+    order: 6
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-incident
+  - id: publish
+    title: Publish
+    order: 7
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [incident-commander], quorum: 1 }
+    on_pass: feedback
+    on_fail: assemble-incident
+  - id: feedback
+    title: Feedback
+    order: 8
+    phase: feedback
+    runs: human
+    role: feedback
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: null
+    on_fail: null
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+  cards: { type: cards, required: false }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
+# the signed incident assessment starts the after-action: a spawn, which no seat accepts first and which returns nothing
+handoffs:
+  - id: hub-after-action
+    edge: spawn
+    loop: after-action
+    inputs: { question: case.question, observables: case.observables, window: case.window, cards: cards.kept, hub: product.latest }
+    on_product: { kind: assessment }

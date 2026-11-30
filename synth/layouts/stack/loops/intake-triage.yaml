@@ -1,13 +1,15 @@
 # Synthetic, the stack layout: loop #1 intake-triage (slice 18). One alert group of the queue: frame the question, plan free lookups (the host's
 # CMDB entry, its changes), run them, draft a triage note (a disposition and a route, which the analyst proposes), check it and publish it at a
-# SOC analyst's gate. The signed publish is the decision; the route is recorded in the note, and no case, link or handoff is made.
+# SOC analyst's gate. The signed publish is the decision; the route is recorded in the note. Version 2 (slice 19): a triage note that escalates now hands
+# off. Routed to incident-response it is a request, which the incident commander's seat accepts before the hub starts (and not the person who signed the
+# note, where the org says so); routed to investigation it is a spawn. Every other route is as it was: recorded in the note, no case and no link.
 kind: loop
 id: intake-triage
 title: Intake triage
 about: >-
   What should become of an alert group from the queue? Frame the question, plan and run the free lookups (the asset's criticality, the
   changes that cover it), draft a triage note that disposes every starting alert and chooses a route, and publish it at a SOC analyst's gate.
-version: 1
+version: 2
 profile: intake-triage
 entry: frame
 case_type: alert-triage
@@ -100,3 +102,17 @@ outputs:
   product: { from: product }
   findings: { from: findings }
   cards: { from: cards.kept }
+handoffs:
+  - id: tp-escalate-hub
+    edge: request
+    loop: incident-response
+    inputs: { question: case.question, observables: case.observables, window: case.window, cards: cards.kept }
+    on_product: { kind: triage-note }
+    when: { disposition: tp-escalate, route: incident-response }
+    signers: { seats: [incident-commander], quorum: 1, sod: [not-requester] }
+  - id: tp-escalate-investigation
+    edge: spawn
+    loop: investigation
+    inputs: { question: case.question, observables: case.observables, window: case.window }
+    on_product: { kind: triage-note }
+    when: { disposition: tp-escalate, route: investigation }

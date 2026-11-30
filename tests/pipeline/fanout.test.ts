@@ -201,6 +201,16 @@ test("fanItems takes the entities of the latest draft in product order, only the
   expect(all.capped).toEqual([]);
 });
 
+test("fanItems fans out over the product the case was handed when it has no draft of its own, and over its own draft once it has one", () => {
+  const spec = { loop: "investigation", inputs: {}, returns: {}, edge: "async" as const, fan_out: { per: "entities" as const, roles: ["affected"], cap: 2 } };
+  const none = { ...fold([]), drafts: [] } as unknown as CaseState;
+  const handed = productOf(ENTITIES);
+  expect(() => sub.fanItems(none, spec)).toThrow(/no draft/);
+  expect(sub.fanItems(none, spec, handed).items.map((i) => i.text.value)).toEqual(["192.0.2.1", "192.0.2.4"]);
+  const own = { ...fold([]), drafts: [draftOf(productOf([ent("affected", "192.0.2.9")]))] } as unknown as CaseState;
+  expect(sub.fanItems(own, spec, handed).items.map((i) => i.text.value)).toEqual(["192.0.2.9"]);
+});
+
 // ---- manifests and caps
 
 test("edge, fan_out and collect belong to a sub-loop stage: async and collect need role subloop, fan_out needs edge async, collect names an earlier async stage, cap is 1 or more", () => {

@@ -4,7 +4,8 @@ import { canonical } from "../../core/canonical";
 import { Refused } from "../../core/refused";
 import { depthOf, subloopKey } from "../../core/state";
 import type { CaseState, SubloopState } from "../../core/state";
-import type { Actor, EntryInput } from "../../core/types";
+import type { Actor, EntryInput, Product } from "../../core/types";
+import type { CaseSession } from "../../core/session";
 import type { ChildLink } from "../../core/workbench";
 import type { StageEnd, StageRunner } from "../engine";
 import type { ResolvedLoop } from "../loops";
@@ -127,6 +128,17 @@ export const subloopRunner: StageRunner = async (env) => {
   return endOf(done, view.stop_reason ?? null);
 };
 
+/** The product this case was handed (`handoff.received`'s delivered blob), or null when it was handed none or it cannot be read. */
+function deliveredOf(session: CaseSession): Product | null {
+  const ref = session.state.handoffs?.received?.delivered;
+  if (ref === undefined) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(session.blobs.get(ref.blob))) as Product;
+  } catch {
+    return null;
+  }
+}
+
 const slotted = (s: Readonly<CaseState>, run: string, stage: string): SubloopState[] =>
   Object.values(s.loop.children).filter((c) => c.run === run && c.stage === stage && c.slot !== undefined);
 
@@ -156,7 +168,7 @@ async function asyncStage(env: StageEnv, spec: SubloopSpec): Promise<StageEnd> {
   let offered = 1;
   if (spec.fan_out !== undefined) {
     try {
-      const f = fanItems(session.state, spec);
+      const f = fanItems(session.state, spec, deliveredOf(session));
       items = f.items;
       capped = f.capped.length;
       offered = f.offered;

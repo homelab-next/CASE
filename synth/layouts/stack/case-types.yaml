@@ -1,4 +1,4 @@
-# The case types of a stack setup (slice 18): the root's eleven and alert-triage, the queue's one type. Replaces the root's file in a stack setup only.
+# The case types of a stack setup (slice 18, 19): the root's eleven, alert-triage (the queue's), and incident, after-action and action-request (the hub's). Replaces the root's file in a stack setup only.
 kind: case-types
 id: synth-case-types
 title: Synthetic case types
@@ -39,3 +39,12 @@ types:
   - id: alert-triage
     title: Alert triage
     about: "One alert group from the queue: dispose of it and say where it goes"
+  - id: incident
+    title: Incident
+    about: "An escalated alert group the incident commander's seat took on: scope it, assess it, publish it"
+  - id: after-action
+    title: After-action
+    about: "What should change after an incident, and who owns each change"
+  - id: action-request
+    title: Action request
+    about: "One change an owner is asked to make, with how to undo it and how a person checks it"

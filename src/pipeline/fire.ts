@@ -19,6 +19,7 @@ import { handoffId, makeHandoff } from "./handoffs";
 import { fanItemsOf, inputsOf } from "./subloop";
 import type { FanItem } from "./subloop";
 import { INPUT_SELECTORS } from "./manifests";
+import { loopCaseType } from "./memory";
 import type { InputSelector, SubloopSpec } from "./manifests";
 
 const ENGINE: Actor = { kind: "system", id: "engine" };
@@ -149,8 +150,9 @@ function fireOne(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org
   });
   if (made !== null) {
     const meta = state.meta!;
+    const type = loopCaseType(deps.loops, decl.loop!);
     receiver = {
-      loop: decl.loop!, cards: made.cards,
+      loop: decl.loop!, cards: made.cards, ...(type === null ? {} : { type, type_by: { kind: "system", id: "loop-default" } as Actor }),
       input: { ...made.case, title: `${meta.title} (handed off by ${meta.id})`, why: `handed off by ${meta.id}, run ${o.run}, handoff ${decl.id}`, marking: strictest(made.case.marking, mk.floor) },
     };
   }

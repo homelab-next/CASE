@@ -1,0 +1,17 @@
+# Synthetic, the stack layout: the incident-response loop's assemble stage. Its product is an assessment of the incident: the analyst states its verdict,
+# the entities it reaches and the window with propose_facts, each finding citing the cards it rests on (the triage note's and what the scoped investigations
+# returned), and writes the narrative. A person signs the publish gate.
+kind: stage
+id: assemble-incident
+title: Assemble the incident assessment
+order: 5
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_facts, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: plan

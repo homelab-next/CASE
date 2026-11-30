@@ -342,8 +342,12 @@ export function verifyLinks(caseDir: string, casesDir: string): LinkReport {
       continue;
     }
     // the version the child's run bound: the loop.bound in the commit of that run's run.started
+    // (a run that also bound shared memory or an org has those entries between its loop.bound and its run.started)
     const startedAt = child.rows.findIndex((x) => x.type === "run.started" && isObj(x.payload) && x.payload.run === p.child_run);
-    const bound = startedAt > 0 && child.rows[startedAt - 1]!.type === "loop.bound" ? child.rows[startedAt - 1]!.payload : null;
+    const bound = ((): unknown => {
+      for (let i = startedAt - 1; i >= 0 && SEAT_START.has(child.rows[i]!.type); i--) if (child.rows[i]!.type === "loop.bound") return child.rows[i]!.payload;
+      return null;
+    })();
     if (startedAt >= 0 && opened.loop_hash !== null && !(isObj(bound) && bound.hash === opened.loop_hash)) {
       out("version_differs");
       continue;
@@ -1257,7 +1261,8 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
       if (e.type === "run.started") { org = orgs.get(e.seq) ?? null; loop = loops.get(e.seq) ?? null; kept = org !== null; replanned = false; }
       const theOrg = (who: string): Org => org ?? smallOrg(who);
       // a persona: listed by a synthetic bound org, and only on its sign-off, the gate it passes and that commit's decision and publication
-      if (a.kind === "persona") {
+      // (the acceptance or decline of a handoff is a request decided before the receiver's run binds its org: verifyHandoffs checks its seat against the sender's)
+      if (a.kind === "persona" && e.type !== "handoff.accepted" && e.type !== "handoff.declined") {
         checked = true;
         const inPublish = passed !== null && signerKeyOf(passed.actor) === signerKeyOf(a) && PERSONA_PUBLISHES.has(e.type);
         if (!PERSONA_SIGNS.has(e.type) && !inPublish) throw new SeatBroken(e.seq, `a persona wrote ${e.type}; a persona writes only a sign-off, the gate it passes, its decision and its publication`);
