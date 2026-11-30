@@ -190,7 +190,15 @@ test("the fold: revoked and closed; a reject keeps the item as it was", () => {
   const poam = fold(E("register.entered", P(1, "open", day(30), AT)), E("register.entered", P(2, "reject", null, day(5))));
   expect(poam.skipped).toEqual([]);
   expect(statusOf(poam, poam.entries[1]!, day(6))).toBe("active");
-  expect(statusOf(poam, poam.entries[1]!, day(31))).toBe("expired");
+  // C6: a POA&M item past its due instant is overdue, an open obligation that stays in the active snapshot; only an exception expires
+  expect(statusOf(poam, poam.entries[1]!, day(31))).toBe("overdue");
+  expect(activeEntries(poam, day(31)).map((e) => e.id)).toEqual([`poam/${KEY}/2`]);
+  expect(activeEntries(poam, day(31), ["exceptions"])).toEqual([]);
+  expect(snapshotOf(poam, day(31)).entries.map((e) => [e.id, e.op])).toEqual([[`poam/${KEY}/2`, "reject"]]);
+  expect(snapshotOf(poam, day(400)).entries).toHaveLength(1);
+  const justOpen = fold(E("register.entered", P(1, "open", day(30), AT)));
+  expect(statusOf(justOpen, justOpen.entries[0]!, day(29))).toBe("active");
+  expect(statusOf(justOpen, justOpen.entries[0]!, day(30))).toBe("overdue");
   const closed = fold(E("register.entered", P(1, "open", day(30), AT)), E("register.entered", P(2, "close", null, day(5))));
   expect(statusOf(closed, closed.entries[1]!, day(6))).toBe("closed");
   expect(activeEntries(closed, day(6))).toEqual([]);

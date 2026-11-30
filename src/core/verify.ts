@@ -512,6 +512,17 @@ export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCh
     const prevCase = prev;
     if (prevCase !== null || p.baseline !== null) problems.push(`${name}: a register firing names no previous case and binds no baseline`);
     firedRegister(me, row, casesDir, opts.store ?? null, problems, not_checked, register_lines);
+    // once a run bound the loop version, its lock must declare the trigger that fired as an event of this reason's subject (a forged firing cannot name another loop's trigger)
+    const lockRow = me.rows.find((r) => r.type === "loop.bound");
+    if (lockRow !== undefined && isObj(lockRow.payload) && isFiredRegister(p.register)) {
+      const bytes = blobOf(caseDir, lockRow.payload.lock);
+      const lock = bytes === null ? null : parseJson(new TextDecoder().decode(bytes))?.value;
+      const decls = isObj(lock) && Array.isArray(lock.triggers) ? (lock.triggers as unknown[]) : [];
+      const d = decls.find((x) => isObj(x) && x.id === p.trigger && typeof x.event === "string");
+      const want = `register.${p.register.reason}`;
+      if (d === undefined) problems.push(`${name}: the loop version the case bound declares no event trigger ${str("trigger")}`);
+      else if ((d as { event: string }).event !== want) problems.push(`${name}: the loop version the case bound declares the event ${(d as { event: string }).event} for trigger ${str("trigger")}, not ${want}`);
+    }
     if (opts.strict === true && not_checked.length > 0) problems.push(`${not_checked.length} register fact(s) of this firing not checked: the register store or the source case is not loaded (--strict)`);
   }
   // the same firing in two loaded cases

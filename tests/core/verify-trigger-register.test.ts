@@ -220,3 +220,27 @@ test("a register firing that is not by the engine, or not in the first commit, i
   rewrite(join(lie, "CASE-2"), (xs) => { xs.find((x) => x.type === "trigger.fired")!.actor = human; return xs; });
   expect(problems(check(lie))).toContain("was not written by the workbench");
 });
+
+// C5: once a run bound the loop version, the lock must declare the trigger that fired, as an event of the reason's subject.
+const bindLock = (dir: string, triggers: unknown[]): void => {
+  const lock = new BlobStore(join(dir, "CASE-2", "blobs")).put(canonical({ format: 1, loop: "review", triggers } as unknown as Json));
+  rewrite(join(dir, "CASE-2"), (xs) => { xs.push({ ...structuredClone(xs.at(-1)!), type: "loop.bound", payload: { loop: "review", version: 1, hash: "h".repeat(64), lock } } as Entry); return xs; });
+};
+
+test("FORGERY (loop lock): an expiry firing whose bound loop version declares the claim event, or no such trigger, is named; an honest lock passes", () => {
+  const honestLock = copy(exp);
+  bindLock(honestLock, [{ id: "fires", event: "register.expiry", overlap: "allow" }]);
+  expect(check(honestLock)).toMatchObject({ ok: true, problems: [] });
+  const claimLock = copy(exp);
+  bindLock(claimLock, [{ id: "fires", event: "register.claim", overlap: "allow" }]);
+  expect(problems(check(claimLock))).toMatch(/the loop version the case bound declares the event register\.claim for trigger fires, not register\.expiry/);
+  const none = copy(exp);
+  bindLock(none, [{ id: "other", event: "register.expiry" }]);
+  expect(problems(check(none))).toMatch(/the loop version the case bound declares no event trigger fires/);
+  const schedule = copy(exp);
+  bindLock(schedule, [{ id: "fires", schedule: { oncalendar: "weekly" } }]);
+  expect(problems(check(schedule))).toMatch(/declares no event trigger fires/);
+  const claimed = copy(claim);
+  bindLock(claimed, [{ id: "fires", event: "register.expiry" }]);
+  expect(problems(check(claimed))).toMatch(/declares the event register\.expiry for trigger fires, not register\.claim/);
+});

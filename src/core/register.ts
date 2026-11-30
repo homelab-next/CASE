@@ -10,7 +10,8 @@ import type { Entry } from "./types";
 
 export * from "./registerguards";
 
-export type RegisterStatus = "active" | "expired" | "revoked" | "closed";
+/** `overdue` (C6): a POA&M item past its due instant is an open obligation, still active for a snapshot; only an exception expires. */
+export type RegisterStatus = "active" | "overdue" | "expired" | "revoked" | "closed";
 export interface RegisterEntry {
   id: string; register: RegisterName; key: string; n: number; op: RegisterOp; supersedes: number | null; body: RegisterBody;
   source: EnteredPayload["source"]; simulated: boolean; seq: number; ts: string;
@@ -55,7 +56,8 @@ export function statusOf(s: Readonly<RegisterState>, entry: RegisterEntry, at: s
   if (base === null) return "closed";
   if (base.op === "revoke") return "revoked";
   if (base.op === "close") return "closed";
-  return base.body.expiry !== null && ms(at) >= ms(base.body.expiry) ? "expired" : "active";
+  if (base.body.expiry === null || ms(at) < ms(base.body.expiry)) return "active";
+  return entry.register === "poam" ? "overdue" : "expired";
 }
 
 const latest = (s: Readonly<RegisterState>, register: string, key: string): RegisterEntry | null => {
@@ -134,11 +136,11 @@ export function foldRegister(entries: readonly Entry[], upTo?: number): Register
 }
 
 const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-/** The latest version of each key that is active at `at`, by id (register, key, then n). */
+/** The latest version of each key that is active (or, a POA&M item, overdue: still owed) at `at`, by id (register, key, then n). */
 export function activeEntries(s: Readonly<RegisterState>, at: string, registers: readonly RegisterName[] = REGISTERS): RegisterEntry[] {
   return Object.values(s.byKey)
     .map((v) => v[v.length - 1]!)
-    .filter((e) => registers.includes(e.register) && statusOf(s, e, at) === "active")
+    .filter((e) => registers.includes(e.register) && ["active", "overdue"].includes(statusOf(s, e, at)))
     .sort((a, b) => lt(a.register, b.register) || lt(a.key, b.key) || a.n - b.n);
 }
 
