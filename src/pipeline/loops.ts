@@ -9,6 +9,8 @@ import type { Schema } from "../core/schema";
 import { validate } from "../core/schema";
 import type { Marking } from "../core/types";
 import { handoffProblem } from "../core/handoff";
+import { triggerProblem } from "../core/trigger";
+import type { TriggerDecl } from "../core/trigger";
 import type { HandoffDecl } from "../core/handoff";
 import { CASE_TYPE_ID } from "../core/state/memory";
 import { loadProfile } from "../agents/context";
@@ -35,10 +37,14 @@ export interface LoopManifest {
   case_type: string | null;
   /** The handoffs this loop declares (slice 19), written only when the manifest has the key. */
   handoffs?: HandoffDecl[];
+  /** The triggers this loop declares (slice 20), written only when the manifest has the key. */
+  triggers?: TriggerDecl[];
 }
 export interface LoopLock {
   format: 1; loop: string; version: number; title: string; about: string; hash: string; legacy_hash: string | null;
   manifest: { path: string | null; hash: string }; profile: string; entry: string; items: ResolvedItem[]; subloops: { stage: string; loop: string; hash: string }[];
+  /** The triggers the manifest declares (slice 20), for verify to recompute a firing from the case's own blobs; written only when there are some. */
+  triggers?: TriggerDecl[];
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
 export interface LoopCaps { max_depth: number; max_children: number;
@@ -101,6 +107,8 @@ const LOOP_SCHEMA: Schema = {
     case_type: { type: "string", pattern: CASE_TYPE_ID.source },
     // checked by handoffProblem, so each refusal has its sentence
     handoffs: { type: "array", items: { type: "object" } },
+    // checked by triggerProblem, so each refusal has its sentence
+    triggers: { type: "array", items: { type: "object" } },
   },
 };
 
@@ -120,7 +128,7 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
   const b = m.body as unknown as {
     id: string; title: string; about?: string; version: number; profile: string; entry: string; stages: (string | Record<string, Json>)[];
     inputs?: Record<string, { type: LoopInput["type"]; required?: boolean }>; outputs?: Record<string, LoopOutput>; components?: Record<string, Record<string, Json>>;
-    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[];
+    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[];
   };
   const ids: string[] = [];
   for (const s of b.stages) {
@@ -155,11 +163,20 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
     if (handoffs.some((x) => x.id === decl.id)) return `handoff "${decl.id}" is declared twice`;
     handoffs.push(JSON.parse(JSON.stringify(decl)) as HandoffDecl);
   }
+  const triggers: TriggerDecl[] = [];
+  for (const raw of b.triggers ?? []) {
+    const bad = triggerProblem(raw);
+    if (bad !== null) return bad;
+    const decl = raw as TriggerDecl;
+    if (triggers.some((x) => x.id === decl.id)) return `trigger "${decl.id}" is declared twice`;
+    triggers.push(JSON.parse(JSON.stringify(decl)) as TriggerDecl);
+  }
   return {
     id: b.id, title: b.title, about: b.about ?? "", version: b.version, hash: m.hash, path: m.root === "" ? null : rootRelative(m.root, m.path), root: m.root === "" ? null : m.root,
     implicit: false, profile: b.profile, entry: b.entry, stages: b.stages, inputs, outputs: { ...(b.outputs ?? {}) }, components,
     uses: { playbooks: [...(b.uses?.playbooks ?? [])], pivots: [...(b.uses?.pivots ?? [])], sources: [...(b.uses?.sources ?? [])] }, case_type: b.case_type ?? null,
     ...(handoffs.length === 0 ? {} : { handoffs }),
+    ...(triggers.length === 0 ? {} : { triggers }),
   };
 }
 
@@ -546,6 +563,7 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     const lock: LoopLock = {
       format: LOCK_FORMAT, loop: man.id, version: man.version, title: man.title, about: man.about, hash: hashOfLock(draft, stages), legacy_hash: legacy,
       manifest: draft.manifest, profile: man.profile, entry: man.entry, items, subloops,
+      ...(man.triggers === undefined ? {} : { triggers: man.triggers }),
     };
     ctx.content.put(canonical(lock as unknown as Json));
     return {

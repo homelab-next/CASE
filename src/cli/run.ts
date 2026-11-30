@@ -1,6 +1,7 @@
 // bun run src/cli/run.ts <command> ...   (see USAGE)
 // Drives one investigation from the command line. Only the models the stage manifests name are used; the sample's is the scripted one,
 // which contacts nothing. The command accepts a plan or approves publishing only when it is told to by its own command.
+import { simOptions } from "../synth/clock";
 import { join } from "node:path";
 import { latestDraft, blockers, unloadDue } from "../core/state";
 import type { CaseSession } from "../core/session";
@@ -264,7 +265,7 @@ async function main(argv: string[]): Promise<number> {
       ensureSampleData(root.path);
       fixture = startReputationFixture(join(root.path, "data"), p.fixture);
     }
-    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => console.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
+    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, ...simOptions(config), onError: (e) => console.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
     // status only reads: no registry is loaded (that records on the workbench chain), no engine, no recovery, no anchor
     if (p.command === "status") {
       const shown = wb.session(p.case!);

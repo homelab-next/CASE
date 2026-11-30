@@ -7,6 +7,7 @@ import type { Signer } from "../org";
 import type { BlobRef, Entry, Marking } from "../types";
 import { recordSkip, malformed } from "./guards";
 import { signerOf } from "./org";
+import { recurrenceLinks } from "./trigger";
 import type { CaseState } from "./types";
 
 export type HandoffStatus = "made" | "requested" | "received" | "accepted" | "declined";
@@ -108,6 +109,7 @@ export function linksOf(state: Readonly<CaseState>): LinkRecord[] {
   const parent = state.loop.parent;
   if (parent !== null) out.push({ id: `${parent.run}/${parent.stage}/${parent.attempt}`, edge: "child", direction: "in", case: parent.case, loop: parent.loop, status: "started" });
   for (const c of Object.values(state.loop.children)) out.push({ id: c.key, edge: "child", direction: "out", case: c.child, loop: c.loop, status: c.finished === null ? "running" : c.finished.outcome });
+  out.push(...recurrenceLinks(state));
   const h = state.handoffs;
   if (h === undefined) return out;
   for (const m of Object.values(h.made)) out.push({ id: m.id, edge: m.edge, direction: "out", case: m.receiver?.case ?? null, loop: m.loop, status: m.status });

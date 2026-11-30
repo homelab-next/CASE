@@ -4,7 +4,7 @@ import { existsSync, statSync } from "node:fs";
 import { SYNTH_SETUP_FILE } from "../modules/config";
 import { setupCheckOf } from "../modules/org";
 import { dirname, join, resolve } from "node:path";
-import { compareLines, formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyGates, handoffLines, verifyHandoffs, verifyLedger, verifyLinks, verifyCompare, verifyProbes, verifyPublished, verifyScores, seatLines, verifySeats } from "../core/verify";
+import { compareLines, formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyGates, handoffLines, verifyHandoffs, verifyLedger, verifyLinks, verifyCompare, verifyClock, clockLines, verifyTriggers, triggerLines, verifyProbes, verifyPublished, verifyScores, seatLines, verifySeats } from "../core/verify";
 
 const USAGE = [
   "usage: bun run src/cli/verify.ts <case-dir>                          (the directory must contain ledger.sqlite)",
@@ -57,8 +57,12 @@ try {
   const seats = target.caseDir === null ? null : verifySeats(target.caseDir);
   // each compare card recomputed from its inputs blob and the result blobs it lists; nothing is printed for a case with none
   const compare = target.caseDir === null ? null : verifyCompare(target.caseDir);
-  console.log([formatReport(report), ...(links === null ? [] : linkLines(links)), ...(handoffs === null ? [] : handoffLines(handoffs)), ...(probes === null ? [] : probeLines(probes)), ...(scores === null ? [] : scoreLines(scores)), ...(gates === null ? [] : gateLines(gates)), ...(seats === null ? [] : seatLines(seats)), ...(compare === null ? [] : compareLines(compare))].join("\n"));
-  process.exit(report.ok && (links?.ok ?? true) && (handoffs?.ok ?? true) && (probes?.ok ?? true) && (scores?.ok ?? true) && (gates?.ok ?? true) && (seats?.ok ?? true) && (compare?.ok ?? true) ? 0 : 1);
+  // a case bound to a simulated clock, recomputed; nothing is printed for a case with none
+  const clock = target.caseDir === null ? null : verifyClock(target.caseDir, setupOfCase(target.caseDir, target.config));
+  // a case a trigger fired, recomputed (its previous case beside it, when there); nothing is printed for a case no trigger fired
+  const trigger = target.caseDir === null ? null : verifyTriggers(target.caseDir, dirname(resolve(target.caseDir)), setupOfCase(target.caseDir, target.config));
+  console.log([formatReport(report), ...(clock === null ? [] : clockLines(clock)), ...(trigger === null ? [] : triggerLines(trigger)), ...(links === null ? [] : linkLines(links)), ...(handoffs === null ? [] : handoffLines(handoffs)), ...(probes === null ? [] : probeLines(probes)), ...(scores === null ? [] : scoreLines(scores)), ...(gates === null ? [] : gateLines(gates)), ...(seats === null ? [] : seatLines(seats)), ...(compare === null ? [] : compareLines(compare))].join("\n"));
+  process.exit(report.ok && (links?.ok ?? true) && (handoffs?.ok ?? true) && (probes?.ok ?? true) && (scores?.ok ?? true) && (gates?.ok ?? true) && (seats?.ok ?? true) && (compare?.ok ?? true) && (clock?.ok ?? true) && (trigger?.ok ?? true) ? 0 : 1);
 } catch (err) {
   if (!(err instanceof UnreadableLedgerError)) throw err;
   console.log(`ledger ${target.ledger}: UNREADABLE (${err.message})`);

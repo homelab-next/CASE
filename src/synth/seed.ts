@@ -6,6 +6,7 @@
 // synth-seed, accepts the plan code proposed with no budget (so only its free steps run) and approves the report, which holds code's measured
 // and declared items and one finding that judges nothing.
 // seed-tasks --triage (slice 18) seeds a stratified blind sample of the stack setup's queue the same way, on the loop intake-triage.
+import { simOptions } from "./clock";
 import { createHash } from "node:crypto";
 import { hostsFor } from "../cli/improve";
 import { compose } from "../cli/compose";
@@ -101,7 +102,7 @@ export async function synthSeed(ctx: SynthContext, opts: { only: string[] | null
   let composed: ReturnType<typeof compose> | null = null;
   let host: ReturnType<typeof hostsFor> | null = null;
   try {
-    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
+    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, ...simOptions(config), onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
     composed = compose(config, wb);
     const base = composed.deps;
     // what the engine anchored, so a run this command finished is anchored at its last entry once, as `investigate approve` does
@@ -212,7 +213,7 @@ export async function synthSeedTriage(ctx: SynthContext, opts: { count: number |
   let host: ReturnType<typeof hostsFor> | null = null;
   try {
     if (picked.length > 0) {
-      wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
+      wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, ...simOptions(config), onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
       composed = compose(config, wb);
       const base = composed.deps;
       const anchoredAt = new Map<string, number>();

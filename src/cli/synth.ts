@@ -11,6 +11,9 @@ import type { Actor, Marking, Where } from "../core/types";
 import { ConfigError, loadConfig } from "../modules/config";
 import type { Config } from "../modules/config";
 import { synthAnswer } from "../synth/answer";
+import { synthClock } from "../synth/clock";
+import { synthClockFire, synthClockRun } from "../synth/clock-run";
+import type { ClockCommand } from "../synth/clock";
 import { ambientConfig, buildSetup, SYNTH_RUN } from "../synth/build";
 import type { BuildOptions } from "../synth/build";
 import { synthReviews, synthSign } from "../synth/reviews";
@@ -36,6 +39,11 @@ const USAGE = [
   "  bun run synth queue       --config <dir>/config.yaml [--score]",
   "  bun run synth reviews     --config <dir>/config.yaml [--marking M]",
   "  bun run synth sign CASE-N --config <dir>/config.yaml --persona ID [--option X] [--condition TEXT]... [--expiry ISO] [--note TEXT]",
+  "  bun run synth clock start --config <dir>/config.yaml --at YYYY-MM-DD[THH:MM:SSZ]     (a fresh setup only)",
+  "  bun run synth clock show|advance --config <dir>/config.yaml [--to ISO | --by 30m|1h|2d|1w]",
+  "  bun run synth clock run --config <dir>/config.yaml --until ISO                         (tick: fire what is due, run each new case to its first gate)",
+  "  bun run synth clock fire <loop> <trigger> --config <dir>/config.yaml                    (a manual trigger, at the clock's now)",
+  "clock gives the setup a simulated clock: every entry's time is the simulated now and each query's window is clamped to it; it only goes forward.",
   "build writes only inside <dir>. Every other form needs --config and a synth.json beside it, and (but show) the server stopped.",
   "reviews makes a case per review loop, its package added as your statements, run to its decision gate; sign makes a persona of the",
   "setup's synthetic org sign the gate a case waits at (a simulated sign-off, never counted).",
@@ -48,9 +56,9 @@ const USAGE = [
 
 class UsageError extends Error {}
 
-type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue";
+type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock";
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
-interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | null; many?: string[] }
+interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | "word" | null; many?: string[]; more?: boolean }
 const SPECS: Record<Form, Spec> = {
   build: { values: ["base-url", "model", "provider", "where", ...INTS, "start", "volume", "only", "port", "layout"], flags: ["scripted"], positional: "dir" },
   show: { values: ["config"], flags: ["reveal"], positional: null },
@@ -60,12 +68,13 @@ const SPECS: Record<Form, Spec> = {
   triage: { values: ["config", "count", "marking"], flags: ["all"], positional: null },
   queue: { values: ["config"], flags: ["score"], positional: null },
   reviews: { values: ["config", "marking"], flags: [], positional: null },
+  clock: { values: ["config", "at", "to", "by", "until"], flags: [], positional: "word", more: true },
   sign: { values: ["config", "persona", "option", "expiry", "note"], flags: [], positional: "case", many: ["condition"] },
 };
 const CASE_ID = /^CASE-[1-9][0-9]{0,8}$/;
 const WHOLE = /^(0|[1-9][0-9]*)$/;
 
-interface Parsed { form: Form; positional: string | null; one: Record<string, string>; flags: Set<string>; many: Record<string, string[]> }
+interface Parsed { form: Form; positional: string | null; rest?: string[]; one: Record<string, string>; flags: Set<string>; many: Record<string, string[]> }
 
 function parseArgs(argv: string[]): Parsed {
   if (argv.includes("--help") || argv.includes("-h")) throw new UsageError("");
@@ -93,9 +102,20 @@ function parseArgs(argv: string[]): Parsed {
       out.one[key] = v;
       continue;
     }
+    if (spec.more === true && out.positional !== null) { (out.rest ??= []).push(a); continue; }
     if (spec.positional === null || out.positional !== null) throw new UsageError(`unexpected argument: ${a}`);
     if (spec.positional === "case" && !CASE_ID.test(a)) throw new UsageError(`${a} is not a case id (CASE-1, CASE-2, ...)`);
     out.positional = a;
+  }
+  if (form === "clock") {
+    if (out.positional === null || !["start", "show", "advance", "run", "fire"].includes(out.positional)) throw new UsageError("clock needs start, show, advance, run or fire");
+    if (out.positional === "run" && out.one.until === undefined) throw new UsageError("clock run needs --until ISO");
+    if (out.positional !== "run" && out.one.until !== undefined) throw new UsageError("--until is for clock run");
+    if (out.positional === "fire" ? (out.rest?.length ?? 0) !== 2 : (out.rest?.length ?? 0) !== 0) throw new UsageError(out.positional === "fire" ? "clock fire needs <loop> <trigger>" : `unexpected argument: ${out.rest![0]}`);
+    if (out.positional === "start" && out.one.at === undefined) throw new UsageError("clock start needs --at YYYY-MM-DD");
+    if (out.positional === "advance" && (out.one.to === undefined) === (out.one.by === undefined)) throw new UsageError("clock advance needs --to ISO or --by SPAN, one of them");
+    if (out.positional !== "start" && out.one.at !== undefined) throw new UsageError("--at is for clock start");
+    if (out.positional !== "advance" && (out.one.to !== undefined || out.one.by !== undefined)) throw new UsageError("--to and --by are for clock advance");
   }
   if (spec.positional === "dir" && out.positional === null) throw new UsageError("build needs the folder to build in");
   if (spec.positional === "case" && out.positional === null) throw new UsageError(`${form} needs the case`);
@@ -316,6 +336,12 @@ async function main(argv: string[]): Promise<number> {
       config, dir, setup, human: { kind: "human", id: config.user } satisfies Actor,
       io: { log: (l) => console.log(l), error: (l) => console.error(l) },
     };
+    if (p.form === "clock" && p.positional === "run") return await synthClockRun(ctx, { until: p.one.until! });
+    if (p.form === "clock" && p.positional === "fire") return await synthClockFire(ctx, { loop: p.rest![0]!, trigger: p.rest![1]! });
+    if (p.form === "clock") {
+      const cmd: ClockCommand = { sub: p.positional as ClockCommand["sub"], ...(p.one.at === undefined ? {} : { at: p.one.at }), ...(p.one.to === undefined ? {} : { to: p.one.to }), ...(p.one.by === undefined ? {} : { by: p.one.by }) };
+      return synthClock(ctx, cmd);
+    }
     if (p.form === "tasks") return await synthTasks(ctx, { only: onlyOf(p.one.only), marking: markingOf(p.one.marking) });
     if (p.form === "seed-tasks") {
       if (p.flags.has("triage")) return await synthSeedTriage(ctx, { count: p.one.count === undefined ? null : Number(p.one.count), marking: markingOf(p.one.marking) });

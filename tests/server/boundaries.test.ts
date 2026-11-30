@@ -759,10 +759,10 @@ test("a ground-truth file is read only by src/synth/tasks.ts, answer.ts, seed.ts
   expect(sources.some((s) => s.path === "src/synth/tasks.ts" && /\breadGroundTruth\b/.test(s.text) && s.text.includes("synth-truth"))).toBe(true);
 });
 
-test("src/modules/runner.ts is the file it was at 0.14.0, but for slice 17's refusal of a persona", () => {
-  /* its hash, held as a literal: 0.14.0's file plus only slice 17, Task 2's lines that refuse a persona actor (a persona signs; it runs no query) */
+test("src/modules/runner.ts is the file it was at 0.14.0, but for slice 17's refusal of a persona and slice 20's clamp of a window on a simulated clock", () => {
+  /* its hash, held as a literal: 0.14.0's file plus only slice 17, Task 2's lines that refuse a persona actor (a persona signs; it runs no query), and slice 20, Task 1's lines that clamp a window to the instant of the entry in a case bound to a simulated clock (state.clock is absent in every other case, which run the lines as before) */
   const bytes = readFileSync(join(SRC, "modules", "runner.ts"));
-  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("93df62d8a0d02a47b06c0fee797b84028f3edf81036e67b220fe08054d2cc4b7");
+  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("3ad353a997ca820c2bb3064a521c0a1987acf08b378152926b9276b5f2c511dd");
 });
 
 test("src/synth names no network API", () => {

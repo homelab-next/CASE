@@ -1,5 +1,6 @@
 import type { Json } from "../core/canonical";
 import { canonical, isPlainObject } from "../core/canonical";
+import { clampWindow } from "../core/clock";
 import { sha256Hex } from "../core/hash";
 import { isCard, isCoverage } from "../core/state/shapes";
 import type { CaseSession } from "../core/session";
@@ -122,8 +123,12 @@ export async function runQuery(session: CaseSession, deps: RunnerDeps, input: Ru
   // Everything that decides what runs, and whether an empty answer proves anything, is checked here before a write.
   const bound = checkBound(input.bound);
   if (typeof bound === "string") return { status: "refused", reasons: [bound] };
-  const window = checkWindow(input.window);
-  if (typeof window === "string") return { status: "refused", reasons: [window] };
+  const asked = checkWindow(input.window);
+  if (typeof asked === "string") return { status: "refused", reasons: [asked] };
+  // slice 20: a case on a simulated clock asks no window beyond the clock's now; the instant is the ledger's own, read once
+  const clamp = session.state.clock === undefined ? null : clampWindow(asked, session.now());
+  if (clamp !== null && "problem" in clamp) return { status: "refused", reasons: [clamp.problem] };
+  const window = clamp === null ? asked : clamp.used;
   const source = deps.registry.source(input.source);
   if (source === null) return { status: "refused", reasons: [`unknown source: ${input.source}`] };
   let pivot: PivotManifest | null = null;
@@ -171,7 +176,7 @@ export async function runQuery(session: CaseSession, deps: RunnerDeps, input: Ru
   if (weight > 0) {
     // An agent asking again for the same costly query is pointed at the proposal already waiting for a person.
     if (input.actor.kind === "agent") {
-      const open = openProposalFor(session, source.id, source.hash, input.text, bound, window);
+      const open = openProposalFor(session, source.id, source.hash, input.text, bound, asked);
       if (open !== null) return { status: "needs_budget", proposal: open.id, estimate: open.estimate };
     }
     let estimateReq: QueryRequest | null;
@@ -228,7 +233,7 @@ export async function runQuery(session: CaseSession, deps: RunnerDeps, input: Ru
           payload: {
             proposal: {
               id, kind: "costly_query", title, by: input.actor.id, step: input.step ?? null, subgoal: input.subgoal ?? null, source: source.id,
-              pivot: pivot?.id ?? null, pivot_hash: pivot?.hash ?? null, source_hash: source.hash, text: input.text, bound: { ...bound }, window: { ...window }, estimate, why: input.why,
+              pivot: pivot?.id ?? null, pivot_hash: pivot?.hash ?? null, source_hash: source.hash, text: input.text, bound: { ...bound }, window: { ...asked }, estimate, why: input.why,
             },
           },
         }];
@@ -256,7 +261,7 @@ export async function runQuery(session: CaseSession, deps: RunnerDeps, input: Ru
   }
   const ran = await issueAndRun(session, deps, {
     ...base, req, rendered, pivot, why: input.why, verifies: input.verifies ?? null,
-    purpose: input.verifies != null ? "verify" : playbook ? "playbook" : "result", estimate, cause: resultCause, makeCard: input.make_card !== false, title,
+    purpose: input.verifies != null ? "verify" : playbook ? "playbook" : "result", estimate, cause: resultCause, makeCard: input.make_card !== false, title, asked,
   });
   return ran.result;
 }
@@ -297,6 +302,8 @@ interface Issue {
   source: SourceManifest; connector: Connector; req: QueryRequest; rendered: string; pivot: PivotManifest | null; actor: Actor;
   why: string; step: string | null; subgoal: string | null; verifies: string | null; purpose: QueryPurpose; estimate: Cost | null;
   cause: number | null; link: { run: string | null; stage: string | null; job: string | null }; makeCard: boolean; title: string;
+  /** The window as asked, when it is not the request's own (a main query's, whose request carries the clamped one); slice 20. */
+  asked?: TimeWindow;
 }
 
 /**
@@ -304,9 +311,28 @@ interface Issue {
  * query.failed. Returns the result, the connector's outcome when it is done, and the seq of the entry that closed it.
  */
 async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Promise<{ result: RunQueryResult; out: QueryOutcome | null; resultSeq: number | null }> {
-  const { source, connector, req, pivot, link } = q;
+  const { source, connector, pivot, link } = q;
+  let { req, rendered } = q;
   const actor = q.actor;
   if (actor.kind === "persona") throw new Error("a persona runs no query");
+  // slice 20: in a case on a simulated clock the window is clamped to the instant this entry carries: one read, and the entry is appended with it
+  let at: string | undefined;
+  let clamped: TimeWindow | null = null;
+  if (session.state.clock !== undefined) {
+    at = session.now();
+    const asked = q.asked ?? req.window;
+    const c = clampWindow(asked, at);
+    if ("problem" in c) return { result: { status: "refused", reasons: [c.problem] }, out: null, resultSeq: null };
+    if (c.clamped) clamped = { from: asked.from, to: asked.to };
+    if (c.used.from !== req.window.from || c.used.to !== req.window.to) {
+      req = { ...req, window: c.used };
+      try {
+        rendered = connector.render(req);
+      } catch (err) {
+        return { result: refusedBy(err), out: null, resultSeq: null };
+      }
+    }
+  }
   // the inventory the pivot asks, as the registry has it now: its completeness is what an empty answer from it proves
   const inv = pivot?.inventory == null ? null : deps.registry.inventory(pivot.inventory);
   const issuedAt = session.commit((_state, ids) => {
@@ -315,12 +341,13 @@ async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Pr
       type: "query.issued", actor: q.actor, cause: q.cause, ...link,
       payload: {
         query, source: source.id, source_hash: source.hash, pivot: pivot?.id ?? null, pivot_hash: pivot?.hash ?? null,
-        connector: source.connector, text: q.rendered, bound: { ...req.bound }, window: req.window, why: q.why,
+        connector: source.connector, text: rendered, bound: { ...req.bound }, window: req.window, why: q.why,
         estimate: q.estimate, step: q.step, verifies: q.verifies, purpose: q.purpose,
         ...(inv === null ? {} : { inventory: { id: inv.id, hash: inv.hash, complete: inv.complete } }),
+        ...(clamped === null ? {} : { clamped }),
       },
     }];
-  })[0]!;
+  }, at === undefined ? {} : { at })[0]!;
   const query = (issuedAt.payload as { query: string }).query;
   const fail = (error: string): { result: RunQueryResult; out: null; resultSeq: number | null } => {
     const e = session.commit(() => [{ type: "query.failed", actor: RUNNER, cause: issuedAt.seq, ...link, payload: { query, error } }]);

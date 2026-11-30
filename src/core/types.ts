@@ -1,6 +1,8 @@
 import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
 import type { CappedPayload, DecidedPayload, MadePayload, ReceivedPayload, SettledPayload } from "./handoff";
+import type { ClockBoundPayload } from "./clock";
+import type { FiredPayload, FollowedPayload, SkippedPayload } from "./trigger";
 import type { AaChange, ArChange, CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
@@ -258,7 +260,9 @@ export interface Payloads {
   // queries
   "query.issued": { query: string; source: string; source_hash: string; pivot: string | null; pivot_hash: string | null; connector: string; text: string; bound: Record<string, Json>; window: TimeWindow; why: string; estimate: Cost | null; step: string | null; verifies: string | null; purpose: QueryPurpose;
     /** The inventory the pivot asks, when it asks one, and whether that inventory is complete (what an empty answer then means). */
-    inventory?: { id: string; hash: string; complete: boolean } };
+    inventory?: { id: string; hash: string; complete: boolean };
+    /** In a case on a simulated clock (slice 20): the window as asked, present only when the clamp changed it; `window` is the one used. */
+    clamped?: TimeWindow };
   "query.result": { query: string; result: BlobRef; rows: number; rows_hash: string; coverage: Coverage; duration_ms: number; cost: Cost | null };
   "query.failed": { query: string; error: string };
   /** The end of a route the person asked for: what it reached, which pivots ran dry, what the answer rests on, and the cards its lookups made. The lookups themselves are the query entries that carry `job`. */
@@ -453,6 +457,15 @@ export interface Payloads {
   // seats (slice 17)
   /** The org a run uses, its canonical bytes as a blob; in the run-start commit after memory.bound, only when the configuration names an org. */
   "org.bound": { org: string; version: number; hash: string; blob: BlobRef; synthetic?: true };
+  /** In a synthetic setup's case's first commit, by the engine: the case runs on a simulated clock that began at `start` (slice 20). */
+  "clock.bound": ClockBoundPayload;
+  // triggers (slice 20), all by the engine
+  /** In the new case's first commit: what fired it, the previous case of the same trigger and the baseline (that case's last published product) as a blob. */
+  "trigger.fired": FiredPayload;
+  /** In the previous case: the case that followed it. */
+  "trigger.followed": FollowedPayload;
+  /** In a previous case still open: an occurrence the trigger skipped for it. */
+  "trigger.skipped": SkippedPayload;
   /**
    * One sign-off of a gate with a rule, in a seat's name: by a person, or (`simulated`, synthetic setups only) a persona the person made act
    * (`played_by`). `draft_hash` at a publish gate, `plan` at a plan gate. `by_policy`: the clauses the org's single-signer policy waived.
@@ -508,6 +521,7 @@ export const BLOB_FIELDS: { readonly [T in EntryType as BlobField<Payloads[T]> e
   "subloop.finished": ["output"],
   "handoff.made": ["inputs"],
   "handoff.received": ["delivered"],
+  "trigger.fired": ["baseline"],
   "loop.recorded": ["lock"],
   "loop.output": ["value"],
   "builder.proposed": ["bundle"],
@@ -565,6 +579,7 @@ export const BLOB_NULLABLE: { readonly [T in keyof typeof BLOB_FIELDS]: { readon
   "subloop.finished": { output: false },
   "handoff.made": { inputs: false },
   "handoff.received": { delivered: false },
+  "trigger.fired": { baseline: true },
   "loop.recorded": { lock: false },
   "loop.output": { value: false },
   "builder.proposed": { bundle: false },
@@ -659,6 +674,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "answer.known": true, "answer.withdrawn": true, "improve.requested": true, "improve.selected": true, "improve.task": true, "improve.candidate": true,
   "probe.child": true, "probe.started": true, "probe.finished": true, "compose.chosen": true, "judge.scored": true,
   "handoff.made": true, "handoff.received": true, "handoff.accepted": true, "handoff.declined": true, "handoff.settled": true, "handoff.capped": true,
+  "clock.bound": true, "trigger.fired": true, "trigger.followed": true, "trigger.skipped": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);

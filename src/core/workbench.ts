@@ -24,6 +24,7 @@ import type { StoreListing } from "./store";
 import { ID_PATTERN } from "./org";
 import type { EffectiveRule, Signer } from "./org";
 import type { ReceivedPayload } from "./handoff";
+import { isInstant } from "./clock";
 import { isMarking, strictest } from "./types";
 import type { Actor, BlobRef, Card, Entry, EntryInput, Marking, Observable, Payloads, TimeWindow } from "./types";
 import { formatReport, seatLines, verifyCase, verifyMemory, verifySeats } from "./verify";
@@ -105,6 +106,11 @@ export interface WorkbenchOptions {
    * case holding a simulated sign-off or a synthetic org.bound: simulated sign-offs never meet real cases.
    */
   synthetic?: boolean;
+  /**
+   * A simulated clock (slice 20), for a synthetic setup's workbench only: each case made here binds it (`clock.bound`, the engine's, in the case's
+   * first commit), and each of its queries is then clamped to the instant of its own entry. Giving it to a workbench that is not synthetic is a TypeError.
+   */
+  sim_clock?: { start: string };
 }
 
 /** A builder session's id; `CASE_ID` never matches one, so nothing that walks the cases meets a builder session. */
@@ -352,6 +358,7 @@ export class Workbench {
   private readonly onError: ErrorHandler;
   private readonly maxCaseBytes: number;
   private readonly synthetic: boolean;
+  private readonly simClock: { start: string } | null;
   private readonly beforeUnloadStep: ((step: UnloadStep, part: string) => void) | undefined;
   private readonly lock: Database;
   /** The key of this workbench's lock in heldLocks, fixed at open so a later chdir cannot change it. */
@@ -379,6 +386,7 @@ export class Workbench {
     this.onError = onError;
     this.maxCaseBytes = opts.max_case_bytes ?? DEFAULT_MAX_CASE_BYTES;
     this.synthetic = opts.synthetic === true;
+    this.simClock = opts.sim_clock === undefined ? null : { start: opts.sim_clock.start };
     this.memoryDir = resolve(opts.memory ?? join(dataDir, "memory"));
     this.beforeUnloadStep = opts.beforeUnloadStep;
     this.lock = lock;
@@ -391,6 +399,10 @@ export class Workbench {
     if (opts.store !== undefined && (typeof opts.store !== "string" || opts.store === "")) throw new TypeError("store must be a non-empty string");
     if (opts.memory !== undefined && (typeof opts.memory !== "string" || opts.memory === "")) throw new TypeError("memory must be a non-empty string");
     if (opts.synthetic !== undefined && typeof opts.synthetic !== "boolean") throw new TypeError("synthetic must be a boolean");
+    if (opts.sim_clock !== undefined) {
+      if (opts.synthetic !== true) throw new TypeError("a simulated clock exists only in a synthetic setup's workbench");
+      if (!isInstant(opts.sim_clock?.start)) throw new TypeError("a simulated clock starts at a UTC timestamp like 2026-12-07T09:00:00.000Z");
+    }
     if (opts.max_case_bytes !== undefined && !(Number.isSafeInteger(opts.max_case_bytes) && opts.max_case_bytes >= 1)) throw new TypeError("max_case_bytes must be a positive integer");
     const onError: ErrorHandler = opts.onError ?? logToStderr("workbench");
     mkdirSync(dataDir, { recursive: true });
@@ -432,7 +444,7 @@ export class Workbench {
    */
   createCase(
     input: NewCase, actor: Actor,
-    opts: { loop?: string; default_loop?: string; link?: ChildLink; cards?: Card[]; type?: string; type_by?: Actor; probe?: ProbeMark; improve?: ImproveRequest; requested_by?: Signer; handoff?: ReceivedFor } = {},
+    opts: { loop?: string; default_loop?: string; link?: ChildLink; cards?: Card[]; type?: string; type_by?: Actor; probe?: ProbeMark; improve?: ImproveRequest; requested_by?: Signer; handoff?: ReceivedFor; trigger?: TriggeredFor } = {},
   ): CaseSession {
     this.open();
     if (!isMarking(input?.marking)) throw new TypeError(`unknown marking ${JSON.stringify(input?.marking)}`);
@@ -455,7 +467,14 @@ export class Workbench {
     } else if (cards.length > 0 && opts.handoff === undefined) {
       throw new TypeError("only a child case, or one made by a handoff, is made with cards");
     }
-    const { probe, improve, handoff } = opts;
+    const { probe, improve, handoff, trigger } = opts;
+    if (trigger !== undefined) {
+      // slice 20: a case a trigger fired names its loop, is no child, probe, improve or handoff case, and is marked at least as strictly as its floor
+      if (loop === undefined) throw new TypeError("a case a trigger fired names the loop it is for");
+      if (link !== undefined || probe !== undefined || improve !== undefined || handoff !== undefined || opts.requested_by !== undefined) throw new TypeError("a case a trigger fired is no child, probe, improve or handoff case, and names no requester");
+      if (actor?.kind !== "system") throw new TypeError("a case a trigger fired is made by the workbench");
+      if (strictest(input.marking, trigger.floor) !== input.marking) throw new TypeError(`a case a trigger fired is marked at least ${trigger.floor}, its floor; this one is ${input.marking}`);
+    }
     if (handoff !== undefined) {
       // slice 19: a case made by a handoff names its loop, is no child, probe or improve case, and is marked at least as strictly as the floor it was handed
       if (loop === undefined) throw new TypeError("a case made by a handoff names the loop it is for");
@@ -506,6 +525,8 @@ export class Workbench {
       throw err;
     }
     try {
+      // a fired case records its own time in trigger.fired: the commit's instant is read once and the commit carries it
+      const at = trigger === undefined ? undefined : session.now();
       session.commit((_state, ids) => {
         const entries: EntryInput[] = [{ type: "case.created", payload, actor }];
         if (loop !== undefined) entries.push({ type: "case.loop_set", payload: { loop }, actor: link === undefined ? actor : ENGINE });
@@ -525,8 +546,11 @@ export class Workbench {
           entries.push({ type: "budget.set", payload: { tokens: max_tokens }, actor: ENGINE });
         }
         for (const c of cards) entries.push({ type: "card.created", payload: { card: { ...c, id: ids.next("card") } }, actor: ENGINE });
+        if (trigger !== undefined) entries.push({ type: "trigger.fired", payload: trigger.build(trigger.baseline_text === null ? null : session.blobs.put(trigger.baseline_text), at!), actor: ENGINE });
+        // slice 20: a case in a sim workbench binds the clock in its first commit, so a stop cannot leave one without it
+        if (this.simClock !== null) entries.push({ type: "clock.bound", payload: { mode: "sim", start: this.simClock.start }, actor: ENGINE });
         return entries;
-      });
+      }, at === undefined ? {} : { at });
     } catch (err) {
       delete this.sessions[id];
       try {
@@ -1459,6 +1483,8 @@ export interface MadeHandoffLike {
 export type DecidedLike = Payloads["handoff.accepted"];
 /** A receiver made by a handoff: its floor, the delivered product's text and how to build `handoff.received` from the blob that holds it. */
 export interface ReceivedFor { floor: Marking; delivered_text: string; build(delivered: BlobRef): ReceivedPayload }
+/** A case a trigger fired: the floor its marking holds, the baseline's text (a product's canonical JSON; null for none) and how to build `trigger.fired` from the blob that holds it and the commit's time. */
+export interface TriggeredFor { floor: Marking; baseline_text: string | null; build(baseline: BlobRef | null, at: string): Payloads["trigger.fired"] }
 const placeholderRef = (): BlobRef => ({ blob: "0".repeat(64), bytes: 0 });
 
 const isLinkText = (x: unknown): x is string => typeof x === "string" && x !== "";

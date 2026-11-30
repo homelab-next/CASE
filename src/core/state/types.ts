@@ -5,6 +5,7 @@ import type {
 import type { AnswerPart } from "../parts";
 import type { HandoffsState } from "./handoffs";
 import type { OrgState } from "./org";
+import type { TriggerState } from "./trigger";
 
 export type IdKind = "card" | "lane" | "query" | "job" | "proposal" | "challenge" | "request" | "call" | "turn" | "run" | "plan" | "conflict" | "question" | "change" | "probe" | "memory";
 export const ID_PREFIX: Record<IdKind, string> = {
@@ -306,4 +307,8 @@ export interface CaseState {
   org: OrgState;
   /** What the case made for others and was handed (slice 19); absent until a handoff entry is applied, so a ledger without one folds as it always did. */
   handoffs?: HandoffsState;
+  /** The simulated clock the case runs on (slice 20); absent until clock.bound is applied, so a ledger without one folds as it always did. */
+  clock?: { mode: "sim"; start: string; seq: number };
+  /** What fired the case, what followed it and what it made skip (slice 20); absent until a trigger entry is applied. */
+  trigger?: TriggerState;
 }

@@ -1,5 +1,6 @@
 // bun run src/cli/serve.ts [--config <file>] [--port <n>] [--sample-fixture [port]]
 // Opens the workbench on its data directory and answers on 127.0.0.1 only. One person, one machine: there is no sign-in.
+import { simOptions } from "../synth/clock";
 import { join } from "node:path";
 import { Workbench, WorkbenchLockedError } from "../core/workbench";
 import { ConfigError, loadConfig } from "../modules/config";
@@ -105,7 +106,7 @@ export async function serve(argv: string[], out: { log(line: string): void; erro
   })());
   try {
     // the lock first: a second serve on this data directory writes nothing and starts nothing, the sample and its fixture included
-    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, onError: (e) => out.error(`workbench: ${reason(e)}`), store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store });
+    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, onError: (e) => out.error(`workbench: ${reason(e)}`), store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, ...simOptions(config) });
     if (p.fixture !== null) {
       const root = config.roots[0];
       if (root === undefined) throw new ConfigError("--sample-fixture needs a root in the configuration");

@@ -2,6 +2,7 @@
 // The truth is read from <data>/synth-truth/<case>/ground-truth.json and taken only when it was written for this case (its id and the hash of
 // its first entry). A format 2 truth's parts and claims_weight are set with it (slice 16); a format 1 truth (a slice 15 setup's) has none, and
 // its answer is written as slice 15 wrote it.
+import { simOptions } from "./clock";
 import { existsSync, readFileSync } from "node:fs";
 import { readGroundTruth } from "pivot/synth/truth";
 import type { GroundTruth } from "pivot/synth/truth";
@@ -31,7 +32,7 @@ export function truthOfCase(session: CaseSession, config: Config): TruthFile {
   if (!isObj(parsed)) throw new SynthRefused(`the ground truth beside ${session.id} is not a ground truth`);
   const { case: id, origin, made_by, ...rest } = parsed;
   const truth: GroundTruth | null = readGroundTruth(new TextEncoder().encode(JSON.stringify(rest)));
-  if (truth === null || (made_by !== "tasks" && made_by !== "seed-tasks")) throw new SynthRefused(`the ground truth beside ${session.id} is not a ground truth`);
+  if (truth === null || (made_by !== "tasks" && made_by !== "seed-tasks" && made_by !== "trigger")) throw new SynthRefused(`the ground truth beside ${session.id} is not a ground truth`);
   const first = session.entries(0, 1)[0];
   if (id !== session.id || first === undefined || origin !== first.hash) throw new SynthRefused(`the ground truth beside ${session.id} was written for another case`);
   return { ...truth, case: id, origin, made_by };
@@ -64,7 +65,7 @@ export function answerFromTruth(
 
 export async function synthAnswer(ctx: SynthContext, opts: { case: string; product: number | null }): Promise<number> {
   const { config, io, human } = ctx;
-  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, ...simOptions(config), onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
   try {
     let session: CaseSession;
     try {

@@ -1,10 +1,11 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { rowsOfBlob } from "pivot/connectors/rows";
 import type { SourceManifest } from "pivot/catalogue/manifests";
 import { BlobStore, collectBlobRefs, isBlobRef } from "./blobs";
 import { canonical, parseJson } from "./canonical";
+import { occurrences } from "./trigger";
 import { COMPARE_COLUMNS, compareRows, itemRow, queryRowLimit } from "./compare";
 import type { CompareInputs } from "./compare";
 import type { Json } from "./canonical";
@@ -357,6 +358,151 @@ export function verifyLinks(caseDir: string, casesDir: string): LinkReport {
     out(at !== undefined && at.hash === head!.hash ? "matches" : "head_differs");
   }
   return { ok: links.every((l) => l.status === "matches" || l.status === "not_loaded"), links };
+}
+
+// ---------- the simulated clock (slice 20) ----------
+export interface ClockReport { ok: boolean; checked: boolean; queries: number; clamped: number; problems: string[]; warnings: string[] }
+/** What a case's first commit may hold before clock.bound: the entries a case is made with. */
+const FIRST_COMMIT: ReadonlySet<string> = new Set(["case.created", "case.loop_set", "subloop.child", "handoff.received", "improve.requested", "case.type_set", "probe.child", "budget.set", "card.created", "trigger.fired"]);
+
+/**
+ * The simulated clock of a case, recomputed from its own ledger. For a ledger that holds `clock.bound`: it is the engine's, once, in the first commit (nothing
+ * but what a case is made with comes before it); no entry is dated before its start; each `query.issued` asks a window that ends, at the latest, at its own
+ * time, and one that was clamped records the window as asked: used `to` is the entry's ts, the asked `to` is open or later, and `from` is unchanged.
+ * Given the setup (`setup`) the case ran in, the setup must be synthetic; without it a WARNING says so (not a failure). A ledger with no `clock.bound` is
+ * not checked. What no ledger alone proves: a rewrite that drops clock.bound and unclamps every window, with a consistent story, reads as a wall-time case.
+ */
+export function verifyClock(caseDir: string, setup: SetupCheck | null = null): ClockReport {
+  const me = fullRows(join(caseDir, "ledger.sqlite"));
+  const bounds = me.rows.filter((r) => r.type === "clock.bound");
+  if (bounds.length === 0) return { ok: true, checked: false, queries: 0, clamped: 0, problems: [], warnings: [] };
+  const problems: string[] = [];
+  const warnings: string[] = [];
+  const first = bounds[0]!;
+  const start = isObj(first.payload) && typeof first.payload.start === "string" ? Date.parse(first.payload.start) : Number.NaN;
+  for (const b of bounds) {
+    if (b.actor?.kind !== "system") problems.push(`clock.bound (entry ${b.seq}) was not written by the workbench`);
+    const before = me.rows.filter((r) => r.seq < b.seq);
+    if (before.length === 0 || before[0]!.type !== "case.created" || before.some((r) => !FIRST_COMMIT.has(r.type))) problems.push(`clock.bound (entry ${b.seq}) is not in the case's first commit`);
+  }
+  if (bounds.length > 1) problems.push(`the clock is bound twice (entries ${bounds.map((b) => b.seq).join(", ")})`);
+  if (!Number.isNaN(start)) {
+    for (const r of me.rows) if (Date.parse(r.ts) < start) problems.push(`entry ${r.seq} is dated ${r.ts}, before the simulated clock's start ${(first.payload as { start: string }).start}`);
+  }
+  let queries = 0, clamped = 0;
+  for (const r of me.rows) {
+    if (r.type !== "query.issued" || !isObj(r.payload) || !isObj(r.payload.window)) continue;
+    queries++;
+    const p = r.payload;
+    const w = p.window as { from: string | null; to: string | null };
+    const name = `query ${String(p.query)} (entry ${r.seq})`;
+    const ts = Date.parse(r.ts);
+    const c = p.clamped;
+    if (w.to === null) { problems.push(`${name} has an open window in a case on a simulated clock`); continue; }
+    if (c === undefined) {
+      if (Date.parse(w.to) > ts) problems.push(`${name} asks a window ending after the entry's own time and records no clamp`);
+      continue;
+    }
+    clamped++;
+    if (!isObj(c)) { problems.push(`${name} records a clamp that is not a window`); continue; }
+    if (w.to !== r.ts) problems.push(`${name} records a clamp but its window ends at ${w.to}, not at the entry's own time`);
+    if (typeof c.to === "string" && Date.parse(c.to) <= ts) problems.push(`${name} records a clamp of a window that ended before the entry's own time`);
+    if (c.from !== w.from) problems.push(`${name} was clamped from a start that is not the window's own`);
+  }
+  if (setup === null) warnings.push("clock: not checked against the setup: setup not available");
+  else if (!setup.synthetic) problems.push("a simulated clock exists only in a synthetic setup, and this setup is not one");
+  return { ok: problems.length === 0, checked: true, queries, clamped, problems, warnings };
+}
+export function clockLines(r: ClockReport): string[] {
+  if (!r.checked) return [];
+  return [`clock sim: ${r.queries} ${r.queries === 1 ? "query" : "queries"}, ${r.clamped} clamped`, ...r.problems.map((p) => `clock BROKEN: ${p}`), ...r.warnings.map((w) => `WARNING ${w}`)];
+}
+
+// ---------- triggers (slice 20) ----------
+export interface TriggerReport { ok: boolean; checked: boolean; id: string | null; previous: string | null; previous_status: "none" | "matches" | "not_loaded"; problems: string[]; warnings: string[] }
+
+/**
+ * The trigger firing of a case, recomputed from its own ledger and, when it is beside it, the previous case's. `trigger.fired` is the engine's, once, in the first
+ * commit; its id is its loop, trigger and occurrence; its time is the entry's own and not before the occurrence; a schedule's occurrence is on the calendar it
+ * declares (and, once a run bound the loop version, the calendar that version declares); its mode is the case's clock's; its baseline blob hashes to the blob it
+ * names and is the product its previous case published LAST, which that case (when here) really did publish and records following; and no other case here
+ * holds the same firing. A previous case that is not here is not a failure. What no ledger alone proves: a rewrite of the case, its calendar and its previous
+ * case together with a consistent story.
+ */
+export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCheck | null = null): TriggerReport {
+  const me = fullRows(join(caseDir, "ledger.sqlite"));
+  const none: TriggerReport = { ok: true, checked: false, id: null, previous: null, previous_status: "none", problems: [], warnings: [] };
+  const firedRows = me.rows.filter((r) => r.type === "trigger.fired");
+  if (firedRows.length === 0) return none;
+  const problems: string[] = [];
+  const row = firedRows[0]!;
+  const name = `trigger.fired (entry ${row.seq})`;
+  if (firedRows.length > 1) problems.push(`the case records its firing twice (entries ${firedRows.map((r) => r.seq).join(", ")})`);
+  const p = isObj(row.payload) ? row.payload : {};
+  const str = (k: string): string => (typeof p[k] === "string" ? (p[k] as string) : "");
+  if (row.actor?.kind !== "system") problems.push(`${name} was not written by the workbench`);
+  const before = me.rows.filter((r) => r.seq < row.seq);
+  if (before.length === 0 || before[0]!.type !== "case.created" || before.some((r) => !FIRST_COMMIT.has(r.type))) problems.push(`${name} is not in the case's first commit`);
+  const occurrence = str("occurrence"), at = str("at");
+  if (str("id") !== `${str("loop")}/${str("trigger")}/${occurrence}`) problems.push(`${name}: its id is not ${str("loop")}/${str("trigger")}/${occurrence}`);
+  if (at !== row.ts) problems.push(`${name}: its time ${at} is not the entry's own time ${row.ts}`);
+  else if (occurrence !== "" && at < occurrence) problems.push(`${name}: its time ${at} is before the occurrence ${occurrence}`);
+  const sim = me.rows.some((r) => r.type === "clock.bound");
+  if (p.mode === "wall" && sim) problems.push(`${name} says it ran on wall time, and the case is bound to a simulated clock`);
+  if (p.mode === "sim" && !sim) problems.push(`${name} says it ran on a simulated clock, and the case is not bound to one`);
+  if (p.mode === "sim" && setup !== null && !setup.synthetic) problems.push("a simulated clock exists only in a synthetic setup, and this setup is not one");
+  if (p.kind === "schedule") {
+    const cal = typeof p.oncalendar === "string" ? p.oncalendar : null;
+    if (cal === null || !occurrences(cal, new Date(Date.parse(occurrence) - 1).toISOString(), occurrence).includes(occurrence)) problems.push(`${name}: occurrence ${occurrence} is not on the declared calendar (${cal ?? "none"})`);
+    const bound = me.rows.find((r) => r.type === "loop.bound");
+    if (bound !== undefined && isObj(bound.payload)) {
+      const bytes = blobOf(caseDir, bound.payload.lock);
+      const lock = bytes === null ? null : parseJson(new TextDecoder().decode(bytes))?.value;
+      const decls = isObj(lock) && Array.isArray(lock.triggers) ? (lock.triggers as unknown[]) : [];
+      const d = decls.find((x) => isObj(x) && x.id === p.trigger);
+      const declared = isObj(d) && isObj(d.schedule) && typeof d.schedule.oncalendar === "string" ? d.schedule.oncalendar : null;
+      if (declared === null) problems.push(`${name}: the loop version the case bound declares no schedule trigger ${str("trigger")}`);
+      else if (declared !== cal) problems.push(`${name}: the loop version the case bound declares the calendar ${declared}, not ${cal ?? "none"}`);
+    }
+  }
+  const prev = isObj(p.previous) && typeof p.previous.case === "string" && typeof p.previous.product_hash === "string" ? { case: p.previous.case, hash: p.previous.product_hash } : null;
+  if (isObj(p.baseline)) {
+    if (new BlobStore(join(caseDir, "blobs")).check(String(p.baseline.blob)) !== "ok") problems.push(`${name}: the baseline blob is missing or does not hash to the blob it names`);
+    if (prev === null) problems.push(`${name} binds a baseline and names no previous case`);
+    else if (p.baseline.blob !== prev.hash) problems.push(`${name}: the baseline is not the product its previous case published (${prev.case})`);
+  }
+  let previous_status: TriggerReport["previous_status"] = "none";
+  if (prev !== null) {
+    const path = CHILD_ID.test(prev.case) ? join(casesDir, prev.case, "ledger.sqlite") : "";
+    if (path === "" || !existsSync(path)) previous_status = "not_loaded";
+    else {
+      previous_status = "matches";
+      let other: ReturnType<typeof fullRows> | null = null;
+      try { other = fullRows(path); } catch { problems.push(`${name}: ${prev.case} cannot be read`); }
+      if (other !== null) {
+        const published = other.rows.filter((r) => r.type === "product.published" && isObj(r.payload)).map((r) => String((r.payload as Record<string, unknown>).draft_hash));
+        if (!published.includes(prev.hash)) problems.push(`${name}: ${prev.case} published no product with hash ${prev.hash.slice(0, 8)}`);
+        else if (published.at(-1) !== prev.hash) problems.push(`${name}: the product ${prev.hash.slice(0, 8)} is not the last product ${prev.case} published`);
+        if (!other.rows.some((r) => r.type === "trigger.followed" && isObj(r.payload) && r.payload.id === p.id && r.payload.next === me.case)) problems.push(`${name}: ${prev.case} does not record that it was followed by this case`);
+      }
+    }
+  }
+  // the same firing in two loaded cases
+  if (existsSync(casesDir)) {
+    for (const name2 of readdirSync(casesDir).filter((n) => CHILD_ID.test(n) && n !== me.case && n !== basename(resolve(caseDir))).sort()) {
+      const path = join(casesDir, name2, "ledger.sqlite");
+      if (!existsSync(path)) continue;
+      try {
+        if (fullRows(path).rows.some((r) => r.type === "trigger.fired" && isObj(r.payload) && r.payload.id === p.id)) problems.push(`${str("id")} is fired in ${name2} too`);
+      } catch { /* an unreadable sibling is that case's own report */ }
+    }
+  }
+  return { ok: problems.length === 0, checked: true, id: str("id"), previous: prev?.case ?? null, previous_status, problems, warnings: [] };
+}
+export function triggerLines(r: TriggerReport): string[] {
+  if (!r.checked) return [];
+  const what = r.previous === null ? "no previous case" : r.previous_status === "not_loaded" ? `${r.previous} not available here, its ledger not checked` : `${r.previous} matches`;
+  return [`trigger ${r.id}: ${what}`, ...r.problems.map((x) => `trigger BROKEN: ${x}`)];
 }
 
 // ---------- handoffs (slice 19) ----------

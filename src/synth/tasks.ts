@@ -2,6 +2,7 @@
 // pivot v0.4.0's source-health truths (<synth>/truth/source-health-<k>.json) are tasks too, labelled health-<k>, on the loop source-health.
 // The truth is written to <data>/synth-truth/<case>/ground-truth.json, never into a case's own folder: a case's folder is packed whole when the
 // case is unloaded, and a known answer's source must not travel in a case file.
+import { simOptions } from "./clock";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readGroundTruth } from "pivot/synth/truth";
@@ -18,13 +19,13 @@ import type { SynthContext } from "./setup";
 
 export type { SynthContext } from "./setup";
 
-export interface TruthFile extends GroundTruth { case: string; origin: string; made_by: "tasks" | "seed-tasks" }
-export interface TruthIndex { format: 1; cases: { storyline: string; case: string; origin: string; made_by: "tasks" | "seed-tasks" }[] }
+export interface TruthFile extends GroundTruth { case: string; origin: string; made_by: "tasks" | "seed-tasks" | "trigger" }
+export interface TruthIndex { format: 1; cases: { storyline: string; case: string; origin: string; made_by: "tasks" | "seed-tasks" | "trigger" }[] }
 
 /** The folder beside the cases that holds each synthetic case's ground truth: `<data>/synth-truth/`. Named here only, where it is read. */
 export const TRUTH_DIR = "synth-truth";
 
-const MADE_BY = ["tasks", "seed-tasks"];
+const MADE_BY = ["tasks", "seed-tasks", "trigger"];
 /** The loop a source-health task's case is for (the overlay's `synth/root/loops/source-health.yaml`). */
 export const SOURCE_HEALTH_LOOP = "source-health";
 const HEALTH_ID = /^source-health-([1-9][0-9]*)$/;
@@ -157,7 +158,7 @@ export async function synthTasks(ctx: SynthContext, opts: { only: string[] | nul
   const wanted = truths.filter((t) => asked(t.storyline) && !made.has(t.storyline));
   let count = 0;
   if (wanted.length > 0) {
-    const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
+    const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, ...simOptions(config), onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
     try {
       const composed = compose(config, wb);
       try {
