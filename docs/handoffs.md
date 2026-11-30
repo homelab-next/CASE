@@ -1,0 +1,48 @@
+# Handoffs and links
+
+A handoff is one case starting work in another case. Both cases record it: `handoff.made` in the sender's ledger and `handoff.received` in the receiver's. Nothing is signed, accepted or published for anyone by a handoff.
+
+## The kinds
+
+- **child**: the sender waits on a child case it starts.
+- **child-async**: the same, but the sender does not wait.
+- **spawn**: a case is started and left to run on its own.
+- **request**: the receiver is not run until the named seat accepts it at the receiver's gate (`handoff.accepted`). The seat is a person's; in a synthetic setup a persona may accept, recorded `simulated: true`.
+- **notify** and **escalate**: built, but no stack loop uses them yet.
+
+## Fan-out and the cap
+
+A fan-out declares `cap`, which must be at most `loops.max_fan_out`. That config key defaults to 16 and its schema maximum is 64. Items beyond the cap are recorded (`handoff.capped`, or the stage's output) and never started. A `collect` stage holds until every started child is finished.
+
+## The `handoffs` loop key
+
+A loop declares its handoffs under `handoffs`. They fire after the loop's signed publish, in product order, so a replay gives the same result as the live run. Loading refuses a handoff to an unknown receiver, to the case itself, one that closes a cycle, or one whose cap is above the maximum.
+
+## Links and the queue
+
+The Links panel of a case shows its handoffs in both directions. The queue has a Handoff column. `verify` prints a line for each handoff and checks both sides when both ledgers are loaded; a received request therefore prints twice, once for each ledger.
+
+## Report kinds
+
+- **Action request (AR)**: a report proposing changes. Its list is `changes`. An AR stays prose plus a verify plan.
+- **After-action (AA)**: a report on a closed incident. The after-action asks one AR per change, through a request to the owner's seat.
+
+## The stack loops
+
+- **incident-response** (the hub): accepts an escalated triage, runs to its plan gate, fans out over the affected entities (`scope`, `edge: async`, cap 6), publishes an assessment (signed by the incident commander), and hands off to the after-action as a spawn. It hands off on the product of kind `assessment`.
+- **after-action**: makes one request per change, with `signers: {seats_from: owner}`, capped at 8, and its publish is signed by the incident commander.
+- **action-request**: runs each AR to its publish gate. Publish seats are soc-analyst, threat-analyst, security-architect and security-manager. The accepted owner's seat is not checked at publish yet. The receiver here is a stand-in.
+- **intake-triage** (version 2): a triage that escalates sends a request to the hub, and starts its investigation as a spawn.
+
+The hub fans out over the delivered product, and each receiving case takes its loop's case type.
+
+## Separation of duties
+
+In the stack org, persona-ir holds the seat ir-lead. Under `not-requester`, the requester cannot accept their own request. In a setup with no org file there is no cross-case separation of duties. This is a provisional ruling; the owner may overrule it.
+
+## Open items
+
+- ARs stay prose plus a verify plan.
+- Links reveal that a case exists until compartments exist.
+- Loops #27 and #28 wait for slice 21.
+- The action-request receiver is a stand-in.

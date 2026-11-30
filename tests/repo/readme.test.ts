@@ -82,7 +82,7 @@ test("each documented command runs with --help as documented, and every flag and
 
 test("the README's sections come in order", () => {
   const heads = [...README.matchAll(/^## (.+)$/gm)].map((m) => m[1]!);
-  expect(heads).toEqual(["What this is", "Run the sample", "Point it at your own data", "The person", "Before a run", "Custody", "Cases: load and unload", "Loops", "Build a loop with help", "Memory", "Improve a loop", "Seats and signed gates", "A synthetic company", "NICE work roles", "Known limits"]);
+  expect(heads).toEqual(["What this is", "Run the sample", "Point it at your own data", "The person", "Before a run", "Custody", "Cases: load and unload", "Loops", "Build a loop with help", "Memory", "Improve a loop", "Seats and signed gates", "Handoffs and links", "A synthetic company", "NICE work roles", "Known limits"]);
 });
 
 /** A root made from the README's own types, sources and pivots (with `edit` applied to the pivots), and preflight's checks on it. */
@@ -239,8 +239,8 @@ test("the README names the org key, the single-signer policy, simulate_sign, the
 // ---------- slice 18 ----------
 const DOC = (name: string): string => readFileSync(join(REPO, "docs", name), "utf8");
 
-test("the README names slice 18's triage vocabulary: the note, its tool, the loop, the case type, the cost scorer, the forms and the queue view; and the pin is v0.8.0", () => {
-  for (const word of ["triage-note", "propose_disposition", "intake-triage", "alert-triage", "`cost` scorer", "synth triage", "synth queue", "synth seed-tasks --triage", "#/queue", "queue view", "pinned to the tag `v0.8.0`"]) {
+test("the README names slice 18's triage vocabulary: the note, its tool, the loop, the case type, the cost scorer, the forms and the queue view; and the pin is v0.8.3", () => {
+  for (const word of ["triage-note", "propose_disposition", "intake-triage", "alert-triage", "`cost` scorer", "synth triage", "synth queue", "synth seed-tasks --triage", "#/queue", "queue view", "pinned to the tag `v0.8.3`"]) {
     expect({ word, named: README.includes(word) }).toEqual({ word, named: true });
   }
   expect(README).not.toContain("pinned to the tag `v0.6.2`");

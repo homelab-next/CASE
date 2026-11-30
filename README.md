@@ -8,7 +8,7 @@ A workbench for an analyst who investigates on their own network. You ask a ques
 
 Every action is written to an append-only ledger, and each entry is chained to the one before by a hash. The exact queries, the sources, the models' answers and your own decisions are all in it. Any finding can be traced to the bytes behind it, re-run, and replayed one action at a time. That chain of custody is the point.
 
-The catalogue of sources and pivots, the query guard, the connectors and the route search come from [PATH](https://github.com/homelab-next/PATH) (Pivot Analysis & Traversal Hub; the package is still named `pivot`), the workbench's one first-party dependency, pinned to the tag `v0.8.0` in `package.json` (the lock file pins the hash of the annotated tag object, which names exactly one commit). pivot only plans and reaches sources; the workbench keeps its own custody. Every query it sends goes through its runner and into the case's ledger, never through pivot's run endpoint or log. There is no third-party runtime dependency.
+The catalogue of sources and pivots, the query guard, the connectors and the route search come from [PATH](https://github.com/homelab-next/PATH) (Pivot Analysis & Traversal Hub; the package is still named `pivot`), the workbench's one first-party dependency, pinned to the tag `v0.8.3` in `package.json` (the lock file pins the hash of the annotated tag object, which names exactly one commit). pivot only plans and reaches sources; the workbench keeps its own custody. Every query it sends goes through its runner and into the case's ledger, never through pivot's run endpoint or log. There is no third-party runtime dependency.
 
 This first slice is one investigation, end to end, on one machine, for one person. What it leaves out is listed in section 2 of [the design spec](docs/superpowers/specs/2026-11-23-investigation-slice-design.md).
 
@@ -560,6 +560,18 @@ bun run synth sign CASE-1 --persona persona-ao --option authorize-with-condition
 
 A persona's sign-off is `simulated`, never counted, and a real workbench refuses to load a case that holds one. The org file, the merge,
 the clauses, decision records, the fence and the verify lines are in [docs/seats.md](docs/seats.md).
+
+## Handoffs and links
+
+A **handoff** is one case starting work in another case. Each kind is recorded in both cases' ledgers, and a request does not start the receiver until the named seat accepts it at the receiver's gate. The kinds are: `child` and `child-async` (a child case the sender waits on or does not), `spawn` (a case started and left to run), `request` (accepted by a seat at the receiver's gate before it runs), and `notify` and `escalate`. Notify and escalate are built, but no stack loop uses them yet. A loop fans out to at most `loops.max_fan_out` receivers at once (default 16, at most 64), and a `collect` stage waits for them; items beyond the cap are recorded and never started.
+
+A loop declares its handoffs under the `handoffs` key. They fire after the loop's signed publish. An unknown receiver, a handoff to the case itself, a cycle, or a fan-out above the cap is refused when the loop loads. The **Links** panel of a case lists its handoffs both ways, and the queue has a **Handoff** column.
+
+The stack layout adds two report kinds: an **action request** (AR, whose list of proposed changes is `changes`) and an **after-action** (AA). Its three loops are the incident-response hub, the after-action and the action-request loops. Intake triage (version 2) sends an escalated triage to the hub as a request and starts the investigation as a spawn. The hub fans out over the delivered product, and each receiving case takes its loop's case type. Incident-response hands off on the product of kind `assessment`, and the hub to after-action edge is a spawn. Publishing an AR needs a seat of soc-analyst, threat-analyst, security-architect or security-manager; the accepting owner's seat is not checked at publish yet.
+
+In the stack org, persona-ir holds the seat ir-lead. Under `not-requester`, the requester cannot accept their own request. In a setup with no org file there is no separation of duties between cases; that is a provisional ruling, and the owner may overrule it. `verify` prints a line for each handoff, and a received request prints twice, once in each ledger.
+
+Open items: an AR stays prose plus a verify plan; links reveal that a case exists until compartments exist; loops #27 and #28 wait for slice 21; and the action-request receiver is a stand-in. The details are in [docs/handoffs.md](docs/handoffs.md).
 
 ## A synthetic company
 
