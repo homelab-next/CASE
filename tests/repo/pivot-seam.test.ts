@@ -16,6 +16,8 @@ import type { GroundTruth, TruthPart } from "pivot/synth/truth";
 import { VERSION as PIVOT_VERSION } from "pivot/version";
 import { canonical } from "../../src/core/canonical";
 import type { Json } from "../../src/core/canonical";
+import * as casePartsMod from "../../src/core/parts";
+import * as caseTriage from "../../src/core/triage";
 import { sha256Hex } from "../../src/core/hash";
 import { validate } from "../../src/core/schema";
 import type { Schema } from "../../src/core/schema";
@@ -184,9 +186,9 @@ test("the workbench's canonical, hash and schema agree with pivot's on the vecto
 
 test("the installed pivot is the tag the lock file pins (by the tag object's hash)", () => {
   const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
-  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/PATH#v0.6.2" });
+  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/PATH#v0.7.0" });
   const installed = JSON.parse(readFileSync(join(PIVOT, "package.json"), "utf8")) as { name: string; version: string };
-  expect(installed).toMatchObject({ name: "pivot", version: "0.6.2" });
+  expect(installed).toMatchObject({ name: "pivot", version: "0.7.0" });
   const lock = readFileSync(join(REPO, "bun.lock"), "utf8");
   const pinned = lock.match(/"pivot": \["pivot@github:homelab-next\/PATH#([0-9a-f]{7,40})"/);
   expect(pinned).not.toBeNull();
@@ -211,8 +213,8 @@ const PARTS: TruthPart[] = [
   { id: "not-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
 ];
 
-test("pivot v0.6.2: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
-  expect(PIVOT_VERSION).toBe("0.6.2");
+test("pivot v0.7.0: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
+  expect(PIVOT_VERSION).toBe("0.7.0");
   expect(GROUND_TRUTH_FORMAT).toBe(2);
   const enc = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
   const one = readGroundTruth(enc(TRUTH_ONE));
@@ -364,4 +366,64 @@ test("pivot v0.6.0: every value the workbench imports by name from pivot is stil
   const explore = await import("pivot/plan/explore");
   expect(typeof explore.explore).toBe("function");
   expect(where(/\bexplore\b.*from "pivot|from "pivot\/plan\/explore"/g)).toEqual([]);
+});
+
+// ---------- slice 18: PATH v0.7.0, the triage truth and the cost part ----------
+
+test("PATH v0.7.0: its version and the shared constants equal CASE's (parts, fields, dispositions, routes, truth kinds)", async () => {
+  const truth = (await import("pivot/synth/truth")) as Record<string, unknown>;
+  const version = (await import("pivot/version")) as { VERSION: string };
+  expect(version.VERSION).toBe("0.7.0");
+  expect(truth.PART_SCORERS).toEqual([...casePartsMod.PART_SCORERS]);
+  expect(truth.PART_FIELDS).toEqual([...casePartsMod.PART_FIELDS]);
+  expect(truth.RESERVED_PART_FIELDS).toEqual([...casePartsMod.RESERVED_PART_FIELDS]);
+  expect(truth.DISPOSITIONS).toEqual([...caseTriage.DISPOSITIONS]);
+  expect(truth.ROUTES).toEqual([...caseTriage.ROUTES]);
+  expect(truth.ROUTE_ALLOWED).toEqual(caseTriage.ROUTE_ALLOWED as never);
+  expect(truth.TRUTH_KINDS).toEqual(["storyline", "source-health", "triage"]);
+  expect(truth.GROUND_TRUTH_FORMAT).toBe(2);
+});
+
+test("every row of PATH's TRIAGE_COSTS, as a cost part, passes CASE's partsProblem; PATH's matrix is the one the tests of CASE state", async () => {
+  const truth = (await import("pivot/synth/truth")) as { TRIAGE_COSTS?: Record<string, Record<string, number>> };
+  expect(truth.TRIAGE_COSTS).toBeDefined();
+  const rows = truth.TRIAGE_COSTS!;
+  expect(Object.keys(rows).sort()).toEqual(["benign-tp", "fp", "tp-escalate"]);
+  for (const [row, costs] of Object.entries(rows)) {
+    const part = { id: "disposition", scorer: "cost", field: "disposition", truth: row, costs };
+    expect(casePartsMod.partsProblem([part], 0)).toBeNull();
+  }
+  expect(rows["tp-escalate"]).toEqual({ "fp": 1000, "benign-tp": 1000, "duplicate": 1000, "needs-info": 500 });
+  expect(rows["benign-tp"]).toEqual({ "fp": 100, "tp-escalate": 300, "duplicate": 300, "needs-info": 200 });
+  expect(rows.fp).toEqual({ "benign-tp": 100, "tp-escalate": 300, "duplicate": 300, "needs-info": 200 });
+});
+
+test("a TINY stack build writes the queue and its triage truths, and the first ten truths' parts pass CASE's partsProblem and are read as triage truths", async () => {
+  const params = await import("pivot/synth/params");
+  const build = await import("pivot/synth/build");
+  const truth = await import("pivot/synth/truth");
+  const tmp = mkdtempSync(join(tmpdir(), "seam-queue-"));
+  try {
+    const dir = join(tmp, "synth");
+    build.buildSynth(dir, { ...params.TINY_PARAMS, layout: "stack" });
+    const queuePath = join(dir, "truth", "triage", "queue.json");
+    expect(existsSync(queuePath)).toBe(true);
+    const queue = JSON.parse(readFileSync(queuePath, "utf8")) as { format: number; items: { item: string; first: string; disposition: string }[] };
+    expect(queue.format).toBe(1);
+    expect(queue.items.length).toBeGreaterThanOrEqual(10);
+    // by (first, item), so the queue's order is the time's
+    expect(queue.items.map((x) => x.first)).toEqual([...queue.items.map((x) => x.first)].sort());
+    for (const { item, disposition } of queue.items.slice(0, 10)) {
+      const t = truth.readGroundTruth(new Uint8Array(readFileSync(join(dir, "truth", "triage", `${item}.json`))));
+      expect(t).not.toBeNull();
+      expect(t).toMatchObject({ format: 2, kind: "triage", storyline: item });
+      expect(t!.task.storyline).toBe(item);
+      expect(t!.task.case_type).toBe("alert-triage");
+      expect(casePartsMod.partsProblem(t!.parts, t!.claims_weight)).toBeNull();
+      expect(t!.parts!.some((p) => p.scorer === "cost" && p.truth === disposition)).toBe(true);
+      expect(t!.task.starting.some((o) => o.type === caseTriage.ALERT_TYPE)).toBe(true);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
