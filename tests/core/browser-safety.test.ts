@@ -29,6 +29,8 @@ const pivotFile = (spec: string): string | null => {
 // a keyword right after a quote is a string's text (the value "import" of manifest.written's why), not an import
 const IMPORT = /(?<!["'])\b(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|(?<!["'])\bimport\s*\(?\s*["']([^"']+)["']/g;
 
+const TYPE_ONLY = /^(?:import|export)\s+type\b/;
+
 /** Every file reachable from `entries` through relative imports. */
 function closure(entries: string[]): string[] {
   const seen = new Set<string>();
@@ -36,6 +38,8 @@ function closure(entries: string[]): string[] {
     if (seen.has(file)) return;
     seen.add(file);
     for (const m of code(readFileSync(file, "utf8")).matchAll(IMPORT)) {
+      // a type-only import is erased by the bundler: the page runs none of it
+      if (TYPE_ONLY.test(m[0])) continue;
       const spec = m[1] ?? m[2]!;
       const fromPivot = pivotFile(spec);
       if (fromPivot !== null) { visit(fromPivot); continue; }
@@ -55,6 +59,7 @@ function violations(files: string[]): string[] {
   for (const file of files) {
     const text = code(readFileSync(file, "utf8"));
     for (const m of text.matchAll(IMPORT)) {
+      if (TYPE_ONLY.test(m[0])) continue;
       const spec = m[1] ?? m[2]!;
       // a pivot module is followed by the closure and checked like any other file
       if (!spec.startsWith(".") && pivotFile(spec) === null) out.push(`${file}: imports ${spec}`);

@@ -10,6 +10,8 @@ import type { Child } from "../dom";
 import { clear } from "../dom";
 import { timeEl } from "../time";
 import type { Ui, View } from "../ui";
+import { openExplorer } from "../panels/explorer";
+import type { ExplorerPanel } from "../panels/explorer";
 import { seatsPanel } from "../panels/seats";
 
 const PLAN_WORDS = { none: "no plan", proposed: "proposed", accepted: "accepted", denied: "denied", replanning: "re-planning" } as const;
@@ -46,6 +48,10 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
   let armed = arg === AT_GATE;
   const armedFrom = armed ? ui.doc.activeElement : null;
   let last: unknown[] | null = null;
+  /** The explorer (slice 19), open above the plan for a person at the gate: its panel is built once and kept across repaints. */
+  let explorer: ExplorerPanel | null = null;
+  let explorerFor: string | null = null;
+  let explorerLoading = false;
   let acceptBtn: HTMLButtonElement | null = null;
   let freeBtn: HTMLButtonElement | null = null;
   /** Who may sign the plan gate (slice 17): shown only when the gate waiting has a rule; a gate with none is today's gate. */
@@ -54,6 +60,24 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
   const state = (): CaseState => store.shown;
   const ro = (): boolean => store.at !== null;
   const atGate = (s: CaseState): boolean => s.plan.status === "proposed" && s.plan.current !== null && s.run.waiting === "plan";
+  /** The explorer is a person's: at the plan gate, live (not replaying), and never in a probe child, whose plan gate is passed by code. */
+  const explorable = (s: CaseState): boolean => atGate(s) && !ro() && s.improve.probe_of === null;
+  const closeExplorer = (): void => { explorer = null; explorerFor = null; };
+  async function toggleExplorer(): Promise<void> {
+    if (explorer !== null) { closeExplorer(); render(); return; }
+    if (explorerLoading) return;
+    explorerLoading = true;
+    const plan = state().plan.current!.id;
+    const made = await openExplorer(ui, store.id, { seatArgs: () => seats.args(), stops: () => seats.stops(), applied: () => { closeExplorer(); render(); } });
+    explorerLoading = false;
+    const now = state().plan.current;
+    if (typeof made === "string") { ui.toast(made); return; }
+    // a plan proposed while it loaded is not the one it was drawn from
+    if (now === null || now.id !== plan || !explorable(state())) { ui.toast("A newer plan arrived; open the explorer again."); return; }
+    explorer = made;
+    explorerFor = plan;
+    render();
+  }
   const pivotTitle = (id: string): string => ui.ref.pivots.find((p) => p.id === id)?.title ?? id;
   /** What a step does, in words: its pivot, or the playbook it runs (code runs it; no model chooses its lookups). */
   const stepTitle = (step: PlanStep): string => {
@@ -152,6 +176,10 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
         }));
       } else if (accepted && Object.hasOwn(s.plan.budgets, step.id)) kids.push(h("span", { class: "budget-given" }, `budget ${s.plan.budgets[step.id]} ${unitOf(s, step)}`));
     }
+    if (step.via !== undefined) {
+      kids.push(h("span", { class: "via", title: "The columns this step reads and finds, from the catalogue when the plan was made" }, `reads ${step.via.in.join(", ") || "its value"} · finds ${step.via.out.join(", ") || step.to}`));
+      if (step.via.gate.length > 0) kids.push(h("span", { class: "gate-tag tag tag-attention" }, `gate: ${step.via.gate.join(", ")}`));
+    }
     if (step.needs_window) kids.push(tag(ui, "human", "needs a window"));
     kids.push(h("span", { class: "empty-means" }, step.empty_means === "proven-negative" ? "if empty: proven negative" : "if empty: not seen"));
     for (const w of step.warnings) kids.push(h("span", { class: "warning tag tag-attention" }, w));
@@ -207,7 +235,11 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
       const decide = (key: "deny" | "replan", label: string, tip: string): HTMLElement =>
         h("button", { type: "button", data: { action: key }, disabled: ro(), title: tip, on: { click: () => { asking = key; focusAsk = true; render(); } } }, label);
       if (seats.active()) out.push(seats.el);
-      out.push(h("div", { class: "gate-buttons" }, freeBtn, acceptBtn, decide("deny", "Deny", "Deny the plan and end the run"), decide("replan", "Re-plan", "Ask for a different plan")));
+      // drawn at every gate a person decides (so a replay shows what the live page showed) and disabled while replaying, as the other gate buttons are
+      const edit = s.improve.probe_of === null
+        ? h("button", { type: "button", data: { action: "explorer" }, aria: { pressed: String(explorer !== null) }, disabled: ro(), title: ro() ? "Return to live to change the case" : "Change the starts, goals and routes of this plan in the explorer", on: { click: () => { void toggleExplorer(); } } }, "Edit in explorer")
+        : null;
+      out.push(h("div", { class: "gate-buttons" }, freeBtn, acceptBtn, decide("deny", "Deny", "Deny the plan and end the run"), decide("replan", "Re-plan", "Ask for a different plan"), edit));
       if (asking === "deny") out.push(askLine({ key: "deny", label: "Reason for denying the plan", confirm: "Deny the plan", action: "confirm-deny", send: (reason) => ui.act("deny_plan", { reason }) }));
       if (asking === "replan") out.push(askLine({ key: "replan", label: "Note for the new plan", confirm: "Re-plan with this note", action: "confirm-replan", send: (note) => ui.act("replan", { note }) }));
       syncButtons();
@@ -275,12 +307,15 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
     if (!painted) { painted = true; if (!atGate(s)) armed = false; }
     const plan = s.plan.current;
     if ((plan?.id ?? null) !== planId) { planId = plan?.id ?? null; unchecked.clear(); budgets.clear(); texts.clear(); asking = null; focusedAtGate = false; }
+    // the explorer belongs to the plan it was drawn from, at the gate, live
+    if (explorer !== null && (explorerFor !== planId || !explorable(s))) closeExplorer();
     seats.update();
-    const sig = [plan, s.plan.status, s.plan.estimates, s.plan.steps, s.plan.accepted_steps, s.plan.budgets, s.run.waiting, s.cards, s.proposals, s.queries, store.at, asking, ui.ref, seats.version()];
+    const sig = [plan, s.plan.status, s.plan.estimates, s.plan.steps, s.plan.accepted_steps, s.plan.budgets, s.run.waiting, s.cards, s.proposals, s.queries, store.at, asking, ui.ref, seats.version(), explorer];
     if (last !== null && sig.length === last.length && sig.every((x, i) => x === last![i])) return;
     last = sig;
     const active = keyOf(el.contains(ui.doc.activeElement) ? ui.doc.activeElement : null);
     clear(el);
+    if (explorer !== null) el.appendChild(explorer.el);
     el.appendChild(plan === null || s.plan.status === "none" ? h("p", { class: "empty" }, "No plan yet.") : planView(s));
     const w = waiting(s);
     if (w !== null) el.appendChild(w);

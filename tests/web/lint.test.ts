@@ -139,7 +139,10 @@ test("the svg helper writes attribute names from a fixed list, none starting wit
 });
 
 test("src/web imports only src/web, src/core/state and src/core/wire (and the shared type files)", () => {
-  const allowed = [WEB, join(REPO, "src/core/state"), join(REPO, "src/core/wire.ts"), join(REPO, "src/core/types.ts"), join(REPO, "src/core/canonical.ts")];
+  const allowed = [WEB, join(REPO, "src/core/state"), join(REPO, "src/core/wire.ts"), join(REPO, "src/core/types.ts"), join(REPO, "src/core/canonical.ts"), join(REPO, "src/core/explorer.ts")];
+  // slice 19: the explorer draws PATH's pure plan code in the page (ruling R1): modules that import only each other's types and constants, checked here
+  const PURE = new Set(["pivot/plan/finalplan", "pivot/plan/layers", "pivot/plan/suggest", "pivot/plan/explorer-types", "pivot/version"]);
+  const PLAN = join(REPO, "node_modules", "pivot", "src");
   const IMPORT = /\b(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|\bimport\s*\(?\s*["']([^"']+)["']/g;
   const bad: string[] = [];
   for (const file of files(WEB)) {
@@ -152,6 +155,17 @@ test("src/web imports only src/web, src/core/state and src/core/wire (and the sh
         if ([...code(readFileSync(target, "utf8")).matchAll(IMPORT)].length > 0) bad.push(`${relative(REPO, file)}: ${spec} imports`);
         continue;
       }
+      if (PURE.has(spec)) {
+        // a pure module of PATH's imports nothing but its sibling pure modules
+        const target = join(PLAN, `${spec.slice("pivot/".length)}.ts`);
+        for (const n of code(readFileSync(target, "utf8")).matchAll(IMPORT)) {
+          const dep = n[1] ?? n[2]!;
+          if (!(dep.startsWith("./") && PURE.has(`pivot/plan/${dep.slice(2)}`))) bad.push(`${relative(REPO, file)}: ${spec} imports ${dep}`);
+        }
+        continue;
+      }
+      // a type-only import is erased by the bundler: the page runs none of it
+      if (/^\s*import\s+type\b/m.test(m[0]) && /^pivot\/plan\/(explore|explorer-types|finalplan)$/.test(spec)) continue;
       if (!spec.startsWith(".")) { bad.push(`${relative(REPO, file)}: ${spec}`); continue; }
       const target = resolve(dirname(file), spec);
       if (!allowed.some((a) => target === a || target.startsWith(`${a}/`) || target === a.replace(/\.ts$/, ""))) bad.push(`${relative(REPO, file)}: ${spec}`);

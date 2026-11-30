@@ -1,3 +1,6 @@
+import type { ExplorePlan } from "pivot/plan/explore";
+import type { ExplorerGraph } from "pivot/plan/explorer-types";
+import type { ExplorerExploreReq, ExplorerPrefill } from "../core/explorer";
 import type { Entry, Marking, ModelChoice, Trigger } from "../core/types";
 import type { AgentView, BuilderSummaryView, BuilderView, CaseMemoryView, CaseSummaryView, CommandResult, Custody, Difference, GateView, ImproveView, LoopFileView, LoopSummaryView, LoopView, Me, MemoryView, ModelView, NewCaseInput, NewImproveInput, Preview, QueueView, Reference, RouteView, StoreView } from "../core/wire";
 
@@ -20,6 +23,10 @@ export interface Api {
   agent(caseId: string): Promise<AgentView>;
   /** The routes the finder offers (a read of the registry: no source is asked and nothing is written), cheapest first. */
   routes(q: { have: string[]; want: string; max_weight: number | null; unconfirmed: boolean }): Promise<RouteView[]>;
+  /** The explorer at the plan gate (slice 19): the case's catalogue as a graph, the agent's plan drawn as an explorer (null when no plan waits), and a route search. Reads only. */
+  explorerGraph(caseId: string): Promise<ExplorerGraph>;
+  explorerPrefill(caseId: string): Promise<ExplorerPrefill | null>;
+  explorerExplore(caseId: string, req: ExplorerExploreReq): Promise<ExplorePlan | { refused: string[] }>;
   /** The row-level difference behind a card's newest verification, or why there is none. */
   difference(caseId: string, card: string): Promise<Difference | { reason: string }>;
   custody(caseId: string): Promise<Custody>; preview(caseId: string): Promise<Preview>;
@@ -150,6 +157,9 @@ export function makeApi(fetcher: Fetcher, origin: string, entries: EntrySource):
       return { ok: false, refused: await refusedOf(res) };
     },
     agent: (id) => read<AgentView>(`/api/cases/${seg(id)}/agent`),
+    explorerGraph: (id) => read<ExplorerGraph>(`/api/cases/${seg(id)}/explorer/graph`),
+    explorerPrefill: (id) => read<ExplorerPrefill | null>(`/api/cases/${seg(id)}/explorer/prefill`),
+    explorerExplore: (id, req) => answered<ExplorePlan>(`/api/cases/${seg(id)}/explorer/explore`, req),
     routes(q) {
       const params = new URLSearchParams();
       for (const t of q.have) params.append("have", t);

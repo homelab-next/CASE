@@ -646,3 +646,39 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 [data-screen=queue] th, [data-screen=queue] td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 [data-screen=queue] .queue-summary { margin: 12px 0; }
 .lens-narrative .triage-note p { margin: 0 0 4px; }
+
+/* the explorer at the plan gate (slice 19): three columns over the final plan */
+.explorer-panel { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
+.explorer-columns { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(320px, 2fr) minmax(220px, 1fr); gap: 12px; align-items: start; }
+.explorer-centre { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.explorer-panel .setup-form label, .explorer-panel .setup-form h3 { display: block; margin-top: 8px; }
+.explorer-panel .setup-form textarea { width: 100%; min-height: 56px; }
+.explorer-panel .ref-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+.explorer-panel .ref-label { font-family: var(--mono); }
+.explorer-panel .needs-value { color: var(--amber); font-size: 12px; }
+.explorer-panel .canvas-bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.explorer-panel .canvas-svg { width: 100%; height: auto; max-height: 420px; background: var(--panel-2); border-radius: var(--radius); }
+.explorer-panel .view[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.explorer-panel .edge { stroke: var(--line); stroke-width: 1; fill: none; }
+.explorer-panel .edge.on-path { stroke: var(--amber); stroke-width: 2; }
+.explorer-panel .edge.in-plan { stroke: var(--green); stroke-width: 2.5; }
+.explorer-panel .node circle { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; cursor: pointer; }
+.explorer-panel .node.start circle { stroke: var(--blue); stroke-width: 3; }
+.explorer-panel .node.goal circle { stroke: var(--green); stroke-width: 3; }
+.explorer-panel .node.on-path circle { fill: var(--amber); }
+.explorer-panel .node.in-plan circle { fill: var(--green); }
+.explorer-panel .node.found circle { stroke: var(--violet); stroke-width: 3; }
+.explorer-panel .node.selected circle { stroke: var(--accent); stroke-width: 3; }
+.explorer-panel .node .label { fill: var(--text); font-size: 12px; }
+.explorer-panel .route { margin: 6px 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.explorer-panel .route-hops { font-family: var(--mono); }
+.explorer-panel .carriers { list-style: none; margin: 4px 0; padding: 0; max-height: 240px; overflow: auto; }
+.explorer-panel .carrier-key { font-family: var(--mono); font-size: 12px; }
+.explorer-panel .picks { padding-left: 20px; }
+.explorer-panel .pick.removed .struck { text-decoration: line-through; color: var(--muted); }
+.explorer-panel .pick.locked { color: var(--muted); }
+.explorer-panel .plan-tree { font-family: var(--mono); list-style: none; padding-left: 0; white-space: pre; overflow: auto; }
+.explorer-panel .plan-tree li.gate { color: var(--amber); }
+.explorer-panel .error { color: var(--red, var(--amber)); }
+.lens-steps .via { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+@media (max-width: 900px) { .explorer-columns { grid-template-columns: 1fr; } }
