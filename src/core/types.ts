@@ -9,6 +9,8 @@ import type { Disposition, Route, TnCause } from "./triage";
 // The vocabulary shared with pivot is pivot's (pivot docs/design.md §4): the same shapes, re-exported so every import here stays.
 import { EMPTY_MEANS, MARKINGS, WHERES, isMarking } from "pivot/types";
 import type { Coverage, Cost, EmptyMeans, Marking, Observable, Observed, TimeWindow, Where } from "pivot/types";
+import type { CostClass, GateReason, Grade } from "pivot/plan/explorer-types";
+import type { PlanSummary } from "pivot/plan/finalplan";
 export { EMPTY_MEANS, MARKINGS, MAX_POINTS, MAX_SIGHTINGS, PARTIAL_REASONS, WHERES, isMarking } from "pivot/types";
 export type { Coverage, Cost, EmptyMeans, Marking, Observable, Observed, Sighting, Span, TimeWindow, Where } from "pivot/types";
 
@@ -85,9 +87,24 @@ export interface PlanStep {
   playbook?: { id: string; hash: string; inputs: Observable[] };
   /** What the person accepted, as one hash (stepPins): the pivot and its inventory, or the playbook and each of its steps' pivots. A step without it is not checked. */
   pins?: string;
+  /**
+   * Set only on a step a person built in the explorer (slice 19): the columns it reads and finds, and what the registry said of the hop when
+   * the plan was made (evidence grade, cost class, gate reasons). The server writes it from the registry; absent on every agent-built plan.
+   */
+  via?: { in: string[]; out: string[]; evidence: Grade; cost_class: CostClass; gate: GateReason[] };
 }
 export interface SubGoal { id: string; title: string; question: string; steps: string[] }
-export interface Plan { id: string; goal: string; window: TimeWindow; subgoals: SubGoal[]; steps: PlanStep[] }
+/** What the explorer recorded of a plan a person assembled (slice 19): the catalogue basis it was built on, its starts and goals, and PATH's summary. */
+export interface PlanExplorerNote {
+  format: "path-plan"; version: 1; path_version: string; basis: string;
+  starts: { key: string; type: string | null; column: string | null; value: string }[];
+  goals: string[]; summary: PlanSummary;
+}
+export interface Plan {
+  id: string; goal: string; window: TimeWindow; subgoals: SubGoal[]; steps: PlanStep[];
+  /** Set only on a plan a person assembled in the explorer; absent on every agent-built plan. */
+  explorer?: PlanExplorerNote;
+}
 
 // ---------- pipeline ----------
 export interface StageDef {
