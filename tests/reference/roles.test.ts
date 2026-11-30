@@ -41,7 +41,7 @@ test("a built loop is a loop manifest today; investigation serves Threat Analysi
   expect(index.roles.some((r) => r.loops.some((l) => l.id === "improve"))).toBe(false);
   expect(index.platformLoops.map((l) => l.id)).toContain("improve");
   for (const l of [...index.platformLoops, ...index.roles.flatMap((r) => r.loops)].filter((l) => l.status === "built")) {
-    expect(existsSync(join(REPO, "sample", "loops", `${l.id}.yaml`)) || existsSync(join(REPO, "synth", "root", "loops", `${l.id}.yaml`))).toBe(true);
+    expect(existsSync(join(REPO, "sample", "loops", `${l.id}.yaml`)) || existsSync(join(REPO, "synth", "root", "loops", `${l.id}.yaml`)) || existsSync(join(REPO, "synth", "layouts", "stack", "loops", `${l.id}.yaml`))).toBe(true);
   }
   const ao = index.roles.find((r) => r.id === "OG-WRL-013")!;
   // slice 17 built the three review-only decision loops, in the synthetic overlay
@@ -120,6 +120,18 @@ test("writeSkills writes all 42 into an empty folder and refuses a non-empty one
   }
 });
 
+test("slice 18 built the loop intake-triage, in the stack layout's overlay, for the three roles that perform it; no loop is planned for slice 18 any more", () => {
+  for (const id of ["PD-WRL-001", "IO-WRL-007", "PD-WRL-006"]) {
+    const role = index.roles.find((r) => r.id === id)!;
+    expect(role.loops.find((l) => l.id === "intake-triage")).toEqual({ id: "intake-triage", status: "built", slice: null });
+    expect(coverage(index).find((r) => r.id === id)!.built).toContain("intake-triage");
+  }
+  expect(index.roles.flatMap((r) => r.loops).filter((l) => l.status === "planned" && l.slice === 18)).toEqual([]);
+  // the overlay's loop is the one the index names: its case type and its publish gate's seat kind are roles' seats
+  const loop = Bun.YAML.parse(readFileSync(join(REPO, "synth", "layouts", "stack", "loops", "intake-triage.yaml"), "utf8")) as { id: string; case_type: string };
+  expect(loop).toMatchObject({ id: "intake-triage", case_type: "alert-triage" });
+});
+
 test("bun run roles coverage prints the table, by category; skills writes a folder; a wrong command line is a usage error", () => {
   const home = mkdtempSync(join(tmpdir(), "roles-home-"));
   try {
@@ -135,6 +147,8 @@ test("bun run roles coverage prints the table, by category; skills writes a fold
     expect(all.out).toMatch(/OG-WRL-014\s+.*\sauthorize-system, risk-decision\s/);
     expect(all.out).toMatch(/DD-WRL-001\s+Cybersecurity Architecture\s+design-review\s/);
     expect(all.out).not.toContain("(17)");
+    expect(all.out).toMatch(/PD-WRL-001\s+.*intake-triage/);
+    expect(all.out).not.toContain("(18)");
     expect(all.out).toMatch(/built \d+, planned \d+, none \d+ of 42/);
     const pd = run("coverage", "--category", "pd");
     expect(pd.code).toBe(0);

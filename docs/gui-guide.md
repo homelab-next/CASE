@@ -85,7 +85,7 @@ Home (kiosk)
 
 ### 4.4 Top bar
 
-Left: trail. Centre: command bar ("/" focuses it). Right: jobs indicator (count of running background jobs; click for the jobs lens).
+Left: trail. Centre: command bar ("/" focuses it). Right: **Queue** (the triage queue, 8.3) and the jobs indicator (count of running background jobs; click for the jobs lens).
 
 ## 5. The work area
 
@@ -252,6 +252,18 @@ The **Memory** tile in the Resources column (after Loops) counts the lessons wai
 - **Propose a lesson.** A form: case type, title (120), text (1200, with a live count), marking, and up to 8 triggers (an observable type, a source, or words a finding contains). It refuses in place an empty or too-long field. Opened from a note's **Propose as a lesson**, it says "From note mN of CASE-N" (with **Name no case**), its marking starts at the case's, and the server refuses one below the case's or its product's.
 - **Memory files.** **Export** writes `memory.<marking>.<12 hex>.memory.tar.gz` into `memory.files` and lists it, with a **Download** link; **Load** replaces the whole store with a file, only after the 12 characters of its head are typed, only when this store is empty, holds only the seed proposals a first start filed (none decided by a person), or the file is this same store further on, and never while a run is running. A refusal is shown beside the button, in the server's words.
 - Every title, text, trigger, reason and file name is text: one that looks like markup is drawn as those characters.
+
+### 8.3 Triage queue
+
+The **Queue** link in the top bar opens `#/queue`, the triage cases of a stack setup (the cases of the loop `intake-triage`, and any case whose latest
+draft is a triage note), one row each: the case (a button that opens it), the queue item, its title, its first alert, when it was opened, its status
+(`new`, `plan gate`, `working`, `publish gate`, `published`, `stopped`; a seeded case, the improve material's, says so), and, **only once its note is
+published**, the disposition, the route and the seats the route reaches (the seat kinds the note records and, with an org bound, the seats acting as them:
+`incident-commander` is `ir-lead` in `acme`), and, once the person has set a known answer, its score. Nothing of a disposition is shown before publication: until
+a person signs the publish gate it is the analyst's proposal. Two selects filter by status and by disposition. When any case is scored, a **Summary** shows the
+number scored, the cost summed, the class-balanced score and the matrix of what was true against what was answered, with the seeded cases left out. Improve
+cases and probe children are never rows. A title, an item and a seat are text. In a case, the Narrative lens shows a triage note's disposition, route and seat
+kinds, the alerts it disposes, its cause (each cite a chip) and its entities.
 
 ## 9. Cross-linking (a core theme)
 

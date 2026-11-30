@@ -235,3 +235,34 @@ test("the README names the org key, the single-signer policy, simulate_sign, the
   const synth = read("docs/synthetic-company.md");
   for (const w of ["`acme`", "`synth-person`", "`persona-ao`", "`bun run synth reviews", "`bun run synth sign", "simulated"]) expect(synth, w).toContain(w);
 });
+
+// ---------- slice 18 ----------
+const DOC = (name: string): string => readFileSync(join(REPO, "docs", name), "utf8");
+
+test("the README names slice 18's triage vocabulary: the note, its tool, the loop, the case type, the cost scorer, the forms and the queue view; and the pin is v0.7.0", () => {
+  for (const word of ["triage-note", "propose_disposition", "intake-triage", "alert-triage", "`cost` scorer", "synth triage", "synth queue", "synth seed-tasks --triage", "#/queue", "queue view", "pinned to the tag `v0.7.0`"]) {
+    expect({ word, named: README.includes(word) }).toEqual({ word, named: true });
+  }
+  expect(README).not.toContain("pinned to the tag `v0.6.2`");
+  expect(README).toContain("docs/triage.md");
+});
+
+test("docs/known-answers.md says a triage disposition is scored by the cost scorer, and not by a label part with a credit row and a forbid", () => {
+  const text = DOC("known-answers.md");
+  expect(text).not.toContain("A triage note is scored by a `label` part with a `credit` row");
+  expect(text).not.toContain("are reserved now and refused");
+  expect(text).toContain("`cost`");
+  expect(text).toContain("roundDiv(base × (1000 − cost), 1000)");
+});
+
+test("the docs say what slice 18 built: triage.md, the stack's queue, the queue view and the publish gate's seats", () => {
+  const triage = DOC("triage.md");
+  for (const word of ["level 8", "two hours", "propose_disposition", "route_seats", "TRIAGE_COSTS", "class-balanced", "633", "synth triage", "seed-tasks --triage", "synth queue", "#/queue", "slice 19"]) {
+    expect({ word, named: triage.includes(word) }).toEqual({ word, named: true });
+  }
+  expect(DOC("synthetic-company.md")).toContain("truth/triage/");
+  expect(DOC("synthetic-company.md")).toContain("A generic setup has none of it");
+  expect(DOC("gui-guide.md")).toContain("#/queue");
+  expect(DOC("seats.md")).toContain("soc-analyst");
+  expect(DOC("seats.md")).toContain("intake-triage");
+});

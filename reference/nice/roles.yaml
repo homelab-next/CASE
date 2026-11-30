@@ -219,7 +219,7 @@ roles:
     category: IO
     skill: nice-io-wrl-007
     loops:
-      - { id: intake-triage, status: planned, slice: 18 }
+      - { id: intake-triage, status: built }
       - { id: metric-question, status: planned }
       - { id: connectivity-diagnose, status: planned, slice: 22 }
     seat: support-technician
@@ -418,7 +418,7 @@ roles:
       - { id: triage, status: built }
       - { id: device-check, status: built }
       - { id: unknown-device, status: built }
-      - { id: intake-triage, status: planned, slice: 18 }
+      - { id: intake-triage, status: built }
       - { id: investigation, status: built }
       - { id: threat-hunt, status: planned }
       - { id: incident-response, status: planned, slice: 19 }
@@ -483,7 +483,7 @@ roles:
     category: PD
     skill: nice-pd-wrl-006
     loops:
-      - { id: intake-triage, status: planned, slice: 18 }
+      - { id: intake-triage, status: built }
       - { id: investigation, status: built }
       - { id: threat-hunt, status: planned }
       - { id: threat-assessment, status: planned }

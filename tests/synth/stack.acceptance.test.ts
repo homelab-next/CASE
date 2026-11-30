@@ -296,7 +296,7 @@ test("the README and docs/synthetic-company.md describe the stack layout: the bu
   const readme = readFileSync(join(REPO, "README.md"), "utf8");
   const doc = readFileSync(join(REPO, "docs", "synthetic-company.md"), "utf8");
   expect(readme).toContain("bun run synth build <synth> --scripted --layout stack");
-  expect(readme).toContain("pinned to the tag `v0.6.2`");
+  expect(readme).toContain("pinned to the tag `v0.7.0`");
   for (const s of SOURCES) expect({ s, named: doc.includes(`\`${s}\``) }).toEqual({ s, named: true });
   for (const t of ["wazuh_events", "wazuh_alerts", "ocsf_authentication", "ocsf_network_activity", "ocsf_dns_activity", "ocsf_http_activity", "ocsf_file_activity",
     "ocsf_detection_finding", "ocsf_vulnerability_finding", "honeypot_events", "safeline_attack_events", "waf_requests", "wazuh_agents"]) {

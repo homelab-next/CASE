@@ -141,6 +141,16 @@ the quorum answers how many more signers the gate needs. A document is given as 
 headings into parts of at most 4000 characters (at most 32), each a statement whose detail names the document, its version, the part and
 the sha256 of the whole text.
 
+## The triage loop's publish gate (slice 18)
+
+In a stack setup the loop `intake-triage` has a publish gate signed by a `soc-analyst` seat, quorum 1, with no separation of duties: in `acme`, `soc-l2`
+(the person) or `persona-l1` (a persona, simulated by `bun run synth sign`, never counted); with no org, the one seat of the small-org default. The plan
+gate has no signers. The analyst's disposition and route are a **proposal**; the signed publish is the decision. The seat kinds a route reaches
+(`incident-commander` for `incident-response`, `infrastructure-engineer` and `soc-analyst` for `detection-engineering`, and so on) are recorded in the note
+as `route_seats`, from the assemble stage's `routes`, which are part of the loop's hashed manifests: a replay reads what the run read, and nothing reads the
+roles index or an org at Assemble. No case is opened for them and nothing is handed off: that is slice 19's. A repository test holds the `routes` true to
+`reference/nice/roles.yaml`. See [triage.md](triage.md).
+
 ## There is no sign-in
 
 The workbench has one person per server: the configuration's `user`, which the server names as the actor of every command; a request that

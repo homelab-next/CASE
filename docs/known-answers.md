@@ -68,8 +68,8 @@ A part is never null: a product that does not state its field, or is of another 
 part on an assessment is accepted, since parts describe the answer and not the product, and scores 0. The Improve lens shows, for each
 output, its claims score, each part's score by id, a forbid part the product hit, and the parts that failed it.
 
-Scores stay from 0 to 1000. There is no negative score: asymmetry is a label's `credit` row (a wrong label earns between 0 and 1000) and
-`forbid` (zero). `bun run verify` recomputes every output score, part score and summary row from the improve case's own blobs, and says
+Scores stay from 0 to 1000. There is no negative score: asymmetry is a label's `credit` row (a wrong label earns between 0 and 1000), `forbid` (zero)
+and, for a triage disposition, a `cost` part (it scales the whole task by what the wrong answer costs: see [triage.md](triage.md)). `bun run verify` recomputes every output score, part score and summary row from the improve case's own blobs, and says
 `BROKEN` on the first difference.
 
 ### What a part reads
@@ -83,7 +83,8 @@ A part reads one field from a closed list, never a free path into the product:
 | `window` | assessment | interval | `product.window` | — |
 | `items` | conformance-report | set, metric, forbid | `product.items` with verdict `deviate` | `lower(entity) + "\|" + cause`; metric: of the items whose key is `select` and that state an amount, the measured one, else the declared, else the stated (each the first in the report), its `amount.value`; an item with no amount hides none |
 | `coverage` | conformance-report | metric | `roundDiv(1000 * checked, in_scope)` (permille) | — |
-| `disposition`, `route` | triage-note (slice 18) | refused now | — | — |
+| `disposition` | triage-note (slice 18) | cost, forbid | `product.disposition` | the label |
+| `route` | triage-note (slice 18) | label, forbid | `product.route` | the label |
 
 A metric's value is a whole number in the unit its field gives: `hours`, `minutes` or `permille`.
 
@@ -146,9 +147,11 @@ The synthetic company's `source-health` loop uses them; see [synthetic-company.m
 ## What comes next
 
 - **Signers** come in slice 17: who signs a product (`signed_by`) and simulated sign-offs. No persona signs anything in slice 16.
-- **The triage note** comes in slice 18, a product kind with a `disposition` (`fp`, `benign-tp`, `tp-escalate`, `duplicate` or
-  `needs-info`) and a `route`. The part fields `disposition` and `route` are reserved now and refused, so no answer of today can hold one.
-  A triage note is scored by a `label` part with a `credit` row (the cost of each wrong disposition), and a `forbid` on `disposition` with
-  `["fp"]` for a true alert is the hard fail of calling it a false positive.
+- **The triage note** is slice 18's: a product kind (`triage-note`) with a `disposition` (`fp`, `benign-tp`, `tp-escalate`, `duplicate` or
+  `needs-info`) and a `route`; [triage.md](triage.md) says what it holds. Its disposition is scored by a **`cost` part**, not by a `label` part with a
+  `credit` row and a `forbid`: a label's credit is weighed inside its own weight (an `fp` called `tp-escalate` would lose a share of that part, not
+  three hundred points), and a forbid is all or nothing (a true alert called `needs-info` costs 500, which a forbid cannot say). A cost part carries
+  its matrix row (the cost of each wrong disposition, 0 to 1000) and scales the whole task: `score = roundDiv(base × (1000 − cost), 1000)`, where
+  `base` is today's score over the claims and the weighted parts (1000 when nothing else counts). An answer with no `cost` part scores as it always did.
 - Later slices add the scorers left out here (ranking, timeline, calibration), the custody, scope and leakage hard fails, and decide
   whether a penalty below zero is allowed.

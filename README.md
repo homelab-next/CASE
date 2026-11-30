@@ -8,7 +8,7 @@ A workbench for an analyst who investigates on their own network. You ask a ques
 
 Every action is written to an append-only ledger, and each entry is chained to the one before by a hash. The exact queries, the sources, the models' answers and your own decisions are all in it. Any finding can be traced to the bytes behind it, re-run, and replayed one action at a time. That chain of custody is the point.
 
-The catalogue of sources and pivots, the query guard, the connectors and the route search come from [PATH](https://github.com/homelab-next/PATH) (Pivot Analysis & Traversal Hub; the package is still named `pivot`), the workbench's one first-party dependency, pinned to the tag `v0.6.2` in `package.json` (the lock file pins the hash of the annotated tag object, which names exactly one commit). pivot only plans and reaches sources; the workbench keeps its own custody. Every query it sends goes through its runner and into the case's ledger, never through pivot's run endpoint or log. There is no third-party runtime dependency.
+The catalogue of sources and pivots, the query guard, the connectors and the route search come from [PATH](https://github.com/homelab-next/PATH) (Pivot Analysis & Traversal Hub; the package is still named `pivot`), the workbench's one first-party dependency, pinned to the tag `v0.7.0` in `package.json` (the lock file pins the hash of the annotated tag object, which names exactly one commit). pivot only plans and reaches sources; the workbench keeps its own custody. Every query it sends goes through its runner and into the case's ledger, never through pivot's run endpoint or log. There is no third-party runtime dependency.
 
 This first slice is one investigation, end to end, on one machine, for one person. What it leaves out is listed in section 2 of [the design spec](docs/superpowers/specs/2026-11-23-investigation-slice-design.md).
 
@@ -584,6 +584,15 @@ bun run synth build <synth> --scripted --layout stack
 Its pivots read the tools' JSON with SQLite's `json_extract` (Trino spells it `json_extract_scalar`), its health week is compared over the
 stack's own profile pivots, and a stack seed's costly step is accepted with a budget; what each table mirrors, its storylines, its mess and
 three worked pivots are in [docs/synthetic-company.md](docs/synthetic-company.md#the-stack-layout-the-same-company-in-a-security-stacks-shape).
+
+**Alert triage.** A stack setup also holds an L1 queue (the alerts at level 8 or more, grouped per entity within two hours), a modelled ITSM source
+(changes and a CMDB) and loop #1, `intake-triage`, of the case type `alert-triage`. The analyst drafts a **`triage-note`** with the stage tool
+`propose_disposition` (a disposition and a route; code fills the alerts it disposes and the seats its route reaches), a `soc-analyst` seat signs the
+publish gate, and the note is scored in code by the **`cost` scorer**: a true alert called false costs the whole task, a false one called true a part
+of it. `bun run synth triage` makes the queue's cases in time order, blind to what is true of them; `bun run synth seed-tasks --triage` seeds a
+stratified blind sample for an improve run; `bun run synth queue --score` prints the class-balanced score; and the **queue view** (`#/queue`) lists the
+triage cases with their disposition, route and seats once published. A generic setup has none of it. What it is and how it is scored is in
+[docs/triage.md](docs/triage.md).
 
 The build refuses a folder that is not empty, a folder inside this repository, and a folder that is, holds or sits inside the data folder, a
 root or a store of the configuration the workbench would load with no `--config`, and it fails closed: when that configuration is named

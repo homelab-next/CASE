@@ -218,6 +218,22 @@ seeded lookup over a task's window costs a small part of it. The health week is 
 the stack's catalogue every single-goal plan between two types completes at five hops. The workbench pins it but does not call it yet: its
 planner still names routes of the catalogue's pivots, and every lookup is still the runner's.
 
+### The stack's queue, its ITSM source and its triage truths (slice 18)
+
+A stack setup (and only a stack setup) holds an **L1 queue**: the alerts of `wazuh_alerts` at level 8 or more, grouped per entity within two hours into
+items (PATH's `queue.json`; the rules are in [triage.md](triage.md)). Beside the six sources it has a seventh, a *modelled* ITSM, `itsm`: the tables
+`itsm_change_request` and `itsm_cmdb_ci`, free to read, with covering change requests for the benign storylines and for the benign lines of background
+alerts, and each host's business criticality in the CMDB, which decides whether a hostile item routes to `incident-response` or to `investigation`. The
+build adds background lines so that no rule fires only on a storyline's rows: every rule that fires on a storyline also fires on at least two background
+rows.
+
+Each item has a **triage truth**, `<synth>/truth/triage/<item>.json` (a GroundTruth of kind `triage`, whose id is the item's id), and the index
+`<synth>/truth/triage/queue.json`; both are beside the root, never in it, and no lake column holds a disposition, a line or a storyline. The truth holds a
+`cost` part on the disposition, a `route` label part and, for a hostile item, an `entities` set. The truths are read by `synth triage`, `synth seed-tasks
+--triage` (which also reads the dispositions, to stratify) and `synth queue`, and by `show --reveal`. A generic setup has none of it: no queue, no
+ITSM tables, no `intake-triage` loop, no `alert-triage` case type; it is built byte for byte as before. A stack setup built before slice 18 keeps working as
+built (no queue, eleven case types).
+
 ## How a query is priced
 
 `fakeathena` bills as a scanning lake does, by the simulated bytes a statement reads. Each day partition of a table weighs `rows * row_bytes *
