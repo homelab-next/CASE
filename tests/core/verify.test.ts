@@ -1135,19 +1135,19 @@ const partsAnswer: AnswerCopy = {
 };
 
 /** An improve case judged against an answer with parts: base/T1 calls it benign (a forbid hit), K1/T1 hostile. `edit` may change the recorded sheet. */
-function partsCase(wb: Workbench, edit: (sheet: ScoreSheet) => ScoreSheet = (s) => s): CaseSession {
+function partsCase(wb: Workbench, edit: (sheet: ScoreSheet) => ScoreSheet = (s) => s, answerOf: AnswerCopy = partsAnswer, productOf: (verdict: "benign" | "hostile") => Product = (v) => ({ ...scoredOutput.product!, verdict: v }) as Product): CaseSession {
   const improve = wb.createCase(improveWords, human, { loop: "improve", type: "beaconing", improve: improveRequest });
   const outputs: Record<string, ProbeOutput> = {
-    "base/T1": { ...scoredOutput, product: { ...scoredOutput.product!, verdict: "benign" } as Product },
-    "K1/T1": { ...scoredOutput, product: { ...scoredOutput.product!, verdict: "hostile" } as Product },
+    "base/T1": { ...scoredOutput, product: productOf("benign") },
+    "K1/T1": { ...scoredOutput, product: productOf("hostile") },
   };
-  const sheet = scoreSheet(Object.entries(outputs).map(([probe, o]) => scoreOutput({ probe, candidate: probe.split("/")[0]!, task: "T1" }, o, partsAnswer, ["unlikely", "likely"])), ["unlikely", "likely"], ["base", "K1"]);
+  const sheet = scoreSheet(Object.entries(outputs).map(([probe, o]) => scoreOutput({ probe, candidate: probe.split("/")[0]!, task: "T1" }, o, answerOf, ["unlikely", "likely"])), ["unlikely", "likely"], ["base", "K1"]);
   for (const [probe, o] of Object.entries(outputs)) {
     const bytes = canonical(o as never);
     improve.commit(() => [{ type: "probe.finished", actor: engineActor, payload: { probe, child: "CASE-9", child_run: null, head: { seq: 1, hash: "1".repeat(64) }, outcome: "drafted", reason: "", draft_hash: o.draft_hash, output_hash: sha256Hex(bytes), output: improve.blobs.put(bytes), lookups: 1, tokens: 10 } }]);
   }
   const recorded = edit(sheet);
-  improve.commit(() => [{ type: "judge.scored", actor: engineActor, payload: { answers: improve.blobs.put(canonical([partsAnswer] as never)), scores: improve.blobs.put(canonical(recorded as never)), matcher: "code", summary: recorded.summary } }]);
+  improve.commit(() => [{ type: "judge.scored", actor: engineActor, payload: { answers: improve.blobs.put(canonical([answerOf] as never)), scores: improve.blobs.put(canonical(recorded as never)), matcher: "code", summary: recorded.summary } }]);
   return improve;
 }
 const editOutput = (probe: string, f: (o: ScoreSheet["outputs"][number]) => ScoreSheet["outputs"][number]) => (s: ScoreSheet): ScoreSheet =>
@@ -1177,6 +1177,43 @@ test("verifyScores: a sheet with parts verifies; an edited part score, failed li
     // an output's matches, with no part changed, still say so
     const matches = verifyScores(partsCase(wb, editOutput("K1/T1", (o) => ({ ...o, left_over: ["F9"] }))).dir);
     expect(matches.problem).toEndWith("(its matches differ)");
+  } finally {
+    wb.close();
+  }
+});
+
+// ---------- slice 18: a sheet with a cost part is recomputed in integers ----------
+
+const costAnswer: AnswerCopy = {
+  ...knownAnswer, claims_weight: 50,
+  parts: [
+    { id: "disposition", scorer: "cost", field: "disposition", truth: "benign-tp", costs: { "fp": 100, "tp-escalate": 300, "duplicate": 300, "needs-info": 200 } },
+    { id: "route", scorer: "label", field: "route", weight: 50, truth: "close", credit: { "detection-engineering": 800 } },
+  ],
+};
+/** base/T1 says fp and detection-engineering (a cost of 100 and a credited route), K1/T1 benign-tp and close. */
+const triageNote = (v: "benign" | "hostile"): Product => ({
+  ...scoredOutput.product!, kind: "triage-note", variant: "alert", route_seats: [], alerts: ["1700000000.000001"], cause: { text: "a build job", cites: ["c1"] },
+  ...(v === "benign" ? { disposition: "fp", route: "detection-engineering" } : { disposition: "benign-tp", route: "close" }),
+}) as unknown as Product;
+
+test("verifyScores: a sheet with a cost part verifies, and an edited cost row, score or part is BROKEN", () => {
+  const wb = Workbench.open(join(root, "wb"), { onError: () => {} });
+  try {
+    const good = partsCase(wb, (s) => s, costAnswer, triageNote);
+    const judged = good.entries().findLast((e) => e.type === "judge.scored") as Extract<Entry, { type: "judge.scored" }>;
+    const sheet = readScoreSheet(good.blobs.get(judged.payload.scores.blob))!;
+    // base/T1: claims base = (50 · claims + 50 · 800) / 100, times (1000 - 100) / 1000; K1/T1: the truth, so no cost
+    expect(sheet.outputs[0]!.parts).toEqual([{ id: "disposition", score: 900 }, { id: "route", score: 800 }]);
+    expect(sheet.outputs[1]!.parts).toEqual([{ id: "disposition", score: 1000 }, { id: "route", score: 1000 }]);
+    expect(sheet.outputs[0]!.score).toBe(Math.round(((sheet.outputs[0]!.claims! + 800) / 2) * 0.9));
+    expect(verifyScores(good.dir)).toEqual({ ok: true, scored: true, problem: null });
+    const row = verifyScores(partsCase(wb, editOutput("base/T1", (o) => ({ ...o, parts: [{ id: "disposition", score: 1000 }, o.parts![1]!] })), costAnswer, triageNote).dir);
+    expect(row).toMatchObject({ ok: false, scored: true });
+    expect(row.problem).toBe(`base/T1: the recorded score is ${sheet.outputs[0]!.score}, recomputed ${sheet.outputs[0]!.score} (its part disposition differs: recorded 1000, recomputed 900)`);
+    const score = verifyScores(partsCase(wb, editOutput("base/T1", (o) => ({ ...o, score: 1000 })), costAnswer, triageNote).dir);
+    expect(score.ok).toBe(false);
+    expect(scoreLines(score)[0]).toStartWith("scores: BROKEN: base/T1:");
   } finally {
     wb.close();
   }

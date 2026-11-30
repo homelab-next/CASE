@@ -1,19 +1,22 @@
-// A known answer's parts (slice 16): a label, a set, an interval, a metric, and the one hard fail, forbid. Each reads one field of the
+// A known answer's parts (slice 16): a label, a set, an interval, a metric, and the one hard fail, forbid; and (slice 18) cost, which weighs a triage
+// disposition against the whole task. Each reads one field of the
 // product from a closed list and is scored in code alone: pure, browser-safe, integers only, every ratio through roundDiv. No model sees a
 // part. The JSON shape is pivot's TruthPart. An answer without parts is scored by the slice 14 code, unchanged (src/core/score.ts).
 import { ENTITY_ROLES, VERDICTS, kindOf } from "./envelope";
+import { DISPOSITIONS, ROUTES } from "./triage";
+import type { Disposition } from "./triage";
 import type { CrItem, EntityRole, Interval } from "./envelope";
 import { isObj, isOneOf, isStr } from "./state/guards";
 import type { Product } from "./types";
 
 export type { Interval } from "./envelope";
 
-export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid"] as const;
+export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid", "cost"] as const;
 export type PartScorer = (typeof PART_SCORERS)[number];
-export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage"] as const;
+export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage", "disposition", "route"] as const;
 export type PartField = (typeof PART_FIELDS)[number];
-/** Fields a later slice defines (slice 18's triage note); refused now, so no old answer holds one. */
-export const RESERVED_PART_FIELDS = ["disposition", "route"] as const;
+/** Fields a later slice defines; none now (slice 18 defined disposition and route). */
+export const RESERVED_PART_FIELDS: readonly string[] = [];
 export const PARTS_MAX = 8;
 export const SET_TRUTH_MAX = 64;
 export const KEY_MAX = 200;
@@ -29,15 +32,20 @@ const SCORE_MAX = 1000;
 /** Which scorers may read each field. */
 const FIELD_SCORERS: Record<PartField, readonly PartScorer[]> = {
   verdict: ["label", "forbid"], entities: ["set", "forbid"], window: ["interval"], items: ["set", "metric", "forbid"], coverage: ["metric"],
+  disposition: ["cost", "forbid"], route: ["label", "forbid"],
 };
+/** What each label field's truth, credit and forbid values are drawn from. */
+const LABELS: { verdict: readonly string[]; route: readonly string[]; disposition: readonly string[] } = { verdict: VERDICTS, route: ROUTES, disposition: DISPOSITIONS };
 
 export interface SetItem { key: string; interval?: Interval }
 export type AnswerPart =
-  | { id: string; scorer: "label"; field: "verdict"; weight: number; truth: string; credit?: Record<string, number> }
+  | { id: string; scorer: "label"; field: "verdict" | "route"; weight: number; truth: string; credit?: Record<string, number> }
   | { id: string; scorer: "set"; field: "entities" | "items"; weight: number; truth: SetItem[]; role?: EntityRole; beta2?: 1 | 2 | 4; iou_min?: number }
   | { id: string; scorer: "interval"; field: "window"; weight: number; truth: Interval; slack_ms?: number }
   | { id: string; scorer: "metric"; field: "items" | "coverage"; weight: number; truth: number; tolerance: number; select?: string }
-  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items"; values: string[]; role?: EntityRole };
+  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route"; values: string[]; role?: EntityRole }
+  /** (slice 18) No weight: it multiplies the task. `costs` holds the cost, 0 to 1000, of each other disposition the product may state. */
+  | { id: string; scorer: "cost"; field: "disposition"; truth: Disposition; costs: Record<string, number> };
 
 /** A part's row on an output's score: `hit` only for a forbid part the product hit. */
 export interface PartScore { id: string; score: number; hit?: true }
@@ -100,6 +108,7 @@ const KEYS: Record<PartScorer, readonly string[]> = {
   interval: ["id", "scorer", "field", "weight", "truth", "slack_ms"],
   metric: ["id", "scorer", "field", "weight", "truth", "tolerance", "select"],
   forbid: ["id", "scorer", "field", "values", "role"],
+  cost: ["id", "scorer", "field", "truth", "costs"],
 };
 
 /** Why one part is not a part, or null. */
@@ -115,18 +124,19 @@ function partProblem(x: unknown, n: number): string | null {
   if (!FIELD_SCORERS[field].includes(x.scorer)) return `${name}: the scorer "${x.scorer}" does not read the field "${field}" (it takes ${FIELD_SCORERS[field].join(", ")})`;
   const extra = Object.keys(x).find((k) => !KEYS[x.scorer as PartScorer].includes(k));
   if (extra !== undefined) return `${name}: a ${x.scorer} part has no "${extra}"`;
-  if (x.scorer !== "forbid" && !isInt(x.weight, 1, PART_WEIGHT_MAX)) return `${name}'s weight is a whole number from 1 to ${PART_WEIGHT_MAX}`;
+  if (x.scorer !== "forbid" && x.scorer !== "cost" && !isInt(x.weight, 1, PART_WEIGHT_MAX)) return `${name}'s weight is a whole number from 1 to ${PART_WEIGHT_MAX}`;
   if (Object.hasOwn(x, "role") && (field !== "entities" || !isOneOf(x.role, ENTITY_ROLES))) {
     return `${name}: a role is for entities, one of ${ENTITY_ROLES.join(", ")}`;
   }
   switch (x.scorer) {
     case "label": {
-      if (!isOneOf(x.truth, VERDICTS)) return `${name}'s truth is one of ${VERDICTS.join(", ")}`;
+      const labels = LABELS[field as "verdict" | "route"];
+      if (!isOneOf(x.truth, labels)) return `${name}'s truth is one of ${labels.join(", ")}`;
       if (Object.hasOwn(x, "credit")) {
         const c = x.credit;
         if (!isObj(c)) return `${name}'s credit is an object of labels`;
         for (const [k, v] of Object.entries(c)) {
-          if (!isOneOf(k, VERDICTS) || k === x.truth) return `${name}'s credit names another label than its truth, one of ${VERDICTS.join(", ")}`;
+          if (!isOneOf(k, labels) || k === x.truth) return `${name}'s credit names another label than its truth, one of ${labels.join(", ")}`;
           if (!isInt(v, 0, SCORE_MAX)) return `${name}'s credit for "${k}" is a whole number from 0 to ${SCORE_MAX}`;
         }
       }
@@ -156,8 +166,20 @@ function partProblem(x: unknown, n: number): string | null {
       if (!Array.isArray(x.values) || x.values.length === 0 || x.values.length > FORBID_MAX || !x.values.every(isKey)) {
         return `${name}'s values are 1 to ${FORBID_MAX} keys of at most ${KEY_MAX} characters`;
       }
-      if (field === "verdict" && !x.values.every((v) => isOneOf(v, VERDICTS))) return `${name}'s values are labels, of ${VERDICTS.join(", ")}`;
+      if (field === "verdict" || field === "disposition" || field === "route") {
+        const labels = LABELS[field];
+        if (!x.values.every((v) => isOneOf(v, labels))) return `${name}'s values are labels, of ${labels.join(", ")}`;
+      }
       return null;
+    case "cost": {
+      if (!isOneOf(x.truth, DISPOSITIONS)) return `${name}'s truth is one of ${DISPOSITIONS.join(", ")}`;
+      const others = DISPOSITIONS.filter((d) => d !== x.truth);
+      if (!isObj(x.costs)) return `${name}'s costs are an object of costs`;
+      const keys = Object.keys(x.costs);
+      if (keys.length !== others.length || !others.every((d) => Object.hasOwn(x.costs as object, d))) return `${name}'s costs name every other disposition: ${others.join(", ")}`;
+      for (const k of keys) if (!isInt((x.costs as Record<string, unknown>)[k], 0, SCORE_MAX)) return `${name}'s cost for "${k}" is a whole number from 0 to ${SCORE_MAX}`;
+      return null;
+    }
   }
 }
 
@@ -173,12 +195,14 @@ export function partsProblem(parts: unknown, claims_weight: unknown): string | n
   if (!Array.isArray(parts) || parts.length === 0) return "parts are a list of at least one part";
   if (parts.length > PARTS_MAX) return `an answer holds at most ${PARTS_MAX} parts`;
   const ids = new Set<string>();
+  let costs = 0;
   for (const [i, p] of parts.entries()) {
     const why = partProblem(p, i + 1);
     if (why !== null) return why;
     const id = (p as AnswerPart).id;
     if (ids.has(id)) return `part id "${id}" is used twice`;
     ids.add(id);
+    if ((p as AnswerPart).scorer === "cost" && ++costs > 1) return "an answer holds at most one cost part";
   }
   return null;
 }
@@ -199,6 +223,7 @@ export function copyPart(p: AnswerPart): AnswerPart {
     case "interval": return { ...head, weight: p.weight, truth: { from: p.truth.from, to: p.truth.to }, ...(p.slack_ms === undefined ? {} : { slack_ms: p.slack_ms }) } as AnswerPart;
     case "metric": return { ...head, weight: p.weight, truth: p.truth, tolerance: p.tolerance, ...(p.select === undefined ? {} : { select: p.select }) } as AnswerPart;
     case "forbid": return { ...head, values: [...p.values], ...(p.role === undefined ? {} : { role: p.role }) } as AnswerPart;
+    case "cost": return { ...head, truth: p.truth, costs: { ...p.costs } } as AnswerPart;
   }
 }
 
@@ -214,8 +239,12 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
   switch (field) {
     case "verdict":
       return kind === "assessment" && isOneOf(product.verdict, VERDICTS) ? { kind: "label", value: product.verdict } : null;
+    case "disposition":
+      return kind === "triage-note" && isOneOf(product.disposition, DISPOSITIONS) ? { kind: "label", value: product.disposition } : null;
+    case "route":
+      return kind === "triage-note" && isOneOf(product.route, ROUTES) ? { kind: "label", value: product.route } : null;
     case "entities": {
-      if (kind !== "assessment" || !Array.isArray(product.entities)) return null;
+      if ((kind !== "assessment" && kind !== "triage-note") || !Array.isArray(product.entities)) return null;
       const items = product.entities.filter((e) => role === undefined || e.role === role).map((e) => ({ key: entityKey(e.type, e.value) }));
       return { kind: "set", items: once(items) };
     }
@@ -318,10 +347,22 @@ function valuesOf(p: Produced | null): string[] {
 }
 
 /**
+ * What a cost part charges a product: 0 for the disposition it holds as its truth, its cost for another, and the whole 1000 for a product that
+ * states none (a disposition it has no cost for, an answer of another kind).
+ */
+export function costOf(part: Extract<AnswerPart, { scorer: "cost" }>, product: Product): number {
+  const p = producedOf("disposition", product);
+  if (p === null || p.kind !== "label") return SCORE_MAX;
+  if (p.value === part.truth) return 0;
+  return Object.hasOwn(part.costs, p.value) ? part.costs[p.value]! : SCORE_MAX;
+}
+
+/**
  * One part's score on a drafted product, 0 to 1000. A product that does not state the part's field scores 0 on it. A forbid part scores 1000
  * unless the product states one of its values: then 0, with `hit`.
  */
 export function scorePart(part: AnswerPart, product: Product): PartScore {
+  if (part.scorer === "cost") return { id: part.id, score: SCORE_MAX - costOf(part, product) };
   const role = part.scorer === "set" || part.scorer === "forbid" ? part.role : undefined;
   const p = producedOf(part.field, product, role);
   const row = (score: number): PartScore => ({ id: part.id, score });
@@ -363,10 +404,23 @@ export function combineParts(parts: readonly AnswerPart[], claims_weight: number
   const rows = parts.map((p) => scorePart(p, product));
   const failed = rows.filter((r) => r.hit === true).map((r) => r.id);
   if (failed.length > 0) return { score: 0, parts: rows, failed };
+  const cost = parts.find((p): p is Extract<AnswerPart, { scorer: "cost" }> => p.scorer === "cost");
+  if (cost !== undefined) {
+    // slice 18: the claims and weighted parts make a base, and the cost part takes its share of the whole task off it
+    let n = 0, d = 0;
+    if (claims !== null && claims_weight > 0) { n += claims_weight * claims; d += claims_weight; }
+    parts.forEach((p, i) => {
+      if (p.scorer === "forbid" || p.scorer === "cost") return;
+      n += p.weight * rows[i]!.score;
+      d += p.weight;
+    });
+    const base = d === 0 ? SCORE_MAX : roundDiv(n, d);
+    return { score: roundDiv(base * (SCORE_MAX - costOf(cost, product)), SCORE_MAX), parts: rows, failed };
+  }
   let num = 0, den = 0;
   if (claims !== null && claims_weight > 0) { num += claims_weight * claims; den += claims_weight; }
   parts.forEach((p, i) => {
-    if (p.scorer === "forbid") return;
+    if (p.scorer === "forbid" || p.scorer === "cost") return;
     num += p.weight * rows[i]!.score;
     den += p.weight;
   });

@@ -305,7 +305,7 @@ test("each refusal of parts is partsProblem's sentence and writes nothing", () =
     [{ parts: [label] }, "parts are given with a claims_weight"],
     [{ claims_weight: 50 }, "claims_weight is given only with parts"],
     [{ parts: [label], claims_weight: 101 }, "claims_weight is a whole number from 0 to 100"],
-    [{ parts: [{ ...label, field: "disposition" }] as never, claims_weight: 50 }, 'part "verdict": the field "disposition" is reserved for a later slice'],
+    [{ parts: [{ ...label, field: "disposition" }] as never, claims_weight: 50 }, 'part "verdict": the scorer "label" does not read the field "disposition" (it takes cost, forbid)'],
   ];
   for (const [over, sentence] of cases) {
     let caught: unknown = null;

@@ -4,7 +4,9 @@ import { canonical } from "../../src/core/canonical";
 import type { Json } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
 import type { CrItem, Entity } from "../../src/core/envelope";
-import { IOU_MIN, PARTS_MAX, iou, partsProblem, producedOf, scorePart } from "../../src/core/parts";
+import { CLAIMS_WEIGHT_MAX, FORBID_MAX, IOU_MIN, PARTS_MAX, PART_FIELDS, PART_SCORERS, RESERVED_PART_FIELDS, combineParts, copyPart, iou, isAnswerPart, partsProblem, producedOf, scorePart } from "../../src/core/parts";
+import { DISPOSITIONS, ROUTES } from "../../src/core/triage";
+import type { Disposition } from "../../src/core/triage";
 import type { AnswerPart } from "../../src/core/parts";
 import { rescore, scoreOutput, scoreSheet } from "../../src/core/score";
 import { fold } from "../../src/core/state";
@@ -298,7 +300,9 @@ test("partsProblem refuses a field and scorer that do not go together, a duplica
   expect(partsProblem([{ ...verdictPart(), scorer: "interval" }], 50)).toContain("interval");
   expect(partsProblem([verdictPart(), verdictPart()], 50)).toContain("twice");
   expect(partsProblem(Array.from({ length: 9 }, (_, i) => ({ ...verdictPart(), id: `v${i}` })), 50)).toContain("8");
-  expect(partsProblem([{ id: "d", scorer: "label", field: "disposition", weight: 10, truth: "fp" }], 50)).toContain("reserved");
+  // slice 18: disposition and route are fields now, no longer reserved; a label does not read disposition
+  expect(partsProblem([{ id: "d", scorer: "label", field: "disposition", weight: 10, truth: "fp" }], 50)).toContain("does not read the field");
+  expect(partsProblem([{ id: "d", scorer: "label", field: "route", weight: 10, truth: "close" }], 50)).toBeNull();
   expect(partsProblem(undefined, 50)).not.toBeNull();
   expect(partsProblem(fullParts(), undefined)).not.toBeNull();
   expect(partsProblem([], 50)).not.toBeNull();
@@ -339,4 +343,158 @@ test("the fold keeps an answer's parts and claims_weight when it has them, and r
   const t = fold(b.entries);
   expect(t.skipped.map((x) => x.seq)).toEqual([b.entries.at(-1)!.seq]);
   expect(t.answers["1"]!.claims_weight).toBe(40);
+});
+
+// ---------- slice 18: the cost part, the route label, a triage note's entities ----------
+
+
+/** PATH's TRIAGE_COSTS, row = truth (the matrix ships in each answer's cost part; CASE hard-codes none of it, so the test states it). */
+const TRIAGE_COSTS: Record<"tp-escalate" | "benign-tp" | "fp", Record<string, number>> = {
+  "tp-escalate": { "fp": 1000, "benign-tp": 1000, "duplicate": 1000, "needs-info": 500 },
+  "benign-tp": { "fp": 100, "tp-escalate": 300, "duplicate": 300, "needs-info": 200 },
+  "fp": { "benign-tp": 100, "tp-escalate": 300, "duplicate": 300, "needs-info": 200 },
+};
+const costPart = (truth: keyof typeof TRIAGE_COSTS): AnswerPart => ({ id: "disposition", scorer: "cost", field: "disposition", truth, costs: { ...TRIAGE_COSTS[truth] } });
+const routePart = (truth = "investigation", credit: Record<string, number> = { "incident-response": 800 }, weight = 20): AnswerPart =>
+  ({ id: "route", scorer: "label", field: "route", weight, truth, credit }) as AnswerPart;
+const note = (disposition: Disposition | undefined, route: string | undefined, extra: Record<string, unknown> = {}): Product => ({
+  ...base(), kind: "triage-note", variant: "alert", ...(disposition === undefined ? {} : { disposition }), ...(route === undefined ? {} : { route }),
+  route_seats: [], alerts: ["1700000000.000001"], ...extra,
+}) as unknown as Product;
+
+test("the vocabularies gain the triage parts: cost, disposition, route, and no reserved field", () => {
+  expect([...PART_SCORERS]).toEqual(["label", "set", "interval", "metric", "forbid", "cost"]);
+  expect([...PART_FIELDS]).toEqual(["verdict", "entities", "window", "items", "coverage", "disposition", "route"]);
+  expect([...RESERVED_PART_FIELDS]).toEqual([]);
+});
+
+test("a cost part scores 1000 minus the cost of each cell of the matrix, 1000 minus the row for no disposition, and 0 for another kind of product", () => {
+  for (const truth of ["tp-escalate", "benign-tp", "fp"] as const) {
+    const part = costPart(truth);
+    for (const answered of DISPOSITIONS) {
+      const expected = answered === truth ? 1000 : 1000 - TRIAGE_COSTS[truth][answered]!;
+      expect(scorePart(part, note(answered, "close"))).toEqual({ id: "disposition", score: expected });
+    }
+    // no disposition stated: the cost is the whole 1000
+    expect(scorePart(part, note(undefined, "close"))).toEqual({ id: "disposition", score: 0 });
+    // an assessment states none
+    expect(scorePart(part, assessment({ verdict: "hostile" }))).toEqual({ id: "disposition", score: 0 });
+  }
+});
+
+test("a label on route reads a triage note's route with its credit; another kind states none", () => {
+  const part = routePart();
+  expect(scorePart(part, note("tp-escalate", "investigation"))).toEqual({ id: "route", score: 1000 });
+  expect(scorePart(part, note("tp-escalate", "incident-response"))).toEqual({ id: "route", score: 800 });
+  expect(scorePart(part, note("tp-escalate", "insider-inquiry"))).toEqual({ id: "route", score: 0 });
+  expect(scorePart(part, note("tp-escalate", undefined))).toEqual({ id: "route", score: 0 });
+  expect(scorePart(part, assessment({}))).toEqual({ id: "route", score: 0 });
+  expect(producedOf("route", note("fp", "close"))).toEqual({ kind: "label", value: "close" });
+  expect(producedOf("disposition", note("fp", "close"))).toEqual({ kind: "label", value: "fp" });
+  expect(producedOf("disposition", assessment({}))).toBeNull();
+});
+
+test("a forbid on disposition or route hits the stated value; a set on entities reads a triage note's", () => {
+  const noFp: AnswerPart = { id: "not-fp", scorer: "forbid", field: "disposition", values: ["fp"] };
+  const noClose: AnswerPart = { id: "not-close", scorer: "forbid", field: "route", values: ["close"] };
+  expect(scorePart(noFp, note("fp", "close"))).toEqual({ id: "not-fp", score: 0, hit: true });
+  expect(scorePart(noFp, note("tp-escalate", "investigation"))).toEqual({ id: "not-fp", score: 1000 });
+  expect(scorePart(noClose, note("benign-tp", "close"))).toEqual({ id: "not-close", score: 0, hit: true });
+  expect(scorePart(noClose, note("benign-tp", "detection-engineering"))).toEqual({ id: "not-close", score: 1000 });
+  const entities = actors({ weight: 60, beta2: 2 });
+  expect(producedOf("entities", note("tp-escalate", "investigation", { entities: produced }), "actor")).toEqual({
+    kind: "set", items: [{ key: "host:lp-3" }, { key: "ip:192.0.2.21" }, { key: "host:printer-9" }, { key: "host:printer-10" }],
+  });
+  // the same set as an assessment's: TP 2, FN 1, FP 2, beta2 2 -> 600
+  expect(scorePart(entities, note("tp-escalate", "investigation", { entities: produced }))).toEqual({ id: "entities", score: 600 });
+  expect(scorePart(entities, assessment({ entities: produced }))).toEqual({ id: "entities", score: 600 });
+});
+
+test("with a cost part the task is the claims and weighted parts, times (1000 - cost) / 1000", () => {
+  const parts: AnswerPart[] = [costPart("tp-escalate"), routePart(), actors({ weight: 60, beta2: 2 })];
+  const side = (d: Disposition, route: string): ReturnType<typeof combineParts> => combineParts(parts, 20, 1000, note(d, route, { entities: produced }));
+  // base = (20·1000 + 20·1000 + 60·600) / 100 = 760 with the right route; the right disposition costs nothing
+  expect(side("tp-escalate", "investigation")).toEqual({ score: 760, parts: [{ id: "disposition", score: 1000 }, { id: "route", score: 1000 }, { id: "entities", score: 600 }], failed: [] });
+  // the other hostile route keeps 800 of its 20: base = (20000 + 16000 + 36000) / 100 = 720
+  expect(side("tp-escalate", "incident-response").score).toBe(720);
+  // needs-info costs 500, and a hold is no route of this truth: base = (20000 + 0 + 36000) / 100 = 560; 560 · 500 / 1000 = 280
+  expect(side("needs-info", "hold")).toMatchObject({ score: 280, parts: [{ id: "disposition", score: 500 }, { id: "route", score: 0 }, { id: "entities", score: 600 }] });
+  // a true alert called fp scores 0 whatever else it says
+  expect(side("fp", "close").score).toBe(0);
+  expect(side("benign-tp", "investigation").score).toBe(0);
+  // no disposition at all: 0
+  expect(combineParts(parts, 20, 1000, note(undefined, "investigation", { entities: produced })).score).toBe(0);
+});
+
+test("an FP called tp-escalate keeps 700 of its base; the other cells keep what the matrix says", () => {
+  const parts: AnswerPart[] = [costPart("fp"), routePart("detection-engineering", { close: 800 }, 50)];
+  const at = (d: Disposition, route: string) => combineParts(parts, 50, 1000, note(d, route)).score;
+  // base = (50·1000 + 50·s) / 100 with the route's s
+  expect(at("fp", "detection-engineering")).toBe(1000);
+  expect(at("fp", "close")).toBe(900);
+  // tp-escalate (cost 300) on a route of no credit: base 500 -> 500 · 700 / 1000 = 350
+  expect(at("tp-escalate", "investigation")).toBe(350);
+  expect(combineParts([costPart("fp")], 0, 1000, note("tp-escalate", "investigation")).score).toBe(700);
+  expect(at("needs-info", "hold")).toBe(400);
+  // base of the claims alone, no other part, no claims weight: 1000
+  expect(combineParts([costPart("benign-tp")], 0, null, note("fp", "close")).score).toBe(900);
+  expect(combineParts([costPart("benign-tp")], 0, null, note("benign-tp", "close")).score).toBe(1000);
+});
+
+test("a forbid hit scores 0 beside a cost part, and a product that is not drafted scores 0 with every row 0", () => {
+  const parts: AnswerPart[] = [costPart("fp"), { id: "not-close", scorer: "forbid", field: "route", values: ["close"] }];
+  expect(combineParts(parts, 0, null, note("fp", "close"))).toEqual({ score: 0, parts: [{ id: "disposition", score: 1000 }, { id: "not-close", score: 0, hit: true }], failed: ["not-close"] });
+  expect(combineParts(parts, 0, null, null)).toEqual({ score: 0, parts: [{ id: "disposition", score: 0 }, { id: "not-close", score: 0 }], failed: [] });
+});
+
+test("a cost part's answer scores through scoreOutput and rescore like any answer with parts", () => {
+  const a = answer([costPart("benign-tp"), routePart("close", { "detection-engineering": 800 }, 50)], 50);
+  const out = drafted(note("fp", "detection-engineering"));
+  const row = scoreOutput(probe, out, a, SEVEN);
+  // claims: the product states the finding the answer expects -> 1000 (F1 likely/moderate); base = (50·1000 + 50·800) / 100 = 900; fp for benign-tp costs 100 -> 810
+  expect(row).toMatchObject({ claims: 1000, score: 810, failed: [], parts: [{ id: "disposition", score: 900 }, { id: "route", score: 800 }] });
+  const sheet = scoreSheet([row], SEVEN, ["base"]);
+  expect(rescore(sheet, { [probe.probe]: out }, [a])).toEqual(sheet);
+});
+
+test("a cost part is refused with its sentence: a weight, a missing or unknown or own cost, an out-of-range cost, a second cost part, a truth that is no disposition", () => {
+  const withCost = (over: Record<string, unknown>): unknown => [{ ...costPart("tp-escalate"), ...over }];
+  expect(partsProblem([costPart("tp-escalate")], 0)).toBeNull();
+  expect(partsProblem(withCost({ weight: 10 }), 0)).toBe(`part "disposition": a cost part has no "weight"`);
+  expect(partsProblem(withCost({ truth: "malicious" }), 0)).toBe(`part "disposition"'s truth is one of ${DISPOSITIONS.join(", ")}`);
+  const costs = TRIAGE_COSTS["tp-escalate"];
+  const without = Object.fromEntries(Object.entries(costs).filter(([k]) => k !== "fp"));
+  expect(partsProblem(withCost({ costs: without }), 0)).toBe(`part "disposition"'s costs name every other disposition: fp, benign-tp, duplicate, needs-info`);
+  expect(partsProblem(withCost({ costs: { ...costs, maybe: 5 } }), 0)).toBe(`part "disposition"'s costs name every other disposition: fp, benign-tp, duplicate, needs-info`);
+  expect(partsProblem(withCost({ costs: { ...costs, "tp-escalate": 0 } }), 0)).toBe(`part "disposition"'s costs name every other disposition: fp, benign-tp, duplicate, needs-info`);
+  expect(partsProblem(withCost({ costs: "free" }), 0)).toBe(`part "disposition"'s costs are an object of costs`);
+  expect(partsProblem(withCost({ costs: { ...costs, fp: 1001 } }), 0)).toBe(`part "disposition"'s cost for "fp" is a whole number from 0 to 1000`);
+  expect(partsProblem(withCost({ costs: { ...costs, fp: -1 } }), 0)).toBe(`part "disposition"'s cost for "fp" is a whole number from 0 to 1000`);
+  expect(partsProblem(withCost({ costs: { ...costs, fp: 1.5 } }), 0)).toBe(`part "disposition"'s cost for "fp" is a whole number from 0 to 1000`);
+  expect(partsProblem([costPart("tp-escalate"), { ...costPart("tp-escalate"), id: "second" }], 0)).toBe("an answer holds at most one cost part");
+  expect(partsProblem([{ id: "d", scorer: "label", field: "disposition", weight: 5, truth: "fp" }], 0)).toContain("does not read the field");
+  expect(partsProblem([{ ...costPart("fp"), field: "route" }], 0)).toContain("does not read the field");
+});
+
+test("a label on route takes a route as its truth and credit, a forbid on disposition or route takes values of its own vocabulary", () => {
+  expect(partsProblem([routePart()], 0)).toBeNull();
+  expect(partsProblem([routePart("hostile", {})], 0)).toBe(`part "route"'s truth is one of ${ROUTES.join(", ")}`);
+  expect(partsProblem([routePart("close", { hostile: 5 })], 0)).toContain(`credit names another label than its truth, one of ${ROUTES.join(", ")}`);
+  expect(partsProblem([{ id: "v", scorer: "label", field: "verdict", weight: 5, truth: "investigation" }], 0)).toContain("is one of hostile, benign, undetermined");
+  const forbid = (field: string, values: string[]): unknown => [{ id: "f", scorer: "forbid", field, values }];
+  expect(partsProblem(forbid("disposition", ["fp"]), 0)).toBeNull();
+  expect(partsProblem(forbid("disposition", ["hostile"]), 0)).toBe(`part "f"'s values are labels, of ${DISPOSITIONS.join(", ")}`);
+  expect(partsProblem(forbid("route", ["close", "hold"]), 0)).toBeNull();
+  expect(partsProblem(forbid("route", ["fp"]), 0)).toBe(`part "f"'s values are labels, of ${ROUTES.join(", ")}`);
+  expect(partsProblem(forbid("verdict", ["close"]), 0)).toBe(`part "f"'s values are labels, of hostile, benign, undetermined`);
+});
+
+test("a cost part is a part: isAnswerPart takes it and copyPart keeps its keys in order", () => {
+  const part = costPart("benign-tp");
+  expect(isAnswerPart(part)).toBe(true);
+  expect(Object.keys(copyPart(part))).toEqual(["id", "scorer", "field", "truth", "costs"]);
+  expect(copyPart(part)).toEqual(part);
+  expect(copyPart(part)).not.toBe(part);
+  expect((copyPart(part) as { costs: object }).costs).not.toBe((part as { costs: object }).costs);
+  expect(FORBID_MAX + CLAIMS_WEIGHT_MAX).toBeGreaterThan(0);
 });

@@ -39,7 +39,7 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 /** One part as a line: what it reads and how much it weighs, and how big its truth is, never what the truth says. */
 export function partLine(p: AnswerPart): string {
   const role = (p.scorer === "set" || p.scorer === "forbid") && p.role !== undefined ? ` (role ${p.role})` : "";
-  const weight = p.scorer === "forbid" ? "a hard fail" : `weight ${p.weight}`;
+  const weight = p.scorer === "forbid" ? "a hard fail" : p.scorer === "cost" ? "weighs the whole task" : `weight ${p.weight}`;
   const size = ((): string => {
     switch (p.scorer) {
       case "label": {
@@ -50,6 +50,7 @@ export function partLine(p: AnswerPart): string {
       case "interval": return p.slack_ms === undefined ? "one interval" : `one interval, slack ${p.slack_ms} ms`;
       case "metric": return `one number, tolerance ${p.tolerance}`;
       case "forbid": return count(p.values.length, "forbidden value", "forbidden values");
+      case "cost": return `a cost for each of ${count(Object.keys(p.costs).length, "other disposition", "other dispositions")}`;
     }
   })();
   return `${p.id} · ${p.scorer} on ${p.field}${role} · ${weight} · ${size}`;
