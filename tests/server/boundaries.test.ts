@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import type { Actor } from "../../src/core/types";
 import { SAMPLE_START, SAMPLE_WINDOW } from "../../scripts/make-sample-data";
@@ -703,6 +703,10 @@ const blindToSynth: Rule = (path, text) =>
 const TRUTH_READERS = ["src/synth/tasks.ts", "src/synth/answer.ts", "src/synth/seed.ts", "src/synth/triage.ts"];
 const readsTruthOnlyThere: Rule = (path, text) =>
   !TRUTH_READERS.includes(path) && /synth-truth|\breadGroundTruth\b/.test(text) ? [`${path} names synth-truth or readGroundTruth`] : [];
+/** The queue's truth (slice 18) is beside the setup's root and the person's data folder: only src/synth names where it is kept. */
+const NAMES_QUEUE_TRUTH = /synth-truth|truth\/triage|queue\.json/;
+const queueTruthIsSynths: Rule = (path, text) =>
+  /^src\/(pipeline|agents|server|core|web)\//.test(path) && NAMES_QUEUE_TRUTH.test(text) ? [`${path} names ${text.match(NAMES_QUEUE_TRUTH)![0]}`] : [];
 /** What src/synth may not name: a way to reach a network, or pivot's network connectors. */
 const NETWORK = /\bfetch\b|\bBun\.(?:connect|listen|serve)\b|\bWebSocket\b|["']node:(?:net|http|https|http2|tls|dgram|dns)["']|["']pivot\/connectors\/(?:http|trino)["']/;
 const synthIsOffline: Rule = (path, text) => (path.startsWith("src/synth/") && NETWORK.test(text) ? [`${path} names ${text.match(NETWORK)![0]}`] : []);
@@ -840,3 +844,33 @@ test("the persona branch refuses outside a synthetic setup and writes nothing; a
     g.close();
   }
 }, 120000);
+
+test("no file under src/pipeline, src/agents, src/server, src/core or src/web names synth-truth, truth/triage or queue.json (slice 18: the queue's truth is the person's commands')", () => {
+  expect(sources.flatMap((f) => queueTruthIsSynths(f.path, f.text))).toEqual([]);
+  expect(queueTruthIsSynths("src/server/x.ts", `const f = join(dir, "truth", "triage", "queue.json"); // truth/triage/queue.json`)).toHaveLength(1);
+  expect(queueTruthIsSynths("src/pipeline/x.ts", `const d = "synth-truth";`)).toHaveLength(1);
+  expect(queueTruthIsSynths("src/synth/triage.ts", `join(dir, "truth", "triage", "queue.json") // truth/triage/queue.json`)).toEqual([]);
+});
+
+test("in a real setup a triage note's publish gate is passed only by the person: a persona's sign is refused and writes nothing", async () => {
+  const real = await served();
+  try {
+    const id = await real.newCase();
+    await real.toPublishGate(id);
+    const session = real.app.hub.read(id);
+    const hash = session.state.drafts.at(-1)!.hash;
+    const before = real.entries(id).length;
+    const r = await real.command(id, "simulate_sign", { persona: "persona-l1", draft_hash: hash });
+    // refused (the sample gate names no seats; with a rule, the sentence is "a persona signs only in a synthetic setup", tests/server/commands.test.ts)
+    expect(r.status).toBe(409);
+    expect(r.body.ok).toBe(false);
+    expect(real.entries(id).some((e) => e.type === "gate.signed" || e.actor.kind === "persona")).toBe(false);
+    expect(real.entries(id).length).toBe(before);
+    expect(session.state.run).toMatchObject({ status: "waiting", waiting: "publish" });
+    expect(session.state.skipped).toEqual([]);
+  } finally {
+    const d = real.dir;
+    await real.close();
+    rmSync(d, { recursive: true, force: true });
+  }
+});
