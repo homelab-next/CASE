@@ -3,6 +3,9 @@
 // passes a gate, signs, accepts or publishes: a triggered case runs to its first gate like any other.
 import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
+import { dueAt, passDeadlines } from "./deadlines";
+import type { PassReport } from "./deadlines";
+import type { DeadlineDecl } from "../core/deadline";
 import { occurrences, spanMs } from "../core/trigger";
 import type { TriggerDecl } from "../core/trigger";
 import { strictest } from "../core/types";
@@ -90,7 +93,7 @@ export interface FireOptions { now: string; since: string; cap: number; source: 
 export interface FireResult { made: { id: string; case: string }[]; skipped: string[]; refused: { id: string; reason: string }[] }
 
 /** A trigger as the loaded loops declare it, with the loop's own case type (recorded as the case's type, by the engine). */
-export interface FiringRef extends TriggerRef { case_type?: string; title?: string }
+export interface FiringRef extends TriggerRef { case_type?: string; title?: string; deadlines?: DeadlineDecl[] }
 
 /** What each trigger has made so far, read from the cases' own ledgers (the cases the workbench holds): a pure function of them. */
 export function historyOf(wb: Workbench): (key: string) => TriggerHistory {
@@ -140,6 +143,10 @@ function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mod
       floor, baseline_text: wantsBaseline ? canonical(prev!.product as unknown as Json) : null,
       // slice 20: the earliest open standing grant of this loop and trigger a person made, bound in the same commit; none when there is none
       standing: bindingFor(wb, d.loop, decl.id, d.at),
+      // slice 20: the deadlines of the loop that start at a firing start in this commit
+      ...((ref.deadlines ?? []).some((x) => x.starts === "fired")
+        ? { deadlines: (at: string, firedSeq: number) => (ref.deadlines ?? []).filter((x) => x.starts === "fired").map((x) => ({ id: x.id, due: dueAt(at, x.within), started_by: { kind: "fired" as const, seq: firedSeq } })) }
+        : {}),
       build: (baseline: BlobRef | null, at: string): Payloads["trigger.fired"] => ({
         id: d.id, loop: d.loop, trigger: decl.id, kind: d.kind, occurrence: d.occurrence, at, mode: o.mode, oncalendar,
         previous: prev === null ? null : { case: prev.case, product_hash: prev.hash }, baseline, coalesced: d.coalesced,
@@ -207,25 +214,27 @@ export function fireManual(wb: Workbench, refs: readonly FiringRef[], which: { l
 
 // ---------- ticking ----------
 import type { LoopCatalog } from "./loops";
+import type { Config } from "../modules/config";
+import type { EngineDeps } from "./engine";
 
 /** The triggers of the usable loops a catalog holds, with each loop's case type and title. A loop with problems fires nothing. */
 export function triggerRefs(loops: LoopCatalog | undefined): FiringRef[] {
   const out: FiringRef[] = [];
   for (const l of loops?.list() ?? []) {
     if (l.loop === null || l.manifest === null) continue;
-    for (const decl of l.manifest.triggers ?? []) out.push({ loop: l.id, decl, title: l.manifest.title, ...(l.manifest.case_type === null ? {} : { case_type: l.manifest.case_type }) });
+    for (const decl of l.manifest.triggers ?? []) out.push({ loop: l.id, decl, title: l.manifest.title, ...(l.manifest.case_type === null ? {} : { case_type: l.manifest.case_type }), ...((l.manifest.deadlines ?? []).length === 0 ? {} : { deadlines: l.manifest.deadlines }) });
   }
   return out;
 }
 
-export interface TickReport { made: { id: string; case: string }[]; started: string[]; skipped: string[]; refused: { id: string; reason: string }[] }
+export interface TickReport { made: { id: string; case: string }[]; started: string[]; skipped: string[]; refused: { id: string; reason: string }[]; deadlines?: PassReport }
 
 /**
  * A host with no hub (the synth commands, the hub's tick): fires what is due, then starts the run of each case it made, to its first gate. It passes none: the run
  * stops at its plan gate like any run, for a person (or, in a synthetic setup, a persona). A run that cannot start is refused with the sentence; the case stays.
  */
 export async function tickCases(
-  wb: Workbench, deps: { loops?: LoopCatalog }, engineOf: (id: string) => { start(actor: Actor): void; advance(): Promise<unknown> }, o: FireOptions,
+  wb: Workbench, deps: { loops?: LoopCatalog; config: Config; org?: EngineDeps["org"] }, engineOf: (id: string) => { start(actor: Actor): void; advance(): Promise<unknown> }, o: FireOptions,
 ): Promise<TickReport> {
   const fired = fireTriggers(wb, triggerRefs(deps.loops), o);
   const started: string[] = [];
@@ -241,5 +250,8 @@ export async function tickCases(
       refused.push({ id: m.id, reason: `its run could not be started: ${(err instanceof Error ? err.message : String(err)).split("\n")[0]!.slice(0, 200)}` });
     }
   }
-  return { made: fired.made, started, skipped: fired.skipped, refused };
+  // slice 20: the deadline pass over every loaded case: signed starts, met, lapsed and the notifications a lapse names; a lapse that could not notify is said
+  const deadlines = passDeadlines(wb, deps, { now: o.now });
+  refused.push(...deadlines.refused);
+  return { made: fired.made, started, skipped: fired.skipped, refused, deadlines };
 }

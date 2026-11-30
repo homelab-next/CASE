@@ -27,6 +27,8 @@ export interface HandoffDecl {
   returns?: Record<string, unknown>;
   signers?: { seats?: string[]; quorum?: number; sod?: string[]; seats_from?: string };
   on_product?: { kind: string; variant?: string };
+  /** Fired by a deadline of the loop that lapsed (slice 20): a notify or an escalate only, instead of `on_product`. */
+  on_deadline?: string;
   /** Equality on a triage note's `disposition` and `route`. */
   when?: { disposition?: string; route?: string };
   fan_out?: { per: FanOutPer; roles?: string[]; cap: number };
@@ -34,7 +36,7 @@ export interface HandoffDecl {
   owner_seat?: string;
 }
 
-const KEYS = ["id", "edge", "loop", "inputs", "returns", "signers", "on_product", "when", "fan_out", "question", "owner_seat"] as const;
+const KEYS = ["id", "edge", "loop", "inputs", "returns", "signers", "on_product", "on_deadline", "when", "fan_out", "question", "owner_seat"] as const;
 
 /**
  * Why a handoff declaration cannot be used, or null. A request needs signers (seats, quorum 1, and no clause but not-requester); a spawn and a
@@ -69,6 +71,12 @@ export function handoffProblem(decl: unknown, seatKinds: ReadonlySet<string> | n
   if (decl.on_product !== undefined) {
     const p = decl.on_product;
     if (!isObj(p) || !isStr(p.kind) || p.kind === "" || (p.variant !== undefined && !isStr(p.variant))) return `${at}: on_product is a kind and an optional variant`;
+  }
+  if (decl.on_deadline !== undefined) {
+    if (!isStr(decl.on_deadline) || !ID_PATTERN.test(decl.on_deadline)) return `${at}: on_deadline names a deadline of this loop`;
+    if (edge !== "notify" && edge !== "escalate") return `${at}: a deadline fires a notify or an escalate, not a ${edge}`;
+    if (decl.on_product !== undefined) return `${at}: a handoff is fired by on_deadline or on_product, not both`;
+    if (decl.fan_out !== undefined || decl.when !== undefined) return `${at}: a deadline-fired handoff has no fan-out and no when`;
   }
   if (decl.when !== undefined) {
     const w = decl.when;

@@ -290,7 +290,7 @@ export interface StandingGrantInput { steps: string[]; per_step: number; uses: n
 interface DrawPlan { grant: { case: string; id: string; hash: string }; steps: Record<string, number>; uses_after: number }
 
 /** The grant a person writes with this acceptance, or why not: only on a case a trigger fired, within the limits, over accepted non-free steps. */
-function grantOf(session: CaseSession, plan: Plan, accepted: string[], g: StandingGrantInput, deps: GateDeps): { loop: string; trigger: string; steps: string[]; per_step: number; uses: number; until: string | null } {
+function grantOf(session: CaseSession, plan: Plan, accepted: string[], g: StandingGrantInput, deps: GateDeps): { loop: string; trigger: string; steps: string[]; per_step: number; uses: number; until: string } {
   const fired = session.state.trigger?.fired;
   if (fired === undefined || fired === null) throw new PlanRefused("a standing budget is granted for a trigger's runs, at the plan gate of a case a trigger fired; this case was not");
   if (!Array.isArray(g.steps) || g.steps.some((x) => typeof x !== "string")) throw new PlanRefused("a standing budget names its steps (pivot ids) as a list");
@@ -305,7 +305,7 @@ function grantOf(session: CaseSession, plan: Plan, accepted: string[], g: Standi
     if (covered.length === 0) throw new PlanRefused(`a standing budget names ${pivot}, which no accepted step of this plan uses`);
     if (covered.every((s) => s.free)) throw new PlanRefused(`${pivot} is free and needs no standing budget`);
   }
-  return { loop: fired.loop, trigger: fired.trigger, steps, per_step: g.per_step, uses: g.uses, until: g.until === null ? null : g.until };
+  return { loop: fired.loop, trigger: fired.trigger, steps, per_step: g.per_step, uses: g.uses, until };
 }
 
 /** What a draw on this case's bound grant pays for this plan, or why it cannot be made. The person still accepts the plan; this only supplies the budgets. */
@@ -339,7 +339,7 @@ class StaleSign extends Error {}
  */
 function writeAcceptance(
   session: CaseSession, plan: Plan, steps: string[], budgets: Record<string, number>, actor: Actor, sign?: { signed: EntryInput; at: string; head: number }, lead?: EntryInput,
-  standing: { granted: Omit<GrantedPayload, "plan_seq" | "id" | "until"> & { until: string | null } | null; drew: DrawPlan | null } = { granted: null, drew: null },
+  standing: { granted: Omit<GrantedPayload, "plan_seq" | "id"> | null; drew: DrawPlan | null } = { granted: null, drew: null },
 ): void {
   const ordered = plan.steps.map((s) => s.id).filter((s) => steps.includes(s));
   session.commit((state, ids) => {
@@ -362,8 +362,7 @@ function writeAcceptance(
     if (standing.drew !== null) out.push({ type: "standing.drew", actor, ...link(session), payload: { grant: { ...standing.drew.grant }, plan: plan.id, steps: { ...standing.drew.steps }, uses_after: standing.drew.uses_after } });
     if (standing.granted !== null) {
       const g = standing.granted;
-      const until = g.until ?? new Date(Date.parse(session.now()) + STANDING_MAX_DAYS * DAY_MS).toISOString();
-      out.push({ type: "standing.granted", actor, ...link(session), payload: { id: `${session.id}/${plan.id}`, loop: g.loop, trigger: g.trigger, steps: [...g.steps], per_step: g.per_step, uses: g.uses, until, plan_seq: firstSeq } });
+      out.push({ type: "standing.granted", actor, ...link(session), payload: { id: `${session.id}/${plan.id}`, loop: g.loop, trigger: g.trigger, steps: [...g.steps], per_step: g.per_step, uses: g.uses, until: g.until, plan_seq: firstSeq } });
     }
     return [...head, ...(sign === undefined ? out : signedCommit([sign.signed, ...out], state.seq + 1 + head.length))];
   }, sign === undefined ? {} : { at: sign.at });

@@ -9,6 +9,8 @@ import type { Schema } from "../core/schema";
 import { validate } from "../core/schema";
 import type { Marking } from "../core/types";
 import { handoffProblem } from "../core/handoff";
+import { deadlineProblem } from "../core/deadline";
+import type { DeadlineDecl } from "../core/deadline";
 import { triggerProblem } from "../core/trigger";
 import type { TriggerDecl } from "../core/trigger";
 import type { HandoffDecl } from "../core/handoff";
@@ -39,12 +41,17 @@ export interface LoopManifest {
   handoffs?: HandoffDecl[];
   /** The triggers this loop declares (slice 20), written only when the manifest has the key. */
   triggers?: TriggerDecl[];
+  /** The deadlines this loop declares (slice 20), written only when the manifest has the key. */
+  deadlines?: DeadlineDecl[];
 }
 export interface LoopLock {
   format: 1; loop: string; version: number; title: string; about: string; hash: string; legacy_hash: string | null;
   manifest: { path: string | null; hash: string }; profile: string; entry: string; items: ResolvedItem[]; subloops: { stage: string; loop: string; hash: string }[];
   /** The triggers the manifest declares (slice 20), for verify to recompute a firing from the case's own blobs; written only when there are some. */
   triggers?: TriggerDecl[];
+  /** The deadlines and the handoffs a lapse of each fires (slice 20), for verify to recompute a clock from the case's own blobs; written only when there are deadlines. */
+  deadlines?: DeadlineDecl[];
+  deadline_handoffs?: { id: string; deadline: string }[];
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
 export interface LoopCaps { max_depth: number; max_children: number;
@@ -109,6 +116,8 @@ const LOOP_SCHEMA: Schema = {
     handoffs: { type: "array", items: { type: "object" } },
     // checked by triggerProblem, so each refusal has its sentence
     triggers: { type: "array", items: { type: "object" } },
+    // checked by deadlineProblem
+    deadlines: { type: "array", items: { type: "object" } },
   },
 };
 
@@ -128,7 +137,7 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
   const b = m.body as unknown as {
     id: string; title: string; about?: string; version: number; profile: string; entry: string; stages: (string | Record<string, Json>)[];
     inputs?: Record<string, { type: LoopInput["type"]; required?: boolean }>; outputs?: Record<string, LoopOutput>; components?: Record<string, Record<string, Json>>;
-    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[];
+    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[];
   };
   const ids: string[] = [];
   for (const s of b.stages) {
@@ -171,12 +180,31 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
     if (triggers.some((x) => x.id === decl.id)) return `trigger "${decl.id}" is declared twice`;
     triggers.push(JSON.parse(JSON.stringify(decl)) as TriggerDecl);
   }
+  const deadlines: DeadlineDecl[] = [];
+  for (const raw of b.deadlines ?? []) {
+    const bad = deadlineProblem(raw);
+    if (bad !== null) return bad;
+    const decl = raw as DeadlineDecl;
+    if (deadlines.some((x) => x.id === decl.id)) return `deadline "${decl.id}" is declared twice`;
+    if (typeof decl.starts === "object" && !ids.includes(decl.starts.signed)) return `deadline "${decl.id}": "${decl.starts.signed}" is not a stage of this loop`;
+    deadlines.push(JSON.parse(JSON.stringify(decl)) as DeadlineDecl);
+  }
+  for (const h of handoffs) {
+    if (h.on_deadline !== undefined && !deadlines.some((d) => d.id === h.on_deadline)) return `handoff "${h.id}": on_deadline names "${h.on_deadline}", which is no deadline of this loop`;
+  }
+  for (const d of deadlines) {
+    if (d.on_lapse === undefined) continue;
+    const h = handoffs.find((x) => x.id === d.on_lapse);
+    if (h === undefined) return `deadline "${d.id}": on_lapse names "${d.on_lapse}", which is no handoff of this loop`;
+    if (h.on_deadline !== d.id) return `deadline "${d.id}": on_lapse names "${d.on_lapse}", which is not fired by this deadline`;
+  }
   return {
     id: b.id, title: b.title, about: b.about ?? "", version: b.version, hash: m.hash, path: m.root === "" ? null : rootRelative(m.root, m.path), root: m.root === "" ? null : m.root,
     implicit: false, profile: b.profile, entry: b.entry, stages: b.stages, inputs, outputs: { ...(b.outputs ?? {}) }, components,
     uses: { playbooks: [...(b.uses?.playbooks ?? [])], pivots: [...(b.uses?.pivots ?? [])], sources: [...(b.uses?.sources ?? [])] }, case_type: b.case_type ?? null,
     ...(handoffs.length === 0 ? {} : { handoffs }),
     ...(triggers.length === 0 ? {} : { triggers }),
+    ...(deadlines.length === 0 ? {} : { deadlines }),
   };
 }
 
@@ -564,6 +592,7 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
       format: LOCK_FORMAT, loop: man.id, version: man.version, title: man.title, about: man.about, hash: hashOfLock(draft, stages), legacy_hash: legacy,
       manifest: draft.manifest, profile: man.profile, entry: man.entry, items, subloops,
       ...(man.triggers === undefined ? {} : { triggers: man.triggers }),
+      ...(man.deadlines === undefined ? {} : { deadlines: man.deadlines, deadline_handoffs: (man.handoffs ?? []).flatMap((h) => (h.on_deadline === undefined ? [] : [{ id: h.id, deadline: h.on_deadline }])) }),
     };
     ctx.content.put(canonical(lock as unknown as Json));
     return {

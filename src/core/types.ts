@@ -3,6 +3,7 @@ import type { Json } from "./canonical";
 import type { CappedPayload, DecidedPayload, MadePayload, ReceivedPayload, SettledPayload } from "./handoff";
 import type { ClockBoundPayload } from "./clock";
 import type { FiredPayload, FollowedPayload, SkippedPayload } from "./trigger";
+import type { StartedPayload as DeadlineStarted, MetPayload as DeadlineMet, LapsedPayload as DeadlineLapsed } from "./deadline";
 import type { BoundPayload as StandingBound, DrewPayload as StandingDrew, GrantedPayload as StandingGranted, RevokedPayload as StandingRevoked, SettledPayload as StandingSettled } from "./standing";
 import type { AaChange, ArChange, CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
@@ -467,6 +468,13 @@ export interface Payloads {
   "trigger.followed": FollowedPayload;
   /** In a previous case still open: an occurrence the trigger skipped for it. */
   "trigger.skipped": SkippedPayload;
+  // deadline clocks (slice 20), all by the engine
+  /** A deadline began: in the fired case's first commit, or by the next tick after a signed gate. */
+  "deadline.started": DeadlineStarted;
+  /** A product of the deadline's kind was published at or before its due time. */
+  "deadline.met": DeadlineMet;
+  /** The clock passed its due time with no such product: it notifies (a declared handoff) and writes nothing else. */
+  "deadline.lapsed": DeadlineLapsed;
   // standing budget (slice 20)
   /** In the grantor's ledger, by a person, in the commit of their plan.accepted: a bounded budget later runs of the same trigger may draw on at their own plan gates. */
   "standing.granted": StandingGranted;
@@ -687,6 +695,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "probe.child": true, "probe.started": true, "probe.finished": true, "compose.chosen": true, "judge.scored": true,
   "handoff.made": true, "handoff.received": true, "handoff.accepted": true, "handoff.declined": true, "handoff.settled": true, "handoff.capped": true,
   "clock.bound": true, "trigger.fired": true, "trigger.followed": true, "trigger.skipped": true,
+  "deadline.started": true, "deadline.met": true, "deadline.lapsed": true,
   "standing.granted": true, "standing.bound": true, "standing.drew": true, "standing.settled": true, "standing.revoked": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
 });

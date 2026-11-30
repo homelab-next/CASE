@@ -2,7 +2,9 @@
 // sender's `handoff.made` is the record: one already made is found, never made again, so a process that stopped between product.published and the last
 // handoff completes on the next call. The sender names the receiver after it exists, and a retry adopts the receiver by its link identity (the workbench's
 // `handOff`), so there is never a receiver the sender does not name and never two. Nothing here passes a gate, signs, accepts or publishes for anyone.
+import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
+import { sha256Hex } from "../core/hash";
 import type { HandoffDecl } from "../core/handoff";
 import { handoffRule } from "../core/org";
 import type { Signer } from "../core/org";
@@ -21,6 +23,7 @@ import type { FanItem } from "./subloop";
 import { INPUT_SELECTORS } from "./manifests";
 import { loopCaseType } from "./memory";
 import type { InputSelector, SubloopSpec } from "./manifests";
+import type { LoopManifest } from "./loops";
 
 const ENGINE: Actor = { kind: "system", id: "engine" };
 
@@ -33,12 +36,41 @@ export interface FireReport {
 
 /** The handoffs the case's loop declares, from the version its run bound (the current one for a case with no run); none for a loop with none. */
 export function declsOf(state: Readonly<CaseState>, deps: Pick<EngineDeps, "loops" | "config">): HandoffDecl[] {
+  return manifestOf(state, deps)?.handoffs ?? [];
+}
+
+/** The manifest of the loop version the case's run bound (the current one for a case with no run), or null. */
+export function manifestOf(state: Readonly<CaseState>, deps: Pick<EngineDeps, "loops" | "config">): LoopManifest | null {
   const loops = deps.loops;
-  if (loops === undefined) return [];
+  if (loops === undefined) return null;
   const id = loopOf(state, deps.config.loops.default);
   const bound = state.loop.bound;
   const loop = bound === null || bound.loop !== id ? loops.current(id) : loops.atHash(id, bound.hash);
-  return loop === null || typeof loop === "string" ? [] : loop.manifest.handoffs ?? [];
+  return loop === null || typeof loop === "string" ? null : loop.manifest;
+}
+
+/**
+ * Fires a handoff a lapsed deadline names (a notify or an escalate in the same case), once. There is no product: it carries a small record of the lapse in its
+ * place, and its id is `deadline-<deadline>/<handoff>/0`, so a second pass finds it made. Nothing here signs, accepts or publishes for anyone.
+ */
+export function fireLapseHandoff(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org">, session: CaseSession, decl: HandoffDecl): { made: string | null; refused: string | null } {
+  const deadline = decl.on_deadline!;
+  const run = `deadline-${deadline}`;
+  const id = handoffId(run, decl.id, 0);
+  if (session.state.handoffs?.made[id] !== undefined) return { made: null, refused: null };
+  const started = session.state.deadline?.started.find((x) => x.id === deadline);
+  const lapsed = session.state.deadline?.lapsed.find((x) => x.id === deadline);
+  if (started === undefined || lapsed === undefined) return { made: null, refused: null };
+  const meta = session.state.meta!;
+  const product = { kind: "deadline-lapse", marking: meta.marking, deadline, due: started.due, lapsed_at: lapsed.at, case: session.id } as unknown as Product;
+  const draft = { hash: sha256Hex(canonical(product as unknown as Json)), n: 0 };
+  try {
+    fireOne(wb, deps, session, { decl, slot: 0, item: null, product, draft, run, stage: `deadline:${deadline}`, sender: loopOf(session.state, deps.config.loops.default), publisher: null });
+    return { made: id, refused: null };
+  } catch (err) {
+    if (!(err instanceof Refused || err instanceof TypeError)) throw err;
+    return { made: null, refused: err.message.split("\n")[0]!.slice(0, 300) };
+  }
 }
 
 /** Who signed the publish gate that published the entry: the last publish sign-off before it, else the one who passed the gate, else who published. */

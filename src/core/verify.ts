@@ -6,6 +6,8 @@ import type { SourceManifest } from "pivot/catalogue/manifests";
 import { BlobStore, collectBlobRefs, isBlobRef } from "./blobs";
 import { canonical, parseJson } from "./canonical";
 import { occurrences } from "./trigger";
+import { withinMs } from "./deadline";
+import { PRODUCT_KINDS } from "./envelope";
 import { COMPARE_COLUMNS, compareRows, itemRow, queryRowLimit } from "./compare";
 import type { CompareInputs } from "./compare";
 import type { Json } from "./canonical";
@@ -363,7 +365,7 @@ export function verifyLinks(caseDir: string, casesDir: string): LinkReport {
 // ---------- the simulated clock (slice 20) ----------
 export interface ClockReport { ok: boolean; checked: boolean; queries: number; clamped: number; problems: string[]; warnings: string[] }
 /** What a case's first commit may hold before clock.bound: the entries a case is made with. */
-const FIRST_COMMIT: ReadonlySet<string> = new Set(["case.created", "case.loop_set", "subloop.child", "handoff.received", "improve.requested", "case.type_set", "probe.child", "budget.set", "card.created", "trigger.fired", "standing.bound"]);
+const FIRST_COMMIT: ReadonlySet<string> = new Set(["case.created", "case.loop_set", "subloop.child", "handoff.received", "improve.requested", "case.type_set", "probe.child", "budget.set", "card.created", "trigger.fired", "standing.bound", "deadline.started"]);
 
 /**
  * The simulated clock of a case, recomputed from its own ledger. For a ledger that holds `clock.bound`: it is the engine's, once, in the first commit (nothing
@@ -656,6 +658,116 @@ export function verifyStanding(caseDir: string, casesDir: string): StandingRepor
   return { ok: problems.length === 0, checked: true, lines: [...lines, ...problems.map((x) => `standing BROKEN: ${x}`)], problems, warnings };
 }
 export const standingLines = (r: StandingReport): string[] => (r.checked ? r.lines : []);
+
+// ---------- deadline clocks (slice 20) ----------
+export interface DeadlineReport { ok: boolean; checked: boolean; lines: string[]; problems: string[]; warnings: string[] }
+
+/**
+ * The deadline clocks of a case, recomputed from its own ledger and the loop version its run bound (that lock names the deadlines and the handoffs a lapse fires).
+ * A start is the engine's; its id is declared; a `fired` start is in the case's first commit and names the trigger.fired entry; a `signed` start names a real
+ * gate.signed of that stage; its due time is that entry's time plus `within`. A met names a product of the declared kind (and variant) published at or before the due
+ * time; a lapse is after the due time with no such product, and never beside a met; a lapse writes no sign-off, no product and no acceptance in its own commit, and
+ * the handoffs the loop declares for it exist. What no ledger alone proves: a rewrite of the case together with its lock and a consistent story, and, before a run
+ * binds a loop version, the `within` the loop really declared (that start is judged on the ledger alone).
+ */
+export function verifyDeadlines(caseDir: string): DeadlineReport {
+  const me = fullRows(join(caseDir, "ledger.sqlite"));
+  const none: DeadlineReport = { ok: true, checked: false, lines: [], problems: [], warnings: [] };
+  const mine = me.rows.filter((r) => r.type.startsWith("deadline."));
+  if (mine.length === 0) return none;
+  const problems: string[] = [];
+  const lines: string[] = [];
+  const bound = me.rows.find((r) => r.type === "loop.bound" && isObj(r.payload));
+  const lockBytes = bound === undefined || !isObj(bound.payload) ? null : blobOf(caseDir, bound.payload.lock);
+  const lock = lockBytes === null ? null : parseJson(new TextDecoder().decode(lockBytes))?.value;
+  const declared = isObj(lock) && Array.isArray(lock.deadlines) ? (lock.deadlines as unknown[]).filter(isObj) : null;
+  const lapseHandoffs = isObj(lock) && Array.isArray(lock.deadline_handoffs) ? (lock.deadline_handoffs as unknown[]).filter(isObj) : [];
+  const firedRow = me.rows.find((r) => r.type === "trigger.fired");
+  const publishedBy = (decl: Record<string, unknown> | undefined, due: string): { draft_hash: string; ts: string }[] => {
+    if (decl === undefined || !isObj(decl.product)) return [];
+    const out: { draft_hash: string; ts: string }[] = [];
+    for (const r of me.rows) {
+      if (r.type !== "product.published" || !isObj(r.payload)) continue;
+      const rp = r.payload;
+      const draft = me.rows.findLast((d) => d.seq < r.seq && d.type === "draft.revised" && isObj(d.payload) && isObj(d.payload.draft) && d.payload.draft.hash === rp.draft_hash);
+      const product = draft !== undefined && isObj(draft.payload) && isObj(draft.payload.draft) && isObj(draft.payload.draft.product) ? draft.payload.draft.product : null;
+      if (product === null) continue;
+      const kind = typeof product.kind === "string" && (PRODUCT_KINDS as readonly string[]).includes(product.kind) ? product.kind : "assessment";
+      if (kind !== decl.product.kind) continue;
+      if (typeof decl.product.variant === "string" && product.variant !== decl.product.variant) continue;
+      out.push({ draft_hash: String(r.payload.draft_hash), ts: r.ts });
+    }
+    return out.filter((x) => x.ts <= due || due === "");
+  };
+  const states = new Map<string, { met: FullRow | undefined; lapsed: FullRow | undefined; due: string }>();
+  for (const st of mine.filter((r) => r.type === "deadline.started")) {
+    const p = isObj(st.payload) ? st.payload : {};
+    const id = String(p.id);
+    const name = `deadline.started (entry ${st.seq})`;
+    const by = isObj(p.started_by) ? p.started_by : {};
+    if (st.actor?.kind !== "system") problems.push(`${name} was not written by the workbench`);
+    if (mine.filter((r) => r.type === "deadline.started" && isObj(r.payload) && r.payload.id === id).length > 1 && st.seq !== mine.find((r) => r.type === "deadline.started" && isObj(r.payload) && r.payload.id === id)!.seq) problems.push(`${name}: deadline ${id} starts twice`);
+    const decl = declared === null ? undefined : declared.find((d) => d.id === id);
+    if (declared !== null && decl === undefined) problems.push(`${name}: the loop version the case bound declares no deadline ${id}`);
+    let from: string | null = null;
+    if (by.kind === "fired") {
+      const before = me.rows.filter((r) => r.seq < st.seq);
+      if (before.length === 0 || before[0]!.type !== "case.created" || before.some((r) => !FIRST_COMMIT.has(r.type))) problems.push(`${name} is not in the case's first commit`);
+      const target = me.rows.find((r) => r.seq === by.seq);
+      if (target === undefined || target.type !== "trigger.fired") problems.push(`${name}: it names entry ${String(by.seq)}, which is not the trigger.fired of this case`);
+      else from = target.ts;
+      if (decl !== undefined && decl.starts !== "fired") problems.push(`${name}: the loop declares ${id} as started by a signed gate, not by the firing`);
+    } else if (by.kind === "signed") {
+      const target = me.rows.find((r) => r.seq === by.seq);
+      const stage = decl !== undefined && isObj(decl.starts) ? String(decl.starts.signed) : null;
+      const real = target !== undefined && target.type === "gate.signed" && isObj(target.payload) && (stage === null ? true : target.payload.stage === stage);
+      if (!real || target === undefined) problems.push(`${name}: it names entry ${String(by.seq)}, which is not a gate.signed of stage ${stage ?? "the declared one"}`);
+      else from = target.ts;
+      if (decl !== undefined && decl.starts === "fired") problems.push(`${name}: the loop declares ${id} as started by the firing, not by a signed gate`);
+    } else problems.push(`${name}: it is started by a firing or a signed gate, not ${JSON.stringify(by.kind)}`);
+    if (decl !== undefined && from !== null) {
+      const ms = withinMs(decl.within);
+      const want = ms === null ? "" : new Date(Date.parse(from) + ms).toISOString();
+      if (ms === null || String(p.due) !== want) problems.push(`${name}: its due time ${String(p.due)} is not the start plus ${String(decl.within)} (${want})`);
+    }
+    states.set(id, { met: undefined, lapsed: undefined, due: String(p.due) });
+  }
+  for (const r of mine.filter((x) => x.type === "deadline.met" || x.type === "deadline.lapsed")) {
+    const p = isObj(r.payload) ? r.payload : {};
+    const id = String(p.id);
+    const s = states.get(id);
+    const name = `${r.type} (entry ${r.seq})`;
+    if (r.actor?.kind !== "system") problems.push(`${name} was not written by the workbench`);
+    if (s === undefined) { problems.push(`${name} names deadline ${id}, which never started`); continue; }
+    const decl = declared === null ? undefined : declared.find((d) => d.id === id);
+    if (r.type === "deadline.met") {
+      s.met = r;
+      const hits = publishedBy(decl, s.due);
+      if (decl !== undefined && !hits.some((h) => h.draft_hash === p.draft_hash)) problems.push(`${name}: deadline.met names a draft no product of the declared kind was published as at or before the due time`);
+      if (decl === undefined && declared === null && !me.rows.some((x) => x.type === "product.published" && isObj(x.payload) && x.payload.draft_hash === p.draft_hash && x.ts <= s.due)) problems.push(`${name}: deadline.met names a draft no product was published as at or before the due time`);
+    } else {
+      s.lapsed = r;
+      if (p.at !== r.ts) problems.push(`${name}: its time ${String(p.at)} is not the entry's own time ${r.ts}`);
+      if (!(r.ts > s.due)) problems.push(`${name}: it lapsed before its due time ${s.due}`);
+      if (publishedBy(decl, s.due).length > 0 || (decl === undefined && declared === null && me.rows.some((x) => x.type === "product.published" && x.ts <= s.due))) problems.push(`${name}: it lapsed though a matching product was published at or before the due time`);
+      // a lapse notifies and nothing else: no sign-off, product or acceptance rides in its own commit
+      for (const o of me.rows.filter((x) => x.seq > r.seq && x.seq <= r.seq + 3)) {
+        if (o.ts !== r.ts) break;
+        if (o.type === "gate.signed" || o.type === "gate.passed" || o.type === "plan.accepted" || o.type === "product.published" || o.type === "run.finished") problems.push(`${name}: a lapse signs nothing, passes no gate, publishes nothing and closes nothing; entry ${o.seq} is a ${o.type}`);
+      }
+      for (const h of lapseHandoffs.filter((x) => x.deadline === id)) {
+        if (!me.rows.some((x) => x.type === "handoff.made" && isObj(x.payload) && typeof x.payload.id === "string" && x.payload.id === `deadline-${id}/${String(h.id)}/0`)) problems.push(`${name}: the loop declares the handoff ${String(h.id)} for this deadline, and the case never made it`);
+      }
+    }
+  }
+  for (const [id, s] of states) {
+    if (s.met !== undefined && s.lapsed !== undefined) problems.push(`deadline ${id} is both met and lapsed`);
+    const notified = lapseHandoffs.filter((x) => x.deadline === id && me.rows.some((r) => r.type === "handoff.made" && isObj(r.payload) && r.payload.id === `deadline-${id}/${String(x.id)}/0`)).map((x) => String(x.id));
+    lines.push(`deadline ${id}: due ${s.due} ${s.met !== undefined ? "met" : s.lapsed !== undefined ? `lapsed${notified.length > 0 ? `, notified by ${notified.join(", ")}` : ""}` : "open"}`);
+  }
+  return { ok: problems.length === 0, checked: true, lines: [...lines, ...problems.map((x) => `deadline BROKEN: ${x}`)], problems, warnings: [] };
+}
+export const deadlineLines = (r: DeadlineReport): string[] => (r.checked ? r.lines : []);
 
 // ---------- handoffs (slice 19) ----------
 export type HandoffLinkStatus = "matches" | "not_loaded" | "not_its_receiver" | "not_its_sender" | "head_differs" | "product_differs" | "accepted_by_wrong_seat" | "simulated_outside_synthetic" | "accepted_by_requester" | "org_binding_forged" | "org_not_the_setups";

@@ -83,6 +83,23 @@ warning. What no ledger alone proves: a rewrite of the grant and its draws toget
 case is not loaded (judged on the terms bound at fire time, its mirror checked when that case is, and a revoke made while it was away wins on the next reconcile).
 `synth standing grant|use|revoke` run as the setup's person.
 
+## Deadline clocks
+
+A loop may declare `deadlines`: `{ id, starts: fired | { signed: <stage> }, within: <n>m|h|d, product: { kind, variant? }, on_lapse?: <handoff id> }`, `within` from 1 minute to
+400 days. A deadline starts at the case's firing (`deadline.started` in the fired case's own first commit, due = that commit's instant plus `within`) or at a signed gate of the
+stage named (the next tick writes it, once, from the first `gate.signed` of that stage). It is met (`deadline.met`) by a published product of its kind (and variant) at or before
+its due time, and lapses (`deadline.lapsed`) when a tick finds the clock past its due time with no such product. A lapse fires the handoffs that name the deadline
+(`on_deadline`, a notify or an escalate only, never with `on_product`; id `deadline-<deadline>/<handoff>/0`, made once, completed by the next tick after a stop) and writes
+nothing else: it signs nothing, passes no gate, publishes nothing, closes nothing, and a second tick writes nothing. The tick that does it is `tickCases` (the simulated month's
+`synth clock run`) and the hub's wall-time tick.
+
+Verify recomputes each clock from the case's ledger and the loop version its run bound (its lock names the deadlines and the handoffs a lapse fires): the start is the
+engine's, declared, in the first commit (a fired start) or naming a real `gate.signed` of that stage (a signed one), and its due time is the start's time plus `within`; a met names
+a product of the declared kind published at or before the due time; a lapse is after the due time, beside no matching product and no met, signs and publishes nothing in its own
+commit, and the declared handoffs exist (a lapse stopped before its notify reads BROKEN until the next tick completes it). One line per clock: `deadline <id>: due <time>
+met|lapsed[, notified by <handoff>]|open`. What no ledger alone proves: a rewrite of the case together with its lock and a consistent story, and, before a run binds a loop version,
+the `within` the loop really declared. The case's Links section shows each clock as plain text.
+
 ## Not built yet in this slice
 
-Deadline clocks, the ST and SR kinds and loops #38, #16 and #20 are later tasks of slice 20.
+The ST and SR kinds and loops #38, #16 and #20 are later tasks of slice 20.

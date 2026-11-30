@@ -548,6 +548,11 @@ export class Workbench {
         for (const c of cards) entries.push({ type: "card.created", payload: { card: { ...c, id: ids.next("card") } }, actor: ENGINE });
         if (trigger !== undefined) entries.push({ type: "trigger.fired", payload: trigger.build(trigger.baseline_text === null ? null : session.blobs.put(trigger.baseline_text), at!), actor: ENGINE });
         if (trigger !== undefined && trigger.standing != null) entries.push({ type: "standing.bound", payload: trigger.standing, actor: ENGINE });
+        // slice 20: a deadline that starts at the firing starts in the same commit, its due time the commit's own instant plus its `within`
+        if (trigger !== undefined && trigger.deadlines !== undefined) {
+          const firedSeq = entries.findIndex((x) => x.type === "trigger.fired") + 1;
+          for (const d of trigger.deadlines(at!, firedSeq)) entries.push({ type: "deadline.started", payload: d, actor: ENGINE });
+        }
         // slice 20: a case in a sim workbench binds the clock in its first commit, so a stop cannot leave one without it
         if (this.simClock !== null) entries.push({ type: "clock.bound", payload: { mode: "sim", start: this.simClock.start }, actor: ENGINE });
         return entries;
@@ -1499,7 +1504,7 @@ export type DecidedLike = Payloads["handoff.accepted"];
 /** A receiver made by a handoff: its floor, the delivered product's text and how to build `handoff.received` from the blob that holds it. */
 export interface ReceivedFor { floor: Marking; delivered_text: string; build(delivered: BlobRef): ReceivedPayload }
 /** A case a trigger fired: the floor its marking holds, the baseline's text (a product's canonical JSON; null for none) and how to build `trigger.fired` from the blob that holds it and the commit's time. */
-export interface TriggeredFor { floor: Marking; baseline_text: string | null; standing?: Payloads["standing.bound"] | null; build(baseline: BlobRef | null, at: string): Payloads["trigger.fired"] }
+export interface TriggeredFor { floor: Marking; baseline_text: string | null; standing?: Payloads["standing.bound"] | null; deadlines?: (at: string, firedSeq: number) => Payloads["deadline.started"][]; build(baseline: BlobRef | null, at: string): Payloads["trigger.fired"] }
 const placeholderRef = (): BlobRef => ({ blob: "0".repeat(64), bytes: 0 });
 
 const isLinkText = (x: unknown): x is string => typeof x === "string" && x !== "";

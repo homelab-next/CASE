@@ -29,7 +29,7 @@ export interface Check { name: string; level: "ok" | "fail" | "note"; detail: st
 
 const USAGE = "usage: bun run preflight [--config <file>] [--min-context <tokens>] [--no-question]\nexit 0 ready, 1 not ready, 2 bad command line or configuration, 3 unexpected error";
 const DEFAULT_MIN_CONTEXT = 32768;
-const NAMES = ["configuration", "outside the repository", "secrets", "manifests", "pipeline", "loops", "triggers", "checks", "lake sources", "pivots", "model listed", "model loaded", "context", "context fit", "marking policy", "model answers"] as const;
+const NAMES = ["configuration", "outside the repository", "secrets", "manifests", "pipeline", "loops", "triggers", "deadlines", "checks", "lake sources", "pivots", "model listed", "model loaded", "context", "context fit", "marking policy", "model answers"] as const;
 type Name = (typeof NAMES)[number];
 
 /** The command line is wrong. The process exits 2. */
@@ -268,6 +268,12 @@ export async function preflight(
       const kinds = `${n((d) => d.schedule !== undefined)} schedule, ${n((d) => d.event !== undefined)} event, ${n((d) => d.manual === true)} manual`;
       const when = config.triggers.enabled ? "on: schedules fire on wall time while `serve --triggers-every` runs, from the tick's start, no backfill" : "off: triggers.enabled is false, so no schedule fires on wall time";
       add("triggers", "ok", `${all.length} declared in ${declared.length} ${declared.length === 1 ? "loop" : "loops"} (${kinds}); ${when}; at most ${config.loops.max_fired_per_tick} cases per trigger per tick`);
+    }
+    const withDeadlines = list.filter((x) => x.loop !== null && x.manifest !== null && (x.manifest.deadlines ?? []).length > 0);
+    if (withDeadlines.length > 0) {
+      const all = withDeadlines.flatMap((x) => x.manifest!.deadlines ?? []);
+      const fired = all.filter((d) => d.starts === "fired").length;
+      add("deadlines", "ok", `${all.length} declared in ${withDeadlines.length} ${withDeadlines.length === 1 ? "loop" : "loops"} (${fired} start at a firing, ${all.length - fired} at a signed gate); within 1 minute to 400 days; a lapse notifies through a declared handoff and signs, publishes and closes nothing`);
     }
     if (!list.some((x) => x.id === config.loops.default)) add("loops", "fail", `there is no loop "${config.loops.default}", which the configuration's loops.default names`);
   } finally {

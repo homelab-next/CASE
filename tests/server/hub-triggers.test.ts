@@ -5,6 +5,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compose } from "../../src/cli/compose";
+import { canonical } from "../../src/core/canonical";
+import type { Json } from "../../src/core/canonical";
+import { sha256Hex } from "../../src/core/hash";
 import { Workbench } from "../../src/core/workbench";
 import { loadConfig } from "../../src/modules/config";
 import type { Config } from "../../src/modules/config";
@@ -26,7 +29,7 @@ function open(enabled: boolean): void {
   writeFileSync(join(sample.root, "loops", "weekly-posture.yaml"), JSON.stringify({
     kind: "loop", id: "weekly-posture", title: "Weekly posture", version: 1, profile: "investigation", entry: "frame", outputs: { findings: { from: "findings" } },
     stages: [{ id: "frame", title: "Frame", order: 1, runs: "agent", role: "frame", tools: [], schema: "frame-output", model: { provider: "scripted", model: "sample-run", effort: null }, on_pass: null, on_fail: null }],
-    triggers: [{ id: "weekly", schedule: { oncalendar: "weekly" }, question: "What changed this week?", window: { last: "7d" }, marking: "TLP:GREEN" }, { id: "now", manual: true, question: "Look now" }],
+    triggers: [{ id: "weekly", overlap: "allow", schedule: { oncalendar: "weekly" }, question: "What changed this week?", window: { last: "7d" }, marking: "TLP:GREEN" }, { id: "now", manual: true, question: "Look now" }],
   }));
   wb = Workbench.open(config.data_dir, { synthetic: false, onError: (e) => errors.push(e) });
   composed = compose(config, wb);
@@ -64,4 +67,21 @@ test("enabled: no backfill, one case per due occurrence, none on a second tick, 
   expect((await app.hub.tickTriggers("2026-12-08T09:00:00.000Z"))!.made).toEqual([]);
   // the manual trigger is not a tick's
   expect(wb.listCases().map((c) => wb.session(c.id).state.trigger?.fired?.trigger)).toEqual(["weekly"]);
+});
+
+test("a case fired after a published one shows its recurrence link on the links read, both sides, ids and status only", async () => {
+  open(true);
+  await app.hub.tickTriggers("2026-12-02T09:00:00.000Z");
+  const one = (await app.hub.tickTriggers("2026-12-08T09:00:00.000Z"))!.made[0]!.case;
+  const s = wb.session(one);
+  const product = { objective: "o", question: "q", marking: "TLP:GREEN", summary: "the week", key_findings: [], gaps_and_limits: "", alternatives: "", assessment: "a", sources: [], assumptions: [], change: "" };
+  const hash = sha256Hex(canonical(product as unknown as Json));
+  s.commit(() => [
+    { type: "draft.revised", actor: { kind: "system", id: "engine" }, payload: { draft: { n: 1, hash, author: { kind: "system", id: "engine" }, product: product as never, reason: "r" } }, run: "run-1", stage: "publish" },
+    { type: "product.published", actor: { kind: "human", id: "analyst" }, payload: { n: 1, draft_hash: hash, head_hash: "h", dir: "published/1", bundle: s.blobs.put("{}") }, run: "run-1", stage: "publish" },
+  ]);
+  const two = (await app.hub.tickTriggers("2026-12-15T09:00:00.000Z"))!.made[0]!.case;
+  const read = async (id: string) => (await (await app.handle(new Request(`http://127.0.0.1:47476/api/cases/${id}/links`, { headers: { host: "127.0.0.1:47476", origin: "http://127.0.0.1:47476" } }))).json()) as { links: { id: string; edge: string; direction: string; case: string; status: string }[] };
+  expect((await read(two)).links).toEqual([expect.objectContaining({ edge: "recurrence", direction: "in", case: one, status: "fired" })]);
+  expect((await read(one)).links).toEqual([expect.objectContaining({ edge: "recurrence", direction: "out", case: two, status: "followed" })]);
 });

@@ -15,8 +15,10 @@ import { withWorkbench } from "./workbench";
 const ENGINE_NOTE = "no gate is passed: each case waits at its first gate";
 
 /** The first instant after `now` and up to `until` at which any trigger is next due: a schedule's next occurrence, an event's time; `until` when none. */
-function nextInstant(refs: readonly FiringRef[], source: EventSource | null, now: string, until: string): string {
+function nextInstant(refs: readonly FiringRef[], source: EventSource | null, now: string, until: string, dues: readonly string[] = []): string {
   let next = until;
+  // a deadline clock's due time passes at the second after it, so a lapse is seen when it happens and not at the next trigger
+  for (const d of dues) { const t = new Date(Date.parse(d) + 1000).toISOString(); if (t > now && t < next) next = t; }
   for (const r of refs) {
     const first = r.decl.schedule === undefined ? undefined : occurrences(r.decl.schedule.oncalendar, now, until)[0];
     if (first !== undefined && first < next) next = first;
@@ -26,6 +28,16 @@ function nextInstant(refs: readonly FiringRef[], source: EventSource | null, now
     }
   }
   return next;
+}
+
+/** The due times of every deadline a loaded case started and has neither met nor lapsed. */
+function openDues(wb: Parameters<Parameters<typeof withWorkbench>[2]>[0]): string[] {
+  const out: string[] = [];
+  for (const c of wb.listCases()) {
+    const d = wb.session(c.id).state.deadline;
+    for (const s of d?.started ?? []) if (!d!.met.some((x) => x.id === s.id) && !d!.lapsed.some((x) => x.id === s.id)) out.push(s.due);
+  }
+  return out;
 }
 
 export async function synthClockRun(ctx: SynthContext, opts: { until: string }): Promise<number> {
@@ -44,7 +56,7 @@ export async function synthClockRun(ctx: SynthContext, opts: { until: string }):
     let now = clock.now;
     const waiting = new Set<string>();
     for (;;) {
-      const at = nextInstant(refs, source, now, until);
+      const at = nextInstant(refs, source, now, until, openDues(wb));
       if (at > now) { writeClock(dir, { ...clock, now: at }); now = at; }
       const r = await tickCases(wb, deps, (id) => host.engine(id), { now, since: clock.start, cap: config.loops.max_fired_per_tick, source, mode: "sim" });
       for (const m of r.made) {
@@ -57,6 +69,9 @@ export async function synthClockRun(ctx: SynthContext, opts: { until: string }):
         }
         io.log(`fired ${m.id} -> ${m.case}${f !== undefined && f !== null && f.coalesced > 0 ? ` (folded ${f.coalesced} missed)` : ""}`);
       }
+      for (const d of r.deadlines?.started ?? []) io.log(`deadline ${d} started`);
+      for (const d of r.deadlines?.met ?? []) io.log(`deadline ${d} met`);
+      for (const d of r.deadlines?.lapsed ?? []) io.log(`deadline ${d} lapsed: nothing is signed or published, the declared handoffs notify`);
       for (const k of r.skipped) io.log(`skipped ${k}: the previous run is still open`);
       for (const x of r.refused) { io.error(`refused ${x.id}: ${x.reason}`); code = 1; }
       for (const m of r.made) {

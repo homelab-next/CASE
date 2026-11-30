@@ -17,6 +17,8 @@ export { applyClock } from "./clock";
 export { applyTrigger, recurrenceLinks } from "./trigger";
 export type { FiredState, TriggerState } from "./trigger";
 export { applyStanding } from "./standing";
+export { applyDeadline } from "./deadline";
+export type { DeadlineState } from "./deadline";
 export type { StandingState } from "./standing";
 export type { HandoffsState, HandoffStatus, MadeState, ReceivedState } from "./handoffs";
 export { applyLoops, depthOf, initialLoop, loopOf, subloopKey } from "./loops";

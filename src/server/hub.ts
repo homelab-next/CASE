@@ -262,7 +262,7 @@ export class CaseHub {
     try {
       this.triggersSince ??= now;
       reconcileStanding(this.wb);
-      const report = await tickCases(this.wb, { loops: this.deps.loops }, (id) => this.engine(id), { now, since: this.triggersSince, cap: this.deps.config.loops.max_fired_per_tick, source: null, mode: "wall" });
+      const report = await tickCases(this.wb, this.deps, (id) => this.engine(id), { now, since: this.triggersSince, cap: this.deps.config.loops.max_fired_per_tick, source: null, mode: "wall" });
       for (const r of report.refused) this.handoffsRefused.set(r.id, [r.reason]);
       return report;
     } finally {

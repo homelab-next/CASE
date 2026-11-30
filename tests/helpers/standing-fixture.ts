@@ -73,3 +73,18 @@ export function env(): Env {
   };
 }
 
+
+// ---------- deadlines (Part B) ----------
+import type { DeadlineDecl } from "../../src/core/deadline";
+import type { HandoffDecl } from "../../src/core/handoff";
+export const DEADLINE: DeadlineDecl = { id: "report-due", starts: "fired", within: "2d", product: { kind: "assessment" } };
+export const LATE: HandoffDecl = { id: "late", edge: "notify", owner_seat: "soc-lead", on_deadline: "report-due" };
+/** A loops catalog that says what a loop declares: enough for `declsOf` and the deadline pass. */
+export const stubLoops = (decl: { deadlines?: DeadlineDecl[]; handoffs?: HandoffDecl[] }) => {
+  const loop = { manifest: { handoffs: decl.handoffs ?? [], deadlines: decl.deadlines ?? [], triggers: [] } };
+  return { current: () => loop, atHash: () => loop, problems: () => [], list: () => [{ id: "posture", manifest: loop.manifest, loop, problems: [] }] } as never;
+};
+/** A person's signed publish gate in the case (the stage `publish`), as a signed gate leaves it. */
+export function signPublish(s: CaseSession, stage = "publish"): number {
+  return s.commit(() => [{ type: "gate.signed", actor: person, payload: { gate: "publish", stage, seat: "soc-l2", draft_hash: null, plan: null } }])[0]!.seq;
+}

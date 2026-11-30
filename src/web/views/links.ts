@@ -30,11 +30,12 @@ export function makeLinks(ui: Pick<Ui, "h" | "api" | "toast">, id: string, go: (
   let destroyed = false;
   let why = "";
   const list = h("ul", { class: "links-list" });
+  const clocks = h("ul", { class: "deadlines-list" });
   const banner = h("div", { class: "handoff-request", hidden: true });
   const note = h("input", { type: "text", class: "handoff-note", name: "Note on the request", placeholder: "A note (optional)" }) as HTMLInputElement;
   const problems = h("p", { class: "links-problems say", role: "status" });
   const say = h("p", { class: "load-error say", role: "alert" });
-  const el = h("section", { class: "links", name: "Links", hidden: true }, h("h3", null, "Links"), banner, list, problems, say);
+  const el = h("section", { class: "links", name: "Links", hidden: true }, h("h3", null, "Links"), banner, list, clocks, problems, say);
 
   const decide = (accepted: boolean): void => {
     say.textContent = "";
@@ -48,8 +49,17 @@ export function makeLinks(ui: Pick<Ui, "h" | "api" | "toast">, id: string, go: (
   };
   const render = (state: CaseState): void => {
     const links = linksOf(state);
-    el.hidden = links.length === 0 && view?.awaiting == null;
+    const started = state.deadline?.started ?? [];
+    el.hidden = links.length === 0 && view?.awaiting == null && started.length === 0;
     clear(list);
+    clear(clocks);
+    // a deadline clock (slice 20), as plain text: its due time and where it stands; the time left only on a wall clock (a simulated case has its own)
+    for (const d of started) {
+      const done = (state.deadline?.met ?? []).some((x) => x.id === d.id) ? "met" : (state.deadline?.lapsed ?? []).some((x) => x.id === d.id) ? "lapsed" : null;
+      const left = Date.parse(d.due) - Date.now();
+      const rest = done !== null ? done : state.clock !== undefined ? "open" : left <= 0 ? "open, past its due time" : left < 3_600_000 ? `open, about ${Math.max(1, Math.round(left / 60_000))} minutes left` : left < 172_800_000 ? `open, about ${Math.round(left / 3_600_000)} hours left` : `open, about ${Math.round(left / 86_400_000)} days left`;
+      clocks.appendChild(h("li", { data: { deadline: d.id, status: done ?? "open" } }, `Deadline ${d.id}: due ${d.due}; ${rest}`));
+    }
     for (const l of links) {
       list.appendChild(h("li", { data: { link: l.id, edge: l.edge, direction: l.direction, status: l.status } },
         `${EDGE_WORDS[l.edge] ?? l.edge} ${l.direction === "out" ? "to" : "from"} `,
