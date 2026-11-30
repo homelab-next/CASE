@@ -23,6 +23,8 @@ import { overruledFindings } from "../overrule";
 import { questionMarking, withOpenQuestions } from "../questions";
 import { pendingSendBack, reviewPointsPart } from "../review-points";
 import { agentActor, lastPass, noSchema, requestsOfPass, stageAgent, stageOfRole, titleOf } from "./agent";
+import { statusCardEntry, statusOf } from "./status";
+import type { StatusMade } from "./status";
 
 /**
  * What is wrong with the latest draft, from the ledger: failed checks and a person's rejection, as one part. The reviewers' points are a part of their own.
@@ -136,7 +138,21 @@ function cardHashes(session: StageEnv["session"]): Map<string, string> {
 }
 
 /** What the analyst is told it may state, only in a stage that makes a conformance report, a decision record or lists propose_facts (so a sample run's task is as before). */
-function statesLines(env: StageEnv, report: ReportBasis | null, decision: DecisionBasis | null = null, triage: TriageBasis | null = null, handoff: HandoffBasis | null = null): string[] {
+function statesLines(env: StageEnv, report: ReportBasis | null, decision: DecisionBasis | null = null, triage: TriageBasis | null = null, handoff: HandoffBasis | null = null, status: StatusMade | null = null): string[] {
+  if (status !== null) {
+    const changed = status.basis.metrics.filter((m) => m.delta !== null && m.delta !== 0);
+    return [
+      `This draft is a status report (${status.basis.variant}) over ${status.basis.period.from} to ${status.basis.period.to}. Code computed its metrics from the kept result cards, and their changes from the earlier report: you state no number.`,
+      ...status.basis.metrics.map((m) => `- ${m.id} (${m.definition}): ${m.value}${m.previous === null ? ", no earlier value" : `, was ${m.previous}, change ${m.delta! > 0 ? "+" : ""}${m.delta}`}`),
+      changed.length === 0 ? "With propose_explanations you may explain any metric; none changed." : `With propose_explanations explain each metric that changed: ${changed.map((m) => m.id).join(", ")}.`,
+    ];
+  }
+  if (env.stage.product === "sitrep") {
+    return [
+      "This draft is a sitrep. With propose_warning state it: warning (level warn) when something is about to happen to the named entities, or a watch-tick (level clear or watch) when nothing warrants a warning.",
+      "Give the indicators you weighed, each with whether it hit and the cards that show it; a warning needs at least one hit indicator and at least one entity in its scope. You state no time: code sets when the sitrep was made.",
+    ];
+  }
   if (handoff !== null) {
     return handoff.kind === "action-request" ? [
       "This draft is an action request.",
@@ -234,7 +250,15 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   if (stage.product === "action-request" || stage.product === "after-action") {
     handoff = { kind: stage.product, owners: orgKinds().seatKinds };
   }
-  const work = new DraftWork(latest?.product ?? null, terms, reserved, report, decision, triage, handoff);
+  // a status report's numbers are computed in code from the kept result cards and the baseline (slice 20); a sitrep's as_of is read again at the commit
+  let status: StatusMade | null = null;
+  if (stage.product === "status-report") {
+    const made = statusOf(env);
+    if (typeof made === "string") return { kind: "stalled", reason: made };
+    status = made;
+  }
+  const sitrep = stage.product === "sitrep" ? { as_of: session.now() } : null;
+  const work = new DraftWork(latest?.product ?? null, terms, reserved, report, decision, triage, handoff, status === null ? null : status.basis, sitrep);
 
   const extras: PackPart[] = [];
   let fixes: PackPart | null;
@@ -269,7 +293,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     latest === null ? "There is no draft yet." : `Start from draft ${latest.n}; change only what needs changing. Its sections are kept unless you set them again. Its findings are not kept: this draft holds only the findings you propose now, so propose again each one you keep (name it in replaces to keep its id).`,
     "Propose one finding at a time, set each section, answer each open challenge, then reply with the output.",
     "A finding's claim is the plain assertion; its likelihood is one of the standard's terms; the statement is worded from them by code. The change from earlier judgments is a change_kind and a change_detail.",
-    ...statesLines(env, report, decision, triage, handoff),
+    ...statesLines(env, report, decision, triage, handoff, status),
   ].join("\n");
   const actorId = deps.profile.stages[stage.id]?.agent ?? "analyst";
   // the change follows the record: with nothing published in this case, the only change is a first judgment
@@ -282,10 +306,11 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   // an answer over an empty required section or no finding is not accepted; a request for research is not a draft, so it is not held to it
   const lacking = (): string[] => (work.research.length > 0 ? [] : lackingOf(work));
   const lackingAsk = (missing: string[]): string => {
-    const sections = missing.filter((x) => x !== "findings" && x !== "options" && x !== "disposition" && x !== "action" && x !== "after_action");
+    const sections = missing.filter((x) => x !== "findings" && x !== "options" && x !== "disposition" && x !== "action" && x !== "after_action" && x !== "explanations" && x !== "warning");
     const tools = [
       ...(sections.length > 0 ? ["propose_narrative"] : []), ...(missing.includes("findings") ? ["propose_assessment"] : []), ...(missing.includes("options") ? ["propose_options"] : []),
       ...(missing.includes("disposition") ? ["propose_disposition"] : []), ...(missing.includes("action") ? ["propose_action"] : []), ...(missing.includes("after_action") ? ["propose_after_action"] : []),
+      ...(missing.includes("explanations") ? ["propose_explanations"] : []), ...(missing.includes("warning") ? ["propose_warning"] : []),
     ].join(" and ");
     return `The draft still has no ${missing.join(", ")}; propose ${missing.length === 1 && missing[0] === "findings" ? "one" : "them"} with ${tools}, then answer`;
   };
@@ -320,6 +345,9 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   for (const q of unanswered) written_at.push(questionMarking(session, q) ?? "TLP:RED");
   // a decision record's package names each statement with the hash of its card as recorded
   const hashes = decision === null ? null : cardHashes(session);
+  // a sitrep's as_of is the time of its own draft entry: read now, after the analyst's turns, and the commit below is made at it
+  const asOf = work.sitrep === null ? null : session.now();
+  if (work.sitrep !== null && asOf !== null) work.sitrep.as_of = asOf;
   let product;
   try {
     product = buildProduct(work, {
@@ -340,22 +368,27 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   };
   // a triage note's cause and entities cite live cards, as the case holds them now
   const cardsNow = { card: (id: string) => (Object.hasOwn(now.cards, id) ? { live: now.cards[id]!.place !== "discarded", statement: now.cards[id]!.person !== undefined, sha256: "" } : null) };
-  const shape = envelopeProblem(product, gate, cardsNow);
+  const shape = envelopeProblem(product, gate, cardsNow, status === null && asOf === null ? null : {
+    ...(status === null ? {} : { period: status.basis.period, metrics: status.basis.metrics }), ...(asOf === null ? {} : { as_of: asOf }),
+  });
   if (shape !== null) return { kind: "stalled", reason: `${titleOf(env)}: ${shape}` };
   const actor = agentActor(session, actorId);
   const reason = reasonFor(env);
   // a section carried over from the draft before keeps the cards it cited by tool only
   const carried = carriedCites(latest, product, now.cards);
   let hash = "";
-  session.commit((s) => {
+  session.commit((s, ids) => {
     // a person stopped the run while the model was answering: the work is not recorded
     if (s.run.id !== state.run.id || s.run.status === "finished") return [];
     const draft = draftOf(product, s.drafts.length + 1, actor as Actor, reason, carried);
     hash = draft.hash;
-    const entries: EntryInput[] = [{ type: "draft.revised", actor, run: s.run.id, stage: stage.id, payload: { draft } }];
+    const entries: EntryInput[] = [];
+    // the record of what a status report's numbers were computed from is written in the draft's own commit
+    if (status !== null) entries.push(statusCardEntry(env, status, draft.hash, s.run.id, ids.next("card")));
+    entries.push({ type: "draft.revised", actor, run: s.run.id, stage: stage.id, payload: { draft } });
     for (const finding of product.key_findings) entries.push({ type: "assessment.made", actor, run: s.run.id, stage: stage.id, payload: { finding, draft_hash: draft.hash } });
     return entries;
-  });
+  }, asOf === null ? {} : { at: asOf });
   if (hash === "") return { kind: "stopped" };
   return { kind: "finished", outcome: "pass", draft_hash: hash, output: end.output as Json, reason: null };
 }

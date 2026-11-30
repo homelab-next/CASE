@@ -122,6 +122,8 @@ const RECORD_FIELDS = ["kind", "variant", "options", "recommendation", "package"
 /** A triage note's fields (slice 18): never the seats' decision, which is the signed publish. */
 const AR_SCHEMA_FIELDS = ["kind", "variant", "changes", "fix_by", "rollback", "verify_plan", "affected", "backtest"] as const;
 const AA_SCHEMA_FIELDS = ["kind", "variant", "objectives", "went_well", "to_change"] as const;
+const ST_SCHEMA_FIELDS = ["kind", "variant", "period", "metrics"] as const;
+const SR_SCHEMA_FIELDS = ["kind", "variant", "as_of", "horizon", "state"] as const;
 const TRIAGE_FIELDS = ["kind", "variant", "disposition", "route", "route_seats", "alerts", "cause", "duplicate_of", "entities"] as const;
 
 /**
@@ -154,7 +156,8 @@ function envelopeProblems(registry: Registry, stages: readonly StageManifest[]):
       if (!st.tools.includes("propose_disposition" as never)) out.push(`stage ${st.id} makes triage notes, and does not offer the tool propose_disposition`);
       needs.push({ what: "makes triage notes", fields: TRIAGE_FIELDS, kind: "triage-note" });
     }
-    for (const [kind, tool, fields, what] of [["action-request", "propose_action", AR_SCHEMA_FIELDS, "makes action requests"], ["after-action", "propose_after_action", AA_SCHEMA_FIELDS, "makes after-actions"]] as const) {
+    for (const [kind, tool, fields, what] of [["action-request", "propose_action", AR_SCHEMA_FIELDS, "makes action requests"], ["after-action", "propose_after_action", AA_SCHEMA_FIELDS, "makes after-actions"],
+      ["status-report", "propose_explanations", ST_SCHEMA_FIELDS, "makes status reports"], ["sitrep", "propose_warning", SR_SCHEMA_FIELDS, "makes sitreps"]] as const) {
       if (st.role !== "assemble" || st.product !== kind) continue;
       if (!st.tools.includes(tool as never)) out.push(`stage ${st.id} ${what}, and does not offer the tool ${tool}`);
       needs.push({ what, fields, kind });

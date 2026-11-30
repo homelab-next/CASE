@@ -7,7 +7,9 @@ import { BlobStore, collectBlobRefs, isBlobRef } from "./blobs";
 import { canonical, parseJson } from "./canonical";
 import { occurrences } from "./trigger";
 import { withinMs } from "./deadline";
-import { PRODUCT_KINDS } from "./envelope";
+import { PRODUCT_KINDS, envelopeProblem } from "./envelope";
+import { baselineValues, computeMetrics, isStatusInputs, STATUS_COLUMNS, statusRow } from "./status";
+import type { ResultRows, StatusInputs } from "./status";
 import { COMPARE_COLUMNS, compareRows, itemRow, queryRowLimit } from "./compare";
 import type { CompareInputs } from "./compare";
 import type { Json } from "./canonical";
@@ -1308,6 +1310,143 @@ export function verifyCompare(caseDir: string): CompareReport {
 export function compareLines(r: CompareReport): string[] {
   if (r.ok && r.cards === 0) return [];
   return [r.ok ? `compare: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} recomputed` : `compare: BROKEN: ${r.problem ?? "it differs"}`];
+}
+
+// ---------- status reports and sitreps (slice 20) ----------
+
+export interface StatusReport { ok: boolean; drafts: number; problems: string[] }
+
+/** The stage manifest the run bound for the stage that wrote `card` (its bytes are recorded with the card): its body; or a sentence; or null for a run that bound no loop. */
+function boundStageBody(caseDir: string, entries: readonly Entry[], at: Entry, card: Card): Record<string, unknown> | string | null {
+  const started = entries.find((e) => e.type === "run.started" && isObj(e.payload) && e.payload.run === at.run);
+  if (started === undefined) return "the run it was made in has no run.started";
+  const before = entries.findLast((e) => e.seq < started.seq && (e.type === "loop.bound" || e.type === "run.started"));
+  if (before === undefined || before.type !== "loop.bound") return null;
+  const lockBytes = blobOf(caseDir, (before.payload as { lock?: unknown }).lock);
+  let lock: unknown = null;
+  try { lock = lockBytes === null ? null : JSON.parse(new TextDecoder().decode(lockBytes)); } catch { lock = null; }
+  const items = isObj(lock) && Array.isArray(lock.items) ? lock.items : null;
+  if (items === null) return "the lock its run bound is missing or is not a lock";
+  const item = items.find((i) => isObj(i) && i.kind === "stage" && i.id === at.stage);
+  if (!isObj(item) || typeof item.hash !== "string") return `the lock its run bound names no stage ${at.stage ?? "none"}`;
+  const bytes = blobOf(caseDir, card.derived?.manifest);
+  if (bytes === null) return `the stage manifest its run bound (${item.hash}) is not recorded with it`;
+  if (sha256Hex(bytes) !== item.hash) return `the stage manifest it records is not the one its run bound (${item.hash})`;
+  let body: unknown = null;
+  try { body = Bun.YAML.parse(new TextDecoder().decode(bytes)); } catch { body = null; }
+  return isObj(body) ? body : "the stage manifest its run bound cannot be read";
+}
+
+/** Why one status report draft is not what its status card's recorded inputs give, or null. */
+function statusDraftProblem(caseDir: string, entries: readonly Entry[], d: Entry & { type: "draft.revised" }): string | null {
+  const draft = d.payload.draft;
+  let at: Entry | null = null;
+  let inputs: StatusInputs | null = null;
+  for (const e of entries) {
+    if (e.seq >= d.seq) break;
+    if (e.type !== "card.created" || !isObj(e.payload.card) || (e.payload.card as Card).derived?.by !== "status") continue;
+    const bytes = blobOf(caseDir, (e.payload.card as Card).derived!.inputs);
+    let parsed: unknown = null;
+    try { parsed = bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes)); } catch { parsed = null; }
+    if (isStatusInputs(parsed) && parsed.draft === draft.hash) { at = e; inputs = parsed; }
+  }
+  if (at === null || inputs === null || at.type !== "card.created") return "no status card records what its numbers were computed from";
+  const card = at.payload.card as Card;
+  const before = fold(entries as Entry[], at.seq - 1);
+  const m = before.meta;
+  if (m === null || m.window.from === null || m.window.to === null) return "the case window was open when its numbers were computed";
+  const period = { from: m.window.from, to: m.window.to };
+  if (inputs.period.from !== period.from || inputs.period.to !== period.to) return `its status card records the period ${inputs.period.from} to ${inputs.period.to}, the case window is ${period.from} to ${period.to}`;
+  if (draft.product.variant !== inputs.variant) return `it is the variant ${String(draft.product.variant)}, its status card records ${inputs.variant}`;
+  const body = boundStageBody(caseDir, entries, at, card);
+  if (typeof body === "string") return body;
+  if (body !== null) {
+    if (canonical((body.metrics ?? null) as Json) !== canonical(inputs.metrics as unknown as Json)) return "its metrics are not the metrics of the stage manifest its run bound";
+    if ((body.variant ?? "posture") !== inputs.variant) return "its variant is not the variant of the stage manifest its run bound";
+  }
+  // each result is the stored result of a finished query of a live card of its pivot, read back from the case's own blobs
+  const rows = new Map<string, ResultRows[]>();
+  for (const r of inputs.results) {
+    const q = Object.values(before.queries).find((x) => x.status === "done" && x.purpose === "result" && x.result?.blob === r.blob);
+    if (q === undefined) return `the result blob ${r.blob} is not the query.result of a finished query of this case`;
+    if (q.pivot !== r.pivot) return `the result blob ${r.blob} is the result of pivot ${q.pivot ?? "none"}, not ${r.pivot}`;
+    if (q.card !== r.card) return `the result blob ${r.blob} is shown on card ${q.card ?? "none"}, not ${r.card}`;
+    if (!Object.hasOwn(before.cards, r.card) || before.cards[r.card]!.place === "discarded") return `card ${r.card} was not a kept card when its numbers were computed`;
+    const back = rowsBack(caseDir, entries, q);
+    if (back === null) return `the result blob ${r.blob} is missing, or does not read back to the rows its query recorded`;
+    rows.set(r.pivot, [...(rows.get(r.pivot) ?? []), back]);
+  }
+  // every kept card of a pivot a metric reads is among those listed
+  const pivots = new Set(inputs.metrics.map((x) => x.from.pivot));
+  for (const c of Object.values(before.cards)) {
+    if (c.place === "discarded" || c.query === null || !Object.hasOwn(before.queries, c.query)) continue;
+    const q = before.queries[c.query]!;
+    if (q.status === "done" && q.purpose === "result" && q.result !== null && q.pivot !== null && pivots.has(q.pivot) && !inputs.results.some((r) => r.card === c.id)) return `card ${c.id} (${q.pivot}) was kept, but is not among the results its numbers were computed from`;
+  }
+  // the baseline is the one the firing bound, and its values are the earlier product's
+  const bound = before.trigger?.fired?.baseline?.blob ?? null;
+  if (inputs.baseline !== bound) return `its status card records the baseline ${inputs.baseline ?? "none"}, the case's firing bound ${bound ?? "none"}`;
+  let baseline: Map<string, number> | null = null;
+  if (bound !== null) {
+    const bytes = blobOf(caseDir, { blob: bound });
+    let earlier: unknown = null;
+    try { earlier = bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes)); } catch { earlier = null; }
+    if (earlier === null) return "the baseline blob is missing or is not a product";
+    baseline = baselineValues(earlier);
+  }
+  const again = computeMetrics(inputs.metrics, rows, baseline);
+  if (typeof again === "string") return `its numbers cannot be recomputed: ${again}`;
+  const shape = envelopeProblem(draft.product, null, null, { period, metrics: again });
+  if (shape !== null) return shape;
+  if (canonical(card.columns as Json) !== canonical([...STATUS_COLUMNS])) return "its status card's columns are not the status card's";
+  const wantRows = again.map(statusRow);
+  if (canonical(card.rows as Json) !== canonical(wantRows as unknown as Json) || card.row_count !== wantRows.length) return "its status card's rows are not the recomputed metrics";
+  const from = [...new Set(inputs.results.map((r) => r.card))].sort(byText);
+  if (canonical((card.derived?.from ?? []) as Json) !== canonical(from)) return `its status card says it read ${listed(card.derived?.from ?? [])}, its inputs name ${listed(from)}`;
+  const floor = strictest(...from.map((id) => before.cards[id]?.marking ?? null));
+  if (strictest(card.marking, floor) !== card.marking) return `its status card is marked ${card.marking}, below ${floor}, the strictest of the cards it read`;
+  if (strictest(draft.product.marking, floor) !== draft.product.marking) return `it is marked ${draft.product.marking}, below ${floor}, the strictest of the cards its numbers were read from`;
+  return null;
+}
+
+/**
+ * Recomputes every status report draft of a case from the status card written in its own commit (its inputs blob: the specs, the stored result blobs, the
+ * baseline) and the sitreps' `as_of`: an agent's sitrep draft states exactly the time of its own entry, a person's edit one an agent's draft of the case
+ * stated and not after its own entry. Reads only this case. What no ledger alone proves: a rewrite that changes the stored results, the status card and
+ * the draft together with a consistent story (a sql source's rows are not in the case's own ledger but in the blob the query recorded).
+ */
+export function verifyStatus(caseDir: string): StatusReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let drafts = 0;
+  for (const e of entries) {
+    if (e.type !== "draft.revised" || !isObj(e.payload) || !isObj(e.payload.draft) || !isObj((e.payload.draft as { product?: unknown }).product)) continue;
+    const draft = e.payload.draft as Entry & { type: "draft.revised" } extends { payload: { draft: infer D } } ? D : never;
+    const kind = (draft.product as { kind?: unknown }).kind;
+    if (kind === "status-report") {
+      drafts += 1;
+      const why = statusDraftProblem(caseDir, entries, e as Entry & { type: "draft.revised" });
+      if (why !== null) problems.push(`draft ${draft.n}: ${why}`);
+    } else if (kind === "sitrep") {
+      drafts += 1;
+      const asOf = draft.product.as_of;
+      const author = (draft.author as { kind?: unknown }).kind;
+      if (author === "agent") {
+        if (asOf !== e.ts) problems.push(`draft ${draft.n}: its as_of ${String(asOf)} is not the time of its own entry, ${e.ts}`);
+      } else {
+        const stated = entries.some((x) => x.seq < e.seq && x.type === "draft.revised" && isObj(x.payload) && isObj((x.payload as { draft?: unknown }).draft) && (x.payload as { draft: { author?: { kind?: unknown }; product?: { as_of?: unknown } } }).draft.author?.kind === "agent"
+          && (x.payload as { draft: { product: { as_of?: unknown } } }).draft.product.as_of === asOf && x.ts === asOf);
+        if (!stated || (typeof asOf === "string" && asOf > e.ts)) problems.push(`draft ${draft.n}: its as_of ${String(asOf)} is not the time of an agent's draft of this case, or is after its own entry`);
+      }
+    }
+  }
+  return { ok: problems.length === 0, drafts, problems };
+}
+
+/** No line for a case with no status report or sitrep; else `status: ok, N drafts recomputed` or `status: BROKEN: <the first difference>`. */
+export function statusLines(r: StatusReport): string[] {
+  if (r.ok && r.drafts === 0) return [];
+  return [r.ok ? `status: ok, ${r.drafts} ${r.drafts === 1 ? "draft" : "drafts"} recomputed` : `status: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }
 
 export interface GateReport { ok: boolean; checked: boolean; problems: { seq: number; status: "code_passed_gate" | "adopted_unprobed"; detail: string }[] }

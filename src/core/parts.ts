@@ -11,10 +11,14 @@ import type { Product } from "./types";
 
 export type { Interval } from "./envelope";
 
+// PART_SCORERS and PART_FIELDS are PATH's own lists (a test keeps them equal to PATH's); CASE's additions (slice 20) are listed beside them and are
+// the ones validation and scoring use: `lead`, which scores how long before an impact a warning was given, and the fields `metrics` and `warned`.
 export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid", "cost"] as const;
-export type PartScorer = (typeof PART_SCORERS)[number];
+export const CASE_PART_SCORERS = [...PART_SCORERS, "lead"] as const;
+export type PartScorer = (typeof CASE_PART_SCORERS)[number];
 export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage", "disposition", "route"] as const;
-export type PartField = (typeof PART_FIELDS)[number];
+export const CASE_PART_FIELDS = [...PART_FIELDS, "metrics", "warned"] as const;
+export type PartField = (typeof CASE_PART_FIELDS)[number];
 /** Fields a later slice defines; none now (slice 18 defined disposition and route). */
 export const RESERVED_PART_FIELDS: readonly string[] = [];
 export const PARTS_MAX = 8;
@@ -32,7 +36,7 @@ const SCORE_MAX = 1000;
 /** Which scorers may read each field. */
 const FIELD_SCORERS: Record<PartField, readonly PartScorer[]> = {
   verdict: ["label", "forbid"], entities: ["set", "forbid"], window: ["interval"], items: ["set", "metric", "forbid"], coverage: ["metric"],
-  disposition: ["cost", "forbid"], route: ["label", "forbid"],
+  disposition: ["cost", "forbid"], route: ["label", "forbid"], metrics: ["metric"], warned: ["lead"],
 };
 /** What each label field's truth, credit and forbid values are drawn from. */
 const LABELS: { verdict: readonly string[]; route: readonly string[]; disposition: readonly string[] } = { verdict: VERDICTS, route: ROUTES, disposition: DISPOSITIONS };
@@ -45,7 +49,11 @@ export type AnswerPart =
   | { id: string; scorer: "metric"; field: "items" | "coverage"; weight: number; truth: number; tolerance: number; select?: string }
   | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route"; values: string[]; role?: EntityRole }
   /** (slice 18) No weight: it multiplies the task. `costs` holds the cost, 0 to 1000, of each other disposition the product may state. */
-  | { id: string; scorer: "cost"; field: "disposition"; truth: Disposition; costs: Record<string, number> };
+  | { id: string; scorer: "cost"; field: "disposition"; truth: Disposition; costs: Record<string, number> }
+  /** (slice 20) How long before the impact the warning was given: 0 when late or none, else 1000 * min(lead, full_ms) / full_ms. */
+  | { id: string; scorer: "lead"; field: "warned"; weight: number; truth: { impact_at: string; full_ms: number } }
+  /** (slice 20) A metric part on a status report's metrics reads the metric named by `select`. */
+  | { id: string; scorer: "metric"; field: "metrics"; weight: number; truth: number; tolerance: number; select: string };
 
 /** A part's row on an output's score: `hit` only for a forbid part the product hit. */
 export interface PartScore { id: string; score: number; hit?: true }
@@ -55,7 +63,9 @@ export type Produced =
   | { kind: "label"; value: string }
   | { kind: "set"; items: { key: string; interval?: Interval; amount?: number }[] }
   | { kind: "interval"; value: Interval }
-  | { kind: "number"; value: number };
+  | { kind: "number"; value: number }
+  | { kind: "instant"; ms: number }
+  | { kind: "metrics"; items: { id: string; value: number }[] };
 
 // ---------- integers ----------
 
@@ -109,6 +119,7 @@ const KEYS: Record<PartScorer, readonly string[]> = {
   metric: ["id", "scorer", "field", "weight", "truth", "tolerance", "select"],
   forbid: ["id", "scorer", "field", "values", "role"],
   cost: ["id", "scorer", "field", "truth", "costs"],
+  lead: ["id", "scorer", "field", "weight", "truth"],
 };
 
 /** Why one part is not a part, or null. */
@@ -118,8 +129,8 @@ function partProblem(x: unknown, n: number): string | null {
   if (!isStr(x.id) || !PART_ID.test(x.id)) return `${at}'s id is lower-case letters, digits and hyphens, a letter first, at most 32`;
   const name = `part "${x.id}"`;
   if (isOneOf(x.field, RESERVED_PART_FIELDS)) return `${name}: the field "${x.field}" is reserved for a later slice`;
-  if (!isOneOf(x.field, PART_FIELDS)) return `${name}'s field is one of ${PART_FIELDS.join(", ")}`;
-  if (!isOneOf(x.scorer, PART_SCORERS)) return `${name}'s scorer is one of ${PART_SCORERS.join(", ")}`;
+  if (!isOneOf(x.field, CASE_PART_FIELDS)) return `${name}'s field is one of ${CASE_PART_FIELDS.join(", ")}`;
+  if (!isOneOf(x.scorer, CASE_PART_SCORERS)) return `${name}'s scorer is one of ${CASE_PART_SCORERS.join(", ")}`;
   const field: PartField = x.field;
   if (!FIELD_SCORERS[field].includes(x.scorer)) return `${name}: the scorer "${x.scorer}" does not read the field "${field}" (it takes ${FIELD_SCORERS[field].join(", ")})`;
   const extra = Object.keys(x).find((k) => !KEYS[x.scorer as PartScorer].includes(k));
@@ -159,9 +170,15 @@ function partProblem(x: unknown, n: number): string | null {
     case "metric":
       if (!Number.isSafeInteger(x.truth)) return `${name}'s truth is a whole number`;
       if (!isInt(x.tolerance, 0, Number.MAX_SAFE_INTEGER)) return `${name}'s tolerance is a whole number of 0 or more`;
-      if (field === "items" && !isKey(x.select)) return `${name}: a metric on items names the item it reads with select`;
+      if ((field === "items" || field === "metrics") && !isKey(x.select)) return `${name}: a metric on ${field} names the ${field === "items" ? "item" : "metric"} it reads with select`;
       if (field === "coverage" && Object.hasOwn(x, "select")) return `${name}: a metric on coverage selects nothing`;
       return null;
+    case "lead": {
+      const t = x.truth;
+      if (!isObj(t) || Object.keys(t).some((k) => k !== "impact_at" && k !== "full_ms") || !isStr(t.impact_at) || !Number.isFinite(Date.parse(t.impact_at))) return `${name}'s truth is { impact_at: an ISO time, full_ms }`;
+      if (!isInt(t.full_ms, 1, Number.MAX_SAFE_INTEGER)) return `${name}'s full_ms is a positive whole number`;
+      return null;
+    }
     case "forbid":
       if (!Array.isArray(x.values) || x.values.length === 0 || x.values.length > FORBID_MAX || !x.values.every(isKey)) {
         return `${name}'s values are 1 to ${FORBID_MAX} keys of at most ${KEY_MAX} characters`;
@@ -224,6 +241,7 @@ export function copyPart(p: AnswerPart): AnswerPart {
     case "metric": return { ...head, weight: p.weight, truth: p.truth, tolerance: p.tolerance, ...(p.select === undefined ? {} : { select: p.select }) } as AnswerPart;
     case "forbid": return { ...head, values: [...p.values], ...(p.role === undefined ? {} : { role: p.role }) } as AnswerPart;
     case "cost": return { ...head, truth: p.truth, costs: { ...p.costs } } as AnswerPart;
+    case "lead": return { ...head, weight: p.weight, truth: { impact_at: p.truth.impact_at, full_ms: p.truth.full_ms } } as AnswerPart;
   }
 }
 
@@ -243,9 +261,20 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
       return kind === "triage-note" && isOneOf(product.disposition, DISPOSITIONS) ? { kind: "label", value: product.disposition } : null;
     case "route":
       return kind === "triage-note" && isOneOf(product.route, ROUTES) ? { kind: "label", value: product.route } : null;
+    case "warned": {
+      if (kind !== "sitrep" || product.variant !== "warning" || typeof product.as_of !== "string") return null;
+      const ms = Date.parse(product.as_of);
+      return Number.isFinite(ms) ? { kind: "instant", ms } : null;
+    }
+    case "metrics": {
+      if (kind !== "status-report" || !Array.isArray(product.metrics)) return null;
+      return { kind: "metrics", items: product.metrics.filter((m) => Number.isSafeInteger(m.value)).map((m) => ({ id: m.id, value: m.value })) };
+    }
     case "entities": {
-      if ((kind !== "assessment" && kind !== "triage-note") || !Array.isArray(product.entities)) return null;
-      const items = product.entities.filter((e) => role === undefined || e.role === role).map((e) => ({ key: entityKey(e.type, e.value) }));
+      // a sitrep's entities are its scope: what a warning is about, so a forbid part catches a warning about a cleared entity
+      const listed = kind === "sitrep" ? product.state?.scope : product.entities;
+      if ((kind !== "assessment" && kind !== "triage-note" && kind !== "sitrep") || !Array.isArray(listed)) return null;
+      const items = listed.filter((e) => role === undefined || e.role === role).map((e) => ({ key: entityKey(e.type, e.value) }));
       return { kind: "set", items: once(items) };
     }
     case "window": {
@@ -385,7 +414,15 @@ export function scorePart(part: AnswerPart, product: Product): PartScore {
       let v: number | undefined;
       if (p !== null && p.kind === "number") v = p.value;
       else if (p !== null && p.kind === "set" && part.select !== undefined) v = selectedAmount(product, normKey(part.field, part.select));
+      else if (p !== null && p.kind === "metrics" && part.select !== undefined) v = p.items.find((m) => m.id === part.select)?.value;
       return row(v !== undefined && Math.abs(v - part.truth) <= part.tolerance ? SCORE_MAX : 0);
+    }
+    case "lead": {
+      // 0 when no warning was published or it came at or after the impact; else the share of the full lead the warning gave, in integers
+      if (p === null || p.kind !== "instant") return row(0);
+      const impact = Date.parse(part.truth.impact_at);
+      const lead = impact - p.ms;
+      return row(lead <= 0 ? 0 : roundDiv(SCORE_MAX * Math.min(lead, part.truth.full_ms), part.truth.full_ms));
     }
     case "forbid": {
       const banned = new Set(part.values.map((v) => normKey(part.field, v)));

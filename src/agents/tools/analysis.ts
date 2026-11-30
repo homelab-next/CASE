@@ -4,7 +4,9 @@ import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverr
 import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/types";
 import type { Schema } from "../../core/schema";
 import { composeStatement, likelihoodMatches } from "../draft";
-import type { ActionProposal, AfterActionProposal, DispositionProposal, DraftWork, OptionsProposal, TextSection } from "../draft";
+import type { ActionProposal, AfterActionProposal, DispositionProposal, DraftWork, OptionsProposal, TextSection, WarningProposal } from "../draft";
+import { EXPLANATION_MAX } from "../../core/status";
+import { SR_HORIZON_MAX_HOURS, SR_INDICATORS_MAX, SR_LEVELS, SR_VARIANTS } from "../../core/envelope";
 import { AA_CHANGES_MAX, AA_CHANGE_TYPES, AA_VARIANTS, AR_AFFECTED_MAX, AR_CHANGES_MAX, AR_VARIANTS, CAUSES, DR_IMPACTS, DR_OPTIONS_MAX, DR_OPTIONS_MIN, DR_RISKS_MAX, ENTITIES_MAX, ENTITY_ROLES, VERDICTS } from "../../core/envelope";
 import { CAUSE_MAX, DISPOSITIONS, ROUTES } from "../../core/triage";
 import type { Disposition, Route } from "../../core/triage";
@@ -238,6 +240,47 @@ async function proposeAfterAction(ctx: ToolContext, a: Record<string, Json>): Pr
   return done(`after-action, ${to_change.length} to change`, { to_change: to_change.length });
 }
 
+/**
+ * A status report's explanations (slice 20): one text for each metric whose change the analyst explains, by metric id. The numbers are code's and
+ * there is no field for one; a change in a metric (a non-zero delta) must be explained before the draft is written. The latest call sets only the ids it names.
+ */
+async function proposeExplanations(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
+  const work = drafting(ctx);
+  if (work.status === null) throw new ToolError("this draft is not a status report: propose_explanations explains a status report's metrics");
+  const given = isPlainObject(a.explanations) ? a.explanations as Record<string, Json> : {};
+  const explanations: Record<string, string> = {};
+  for (const [id, v] of Object.entries(given)) explanations[id] = str(v);
+  work.setExplanations(explanations);
+  const left = work.unexplained();
+  return done(`explained ${Object.keys(explanations).length} metric${Object.keys(explanations).length === 1 ? "" : "s"}`, { explained: Object.keys(explanations), still_to_explain: left });
+}
+
+/**
+ * A sitrep's warning or watch tick (slice 20): its variant, level, the indicators weighed (each with whether it hit and the live cards that show it), the
+ * entities it is about and how many hours it looks ahead. `as_of` is not an argument: code sets it to the time of the draft's own entry. The latest call replaces the one before.
+ */
+async function proposeWarning(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
+  const work = drafting(ctx);
+  if (work.sitrep === null) throw new ToolError("this draft is not a sitrep: propose_warning states a sitrep's warning or tick");
+  const indicators = (Array.isArray(a.indicators) ? a.indicators as Record<string, Json>[] : []).map((i) => ({ id: str(i.id), hit: i.hit === true, cites: strings(i.cites) }));
+  const scope = (Array.isArray(a.scope) ? a.scope as Record<string, Json>[] : []).map((e) => ({ role: str(e.role) as EntityRole, type: str(e.type), value: str(e.value), cites: strings(e.cites) }));
+  for (const i of indicators) {
+    cardsExist(ctx, i.cites);
+    // an indicator that did not hit may rest on an empty result; one that hit rests on what was seen
+    if (i.hit) for (const c of i.cites) if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): an indicator that hit may not rest on it`);
+  }
+  for (const e of scope) {
+    cardsExist(ctx, e.cites);
+    for (const c of e.cites) if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): a warning's scope may not rest on it`);
+  }
+  const proposal: WarningProposal = {
+    variant: str(a.variant) as WarningProposal["variant"], level: str(a.level) as WarningProposal["level"], indicators, scope,
+    horizon: typeof a.horizon_hours === "number" ? { hours: a.horizon_hours } : null,
+  };
+  work.setWarning(proposal, cardsLive(ctx));
+  return done(`${proposal.variant}, level ${proposal.level}`, { variant: proposal.variant, level: proposal.level, hits: indicators.filter((i) => i.hit).length, scope: scope.length });
+}
+
 async function requestResearch(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
   const work = drafting(ctx);
   const question = str(a.question);
@@ -353,6 +396,20 @@ function afterActionParameters(): Schema {
   }, ["objectives", "went_well", "to_change"]);
 }
 
+/** propose_explanations's parameters: a text per metric id; there is no field for a number. */
+function explanationsParameters(): Schema {
+  return params({ explanations: { type: "object", additionalProperties: { type: "string", minLength: 1, maxLength: EXPLANATION_MAX, pattern: "\\S" } } }, ["explanations"]);
+}
+/** propose_warning's parameters: the closed vocabularies and cards; never a time. */
+function warningParameters(): Schema {
+  const indicator: Schema = { type: "object", additionalProperties: false, required: ["id", "hit", "cites"], properties: { id: idArg, hit: { type: "boolean" }, cites: citesOne } };
+  return params({
+    variant: { type: "string", enum: [...SR_VARIANTS] }, level: { type: "string", enum: [...SR_LEVELS] },
+    indicators: { type: "array", items: indicator, maxItems: SR_INDICATORS_MAX }, scope: { type: "array", items: entity, maxItems: ENTITIES_MAX },
+    horizon_hours: { type: "integer", minimum: 1, maximum: SR_HORIZON_MAX_HOURS, description: "how many hours ahead the warning looks; leave out for none" },
+  }, ["variant", "level", "indicators", "scope"]);
+}
+
 export const ANALYSIS_TOOLS: ToolDef[] = [
   {
     name: "propose_assessment",
@@ -407,6 +464,16 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
     name: "propose_after_action",
     description: "Draft the after-action: its variant (incident unless an exercise, purple-team or near-miss), its objectives, what went well, and what to change, each with a type (lesson, detection, telemetry, playbook or process), a summary, the seat kind that owns it and the cards it rests on. You do not score it: the Judge does. Call it again to replace the account.",
     parameters: afterActionParameters(), call: proposeAfterAction, refused: refusedProposal,
+  },
+  {
+    name: "propose_explanations",
+    description: "Explain a status report's metrics: one short text for each metric whose value changed (a non-zero delta), by metric id. The values, the previous values and the deltas are computed by code from the kept result cards and the earlier report: you state no number. A first report's metrics need no explanation; any other may be explained too. Call it again to add or replace explanations.",
+    parameters: explanationsParameters(), call: proposeExplanations, refused: refusedProposal,
+  },
+  {
+    name: "propose_warning",
+    description: "State the sitrep: its variant (warning when something is about to happen to named entities, watch-tick when nothing warrants a warning), the level (warn for a warning; clear or watch for a tick), the indicators you weighed with whether each hit and the cards that show it, the entities a warning is about (none for a tick) and how many hours ahead it looks. A warning needs at least one hit indicator and one entity. You state no time: code sets when the sitrep was made. Call it again to replace it.",
+    parameters: warningParameters(), call: proposeWarning, refused: refusedProposal,
   },
   { name: "request_research", description: "Ask for more research on a question the draft cannot answer yet.", parameters: params({ question: text }, ["question"]), call: requestResearch },
   {

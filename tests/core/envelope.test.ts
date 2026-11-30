@@ -31,7 +31,7 @@ const report = (over: Record<string, unknown> = {}): Product =>
 const without = (p: Product, key: string): Product => { const q = { ...p } as Record<string, unknown>; delete q[key]; return q as unknown as Product; };
 
 test("the vocabularies are the slice's", () => {
-  expect([...PRODUCT_KINDS]).toEqual(["assessment", "conformance-report", "decision-record", "triage-note", "action-request", "after-action"]);
+  expect([...PRODUCT_KINDS]).toEqual(["assessment", "conformance-report", "decision-record", "triage-note", "action-request", "after-action", "status-report", "sitrep"]);
   expect([...VERDICTS]).toEqual(["hostile", "benign", "undetermined"]);
   expect([...ENTITY_ROLES]).toEqual(["actor", "affected", "infrastructure", "context"]);
   expect([...ITEM_VERDICTS]).toEqual(["conform", "deviate", "unknown"]);

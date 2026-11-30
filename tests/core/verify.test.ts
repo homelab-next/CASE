@@ -1182,6 +1182,39 @@ test("verifyScores: a sheet with parts verifies; an edited part score, failed li
   }
 });
 
+// ---------- slice 20: a sheet with a lead part is recomputed in integers ----------
+
+const IMPACT = "2026-12-15T12:00:00.000Z";
+const leadAnswer: AnswerCopy = {
+  ...knownAnswer, claims_weight: 0,
+  parts: [{ id: "lead-ws7", scorer: "lead", field: "warned", weight: 40, truth: { impact_at: IMPACT, full_ms: 24 * 3_600_000 } }],
+};
+/** base/T1 warns an hour after the impact (a lead of 0), K1/T1 twelve hours before it (500 of 1000). */
+const warningAt = (v: "benign" | "hostile"): Product => ({
+  ...scoredOutput.product!, kind: "sitrep", variant: "warning", horizon: null,
+  as_of: new Date(Date.parse(IMPACT) + (v === "benign" ? 1 : -12) * 3_600_000).toISOString(),
+  state: { level: "warn", indicators: [{ id: "i", hit: true, cites: ["c1"] }], scope: [{ role: "affected", type: "host", value: "ws-7.example", cites: ["c1"] }] },
+}) as unknown as Product;
+
+test("verifyScores: a sheet with a lead part verifies, and a lead score edited to inflate it is BROKEN, naming the part", () => {
+  const wb = Workbench.open(join(root, "wb"), { onError: () => {} });
+  try {
+    const good = partsCase(wb, (s) => s, leadAnswer, warningAt);
+    const judged = good.entries().findLast((e) => e.type === "judge.scored") as Extract<Entry, { type: "judge.scored" }>;
+    const sheet = readScoreSheet(good.blobs.get(judged.payload.scores.blob))!;
+    expect(sheet.outputs.map((o) => [o.probe, o.parts![0]!.score])).toEqual([["base/T1", 0], ["K1/T1", 500]]);
+    expect(verifyScores(good.dir)).toEqual({ ok: true, scored: true, problem: null });
+    const edited = verifyScores(partsCase(wb, editOutput("base/T1", (o) => ({ ...o, parts: [{ id: "lead-ws7", score: 1000 }] })), leadAnswer, warningAt).dir);
+    expect(edited).toMatchObject({ ok: false, scored: true });
+    expect(edited.problem).toContain("base/T1: the recorded score is");
+    expect(edited.problem).toContain("lead-ws7");
+    const part = verifyScores(partsCase(wb, editOutput("K1/T1", (o) => ({ ...o, parts: [{ id: "lead-ws7", score: 1000 }], score: 1000 })), leadAnswer, warningAt).dir);
+    expect(part.problem).toStartWith("K1/T1: the recorded score is 1000, recomputed 500");
+  } finally {
+    wb.close();
+  }
+});
+
 // ---------- slice 18: a sheet with a cost part is recomputed in integers ----------
 
 const costAnswer: AnswerCopy = {

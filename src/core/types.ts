@@ -5,7 +5,7 @@ import type { ClockBoundPayload } from "./clock";
 import type { FiredPayload, FollowedPayload, SkippedPayload } from "./trigger";
 import type { StartedPayload as DeadlineStarted, MetPayload as DeadlineMet, LapsedPayload as DeadlineLapsed } from "./deadline";
 import type { BoundPayload as StandingBound, DrewPayload as StandingDrew, GrantedPayload as StandingGranted, RevokedPayload as StandingRevoked, SettledPayload as StandingSettled } from "./standing";
-import type { AaChange, ArChange, CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, Verdict } from "./envelope";
+import type { AaChange, ArChange, CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, SrState, StMetric, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
 import type { Disposition, Route, TnCause } from "./triage";
@@ -67,7 +67,7 @@ export interface Card {
 }
 /** How a derived card was made: by `compare`, from the inputs blob it names (rules, declared notes, result blobs) and the cards it read. */
 export interface CardDerived {
-  by: "compare"; inputs: BlobRef; from: string[];
+  by: "compare" | "status"; inputs: BlobRef; from: string[];
   /** The bytes of the compare stage manifest the run's lock names, copied into the case; absent for a run that bound no loop. */
   manifest?: BlobRef;
 }
@@ -146,7 +146,7 @@ export interface Product {
    * written only when it holds something, so a product of today keeps its hash. An assessment may state `verdict`, `entities` and `window`;
    * a conformance report must carry `items`, `coverage` and `method`.
    */
-  kind?: "conformance-report" | "decision-record" | "triage-note" | "action-request" | "after-action"; variant?: string;
+  kind?: "conformance-report" | "decision-record" | "triage-note" | "action-request" | "after-action" | "status-report" | "sitrep"; variant?: string;
   verdict?: Verdict; entities?: Entity[]; window?: FactWindow;
   items?: CrItem[]; coverage?: CrCoverage; method?: string;
   /** A decision record's (slice 17): the gate's options analysed, a recommendation among them, the statements it rests on and the seats that
@@ -159,6 +159,10 @@ export interface Product {
   changes?: ArChange[]; fix_by?: string; rollback?: string; verify_plan?: string; affected?: Entity[]; backtest?: string;
   /** An after-action's (slice 19): the scores are the Judge's, in code, never a field. */
   objectives?: string[]; went_well?: string[]; to_change?: AaChange[];
+  /** A status report's (slice 20): the case window and the metrics, whose numbers are code's (src/core/status.ts). */
+  period?: { from: string; to: string }; metrics?: StMetric[];
+  /** A sitrep's (slice 20): `as_of` is the time of the draft's own entry, set by code; the state the analyst proposes. */
+  as_of?: string; horizon?: { hours: number } | null; state?: SrState;
 }
 /** `hash` is sha256Hex(canonical(product)). */
 /**

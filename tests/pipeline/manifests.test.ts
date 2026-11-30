@@ -558,3 +558,30 @@ test("the sample's stage manifests gain no routes: the key is present only when 
   const { pipeline } = load();
   for (const st of pipeline!.stages) expect(Object.hasOwn(st, "routes")).toBe(false);
 });
+
+// ---- slice 20: a status-report stage declares its metrics (hashed with the stage), a sitrep stage needs nothing more
+const stStage = (over: Record<string, Json> = {}): Record<string, Json> => ({
+  kind: "stage", id: "assemble-status", title: "Assemble", order: 4, runs: "agent", role: "assemble", model: MODEL, schema: "assemble-output", tools: ["propose_explanations"],
+  product: "status-report", variant: "vulnerability", metrics: [{ id: "open", definition: "Open findings", from: { pivot: "findings_open", agg: "count" }, members: "key" }], ...over,
+});
+
+test("a status-report stage keeps its variant and metrics; a sitrep stage is an assemble stage with a product", () => {
+  const s = stageFrom(stStage(), H64, "Assemble", true) as StageManifest;
+  expect(s).toMatchObject({ product: "status-report", variant: "vulnerability", metrics: [{ id: "open", definition: "Open findings", from: { pivot: "findings_open", agg: "count" }, members: "key" }] });
+  expect((stageFrom(omit(stStage(), "variant"), H64, "Assemble", true) as StageManifest).variant).toBe("posture");
+  const sr = stageFrom({ ...omit(stStage(), "variant", "metrics"), product: "sitrep", tools: ["propose_warning"] }, H64, "Assemble", true) as StageManifest;
+  expect(sr.product).toBe("sitrep");
+  expect(Object.hasOwn(sr, "metrics")).toBe(false);
+  for (const st of load().pipeline!.stages) { expect(Object.hasOwn(st, "metrics")).toBe(false); expect(Object.hasOwn(st, "variant")).toBe(false); }
+});
+
+test("a status-report stage's refusals each have their sentence", () => {
+  const refused = (over: Record<string, Json>, ...drop: string[]): unknown => stageFrom(omit(stStage(over), ...drop), H64, "Assemble", true);
+  expect(refused({}, "metrics")).toBe("metrics: a status-report stage declares 1 to 24 metrics");
+  expect(refused({ metrics: [] })).toBe("metrics: a status-report stage declares 1 to 24 metrics");
+  expect(refused({ variant: "weekly" })).toBe("a status-report stage's variant is one of posture, vulnerability");
+  expect(refused({ metrics: [{ id: "a", definition: "d", from: { pivot: "p", agg: "sum" } }] })).toBe("metrics: a's sum needs the column it reads (field)");
+  expect(refused({ metrics: [{ id: "a", definition: "d", from: { pivot: "p", agg: "count" } }, { id: "a", definition: "d", from: { pivot: "p", agg: "count" } }] })).toBe("metrics: the id a is used twice");
+  expect(refused({ product: "sitrep" })).toBe("only a status-report stage has variant and metrics");
+  expect(refused({ role: "checks", runs: "script", model: null, schema: null, tools: [] })).toBe("only an assemble stage has product");
+});

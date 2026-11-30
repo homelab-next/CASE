@@ -54,7 +54,7 @@ function declaredOf(registry: Pick<Registry, "source">, source: string): { sourc
  * The bytes of this stage's manifest as the run's lock names it (its hash there), from the content store, or a probe child's staging store
  * first; null for a run that bound no loop (a legacy pipeline names no manifest bytes) or when the bytes are in neither.
  */
-function boundManifest(env: StageEnv): Uint8Array | null {
+export function boundManifest(env: StageEnv): Uint8Array | null {
   const { deps, stage, session } = env;
   const item = deps.lock?.items.find((i) => i.kind === "stage" && i.id === stage.id) ?? null;
   if (item === null) return null;

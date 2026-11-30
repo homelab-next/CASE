@@ -593,3 +593,27 @@ test("an assemble stage that makes triage notes needs propose_disposition and a 
   writeFileSync(stage, original);
   expect(await failures()).toEqual([]);
 });
+
+test("an assemble stage that makes status reports or sitreps needs propose_explanations or propose_warning and a product schema that admits their fields (slice 20)", async () => {
+  const tmp = tmpDir();
+  const root = join(tmp, "sample");
+  copySample(root);
+  makeSampleData(join(root, "data"));
+  const stage = join(root, "stages", "assemble.yaml");
+  const original = readFileSync(stage, "utf8");
+  const config = join(tmp, "config.yaml");
+  writeFileSync(config, [`data_dir: ${join(tmp, "data")}`, "roots:", `  - { path: ${JSON.stringify(root)}, trusted: true, credentials: [] }`, ""].join("\n"));
+  const failures = async (): Promise<string[]> => {
+    const r = await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO });
+    return by(r, "loops").filter((c) => c.level === "fail").map((c) => c.detail).filter((d) => d.startsWith("investigation: "));
+  };
+  const schema = `and the product schema "product" (context/schemas/product.yaml) refuses the field "kind"; take the envelope's fields from synth/root/context/schemas/product.yaml`;
+  writeFileSync(stage, original.replace("\nreviews: false\n", `\nreviews: false\nproduct: status-report\nvariant: posture\nmetrics: [{ id: open, definition: Open, from: { pivot: p, agg: count } }]\n`));
+  expect(await failures()).toEqual([`investigation: stage assemble makes status reports, and does not offer the tool propose_explanations`, `investigation: stage assemble makes status reports, ${schema}`]);
+  writeFileSync(stage, original.replace("\nreviews: false\n", "\nreviews: false\nproduct: sitrep\n"));
+  expect(await failures()).toEqual([`investigation: stage assemble makes sitreps, and does not offer the tool propose_warning`, `investigation: stage assemble makes sitreps, ${schema}`]);
+  writeFileSync(stage, original.replace("\nreviews: false\n", "\nreviews: false\nproduct: sitrep\n").replace("propose_narrative,", "propose_narrative, propose_warning,"));
+  expect(await failures()).toEqual([`investigation: stage assemble makes sitreps, ${schema}`]);
+  writeFileSync(stage, original);
+  expect(await failures()).toEqual([]);
+});

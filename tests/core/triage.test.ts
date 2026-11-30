@@ -33,7 +33,7 @@ test("the triage vocabularies are the slice's", () => {
   expect(ALERT_TYPE).toBe("alert");
   expect(TN_ALERTS_MAX).toBe(16);
   expect(CAUSE_MAX).toBe(600);
-  expect([...PRODUCT_KINDS]).toEqual(["assessment", "conformance-report", "decision-record", "triage-note", "action-request", "after-action"]);
+  expect([...PRODUCT_KINDS]).toEqual(["assessment", "conformance-report", "decision-record", "triage-note", "action-request", "after-action", "status-report", "sitrep"]);
 });
 
 test("a well-formed triage note is taken, alone and as a product", () => {

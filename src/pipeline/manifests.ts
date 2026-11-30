@@ -23,8 +23,10 @@ import { DECISION_LIMITS, ID_PATTERN, OPTION_CONDITIONS, OPTION_EXPIRY, signersP
 import { ROUTES } from "../core/triage";
 import type { Route } from "../core/triage";
 import type { DecisionOption, Signers } from "../core/org";
-import { DR_VARIANTS, ENTITY_ROLES } from "../core/envelope";
-import type { DrVariant } from "../core/envelope";
+import { DR_VARIANTS, ENTITY_ROLES, ST_VARIANTS } from "../core/envelope";
+import type { DrVariant, StVariant } from "../core/envelope";
+import { metricSpecsProblem } from "../core/status";
+import type { MetricSpec } from "../core/status";
 
 /** The improve loop's seven roles, in the order its stages run. */
 export const IMPROVE_ROLES = ["select", "propose", "probe", "compose", "judge", "reflect", "adopt"] as const;
@@ -56,7 +58,7 @@ export interface ProfileSpec { sources: string[] | "all"; pivots?: string[] }
 /** What a compare stage compares (slice 16): its rules, whether the profiled sources' declared quality notes become items, and the report's variant. */
 export interface CompareSpec { rules: CompareRule[]; declared: boolean; variant?: string }
 /** The product kinds an assemble stage may say it makes; with none it makes an assessment. */
-export const STAGE_PRODUCTS = ["conformance-report", "decision-record", "triage-note", "action-request", "after-action"] as const;
+export const STAGE_PRODUCTS = ["conformance-report", "decision-record", "triage-note", "action-request", "after-action", "status-report", "sitrep"] as const;
 /** A decision gate's record variant is one of the envelope's DR_VARIANTS (one list) and its options, fixed in the loop. */
 export interface StageDecision { variant: DrVariant; options: DecisionOption[] }
 
@@ -81,6 +83,8 @@ export interface StageManifest extends StageDef { hash: string; order: number; r
   compare?: CompareSpec;
   /** Only on a stage of role assemble, and only when written: the kind of product it makes (absent: an assessment). */
   product?: (typeof STAGE_PRODUCTS)[number];
+  /** Only on a stage with product: status-report (slice 20): the report's variant (posture when not written) and the metrics code computes from the kept result cards. */
+  variant?: StVariant; metrics?: MetricSpec[];
   /** Only on a stage with product: triage-note (slice 18), and required there: the seat kinds each route reaches, which the note records. */
   routes?: Record<Route, string[]>;
   /** Only on a stage with gate plan or publish, and only when written: who signs its gate (quorum 1 and no clause when not given). */
@@ -158,6 +162,9 @@ const STAGE_SCHEMA: Schema = {
     product: { type: "string", enum: [...STAGE_PRODUCTS] },
     // checked by routesOf, so each refusal has its sentence
     routes: {},
+    variant: { type: "string", minLength: 1, maxLength: 64 },
+    // checked by metricSpecsProblem, so each refusal has its sentence
+    metrics: {},
     // checked by gateOf, so each refusal has its sentence
     signers: { type: "object" },
     decision: { type: "object" },
@@ -173,7 +180,7 @@ type Body = {
   edge?: "child" | "async"; collect?: string; fan_out?: { per: "entities" | "to_change"; roles?: string[]; cap: number; question?: string };
   probe?: { plan_gate?: string } | null;
   profile?: { sources?: string[] | "all"; pivots?: string[] }; compare?: { rules?: unknown; declared?: boolean; variant?: string }; product?: (typeof STAGE_PRODUCTS)[number];
-  signers?: Record<string, Json>; decision?: Record<string, Json>; routes?: Json;
+  signers?: Record<string, Json>; decision?: Record<string, Json>; routes?: Json; variant?: string; metrics?: Json;
 };
 
 /** Why a stage of an improve role cannot run as it says, or null: Select, Probe and Adopt are code or a person's; Propose, Compose and Reflect an agent; Judge either code or an agent. */
@@ -197,6 +204,12 @@ function profileCompareProblem(b: Body): string | null {
   if (b.compare !== undefined && b.role !== "compare") return "only a compare stage has compare";
   if (b.product !== undefined && b.role !== "assemble") return "only an assemble stage has product";
   if (b.routes !== undefined && b.product !== "triage-note") return "only a triage-note stage has routes";
+  if ((b.variant !== undefined || b.metrics !== undefined) && b.product !== "status-report") return "only a status-report stage has variant and metrics";
+  if (b.product === "status-report") {
+    if (b.variant !== undefined && !(ST_VARIANTS as readonly string[]).includes(b.variant)) return `a status-report stage's variant is one of ${ST_VARIANTS.join(", ")}`;
+    const why = metricSpecsProblem(b.metrics);
+    if (why !== null) return why;
+  }
   if (b.role !== "profile" && b.role !== "compare") return null;
   // code alone: no model reads what these stages read, and no tool or schema has anything to do
   if (b.runs !== "script" || b.model != null || b.fast_model != null || (b.tools ?? []).length > 0 || b.schema != null) return `a stage of role ${b.role} runs a script, with no model, tools or schema`;
@@ -409,6 +422,10 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
   }
   if (b.product !== undefined) stage.product = b.product;
   if (routes !== null) stage.routes = routes;
+  if (b.product === "status-report") {
+    stage.variant = (b.variant ?? "posture") as StVariant;
+    stage.metrics = (b.metrics as unknown as MetricSpec[]).map((m) => ({ id: m.id, definition: m.definition, from: { ...m.from }, ...(m.members === undefined ? {} : { members: m.members }) }));
+  }
   if (gate.signers !== undefined) stage.signers = gate.signers;
   if (gate.decision !== undefined) stage.decision = gate.decision;
   return stage;

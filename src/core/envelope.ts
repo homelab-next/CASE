@@ -9,8 +9,10 @@ import type { Product } from "./types";
 import { CAUSE_MAX, DISPOSITIONS, ROUTES, ROUTE_ALLOWED, TN_ALERTS_MAX } from "./triage";
 import { isObj, isOneOf, isStr } from "./state/guards";
 import { isCount } from "./state/shapes";
+import { DEFINITION_MAX, EXPLANATION_MAX, MEMBERS_MAX, MEMBER_CHARS, METRICS_MAX, METRIC_ID } from "./status";
+import type { ComputedMetric } from "./status";
 
-export const PRODUCT_KINDS = ["assessment", "conformance-report", "decision-record", "triage-note", "action-request", "after-action"] as const;
+export const PRODUCT_KINDS = ["assessment", "conformance-report", "decision-record", "triage-note", "action-request", "after-action", "status-report", "sitrep"] as const;
 export type ProductKind = (typeof PRODUCT_KINDS)[number];
 /** The investigation's answer, not a triage disposition. */
 export const VERDICTS = ["hostile", "benign", "undetermined"] as const;
@@ -52,6 +54,23 @@ export interface ArChange { target: string; action: string; reason: string }
 /** One thing an after-action says to change, and the seat kind that owns it. */
 export interface AaChange { type: AaChangeType; summary: string; owner: string; cites: string[] }
 
+/** A status report's variants and a sitrep's (slice 20). A status report's numbers are code's; a sitrep's `as_of` is the draft entry's own time. */
+export const ST_VARIANTS = ["posture", "vulnerability"] as const;
+export type StVariant = (typeof ST_VARIANTS)[number];
+export const SR_VARIANTS = ["warning", "watch-tick"] as const;
+export type SrVariant = (typeof SR_VARIANTS)[number];
+export const SR_LEVELS = ["clear", "watch", "warn"] as const;
+export type SrLevel = (typeof SR_LEVELS)[number];
+export const SR_INDICATORS_MAX = 16;
+export const SR_HORIZON_MAX_HOURS = 168;
+/** One metric of a status report: the value, the previous value and their delta are integers computed in code; only the explanation is the analyst's. */
+export interface StMetric { id: string; definition: string; value: number; previous: number | null; delta: number | null; explanation: string; members?: string[] }
+/** One indicator a sitrep weighed, whether it hit, and the live cards that show it. */
+export interface SrIndicator { id: string; hit: boolean; cites: string[] }
+export interface SrState { level: SrLevel; indicators: SrIndicator[]; scope: Entity[] }
+/** What a status report or sitrep is checked against when the case is known (Assemble): the case window, the computed metrics, and the draft entry's own time. */
+export interface StatusBasis { period?: { from: string; to: string }; metrics?: readonly ComputedMetric[]; as_of?: string }
+
 /** What only the signers decide and code records at the gate: never in a product, of any kind. */
 export const DECIDED_AT_GATE = ["decision", "conditions", "expiry"] as const;
 export const ITEMS_MAX = 64;
@@ -90,6 +109,8 @@ const TN_FIELDS = ["disposition", "route", "route_seats", "alerts", "cause", "du
 const AR_FIELDS = ["changes", "fix_by", "rollback", "verify_plan", "affected", "backtest"] as const;
 const AR_REQUIRED = ["changes", "fix_by", "rollback", "verify_plan", "affected"] as const;
 const AA_FIELDS = ["objectives", "went_well", "to_change"] as const;
+const ST_FIELDS = ["period", "metrics"] as const;
+const SR_FIELDS = ["as_of", "horizon", "state"] as const;
 const DR_FIELDS = ["options", "recommendation", "package", "authority_ref", "risk"] as const;
 const DR_REQUIRED = ["options", "recommendation", "package", "authority_ref"] as const;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -105,7 +126,7 @@ function isInterval(x: unknown): x is Interval {
 
 /** A product's kind: absent is an assessment. */
 export function kindOf(p: Product): ProductKind {
-  return p.kind === "conformance-report" || p.kind === "decision-record" || p.kind === "triage-note" || p.kind === "action-request" || p.kind === "after-action" ? p.kind : "assessment";
+  return p.kind === "conformance-report" || p.kind === "decision-record" || p.kind === "triage-note" || p.kind === "action-request" || p.kind === "after-action" || p.kind === "status-report" || p.kind === "sitrep" ? p.kind : "assessment";
 }
 
 const firstTwice = (ids: readonly string[]): string | null => ids.find((id, i) => ids.indexOf(id) !== i) ?? null;
@@ -246,7 +267,7 @@ const textList = (x: unknown): x is string[] => Array.isArray(x) && x.every(isTe
 function foreign(x: Record<string, unknown>, own: string, mine: readonly (readonly string[])[], skip: readonly string[] = []): string | null {
   const names: [string, readonly string[]][] = [
     ["an assessment's", ASSESSMENT_FIELDS], ["a conformance report's", REPORT_FIELDS], ["a decision record's", DR_FIELDS], ["a triage note's", TN_FIELDS],
-    ["an action request's", AR_FIELDS], ["an after-action's", AA_FIELDS],
+    ["an action request's", AR_FIELDS], ["an after-action's", AA_FIELDS], ["a status report's", ST_FIELDS], ["a sitrep's", SR_FIELDS],
   ];
   const own_ = new Set(mine.flat());
   for (const [whose, keys] of names) for (const key of keys) if (!own_.has(key) && !skip.includes(key) && Object.hasOwn(x, key)) return `${own} may not hold "${key}": it is ${whose}`;
@@ -295,27 +316,124 @@ function afterActionProblem(x: Record<string, unknown>, cards: Pick<DrGate, "car
   return null;
 }
 
+const isInstant = (x: unknown): x is string => isStr(x) && Number.isFinite(Date.parse(x)) && new Date(Date.parse(x)).toISOString() === x;
+
+/** Why a status report's fields are not well formed, or null; with `basis`, also why its period or numbers are not what code computed. */
+function statusReportProblem(x: Record<string, unknown>, basis: StatusBasis | null): string | null {
+  const other = foreign(x, "a status report", [ST_FIELDS]);
+  if (other !== null) return other;
+  if (!isOneOf(x.variant, ST_VARIANTS)) return `a status report's variant is one of ${ST_VARIANTS.join(", ")}`;
+  for (const key of ST_FIELDS) if (!Object.hasOwn(x, key)) return `a status report needs "${key}"`;
+  if (!isInterval(x.period) || Object.keys(x.period).some((k) => k !== "from" && k !== "to")) return "a status report's period is two times with from before to";
+  const metrics = x.metrics;
+  if (!Array.isArray(metrics) || metrics.length < 1 || metrics.length > METRICS_MAX) return `a status report holds 1 to ${METRICS_MAX} metrics`;
+  const ids = new Set<string>();
+  for (const [i, m] of metrics.entries()) {
+    const at = `metric ${i + 1}`;
+    if (!isObj(m)) return `${at} is not an object`;
+    const extra = Object.keys(m).find((k) => !["id", "definition", "value", "previous", "delta", "explanation", "members"].includes(k));
+    if (extra !== undefined) return `${at} has no "${extra}"`;
+    if (!isStr(m.id) || !METRIC_ID.test(m.id)) return `${at}'s id does not match ${METRIC_ID.source}`;
+    if (ids.has(m.id)) return `metric ${m.id} appears twice: a metric id appears once`;
+    ids.add(m.id);
+    if (!isStr(m.definition) || m.definition.trim() === "" || m.definition.length > DEFINITION_MAX) return `metric ${m.id}'s definition is 1 to ${DEFINITION_MAX} characters`;
+    if (!Number.isSafeInteger(m.value)) return `metric ${m.id}'s value is a safe integer`;
+    if (m.previous !== null && !Number.isSafeInteger(m.previous)) return `metric ${m.id}'s previous is a safe integer or null`;
+    if (m.delta !== null && !Number.isSafeInteger(m.delta)) return `metric ${m.id}'s delta is a safe integer or null`;
+    if ((m.previous === null) !== (m.delta === null)) return `metric ${m.id}'s delta is null exactly when its previous is`;
+    if (m.previous !== null && m.delta !== (m.value as number) - (m.previous as number)) return `metric ${m.id}'s delta is ${String(m.delta)}, its value less its previous is ${(m.value as number) - (m.previous as number)}`;
+    if (!isStr(m.explanation) || m.explanation.length > EXPLANATION_MAX) return `metric ${m.id}'s explanation is at most ${EXPLANATION_MAX} characters`;
+    if (Object.hasOwn(m, "members")) {
+      const mem = m.members;
+      if (!Array.isArray(mem) || mem.length > MEMBERS_MAX || !mem.every((v) => isStr(v) && v.length <= MEMBER_CHARS)) return `metric ${m.id}'s members are at most ${MEMBERS_MAX} keys of at most ${MEMBER_CHARS} characters`;
+      if (mem.some((v, j) => j > 0 && !((mem[j - 1] as string) < (v as string)))) return `metric ${m.id}'s members are sorted and unique`;
+    }
+  }
+  if (basis === null) return null;
+  if (basis.period !== undefined) {
+    const p = x.period as Interval;
+    if (p.from !== basis.period.from || p.to !== basis.period.to) return `a status report's period is the case window, ${basis.period.from} to ${basis.period.to}`;
+  }
+  if (basis.metrics !== undefined) {
+    const got = metrics as StMetric[];
+    if (got.length !== basis.metrics.length || got.some((m, i) => m.id !== basis.metrics![i]!.id)) return `a status report's metrics are the stage's, in its order: ${basis.metrics.map((m) => m.id).join(", ")}`;
+    for (const [i, m] of got.entries()) {
+      const want = basis.metrics[i]!;
+      if (m.definition !== want.definition) return `metric ${m.id}'s definition is not the stage's`;
+      if (m.value !== want.value) return `metric ${m.id}'s value is ${m.value}, the cards give ${want.value}`;
+      if (m.previous !== want.previous) return `metric ${m.id}'s previous is ${String(m.previous)}, the baseline's is ${String(want.previous)}`;
+      if (m.delta !== want.delta) return `metric ${m.id}'s delta is ${String(m.delta)}, the recomputation gives ${String(want.delta)}`;
+      if (JSON.stringify(m.members ?? null) !== JSON.stringify(want.members ?? null)) return `metric ${m.id}'s members are not the ones the cards give`;
+    }
+  }
+  return null;
+}
+
+/** Why a sitrep's fields are not well formed, or null; with the case's cards, also why a cite is not a live card; with `basis`, why its as_of is not the draft entry's own time. */
+function sitrepProblem(x: Record<string, unknown>, cards: Pick<DrGate, "card"> | null, basis: StatusBasis | null): string | null {
+  const other = foreign(x, "a sitrep", [SR_FIELDS]);
+  if (other !== null) return other;
+  if (!isOneOf(x.variant, SR_VARIANTS)) return `a sitrep's variant is one of ${SR_VARIANTS.join(", ")}`;
+  for (const key of SR_FIELDS) if (!Object.hasOwn(x, key)) return `a sitrep needs "${key}"`;
+  if (!isInstant(x.as_of)) return "a sitrep's as_of is an ISO UTC instant";
+  const h = x.horizon;
+  if (h !== null && !(isObj(h) && Object.keys(h).length === 1 && typeof h.hours === "number" && Number.isSafeInteger(h.hours) && h.hours >= 1 && h.hours <= SR_HORIZON_MAX_HOURS)) return `a sitrep's horizon is null or { hours: 1 to ${SR_HORIZON_MAX_HOURS} }`;
+  const st = x.state;
+  if (!isObj(st) || Object.keys(st).some((k) => !["level", "indicators", "scope"].includes(k))) return "a sitrep's state is { level, indicators, scope }";
+  if (!isOneOf(st.level, SR_LEVELS)) return `a sitrep's level is one of ${SR_LEVELS.join(", ")}`;
+  if (!Array.isArray(st.indicators) || st.indicators.length > SR_INDICATORS_MAX) return `a sitrep weighs at most ${SR_INDICATORS_MAX} indicators`;
+  const seen = new Set<string>();
+  for (const [i, ind] of st.indicators.entries()) {
+    if (!isObj(ind) || !isStr(ind.id) || ind.id === "" || typeof ind.hit !== "boolean" || !isCites(ind.cites) || Object.keys(ind).length !== 3) return `indicator ${i + 1} needs an id, hit true or false, and cites`;
+    if (seen.has(ind.id)) return `indicator ${ind.id} is named twice`;
+    seen.add(ind.id);
+  }
+  const scope = entitiesProblem(st.scope, "a sitrep", ENTITIES_MAX, "scope entities");
+  if (scope !== null) return scope;
+  const hits = (st.indicators as SrIndicator[]).filter((i) => i.hit).length;
+  const entities = (st.scope as Entity[]).length;
+  if (x.variant === "warning") {
+    if (st.level !== "warn") return "a warning's level is warn";
+    if (hits < 1) return "a warning needs at least one indicator that hit";
+    if (entities < 1) return "a warning names at least one entity in its scope";
+  } else {
+    if (st.level === "warn") return "a watch-tick's level is clear or watch: a warning is the variant warning";
+    if (entities > 0) return "a watch-tick names no entity in its scope";
+  }
+  if (st.level === "clear" && hits > 0) return "a sitrep at level clear has no indicator that hit";
+  if (cards !== null) {
+    for (const ind of st.indicators as SrIndicator[]) for (const c of ind.cites) if (cards.card(c)?.live !== true) return `indicator ${ind.id} cites ${c}, ${LIVE}`;
+    for (const [i, e] of (st.scope as Entity[]).entries()) for (const c of e.cites) if (cards.card(c)?.live !== true) return `scope entity ${i + 1} cites ${c}, ${LIVE}`;
+  }
+  if (basis?.as_of !== undefined && x.as_of !== basis.as_of) return `a sitrep's as_of is the time of its own draft entry, ${basis.as_of}: code sets it, the analyst does not`;
+  return null;
+}
+
 /**
  * Why a product's envelope is not one this slice defines, or null. Each kind has its own fields: a conformance report needs items, coverage
  * and method, a decision record its options, recommendation, package and authority, and an assessment holds none of them; none holds
  * another kind's fields, a reserved name, or what is decided at the gate. With `gate`, a decision record is also checked against its gate's
  * options and the case's cards.
  */
-export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: Pick<DrGate, "card"> | null = null): string | null {
+export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: Pick<DrGate, "card"> | null = null, basis: StatusBasis | null = null): string | null {
   const x = p as unknown as Record<string, unknown>;
   for (const name of RESERVED_ENVELOPE) if (Object.hasOwn(x, name)) return `a product may not hold "${name}" yet: it is a reserved envelope name`;
   for (const name of DECIDED_AT_GATE) if (Object.hasOwn(x, name)) return `a product never holds "${name}": the signers decide, and code records it at the gate`;
   if (Object.hasOwn(x, "kind")) {
     if (x.kind === "assessment") return `kind "assessment" is never written: a product with no kind is an assessment`;
-    if (x.kind !== "conformance-report" && x.kind !== "decision-record" && x.kind !== "triage-note" && x.kind !== "action-request" && x.kind !== "after-action") return `a product's kind is "conformance-report", "decision-record" or absent`;
+    if (x.kind !== "conformance-report" && x.kind !== "decision-record" && x.kind !== "triage-note" && x.kind !== "action-request" && x.kind !== "after-action" && x.kind !== "status-report" && x.kind !== "sitrep") return `a product's kind is "conformance-report", "decision-record" or absent`;
   }
   if (Object.hasOwn(x, "variant") && !isStr(x.variant)) return "a product's variant is a string";
   const kind = kindOf(p);
   if (kind === "action-request") return actionRequestProblem(x, cards ?? gate);
   if (kind === "after-action") return afterActionProblem(x, cards ?? gate);
+  if (kind === "status-report") return statusReportProblem(x, basis);
+  if (kind === "sitrep") return sitrepProblem(x, cards ?? gate, basis);
   const ar = (name: string): string | null => {
     for (const key of AR_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is an action request's`;
     for (const key of AA_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is an after-action's`;
+    for (const key of ST_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a status report's`;
+    for (const key of SR_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a sitrep's`;
     return null;
   };
   if (kind === "triage-note") return ar("a triage note") ?? triageNoteProblem(x, cards ?? gate);

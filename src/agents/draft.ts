@@ -5,7 +5,9 @@ import { sha256Hex } from "../core/hash";
 import { byItem } from "../core/compare";
 import type { CompareInputs } from "../core/compare";
 import { ITEMS_MAX, envelopeProblem } from "../core/envelope";
-import type { AaChange, AaVariant, ArChange, ArVariant, CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, Verdict } from "../core/envelope";
+import type { AaChange, AaVariant, ArChange, ArVariant, CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, SrIndicator, SrLevel, SrVariant, StVariant, Verdict } from "../core/envelope";
+import { EXPLANATION_MAX } from "../core/status";
+import type { ComputedMetric } from "../core/status";
 import type { Disposition, Route, TnCause } from "../core/triage";
 import type { DecisionOption } from "../core/org";
 import { CARD_REF, cardRefs } from "../core/state/cites";
@@ -35,6 +37,9 @@ export function lackingOf(work: DraftWork): string[] {
   if (work.triage !== null && work.disposition === null) out.push("disposition");
   // an action request or an after-action is not drafted until it is proposed
   if (work.handoff !== null && work.handoffProposal === null) out.push(work.handoff.kind === "action-request" ? "action" : "after_action");
+  // a status report is not drafted until each change in a metric is explained; a sitrep, until its warning or tick is proposed
+  if (work.status !== null && work.unexplained().length > 0) out.push("explanations");
+  if (work.sitrep !== null && work.warning === null) out.push("warning");
   return out;
 }
 
@@ -54,6 +59,8 @@ export function forcedProposal(missing: readonly string[]): Forced | null {
   if (missing.includes("options")) return { tool: "propose_options" };
   if (missing.includes("action")) return { tool: "propose_action" };
   if (missing.includes("after_action")) return { tool: "propose_after_action" };
+  if (missing.includes("explanations")) return { tool: "propose_explanations" };
+  if (missing.includes("warning")) return { tool: "propose_warning" };
   return missing.includes("disposition") ? { tool: "propose_disposition" } : null;
 }
 
@@ -219,6 +226,20 @@ const copyHandoff = (p: HandoffProposal): HandoffProposal => p.kind === "action-
   ? { kind: p.kind, variant: p.variant, changes: p.changes.map((c) => ({ ...c })), fix_by: p.fix_by, rollback: p.rollback, verify_plan: p.verify_plan, affected: p.affected.map((e) => ({ ...e, cites: [...e.cites] })), ...(p.backtest === undefined ? {} : { backtest: p.backtest }) }
   : { kind: p.kind, variant: p.variant, objectives: [...p.objectives], went_well: [...p.went_well], to_change: p.to_change.map((c) => ({ ...c, cites: [...c.cites] })) };
 
+/**
+ * What a status report is drafted against (slice 20), in code: the variant, the period (the case window), the metrics computed from the kept result cards and
+ * the baseline, and the result cards they were read from. The analyst writes only each metric's explanation.
+ */
+export interface StatusDraftBasis { variant: StVariant; period: { from: string; to: string }; metrics: ComputedMetric[]; cards: string[] }
+/** What a sitrep is drafted against: the time of the draft's own entry, which code sets as `as_of`. */
+export interface SitrepDraftBasis { as_of: string }
+/** The analyst's proposal for a sitrep (propose_warning): never the time. */
+export interface WarningProposal { variant: SrVariant; level: SrLevel; indicators: SrIndicator[]; scope: Entity[]; horizon: { hours: number } | null }
+const copyWarning = (w: WarningProposal): WarningProposal => ({
+  variant: w.variant, level: w.level, indicators: w.indicators.map((i) => ({ id: i.id, hit: i.hit, cites: [...i.cites] })),
+  scope: w.scope.map((e) => ({ ...e, cites: [...e.cites] })), horizon: w.horizon === null ? null : { hours: w.horizon.hours },
+});
+
 /** The draft an analyst is assembling. Nothing here is a revision until the engine builds one from it. */
 export class DraftWork {
   readonly findings: Finding[];
@@ -259,9 +280,25 @@ export class DraftWork {
   readonly handoff: HandoffBasis | null;
   /** The action request's or after-action's fields: carried from the product before, and replaced whole by its tool. */
   handoffProposal: HandoffProposal | null = null;
+  /** Set when the stage makes a status report (slice 20): what code computed. Null for the other kinds. */
+  readonly status: StatusDraftBasis | null;
+  /** A status report's explanations by metric id: carried from the report before for a metric it explained, and set by propose_explanations. */
+  readonly explanations: Record<string, string> = {};
+  /** Set when the stage makes a sitrep (slice 20). Null for the other kinds. */
+  readonly sitrep: SitrepDraftBasis | null;
+  /** A sitrep's warning or tick: carried from the sitrep before, and replaced whole by propose_warning. */
+  warning: WarningProposal | null = null;
 
-  constructor(previous: Product | null, terms: StandardTerms | null = null, reserved: readonly string[] = [], report: ReportBasis | null = null, decision: DecisionBasis | null = null, triage: TriageBasis | null = null, handoff: HandoffBasis | null = null) {
+  constructor(previous: Product | null, terms: StandardTerms | null = null, reserved: readonly string[] = [], report: ReportBasis | null = null, decision: DecisionBasis | null = null, triage: TriageBasis | null = null, handoff: HandoffBasis | null = null, status: StatusDraftBasis | null = null, sitrep: SitrepDraftBasis | null = null) {
     this.previous = previous;
+    this.status = status === null ? null : { ...status, period: { ...status.period }, metrics: status.metrics.map((m) => ({ ...m, ...(m.members === undefined ? {} : { members: [...m.members] }) })), cards: [...status.cards] };
+    if (status !== null && previous !== null && previous.kind === "status-report" && Array.isArray(previous.metrics)) {
+      for (const m of previous.metrics) if (status.metrics.some((x) => x.id === m.id) && m.explanation !== "") this.explanations[m.id] = m.explanation;
+    }
+    this.sitrep = sitrep === null ? null : { ...sitrep };
+    if (sitrep !== null && previous !== null && previous.kind === "sitrep" && previous.state !== undefined && previous.variant !== undefined) {
+      this.warning = copyWarning({ variant: previous.variant as SrVariant, level: previous.state.level, indicators: previous.state.indicators, scope: previous.state.scope, horizon: previous.horizon ?? null });
+    }
     this.handoff = handoff === null ? null : { ...handoff };
     if (handoff !== null && previous !== null && previous.kind === handoff.kind) {
       if (handoff.kind === "action-request" && previous.changes !== undefined && previous.fix_by !== undefined && previous.rollback !== undefined && previous.verify_plan !== undefined && previous.affected !== undefined) {
@@ -285,7 +322,7 @@ export class DraftWork {
     this.reserved = [...reserved];
     this.report = report === null ? null : { ...report, items: report.items.map(copyItem), coverage: { ...report.coverage } };
     this.facts = {};
-    if (report === null && decision === null && triage === null && handoff === null && previous !== null) {
+    if (report === null && decision === null && triage === null && handoff === null && status === null && sitrep === null && previous !== null) {
       if (previous.verdict !== undefined) this.facts.verdict = previous.verdict;
       if (previous.entities !== undefined) this.facts.entities = previous.entities.map((e) => ({ ...e, cites: [...e.cites] }));
       if (previous.window !== undefined) this.facts.window = { ...previous.window, cites: [...previous.window.cites] };
@@ -323,7 +360,34 @@ export class DraftWork {
 
   /** The kind of product this draft is: a conformance report or a decision record when the stage makes one, else an assessment. */
   get kind(): ProductKind {
-    return this.report !== null ? "conformance-report" : this.decision !== null ? "decision-record" : this.triage !== null ? "triage-note" : this.handoff !== null ? this.handoff.kind : "assessment";
+    return this.report !== null ? "conformance-report" : this.decision !== null ? "decision-record" : this.triage !== null ? "triage-note" : this.handoff !== null ? this.handoff.kind
+      : this.status !== null ? "status-report" : this.sitrep !== null ? "sitrep" : "assessment";
+  }
+
+  /** The metrics of a status report whose change is not yet explained: a non-zero delta with no explanation (a first week's, and a steady one's, are optional). */
+  unexplained(): string[] {
+    return (this.status?.metrics ?? []).filter((m) => m.delta !== null && m.delta !== 0 && (this.explanations[m.id] ?? "").trim() === "").map((m) => m.id);
+  }
+
+  /** Sets explanations by metric id (each replaces the one before). Refused outside a status report, for an id the report does not hold, and past EXPLANATION_MAX. */
+  setExplanations(e: Record<string, string>): void {
+    if (this.status === null) throw new ToolError("this draft is not a status report: propose_explanations explains a status report's metrics");
+    const ids = this.status.metrics.map((m) => m.id);
+    for (const [id, text] of Object.entries(e)) {
+      if (!ids.includes(id)) throw new ToolError(`${id} is not a metric of this report: its metrics are ${ids.join(", ")}`);
+      if (text.length > EXPLANATION_MAX) throw new ToolError(`the explanation of ${id} is ${text.length} characters, at most ${EXPLANATION_MAX}`);
+    }
+    for (const [id, text] of Object.entries(e)) this.explanations[id] = text.trim();
+  }
+
+  /** Sets the sitrep's warning or tick, replacing any before it. Refused outside a sitrep and for what the sitrep's envelope refuses (with `cards`, a cite that is not live). */
+  setWarning(w: WarningProposal, cards: Pick<DrGate, "card"> | null): void {
+    const basis = this.sitrep;
+    if (basis === null) throw new ToolError("this draft is not a sitrep: propose_warning states a sitrep's warning or tick");
+    const probe = { kind: "sitrep", variant: w.variant, as_of: basis.as_of, horizon: w.horizon, state: { level: w.level, indicators: w.indicators, scope: w.scope } } as unknown as Product;
+    const why = envelopeProblem(probe, null, cards, { as_of: basis.as_of });
+    if (why !== null) throw new ToolError(why);
+    this.warning = copyWarning(w);
   }
 
   /**
@@ -380,6 +444,8 @@ export class DraftWork {
     if (this.decision !== null) throw new ToolError("this draft is a decision record: analyse its options with propose_options, not facts");
     if (this.triage !== null) throw new ToolError("this draft is a triage note: give its disposition with propose_disposition, not facts");
     if (this.handoff !== null) throw new ToolError(`this draft is ${this.handoff.kind === "action-request" ? "an action request: state it with propose_action" : "an after-action: state it with propose_after_action"}, not facts`);
+    if (this.status !== null) throw new ToolError("this draft is a status report: its numbers are code's; explain them with propose_explanations, not facts");
+    if (this.sitrep !== null) throw new ToolError("this draft is a sitrep: state it with propose_warning, not facts");
     if (f.verdict !== undefined) this.facts.verdict = f.verdict;
     if (f.entities !== undefined) this.facts.entities = f.entities.map((e) => ({ ...e, cites: [...e.cites] }));
     if (f.window !== undefined) this.facts.window = { ...f.window, cites: [...f.window.cites] };
@@ -453,7 +519,14 @@ export function buildProduct(work: DraftWork, facts: {
   const dr = work.decision === null ? null : work.proposal;
   const tn = work.triage === null ? null : work.disposition;
   const hp = work.handoff === null ? null : work.handoffProposal;
-  if (work.handoff !== null) {
+  const wn = work.sitrep === null ? null : work.warning;
+  if (work.status !== null) {
+    cite(work.status.cards, "the metrics");
+  } else if (work.sitrep !== null) {
+    if (wn === null) throw new ToolError("the sitrep has no warning or tick yet: propose it with propose_warning");
+    for (const i of wn.indicators) cite(i.cites, `indicator ${i.id}`);
+    for (const e of wn.scope) cite(e.cites, `scope entity ${e.type}:${e.value}`);
+  } else if (work.handoff !== null) {
     if (hp === null) throw new ToolError(`the ${work.handoff.kind === "action-request" ? "action request has no changes yet: propose them with propose_action" : "after-action has no objectives yet: propose them with propose_after_action"}`);
     if (hp.kind === "action-request") for (const e of hp.affected) cite(e.cites, `affected ${e.type}:${e.value}`);
     else for (const [i, c] of hp.to_change.entries()) cite(c.cites, `to_change ${i + 1}`);
@@ -498,7 +571,22 @@ export function buildProduct(work: DraftWork, facts: {
     alternatives: work.sections.alternatives, assessment: work.sections.assessment, sources: allSources, assumptions: [...facts.assumptions], change: facts.change,
   };
   // an assessment holds a fact only when one was stated, so a draft that stated none hashes as before slice 16
-  if (work.handoff !== null && hp !== null) {
+  if (work.status !== null) {
+    // the numbers are code's (src/core/status.ts); the explanations are the analyst's
+    product.kind = "status-report";
+    product.variant = work.status.variant;
+    product.period = { from: work.status.period.from, to: work.status.period.to };
+    product.metrics = work.status.metrics.map((m) => ({
+      id: m.id, definition: m.definition, value: m.value, previous: m.previous, delta: m.delta, explanation: work.explanations[m.id] ?? "", ...(m.members === undefined ? {} : { members: [...m.members] }),
+    }));
+  } else if (work.sitrep !== null && wn !== null) {
+    // `as_of` is the time of the draft's own entry, from the ledger's clock at the commit: the analyst never states a time
+    product.kind = "sitrep";
+    product.variant = wn.variant;
+    product.as_of = work.sitrep.as_of;
+    product.horizon = wn.horizon === null ? null : { hours: wn.horizon.hours };
+    product.state = { level: wn.level, indicators: wn.indicators.map((i) => ({ id: i.id, hit: i.hit, cites: [...i.cites] })), scope: wn.scope.map((e) => ({ ...e, cites: [...e.cites] })) };
+  } else if (work.handoff !== null && hp !== null) {
     product.kind = hp.kind;
     product.variant = hp.variant;
     if (hp.kind === "action-request") {

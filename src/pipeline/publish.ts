@@ -159,6 +159,27 @@ function handoffMarkdown(p: Draft["product"]): string[] {
   ];
 }
 
+/** The "Status" section of a status report's product.md and the "Sitrep" section of a sitrep's (slice 20): the numbers are code's, the explanations the analyst's, escaped. */
+function statusMarkdown(p: Draft["product"]): string[] {
+  const cites = (ids: string[]): string => ids.map((c) => `[${c}]`).join(" ");
+  if (p.kind === "status-report") {
+    const metrics = p.metrics ?? [];
+    return [
+      "## Status", "", `Variant: ${p.variant ?? ""}.`, `Period: ${p.period?.from ?? ""} to ${p.period?.to ?? ""}.`, "",
+      "| Metric | Value | Previous | Change | Explanation |", "| --- | --- | --- | --- | --- |",
+      ...metrics.map((m) => `| ${plain(m.id)}: ${plain(m.definition)} | ${m.value} | ${m.previous === null ? "none" : m.previous} | ${m.delta === null ? "none" : m.delta} | ${plain(m.explanation)} |`), "",
+    ];
+  }
+  if (p.kind !== "sitrep" || p.state === undefined) return [];
+  const scope = p.state.scope;
+  return [
+    "## Sitrep", "", `Variant: ${p.variant ?? ""}.`, `As of: ${p.as_of ?? ""} (the time of this draft, set by the workbench).`, `Level: ${p.state.level}.`,
+    `Horizon: ${p.horizon == null ? "none stated" : `${p.horizon.hours} hours`}.`, "",
+    "Indicators:", "", ...(p.state.indicators.length === 0 ? ["None."] : p.state.indicators.map((i) => `- ${plain(i.id)}: ${i.hit ? "hit" : "did not hit"} ${cites(i.cites)}`)),
+    ...(scope.length === 0 ? [] : ["", "Scope:", "", ...scope.map((e) => `- ${e.role} ${plain(e.type)} ${plain(e.value)} ${cites(e.cites)}`)]), "",
+  ];
+}
+
 /** The "Decision" section of a decision record's product.md: the option code recorded, its conditions, its expiry and who signed. */
 function decisionMarkdown(seal: Seal): string[] {
   const d = seal.decision;
@@ -199,6 +220,7 @@ function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<st
     "## Change from earlier judgments", "", p.change, "",
     ...dispositionMarkdown(p),
     ...handoffMarkdown(p),
+    ...statusMarkdown(p),
     ...(seal === null ? [] : decisionMarkdown(seal)),
     p.marking, "",
   ].join("\n");
