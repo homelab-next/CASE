@@ -5,10 +5,14 @@
 // A source-health week (slice 16) is seeded on the loop source-health, not synth-seed: the person sets its agent stages to the scripted model
 // synth-seed, accepts the plan code proposed with no budget (so only its free steps run) and approves the report, which holds code's measured
 // and declared items and one finding that judges nothing.
+// seed-tasks --triage (slice 18) seeds a stratified blind sample of the stack setup's queue the same way, on the loop intake-triage.
+import { createHash } from "node:crypto";
 import { hostsFor } from "../cli/improve";
 import { compose } from "../cli/compose";
 import type { CaseSession } from "../core/session";
 import { blockers, latestDraft } from "../core/state";
+import { DISPOSITIONS } from "../core/triage";
+import type { Disposition } from "../core/triage";
 import type { Marking } from "../core/types";
 import { Workbench, WorkbenchLockedError } from "../core/workbench";
 import type { Engine } from "../pipeline/engine";
@@ -17,6 +21,7 @@ import { SEED_SCRIPT } from "./seed-script";
 import { SynthRefused } from "./setup";
 import type { SynthContext } from "./setup";
 import { badLine, caseInput, isHealthId, onlyTruths, readIndex, readTruths, recordTruth, SOURCE_HEALTH_LOOP, truthLabel } from "./tasks";
+import { queueDispositions, queueOf, readTriageTruth, TRIAGE_LOOP, TRIAGE_TYPE } from "./triage";
 
 export const SEED_LOOP = "synth-seed";
 /** The objective of a seeded case, the overlay's: the checks ask that a product state one. */
@@ -141,6 +146,106 @@ export async function synthSeed(ctx: SynthContext, opts: { only: string[] | null
         code = 1;
       }
     }
+    return code;
+  } catch (err) {
+    if (err instanceof WorkbenchLockedError) {
+      io.error(`${err.message}; stop the server or the command that holds it, then try again`);
+      return 1;
+    }
+    throw err;
+  } finally {
+    try { host?.close(); } catch { /* closed */ }
+    try { composed?.close(); } catch { /* the pool is already closed */ }
+    try { wb?.close(); } catch (err) { io.error(`closing the workbench failed: ${messageOf(err)}`); }
+  }
+}
+
+// ---------- seed-tasks --triage (slice 18) ----------
+
+/** The largest `--count` of `seed-tasks --triage`. */
+export const SEED_TRIAGE_MAX = 64;
+const SEED_TRIAGE_DEFAULT = 24;
+
+/**
+ * The items to seed, from `left` (the items not seeded yet, in the order of the sha256 of `<seed>:<item>`): up to ceil(n / 3) of each disposition
+ * present, in that order; trimmed from the disposition that has the most, last in that order first, when they exceed n; then filled to n from the
+ * rest in that order. Returned in that order. A balanced blind sample: eight of them hold every disposition there is.
+ */
+export function stratified(left: readonly string[], kinds: ReadonlyMap<string, Disposition>, n: number): string[] {
+  const present = DISPOSITIONS.filter((d) => left.some((i) => kinds.get(i) === d));
+  const quota = Math.ceil(n / 3);
+  const chosen = new Map(present.map((d) => [d, left.filter((i) => kinds.get(i) === d).slice(0, quota)]));
+  let total = [...chosen.values()].reduce((s, l) => s + l.length, 0);
+  while (total > n) {
+    let from: Disposition | null = null;
+    for (const d of present) if (from === null || chosen.get(d)!.length > chosen.get(from)!.length) from = d;
+    chosen.get(from!)!.pop();
+    total--;
+  }
+  const taken = new Set([...chosen.values()].flat());
+  for (const i of left) { if (taken.size >= n) break; taken.add(i); }
+  return left.filter((i) => taken.has(i));
+}
+
+/**
+ * `bun run synth seed-tasks --triage [--count N]` (1 to 64, default 24): the improve material of the queue. A stratified blind sample of the items not
+ * seeded yet, each made on the loop intake-triage with `seeded synthetic task, seed <n>` as its why, run on the seed script to a needs-info note that
+ * judges nothing, its plan accepted (free steps) and its note published by the person, and its known answer set from its truth. It reads the items'
+ * dispositions to stratify, and prints counts and case ids only.
+ */
+export async function synthSeedTriage(ctx: SynthContext, opts: { count: number | null; marking: Marking }): Promise<number> {
+  const { config, io, human, dir, setup } = ctx;
+  const items = queueOf(ctx);
+  if (typeof items === "string") { io.error(items); return 1; }
+  const n = opts.count ?? SEED_TRIAGE_DEFAULT;
+  if (!Number.isInteger(n) || n < 1 || n > SEED_TRIAGE_MAX) { io.error(`--count is a whole number from 1 to ${SEED_TRIAGE_MAX}`); return 1; }
+  let kinds: Map<string, Disposition>;
+  try { kinds = queueDispositions(dir); } catch (err) { io.error(messageOf(err)); return 1; }
+  const seeded = new Set(readIndex(config).cases.filter((c) => c.made_by === "seed-tasks").map((c) => c.storyline));
+  const key = (item: string): string => createHash("sha256").update(`${setup.params.seed}:${item}`).digest("hex");
+  const left = items.filter((i) => !seeded.has(i)).sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  const picked = stratified(left, kinds, n);
+  const ids: string[] = [];
+  let code = 0;
+  let wb: Workbench | null = null;
+  let composed: ReturnType<typeof compose> | null = null;
+  let host: ReturnType<typeof hostsFor> | null = null;
+  try {
+    if (picked.length > 0) {
+      wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
+      composed = compose(config, wb);
+      const base = composed.deps;
+      const anchoredAt = new Map<string, number>();
+      const deps = { ...base, anchor: (a: Parameters<NonNullable<typeof base.anchor>>[0]) => { base.anchor?.(a); anchoredAt.set(a.case, a.seq); } };
+      host = hostsFor(wb, deps, (e) => io.error(`seed-tasks: ${messageOf(e)}`));
+      const anchor = (s: CaseSession): void => {
+        const head = s.head();
+        if (anchoredAt.get(s.id) === head.seq) return;
+        try { deps.anchor({ case: s.id, seq: head.seq, hash: head.hash, why: "published" }); } catch (err) { io.error(`the case head could not be anchored: ${messageOf(err)}`); }
+      };
+      const loop = deps.loops === undefined ? null : deps.loops.current(TRIAGE_LOOP);
+      if (loop === null) {
+        io.error(`there is no usable loop ${TRIAGE_LOOP}: ${deps.loops?.problems(TRIAGE_LOOP).join("; ") || "it is not loaded"}`);
+        return 1;
+      }
+      if (!(deps.case_types ?? []).some((t) => t.id === TRIAGE_TYPE)) { io.error(`"${TRIAGE_TYPE}" is not a case type; this setup was built before slice 18 (rebuild it)`); return 1; }
+      for (const item of picked) {
+        const truth = readTriageTruth(dir, item);
+        if (typeof truth === "string") { io.error(truth); code = 1; continue; }
+        const wrong = truth.task.starting.find((o) => !deps.runner.observables.matches(o.type, o.value));
+        if (wrong !== undefined) { io.error(`${item}: ${wrong.value} is not a ${wrong.type}`); code = 1; continue; }
+        const session = wb.createCase({ ...caseInput(truth, opts.marking), objective: SEED_OBJECTIVE, why: `seeded synthetic task, seed ${truth.seed}` }, human, { loop: TRIAGE_LOOP, type: truth.task.case_type });
+        recordTruth(config, truth, session, "seed-tasks");
+        ids.push(session.id);
+        const engine = host.engine(session.id);
+        // the agent stages run on the seed script, whatever model the setup's loops name
+        for (const st of loop.pipeline.stages.filter((x) => x.runs === "agent")) engine.setModel(st.id, { provider: "scripted", model: SEED_SCRIPT, effort: null }, human);
+        const done = await seedOne(engine, session, ctx, anchor, true);
+        if ("product" in done) io.log(`seeded ${session.id}: product ${done.product} published, known answer set (synthetic)`);
+        else { io.error(`${session.id} stopped at ${done.where}: ${done.why}`); code = 1; }
+      }
+    }
+    io.log(ids.length === 0 ? `seeded 0 triage cases of ${items.length} queue items` : `seeded ${ids.length} triage cases (${ids[0]}${ids.length > 1 ? ` … ${ids.at(-1)}` : ""}) of ${items.length} queue items`);
     return code;
   } catch (err) {
     if (err instanceof WorkbenchLockedError) {

@@ -61,6 +61,10 @@ beforeAll(() => {
   stackSaid.show = synth(["show", "--config", stackCfg]);
   stackSaid.tasks = synth(["tasks", "--config", stackCfg]);
   stackSaid["seed-tasks"] = synth(["seed-tasks", "--config", stackCfg]);
+  // slice 18: the queue's cases, made in time order, and a stratified blind sample, seeded
+  stackSaid.triage = synth(["triage", "--config", stackCfg, "--count", "6"]);
+  stackSaid["seed-triage"] = synth(["seed-tasks", "--config", stackCfg, "--triage", "--count", "6"]);
+  stackSaid.queue = synth(["queue", "--config", stackCfg]);
 }, 900_000);
 afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
@@ -191,23 +195,26 @@ test("--only takes a label; an id is refused in the sentence an unknown label ge
 
 // ---- the stack layout: no storyline id is a case type, so no case record, pack text or printed line names one.
 
-test("stack: the commands ran, eleven storylines each with a task case and a seeded case", () => {
-  for (const f of ["build", "show", "tasks", "seed-tasks"]) expect({ f, code: stackSaid[f]!.code }).toEqual({ f, code: 0 });
+test("stack: the commands ran, eleven storylines each with a task case and a seeded case, and six queue items each as a task and a seeded case", () => {
+  for (const f of ["build", "show", "tasks", "seed-tasks", "triage", "seed-triage", "queue"]) expect({ f, code: stackSaid[f]!.code }).toEqual({ f, code: 0 });
   expect(stackSetup.params.layout).toBe("stack");
   expect(stackSetup.storylines.length).toBe(11);
   const index = readIndex(stackConfig).cases;
-  expect(index.filter((c) => c.made_by === "tasks").length).toBe(12);
-  expect(index.filter((c) => c.made_by === "seed-tasks").length).toBe(12);
+  expect(index.filter((c) => c.made_by === "tasks").length).toBe(12 + 6);
+  expect(index.filter((c) => c.made_by === "seed-tasks").length).toBe(12 + 6);
 });
 
 test("stack: no case's record, nor the case part of its pack, names a storyline or a verdict", () => {
   withCases((cases) => {
-    expect(cases.length).toBe(24);
+    expect(cases.length).toBe(24 + 12);
     for (const s of cases) {
       const m = s.state.meta!;
       const record = JSON.stringify({ title: m.title, asked: m.asked, why: m.why, starting: m.starting, window: m.window, objective: m.objective, type: s.entries().filter((e) => e.type === "case.type_set").map((e) => e.payload) });
-      expect({ case: s.id, told: told(record, stackSetup) }).toEqual({ case: s.id, told: [] });
-      expect({ case: s.id, told: told(casePart(s.state).text, stackSetup) }).toEqual({ case: s.id, told: [] });
+      // a queue item's public question asks whether the group is malicious: that word is the template's, not a verdict
+      const queue = s.state.loop.id === "intake-triage";
+      const word = (w: string): boolean => !(queue && w === "malicious or benign");
+      expect({ case: s.id, told: told(record, stackSetup).filter(word) }).toEqual({ case: s.id, told: [] });
+      expect({ case: s.id, told: told(casePart(s.state).text, stackSetup).filter(word) }).toEqual({ case: s.id, told: [] });
     }
   }, stackConfig);
 });
@@ -227,6 +234,6 @@ test("stack: no request a model was sent and no entry of any case names a storyl
   }, stackConfig);
 });
 
-test("stack: build, show, tasks and seed-tasks print no storyline id, title or verdict", () => {
-  for (const f of ["build", "show", "tasks", "seed-tasks"]) expect({ f, told: told(stackSaid[f]!.out, stackSetup) }).toEqual({ f, told: [] });
+test("stack: build, show, tasks, seed-tasks, triage, seed-tasks --triage and queue print no storyline id, title or verdict", () => {
+  for (const f of ["build", "show", "tasks", "seed-tasks", "triage", "seed-triage", "queue"]) expect({ f, told: told(stackSaid[f]!.out, stackSetup) }).toEqual({ f, told: [] });
 });

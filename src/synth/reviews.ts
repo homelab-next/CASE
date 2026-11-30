@@ -6,13 +6,10 @@
 // advanced: a sign-off that completes the quorum publishes, marked simulated. Personas sign only here, in a synthetic setup.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { compose } from "../cli/compose";
-import { hostsFor } from "../cli/improve";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
 import { blockers, latestDraft } from "../core/state";
 import type { Marking } from "../core/types";
-import { Workbench, WorkbenchLockedError } from "../core/workbench";
 import type { Engine } from "../pipeline/engine";
 import { addDocument } from "../pipeline/person";
 import { currentSignOffs, ruleAtGate } from "../pipeline/signoff";
@@ -21,6 +18,7 @@ import { PACKAGE_VERSION, REVIEW_SCRIPT, REVIEWS, reviewWindow } from "./review-
 import type { Review } from "./review-script";
 import { SYNTHETIC_PREFIX } from "./setup";
 import type { SynthContext } from "./setup";
+import { withWorkbench } from "./workbench";
 
 export { REVIEWS };
 export type { Review };
@@ -34,30 +32,6 @@ const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** What `synth sign` is given: the case, the persona, and the persona's choice at a decision gate. */
 export interface SignOptions { case: string; persona: string; option?: string; conditions: string[]; expiry: string | null; note: string | null }
-
-/** Opens the setup's workbench (synthetic, as its configuration says), composes it and hosts its engines; `fn` runs with them, then all is closed. */
-async function withWorkbench(ctx: SynthContext, what: string, fn: (wb: Workbench, host: ReturnType<typeof hostsFor>, deps: ReturnType<typeof compose>["deps"]) => Promise<number>): Promise<number> {
-  const { config, io } = ctx;
-  let wb: Workbench | null = null;
-  let composed: ReturnType<typeof compose> | null = null;
-  let host: ReturnType<typeof hostsFor> | null = null;
-  try {
-    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
-    composed = compose(config, wb);
-    host = hostsFor(wb, composed.deps, (e) => io.error(`${what}: ${messageOf(e)}`));
-    return await fn(wb, host, composed.deps);
-  } catch (err) {
-    if (err instanceof WorkbenchLockedError) {
-      io.error(`${err.message}; stop the server or the command that holds it, then try again`);
-      return 1;
-    }
-    throw err;
-  } finally {
-    try { host?.close(); } catch { /* closed */ }
-    try { composed?.close(); } catch { /* the pool is already closed */ }
-    try { wb?.close(); } catch (err) { io.error(`closing the workbench failed: ${messageOf(err)}`); }
-  }
-}
 
 /** Where the run is, in words: at its decision gate (with its seats and quorum), or elsewhere and why. */
 function whereIs(session: CaseSession): { atGate: boolean; line: string } {

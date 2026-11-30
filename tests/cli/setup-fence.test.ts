@@ -55,7 +55,7 @@ function opens(path: string, text: string): string[] {
 test("every command line and synth command that opens a workbench passes config.synthetic", () => {
   const files = ["src/cli", "src/synth"].flatMap((d) => readdirSync(join(REPO, d)).filter((f) => f.endsWith(".ts")).map((f) => `${d}/${f}`));
   const opening = files.filter((f) => /\bWorkbench\.open\(/.test(readFileSync(join(REPO, f), "utf8")));
-  expect(opening.sort()).toEqual(["src/cli/cases.ts", "src/cli/improve.ts", "src/cli/loops.ts", "src/cli/memory.ts", "src/cli/run.ts", "src/cli/serve.ts", "src/synth/answer.ts", "src/synth/build.ts", "src/synth/reviews.ts", "src/synth/seed.ts", "src/synth/tasks.ts"]);
+  expect(opening.sort()).toEqual(["src/cli/cases.ts", "src/cli/improve.ts", "src/cli/loops.ts", "src/cli/memory.ts", "src/cli/run.ts", "src/cli/serve.ts", "src/synth/answer.ts", "src/synth/build.ts", "src/synth/seed.ts", "src/synth/tasks.ts", "src/synth/workbench.ts"]);
   expect(files.flatMap((f) => opens(f, readFileSync(join(REPO, f), "utf8")))).toEqual([]);
   // planted: one that forgets it, and one that passes something else
   expect(opens("src/cli/x.ts", "wb = Workbench.open(config.data_dir, { store: config.cases.store });")).toEqual(["src/cli/x.ts opens a workbench without synthetic: config.synthetic"]);

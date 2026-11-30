@@ -37,53 +37,61 @@ function statusOf(session: CaseSession): QueueStatus {
   return run.status === "none" ? "new" : "working";
 }
 
-/** The rows of the queue, and the summary over the scored ones, from the loaded cases (a case that is in the store is not read). */
+/** One triage case as the queue reads it: its row, and (when its known answer holds a cost part and it is scored) what the summary counts. */
+export interface QueueCase { row: QueueRowView; counted: QueueRow | null }
+
+/**
+ * The queue's reading of one case: null when it is no row (an improve case, a probe child, a case of another loop whose latest draft is no triage
+ * note). A published triage note shows its disposition, route and seats; a known answer on it gives the score, scored in code from the answer alone.
+ */
+export function queueCaseOf(session: CaseSession, created_ts: string, scale: readonly string[] | null): QueueCase | null {
+  const state = session.state;
+  // an improve case and a probe child are never rows
+  if (state.improve.request !== null || state.improve.probe_of !== null || state.meta === null) return null;
+  const draft = latestDraft(state);
+  const isTn = draft !== null && kindOf(draft.product) === "triage-note";
+  if (state.loop.id !== TRIAGE_LOOP && !isTn) return null;
+  const item = ITEM.exec(state.meta.asked)?.[1] ?? null;
+  const seeded = SEEDED.test(state.meta.why);
+  const base: QueueRowView = {
+    case: session.id, title: state.meta.title, item, alert: state.meta.starting.find((o) => o.type === "alert")?.value ?? null, opened: created_ts,
+    status: statusOf(session), seeded, disposition: null, route: null, route_seats: null, seats: null, score: null,
+  };
+  const last = state.published[state.published.length - 1];
+  const note = last === undefined ? undefined : state.drafts.find((d) => d.hash === last.draft_hash);
+  if (last === undefined || note === undefined || kindOf(note.product) !== "triage-note") return { row: base, counted: null };
+  const product = note.product;
+  const org = orgOf(session);
+  const kinds = product.route_seats ?? [];
+  const row: QueueRowView = {
+    ...base, disposition: product.disposition ?? null, route: product.route ?? null, route_seats: [...kinds],
+    seats: org === null ? null : kinds.map((kind) => ({ kind, seats: org.seats.filter((x) => x.acts_as.includes(kind)).map((x) => x.id) })),
+  };
+  const known = state.answers[String(last.n)];
+  if (known === undefined) return { row, counted: null };
+  const answer: AnswerCopy = { task: session.id, seq: known.seq, hash: known.hash, text: known.text, findings: known.findings, marking: known.marking, ...(known.parts === undefined ? {} : { parts: known.parts, claims_weight: known.claims_weight! }) };
+  const output: ProbeOutput = { format: 1, outcome: "drafted", reason: "", draft_hash: note.hash, product, stats: { lookups: 0, tokens: 0, model_calls: 0, stages: [] } };
+  const score = scoreOutput({ probe: session.id, candidate: "queue", task: session.id }, output, answer, scale ?? []).score;
+  row.score = score;
+  const cost = known.parts?.find((p) => p.scorer === "cost");
+  if (cost === undefined || cost.scorer !== "cost") return { row, counted: null };
+  const said = producedOf("disposition", product);
+  return { row, counted: { case: session.id, item, seeded, truth: cost.truth, answered: said !== null && said.kind === "label" ? (said.value as QueueRow["answered"]) : null, score, cost: costOf(cost, product) } };
+}
+
+/** The summary over the cases that count and are not seeded; null when none does. */
+export function queueSummary(cases: readonly QueueCase[]): QueueView["summary"] {
+  const counted = cases.flatMap((c) => (c.counted === null ? [] : [c.counted]));
+  return counted.some((r) => !r.seeded) ? queueScore(counted) : null;
+}
+
+/** The rows of the queue, oldest first, and the summary, from the loaded cases (a case in the store is not read). */
 export function queueView(wb: Workbench, hub: CaseHub, scale: readonly string[] | null): QueueView {
-  const rows: QueueRowView[] = [];
-  const counted: QueueRow[] = [];
+  const cases: QueueCase[] = [];
   for (const c of wb.listCases()) {
-    const session = hub.read(c.id);
-    const state = session.state;
-    // an improve case and a probe child are never rows
-    if (state.improve.request !== null || state.improve.probe_of !== null || state.meta === null) continue;
-    const draft = latestDraft(state);
-    const isTn = draft !== null && kindOf(draft.product) === "triage-note";
-    if (state.loop.id !== TRIAGE_LOOP && !isTn) continue;
-    const status = statusOf(session);
-    const item = ITEM.exec(state.meta.asked)?.[1] ?? null;
-    const seeded = SEEDED.test(state.meta.why);
-    const base: QueueRowView = {
-      case: c.id, title: state.meta.title, item, alert: state.meta.starting.find((o) => o.type === "alert")?.value ?? null, opened: c.created_ts, status, seeded,
-      disposition: null, route: null, route_seats: null, seats: null, score: null,
-    };
-    const last = state.published[state.published.length - 1];
-    const note = last === undefined ? undefined : state.drafts.find((d) => d.hash === last.draft_hash);
-    if (last === undefined || note === undefined || kindOf(note.product) !== "triage-note") { rows.push(base); continue; }
-    const product = note.product;
-    const org = orgOf(session);
-    const kinds = product.route_seats ?? [];
-    const row: QueueRowView = {
-      ...base, disposition: product.disposition ?? null, route: product.route ?? null, route_seats: [...kinds],
-      seats: org === null ? null : kinds.map((kind) => ({ kind, seats: org.seats.filter((x) => x.acts_as.includes(kind)).map((x) => x.id) })),
-    };
-    const known = state.answers[String(last.n)];
-    if (known !== undefined) {
-      const answer: AnswerCopy = { task: c.id, seq: known.seq, hash: known.hash, text: known.text, findings: known.findings, marking: known.marking, ...(known.parts === undefined ? {} : { parts: known.parts, claims_weight: known.claims_weight! }) };
-      const output: ProbeOutput = {
-        format: 1, outcome: "drafted", reason: "", draft_hash: note.hash, product,
-        stats: { lookups: 0, tokens: 0, model_calls: 0, stages: [] },
-      };
-      const score = scoreOutput({ probe: c.id, candidate: "queue", task: c.id }, output, answer, scale ?? []).score;
-      row.score = score;
-      const cost = known.parts?.find((p) => p.scorer === "cost");
-      if (cost !== undefined && cost.scorer === "cost") {
-        const said = producedOf("disposition", product);
-        counted.push({ case: c.id, item, seeded, truth: cost.truth, answered: said !== null && said.kind === "label" ? (said.value as QueueRow["answered"]) : null, score, cost: costOf(cost, product) });
-      }
-    }
-    rows.push(row);
+    const made = queueCaseOf(hub.read(c.id), c.created_ts, scale);
+    if (made !== null) cases.push(made);
   }
-  rows.sort((a, b) => (a.opened < b.opened ? -1 : a.opened > b.opened ? 1 : a.case.length - b.case.length || (a.case < b.case ? -1 : 1)));
-  const summary = queueScore(counted);
-  return { rows, summary: counted.some((r) => !r.seeded) ? summary : null };
+  const rows = cases.map((c) => c.row).sort((a, b) => (a.opened < b.opened ? -1 : a.opened > b.opened ? 1 : a.case.length - b.case.length || (a.case < b.case ? -1 : 1)));
+  return { rows, summary: queueSummary(cases) };
 }

@@ -13,6 +13,7 @@ import type { Actor, Marking } from "../core/types";
 import { CaseNotFoundError, Workbench } from "../core/workbench";
 import type { Config } from "../modules/config";
 import { Engine } from "../pipeline/engine";
+import { queueCaseOf } from "../server/queue";
 import type { EngineDeps } from "../pipeline/engine";
 import { AnswerRefused, answerScale, setKnownAnswer } from "../pipeline/improve/answers";
 import type { AnswerPart } from "../core/parts";
@@ -77,7 +78,10 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
     const looking = new Engine(session, composed.deps);
     try {
       const set = answerFromTruth(session, looking.bound, config, human, opts.product);
-      io.log(`known answer set for product ${set.product} of ${session.id} from ${truthLabel(ctx.setup, truthOfCase(session, config).storyline)} (${set.marking})`);
+      const truth = truthOfCase(session, config);
+      // a triage case (slice 18) also says what its published note scores, in code, against the answer just set
+      const score = truth.kind === "triage" ? queueCaseOf(session, "", answerScale(looking.bound))?.row.score ?? null : null;
+      io.log(`known answer set for product ${set.product} of ${session.id} from ${truthLabel(ctx.setup, truth.storyline)} (${set.marking})${score === null ? "" : `; score ${score}`}`);
       return 0;
     } catch (err) {
       if (err instanceof SynthRefused) { io.error(err.message); return 1; }

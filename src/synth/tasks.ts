@@ -32,8 +32,12 @@ const HEALTH_ID = /^source-health-([1-9][0-9]*)$/;
 /** True for the id of a source-health truth (source-health-<k>). */
 export const isHealthId = (id: string): boolean => HEALTH_ID.test(id);
 
-/** The label of a truth by id: a storyline's story-<n>, a source-health week's health-<k> (a week's number says nothing of what it holds). */
+/** The id of a queue item (slice 18): a triage truth's id, public like the item's task; it is its own label. */
+const ITEM_ID = /^q-\d{8}-\d{4}$/;
+
+/** The label of a truth by id: a storyline's story-<n>, a source-health week's health-<k> (a week's number says nothing of what it holds), a queue item's own id. */
 export function truthLabel(setup: Pick<SynthContext["setup"], "params" | "storylines" | "left_out">, id: string): string {
+  if (ITEM_ID.test(id)) return id;
   const m = HEALTH_ID.exec(id);
   return m === null ? labelOf(setup, id) : `health-${m[1]}`;
 }

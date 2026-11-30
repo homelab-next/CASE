@@ -222,3 +222,53 @@ test("build --layout generic writes the very setup no --layout writes; --layout 
   expect(run(["--help"]).err).toContain("[--layout generic|stack]");
   expect(existsSync(join(tmp, "never-layout"))).toBe(false);
 });
+
+// ---------- slice 18: synth triage, synth seed-tasks --triage and synth queue ----------
+
+test("the usage names the three forms, and a wrong command line of them is a usage error that makes nothing", () => {
+  const usage = run(["--help"]).err;
+  for (const w of ["synth triage ", "[--all | --count N]", "seed-tasks  --config <dir>/config.yaml --triage [--count N]", "synth queue ", "[--score]"]) expect(usage).toContain(w);
+  const cfg = join(tmp, "stack", "config.yaml");
+  for (const bad of [["triage"], ["queue"], ["triage", "--config", cfg, "--all", "--count", "3"], ["triage", "--config", cfg, "--count", "three"], ["seed-tasks", "--config", cfg, "--count", "3"],
+    ["seed-tasks", "--config", cfg, "--triage", "--only", "story-1"], ["queue", "--config", cfg, "--all"], ["triage", "--config", cfg, "--score"]]) {
+    const r = run(bad);
+    expect({ bad, code: r.code }).toEqual({ bad, code: 2 });
+    expect(r.err).toContain("usage:");
+  }
+  expect(existsSync(join(tmp, "stack", "data", "synth-truth"))).toBe(false);
+});
+
+test("on a generic setup triage, seed-tasks --triage and queue say the queue is the stack layout's and make nothing", () => {
+  const cfg = join(setup, "config.yaml");
+  for (const form of [["triage", "--config", cfg, "--count", "3"], ["seed-tasks", "--config", cfg, "--triage", "--count", "3"]]) {
+    const r = run(form);
+    expect({ form, code: r.code, err: r.err.trim() }).toEqual({ form, code: 1, err: "the triage queue is the stack layout's; this setup is generic" });
+  }
+  const q = run(["queue", "--config", cfg]);
+  expect(q.code).toBe(0);
+  expect(q.out.trim()).toBe("no triage case yet: make some with synth triage");
+  expect(run(["show", "--config", cfg]).out).not.toContain("queue:");
+});
+
+test("on a stack setup show names the queue's size and alerts per rule; triage makes cases in time order; queue lists them; seed-tasks --triage seeds a sample; show --reveal names what is true", () => {
+  const cfg = join(tmp, "stack", "config.yaml");
+  const shown = run(["show", "--config", cfg]);
+  expect(shown.code).toBe(0);
+  expect(shown.out).toMatch(/\nqueue: \d+ items, \d+ alerts\n {2}rule \d+: \d+ alerts/);
+  for (const d of ["tp-escalate", "benign-tp"]) expect(shown.out).not.toContain(d);
+  const made = run(["triage", "--config", cfg, "--count", "3"]);
+  expect(made.err).toBe("");
+  expect(made.out).toMatch(/^made 3 triage cases \(CASE-1 … CASE-3\) of \d+ queue items\n$/);
+  const listed = run(["queue", "--config", cfg]);
+  expect(listed.code).toBe(0);
+  expect(listed.out.trim().split("\n")).toHaveLength(3);
+  for (const l of listed.out.trim().split("\n")) expect(l).toMatch(/^CASE-\d q-\d{8}-\d{4} new$/);
+  expect(run(["queue", "--config", cfg, "--score"]).out).toContain("no case is scored yet");
+  const seeded = run(["seed-tasks", "--config", cfg, "--triage", "--count", "3"]);
+  expect(seeded.err).toBe("");
+  expect(seeded.code).toBe(0);
+  expect(seeded.out.trim().split("\n").at(-1)).toMatch(/^seeded 3 triage cases \(CASE-4 … CASE-6\) of \d+ queue items$/);
+  const revealed = run(["show", "--config", cfg, "--reveal"]);
+  expect(revealed.out).toContain("--reveal: the queue's items, with what is true of them");
+  expect(revealed.out).toMatch(/q-\d{8}-\d{4}: (fp|benign-tp|tp-escalate), /);
+});

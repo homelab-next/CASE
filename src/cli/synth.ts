@@ -14,10 +14,12 @@ import { synthAnswer } from "../synth/answer";
 import { ambientConfig, buildSetup, SYNTH_RUN } from "../synth/build";
 import type { BuildOptions } from "../synth/build";
 import { synthReviews, synthSign } from "../synth/reviews";
-import { synthSeed } from "../synth/seed";
+import { synthQueue } from "../synth/queue";
+import { synthSeed, synthSeedTriage } from "../synth/seed";
 import { setupOf, storyLabels, SynthRefused } from "../synth/setup";
 import type { SynthContext, SynthSetup } from "../synth/setup";
 import { readIndex, readTruths, synthTasks } from "../synth/tasks";
+import { queueFacts, queueSecrets, synthTriage } from "../synth/triage";
 import type { TruthIndex } from "../synth/tasks";
 
 const USAGE = [
@@ -29,19 +31,24 @@ const USAGE = [
   "  bun run synth tasks       --config <dir>/config.yaml [--only story-N,story-N] [--marking M]",
   "  bun run synth answer CASE-N --config <dir>/config.yaml [--product N]",
   "  bun run synth seed-tasks  --config <dir>/config.yaml [--only story-N,story-N] [--marking M]",
+  "  bun run synth seed-tasks  --config <dir>/config.yaml --triage [--count N] [--marking M]",
+  "  bun run synth triage      --config <dir>/config.yaml [--all | --count N] [--marking M]",
+  "  bun run synth queue       --config <dir>/config.yaml [--score]",
   "  bun run synth reviews     --config <dir>/config.yaml [--marking M]",
   "  bun run synth sign CASE-N --config <dir>/config.yaml --persona ID [--option X] [--condition TEXT]... [--expiry ISO] [--note TEXT]",
   "build writes only inside <dir>. Every other form needs --config and a synth.json beside it, and (but show) the server stopped.",
   "reviews makes a case per review loop, its package added as your statements, run to its decision gate; sign makes a persona of the",
   "setup's synthetic org sign the gate a case waits at (a simulated sign-off, never counted).",
   "Every form names a storyline by its neutral label (story-N); build --only takes storyline ids, as it places them.",
-  "show --reveal maps each label to its storyline, verdict and truth summary: it spoils the synthetic cases.",
+  "show --reveal maps each label to its storyline, verdict and truth summary (and each queue item to its storyline and disposition): it spoils the synthetic cases.",
+  "triage (a stack setup's) makes a case for each of the first N queue items by time, never choosing by what is true of them; seed-tasks --triage seeds a",
+  "stratified blind sample of 1 to 64 queue items for an improve run; queue lists the triage cases and, with --score, the class-balanced score of the answered ones.",
   "--layout stack builds pivot's stack-shaped company (an archive, alerts, OCSF, a WAF, a honeypot); generic, the default, today's.",
 ].join("\n");
 
 class UsageError extends Error {}
 
-type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign";
+type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue";
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | null; many?: string[] }
 const SPECS: Record<Form, Spec> = {
@@ -49,7 +56,9 @@ const SPECS: Record<Form, Spec> = {
   show: { values: ["config"], flags: ["reveal"], positional: null },
   tasks: { values: ["config", "only", "marking"], flags: [], positional: null },
   answer: { values: ["config", "product"], flags: [], positional: "case" },
-  "seed-tasks": { values: ["config", "only", "marking"], flags: [], positional: null },
+  "seed-tasks": { values: ["config", "only", "marking", "count"], flags: ["triage"], positional: null },
+  triage: { values: ["config", "count", "marking"], flags: ["all"], positional: null },
+  queue: { values: ["config"], flags: ["score"], positional: null },
   reviews: { values: ["config", "marking"], flags: [], positional: null },
   sign: { values: ["config", "persona", "option", "expiry", "note"], flags: [], positional: "case", many: ["condition"] },
 };
@@ -91,6 +100,10 @@ function parseArgs(argv: string[]): Parsed {
   if (spec.positional === "dir" && out.positional === null) throw new UsageError("build needs the folder to build in");
   if (spec.positional === "case" && out.positional === null) throw new UsageError(`${form} needs the case`);
   if (form === "sign" && out.one.persona === undefined) throw new UsageError("sign needs --persona ID (a persona of the setup's synthetic org)");
+  if (form === "seed-tasks" && out.one.count !== undefined && !out.flags.has("triage")) throw new UsageError("--count is for seed-tasks --triage");
+  if (form === "seed-tasks" && out.flags.has("triage") && out.one.only !== undefined) throw new UsageError("seed-tasks --triage takes no --only: it samples the queue");
+  if (form === "triage" && out.flags.has("all") && out.one.count !== undefined) throw new UsageError("triage takes --all or --count N, not both");
+  if (out.one.count !== undefined && !WHOLE.test(out.one.count)) throw new UsageError(`--count wants a whole number, not ${out.one.count}`);
   if (form !== "build" && out.one.config === undefined) throw new UsageError(`${form} needs --config <dir>/config.yaml (the setup's own; no other configuration is used)`);
   return out;
 }
@@ -234,6 +247,19 @@ function revealLines(dir: string, setup: SynthSetup): string[] {
   return lines;
 }
 
+/** A stack setup's queue: how many items and alerts, and the alerts each rule raised; with --reveal, each item's storyline and disposition. Nothing for a setup with no queue. */
+function queueLines(dir: string, setup: SynthSetup, reveal: boolean): string[] {
+  if (setup.params.layout !== "stack") return [];
+  let facts;
+  try { facts = queueFacts(dir); } catch (err) { return [`queue: ${err instanceof Error ? err.message : String(err)}`]; }
+  if (facts === null) return [];
+  return [
+    `queue: ${facts.items} items, ${facts.alerts} alerts`,
+    ...facts.rules.map((r) => `  rule ${r.rule}: ${r.alerts} alerts`),
+    ...(reveal ? ["", "--reveal: the queue's items, with what is true of them", ...queueSecrets(dir).map((i) => `  ${i.item}: ${i.disposition}, ${i.storyline === null ? "no storyline" : i.storyline}`)] : []),
+  ];
+}
+
 function show(config: Config, reveal: boolean): number {
   const { dir, setup } = setupOf(config);
   const lake = join(dir, "lake.sqlite");
@@ -261,6 +287,7 @@ function show(config: Config, reveal: boolean): number {
     `model: ${modelLine(setup.model)}`,
     `port: ${config.server.port}`,
     `cases: ${index.cases.filter((c) => c.made_by === "tasks").length} task, ${index.cases.filter((c) => c.made_by === "seed-tasks").length} seeded`,
+    ...queueLines(dir, setup, reveal),
     ...(reveal ? revealLines(dir, setup) : []),
   ];
   console.log(lines.join("\n"));
@@ -290,7 +317,12 @@ async function main(argv: string[]): Promise<number> {
       io: { log: (l) => console.log(l), error: (l) => console.error(l) },
     };
     if (p.form === "tasks") return await synthTasks(ctx, { only: onlyOf(p.one.only), marking: markingOf(p.one.marking) });
-    if (p.form === "seed-tasks") return await synthSeed(ctx, { only: onlyOf(p.one.only), marking: markingOf(p.one.marking) });
+    if (p.form === "seed-tasks") {
+      if (p.flags.has("triage")) return await synthSeedTriage(ctx, { count: p.one.count === undefined ? null : Number(p.one.count), marking: markingOf(p.one.marking) });
+      return await synthSeed(ctx, { only: onlyOf(p.one.only), marking: markingOf(p.one.marking) });
+    }
+    if (p.form === "triage") return await synthTriage(ctx, { count: p.flags.has("all") ? "all" : p.one.count === undefined ? null : Number(p.one.count), marking: markingOf(p.one.marking) });
+    if (p.form === "queue") return await synthQueue(ctx, { score: p.flags.has("score") });
     if (p.form === "reviews") return await synthReviews(ctx, { marking: markingOf(p.one.marking) });
     if (p.form === "sign") {
       return await synthSign(ctx, {
