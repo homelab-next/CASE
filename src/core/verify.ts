@@ -5,7 +5,8 @@ import { rowsOfBlob } from "pivot/connectors/rows";
 import type { SourceManifest } from "pivot/catalogue/manifests";
 import { BlobStore, collectBlobRefs, isBlobRef } from "./blobs";
 import { canonical, parseJson } from "./canonical";
-import { occurrences } from "./trigger";
+import { isFired, isFollowed, isSkipped, occurrences } from "./trigger";
+import { isClockBound, isInstant } from "./clock";
 import { withinMs } from "./deadline";
 import { PRODUCT_KINDS, envelopeProblem } from "./envelope";
 import { baselineValues, computeMetrics, isStatusInputs, STATUS_COLUMNS, statusRow } from "./status";
@@ -383,9 +384,10 @@ export function verifyClock(caseDir: string, setup: SetupCheck | null = null): C
   const problems: string[] = [];
   const warnings: string[] = [];
   const first = bounds[0]!;
-  const start = isObj(first.payload) && typeof first.payload.start === "string" ? Date.parse(first.payload.start) : Number.NaN;
+  const start = isClockBound(first.payload) ? Date.parse(first.payload.start) : Number.NaN;
   for (const b of bounds) {
     if (b.actor?.kind !== "system") problems.push(`clock.bound (entry ${b.seq}) was not written by the workbench`);
+    if (!isClockBound(b.payload)) problems.push(`clock.bound (entry ${b.seq}) is malformed: it is { mode: "sim", start: <a UTC instant> } and nothing else`);
     const before = me.rows.filter((r) => r.seq < b.seq);
     if (before.length === 0 || before[0]!.type !== "case.created" || before.some((r) => !FIRST_COMMIT.has(r.type))) problems.push(`clock.bound (entry ${b.seq}) is not in the case's first commit`);
   }
@@ -443,6 +445,9 @@ export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCh
   const name = `trigger.fired (entry ${row.seq})`;
   if (firedRows.length > 1) problems.push(`the case records its firing twice (entries ${firedRows.map((r) => r.seq).join(", ")})`);
   const p = isObj(row.payload) ? row.payload : {};
+  if (!isFired(row.payload)) problems.push(`${name} is malformed: it does not have the shape of a firing`);
+  if (!["schedule", "event", "manual"].includes(String(p.kind))) problems.push(`${name}: unknown kind ${JSON.stringify(p.kind)}`);
+  if (!["sim", "wall"].includes(String(p.mode))) problems.push(`${name}: unknown mode ${JSON.stringify(p.mode)}`);
   const str = (k: string): string => (typeof p[k] === "string" ? (p[k] as string) : "");
   if (row.actor?.kind !== "system") problems.push(`${name} was not written by the workbench`);
   const before = me.rows.filter((r) => r.seq < row.seq);
@@ -452,6 +457,8 @@ export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCh
   if (at !== row.ts) problems.push(`${name}: its time ${at} is not the entry's own time ${row.ts}`);
   // an event's occurrence is the item's key, never an instant: only a schedule's and a manual trigger's is one to compare the time with
   else if (occurrence !== "" && p.kind !== "event" && at < occurrence) problems.push(`${name}: its time ${at} is before the occurrence ${occurrence}`);
+  if (p.kind !== "event" && occurrence !== "" && !isInstant(occurrence)) problems.push(`${name}: the occurrence ${occurrence} of a ${String(p.kind)} firing is not an instant`);
+  if (p.kind !== "schedule" && p.oncalendar !== null) problems.push(`${name}: a ${String(p.kind)} firing names a calendar`);
   const sim = me.rows.some((r) => r.type === "clock.bound");
   if (p.mode === "wall" && sim) problems.push(`${name} says it ran on wall time, and the case is bound to a simulated clock`);
   if (p.mode === "sim" && !sim) problems.push(`${name} says it ran on a simulated clock, and the case is not bound to one`);
@@ -475,6 +482,10 @@ export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCh
     if (new BlobStore(join(caseDir, "blobs")).check(String(p.baseline.blob)) !== "ok") problems.push(`${name}: the baseline blob is missing or does not hash to the blob it names`);
     if (prev === null) problems.push(`${name} binds a baseline and names no previous case`);
     else if (p.baseline.blob !== prev.hash) problems.push(`${name}: the baseline is not the product its previous case published (${prev.case})`);
+  }
+  for (const r of me.rows) {
+    if (r.type === "trigger.followed" && !isFollowed(r.payload)) problems.push(`trigger.followed (entry ${r.seq}) is malformed`);
+    if (r.type === "trigger.skipped" && !isSkipped(r.payload)) problems.push(`trigger.skipped (entry ${r.seq}) is malformed`);
   }
   let previous_status: TriggerReport["previous_status"] = "none";
   if (prev !== null) {
@@ -541,7 +552,7 @@ export function verifyStanding(caseDir: string, casesDir: string): StandingRepor
     try { return fullRows(path); } catch { problems.push(`${id} cannot be read`); return null; }
   };
   const person = (r: FullRow): boolean => r.actor?.kind === "human";
-  const hashOf = (g: Record<string, unknown>): string => sha256Hex(canonical({ id: g.id, loop: g.loop, trigger: g.trigger, steps: g.steps, per_step: g.per_step, uses: g.uses, until: g.until, plan_seq: g.plan_seq } as unknown as Json));
+  const hashOf = (g: Record<string, unknown>): string => sha256Hex(canonical({ id: g.id, loop: g.loop, trigger: g.trigger, steps: g.steps, per_step: g.per_step, total: g.total, uses: g.uses, until: g.until, plan_seq: g.plan_seq } as unknown as Json));
   const sameCommit = (a: number, b: number): boolean => me.rows.filter((r) => r.seq >= a && r.seq <= b).every((r) => PLAN_COMMIT.has(r.type));
   const fired = me.rows.find((r) => r.type === "trigger.fired" && isObj(r.payload));
   const firedP = fired !== undefined && isObj(fired.payload) ? fired.payload : null;
@@ -571,6 +582,8 @@ export function verifyStanding(caseDir: string, casesDir: string): StandingRepor
     const uses = p.uses, until = Date.parse(String(p.until)), at = Date.parse(g.ts);
     if (typeof uses !== "number" || !Number.isInteger(uses) || uses < 1 || uses > MAX_USES) problems.push(`${name}: ${String(uses)} uses is outside 1 to ${MAX_USES}`);
     if (typeof p.per_step !== "number" || !(p.per_step > 0)) problems.push(`${name}: its amount per step is not above zero`);
+    if (typeof p.total !== "number" || !Number.isFinite(p.total) || !(p.total > 0)) problems.push(`${name}: it has no total amount above zero`);
+    else if (typeof p.per_step === "number" && p.total < p.per_step) problems.push(`${name}: its total ${p.total} is below its amount per step ${p.per_step}`);
     if (Number.isNaN(until) || until <= at) problems.push(`${name}: it does not end after it was granted`);
     else if (until > at + MAX_DAYS * DAY) problems.push(`${name}: it lasts more than ${MAX_DAYS} days`);
     const settled = mine.filter((r) => r.type === "standing.settled" && isObj(r.payload) && r.payload.id === id);
@@ -590,6 +603,23 @@ export function verifyStanding(caseDir: string, casesDir: string): StandingRepor
       else if (!isObj(d.payload) || !isObj(d.payload.grant) || d.payload.grant.id !== id || d.payload.grant.case !== me.case || d.payload.plan !== sp.plan) problems.push(`${id}: ${String(sp.case)} drew on another grant or plan than the one settled`);
       else if (Object.values(d.payload.steps as Record<string, number>).reduce((a, b) => a + b, 0) !== sp.amount) problems.push(`${id}: the settled amount ${String(sp.amount)} is not what ${String(sp.case)} drew`);
       if (revoked !== undefined && d !== undefined && d.ts >= revoked.ts) problems.push(`${id}: ${String(sp.case)} drew at or after the grant was revoked`);
+    }
+    // the whole of what was drawn: every settled draw and every draw a loaded case records for this grant (a draw counted once), never above the total
+    if (typeof p.total === "number") {
+      const drawn = new Map<string, number>();
+      for (const s of settled) { const sp = s.payload as Record<string, unknown>; if (typeof sp.amount === "number") drawn.set(`${String(sp.case)}/${String(sp.plan)}`, sp.amount); }
+      if (existsSync(casesDir)) {
+        for (const cid of readdirSync(casesDir).filter((n) => CHILD_ID.test(n) && n !== me.case).sort()) {
+          let rows: FullRow[] = [];
+          try { rows = fullRows(join(casesDir, cid, "ledger.sqlite")).rows; } catch { /* an unreadable sibling is that case's own report */ }
+          for (const d of rows) {
+            if (d.type !== "standing.drew" || !isObj(d.payload) || !isObj(d.payload.grant) || d.payload.grant.id !== id || d.payload.grant.case !== me.case || !isObj(d.payload.steps)) continue;
+            drawn.set(`${cid}/${String(d.payload.plan)}`, Object.values(d.payload.steps as Record<string, number>).reduce((a, b) => a + b, 0));
+          }
+        }
+      }
+      const sum = [...drawn.values()].reduce((a, b) => a + b, 0);
+      if (sum > p.total) problems.push(`${id}: its draws add up to ${sum}, above the grant's total of ${p.total}`);
     }
     lines.push(`standing ${id}: ${settled.length} of ${String(uses)} uses ${revoked !== undefined ? "revoked" : "open"}`);
   }
@@ -645,6 +675,9 @@ export function verifyStanding(caseDir: string, casesDir: string): StandingRepor
         const ps = plan?.steps.find((s) => s.id === step);
         if (plan !== null && (ps === undefined || ps.free || !Array.isArray(terms.steps) || !terms.steps.includes(ps.pivot))) problems.push(`${dn}: step ${step} is not a costly step of a pivot the grant names`);
       }
+      const amount = Object.values(steps).reduce((a, b) => a + b, 0);
+      if (typeof terms.total !== "number" || !(terms.total > 0)) problems.push(`${dn}: the grant it was bound to has no total amount`);
+      else if (amount > terms.total) problems.push(`${dn}: it draws ${amount}, above the grant's total of ${terms.total}`);
       if (typeof terms.until === "string" && d.ts >= terms.until) problems.push(`${dn}: the grant had ended at ${terms.until}`);
       if (grantRevoked !== null && d.ts >= grantRevoked.ts) problems.push(`${dn}: the grant was revoked at or before this draw`);
       if (typeof terms.uses === "number" && typeof p.uses_after === "number" && p.uses_after > terms.uses) problems.push(`${dn}: it is use ${String(p.uses_after)} of a grant of ${terms.uses}`);
@@ -753,8 +786,9 @@ export function verifyDeadlines(caseDir: string): DeadlineReport {
       if (p.at !== r.ts) problems.push(`${name}: its time ${String(p.at)} is not the entry's own time ${r.ts}`);
       if (!(r.ts > s.due)) problems.push(`${name}: it lapsed before its due time ${s.due}`);
       if (publishedBy(decl, s.due).length > 0 || (decl === undefined && declared === null && me.rows.some((x) => x.type === "product.published" && x.ts <= s.due))) problems.push(`${name}: it lapsed though a matching product was published at or before the due time`);
-      // a lapse notifies and nothing else: no sign-off, product or acceptance rides in its own commit
-      for (const o of me.rows.filter((x) => x.seq > r.seq && x.seq <= r.seq + 3)) {
+      // a lapse notifies and nothing else: no sign-off, product or acceptance rides in its own commit. A commit is one instant (the ledger reads its clock once), so
+      // its entries are the rows right after the lapse that carry the lapse's own time: every one of them is looked at, however many
+      for (const o of me.rows.filter((x) => x.seq > r.seq)) {
         if (o.ts !== r.ts) break;
         if (o.type === "gate.signed" || o.type === "gate.passed" || o.type === "plan.accepted" || o.type === "product.published" || o.type === "run.finished") problems.push(`${name}: a lapse signs nothing, passes no gate, publishes nothing and closes nothing; entry ${o.seq} is a ${o.type}`);
       }

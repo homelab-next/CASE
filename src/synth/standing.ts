@@ -7,7 +7,7 @@ import type { SynthContext } from "./setup";
 import { withWorkbench } from "./workbench";
 
 export type StandingCommand =
-  | { sub: "grant"; case: string; steps: string[]; per_step: number; uses: number; until: string | null; budget: number | null }
+  | { sub: "grant"; case: string; steps: string[]; per_step: number; total: number; uses: number; until: string | null; budget: number | null }
   | { sub: "use"; case: string; budget: number | null }
   | { sub: "revoke"; case: string; grant: string; reason: string };
 
@@ -26,7 +26,7 @@ export async function synthStanding(ctx: SynthContext, cmd: StandingCommand): Pr
     const costly = plan.steps.filter((x) => !x.free).map((x) => x.id);
     const typed = cmd.budget === null ? {} : Object.fromEntries(costly.map((id) => [id, cmd.budget!]));
     try {
-      if (cmd.sub === "grant") engine.acceptPlan({ actor: human, budgets: typed, standing: { steps: cmd.steps, per_step: cmd.per_step, uses: cmd.uses, until: cmd.until } });
+      if (cmd.sub === "grant") engine.acceptPlan({ actor: human, budgets: typed, standing: { steps: cmd.steps, per_step: cmd.per_step, total: cmd.total, uses: cmd.uses, until: cmd.until } });
       else engine.acceptPlan({ actor: human, ...(cmd.budget === null ? {} : { budgets: typed }), use_standing: true });
     } catch (err) {
       if (err instanceof Error && err.name === "PlanRefused") throw new SynthRefused(err.message);

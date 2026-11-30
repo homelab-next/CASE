@@ -79,7 +79,7 @@ these can prove that the analyst's prose is true, or that the metrics would matc
 ## A standing budget
 
 A person, at the plan gate of a case a trigger fired, may grant a bounded standing budget: the pivots it covers, the most per step (at most `limits.standing_step_max`,
-default 5, in the source's own cost unit; this default is provisional and the owner may change it), 1 to 52 uses and an end within 400 days (none given means 400). It is written,
+default 5, in the source's own cost unit; this default is provisional and the owner may change it), a TOTAL amount (required, set by the person: the most all the grant's draws may add up to, above zero and at least the per-step amount), 1 to 52 uses and an end within 400 days (none given means 400). The total is the aggregate cap: the per-step amount and the uses alone would let 52 uses of a large plan draw far more than the person meant. It is written,
 in that person's name, in the SAME commit as `plan.accepted` (`standing.granted`, id `<case>/<plan>`); a persona, an agent and the system are refused, even in a synthetic setup:
 spending authority stays a person's. A grant is in the plan's own commit and in no other.
 
@@ -87,9 +87,9 @@ When the trigger next fires, the engine binds the earliest open grant of the sam
 case's first commit (`standing.bound`: the grant's case, id, hash and its terms, so a draw can be judged when the grantor's case is not loaded). At that case's plan gate
 the person accepts with `use standing budget` (`use_standing`): each accepted costly step whose pivot the grant names and whose priced estimate is above zero and at most the per-step
 amount gets its budget from the grant. The price is the person's own recorded estimate for the step, not a fresh one. Steps with a budget typed are left as typed. The draw is
-written in the acceptance's own commit (`standing.drew`), and refused when the grant is revoked, ended or spent, or covers no step. The engine mirrors each draw in the grant's ledger
+written in the acceptance's own commit (`standing.drew`), and refused when the grant is revoked, ended or spent, covers no step, or when the draw would take the sum of all draws on the grant past its total (the whole draw is refused; a person may type the budgets instead). A grant whose total is drawn is not bound to a new case. The engine mirrors each draw in the grant's ledger
 (`standing.settled`, idempotent, completed by the next reconcile after a stop). A person revokes with `Workbench.revokeStanding` (the `revoke_standing` command, `synth standing revoke`);
-no bind or draw follows, and a draw at or after the revocation is a verify failure.
+no bind or draw follows, and a draw at or after the revocation is a verify failure. Verify also checks the total: a grant has one, each draw is within it, and the settled draws and every draw a loaded case records for the grant add up to no more than it.
 
 Nothing spends unattended. The standing budget only supplies the budget a person would type at the plan gate; the plan gate is still passed by the person (a persona in a synthetic
 setup, recorded `simulated`). An unattended run through the plan gate would be a new gate kind, and that is an owner decision, not built.
@@ -97,7 +97,7 @@ setup, recorded `simulated`). An unattended run through the plan gate would be a
 Verify recomputes each grant, binding, draw and settlement (`standing <grant>: <k of N uses> open|revoked`, and a line on the drawing side); a draw not yet mirrored is a
 warning. What no ledger alone proves: a rewrite of the grant and its draws together with a consistent story; the configuration's per-step maximum; a draw whose grantor's
 case is not loaded (judged on the terms bound at fire time, its mirror checked when that case is, and a revoke made while it was away wins on the next reconcile).
-`synth standing grant|use|revoke` run as the setup's person. The plan panel has no grant form yet: the grant is made by the command, and that is an open item.
+`synth standing grant|use|revoke` run as the setup's person (`synth standing grant` takes `--total N`, required, beside `--per-step` and `--uses`). The plan panel has no grant form yet: the grant is made by the command, and that is an open item.
 
 ## Deadline clocks
 

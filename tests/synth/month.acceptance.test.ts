@@ -126,13 +126,13 @@ async function passGates(): Promise<void> {
     if (w.gate === "plan") {
       const ctx = ctxOf();
       if (w.loop === "posture-report" && w.occurrence === "2026-10-05T06:00:00.000Z") {
-        await synthStanding(ctx, { sub: "grant", case: w.id, steps: STANDING_STEPS["posture-report"]!, per_step: 5, uses: 3, until: null, budget: 5 });
+        await synthStanding(ctx, { sub: "grant", case: w.id, steps: STANDING_STEPS["posture-report"]!, per_step: 5, total: 500, uses: 3, until: null, budget: 5 });
       } else if (w.loop === "posture-report") {
         await estimateAll(w.id);
         await synthStanding(ctx, { sub: "use", case: w.id, budget: null });
         standingDrawn.push(w.id);
       } else if (w.loop === "vm-weekly" && w.occurrence === "2026-10-06T06:00:00.000Z") {
-        await synthStanding(ctx, { sub: "grant", case: w.id, steps: ["vm_findings_all", "vm_findings_critical", "vm_findings_high"], per_step: 5, uses: 2, until: null, budget: 5 });
+        await synthStanding(ctx, { sub: "grant", case: w.id, steps: ["vm_findings_all", "vm_findings_critical", "vm_findings_high"], per_step: 5, total: 500, uses: 2, until: null, budget: 5 });
       } else {
         if (w.loop === "vm-weekly") {
           // the grant was revoked: a draw is refused, and the person types a budget instead

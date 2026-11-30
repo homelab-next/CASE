@@ -10,7 +10,9 @@ import { standingLines, verifyLedger, verifyStanding } from "../../src/core/veri
 import { acceptPlan } from "../../src/pipeline/plans";
 import { reconcileStanding } from "../../src/pipeline/standing";
 import { readEntries, rewrite } from "../helpers/signed-case";
+import { grantHash } from "../../src/pipeline/standing";
 import { env, person } from "../helpers/standing-fixture";
+const grantHashOf = (terms: Record<string, unknown>): string => grantHash(terms as never);
 
 const W1 = "2026-12-07T09:00:00.000Z", W2 = "2026-12-14T09:00:00.000Z";
 let root: string;
@@ -21,7 +23,7 @@ beforeAll(() => {
   const e = env();
   try {
     const one = e.toPlanGate(e.fire(W1)[0]!);
-    acceptPlan(one, { actor: person, budgets: { s2: 3, s3: 9, s4: 1 }, standing: { steps: ["verdict"], per_step: 4, uses: 2, until: null } }, e.deps());
+    acceptPlan(one, { actor: person, budgets: { s2: 3, s3: 9, s4: 1 }, standing: { steps: ["verdict"], per_step: 4, total: 40, uses: 2, until: null } }, e.deps());
     const two = e.toPlanGate(e.fire(W2)[0]!);
     acceptPlan(two, { actor: person, use_standing: true, budgets: { s3: 9 } }, e.deps());
     reconcileStanding(e.wb);
@@ -171,4 +173,35 @@ test("the entries the check names exist in the honest ledgers (a guard against a
   expect(xs).toContain("standing.bound");
   expect(xs).toContain("standing.drew");
   expect(readEntries(join(cases(honest), "CASE-1")).map((x) => x.type)).toEqual(expect.arrayContaining(["standing.granted", "standing.settled"]));
+});
+
+test("FORGERY 9: a grant whose total is gone, below its per-step amount, or below what was drawn", () => {
+  const d = copy();
+  edit(d, "CASE-1", (xs) => { delete pl(of(xs, "standing.granted")).total; });
+  expect(broken(d, "CASE-1")).toContain("it has no total amount above zero");
+  const e = copy();
+  edit(e, "CASE-1", (xs) => { pl(of(xs, "standing.granted")).total = 2; });
+  const text = broken(e, "CASE-1");
+  expect(text).toContain("is below its amount per step");
+  expect(text).toContain("its draws add up to 3, above the grant's total of 2");
+});
+
+test("FORGERY 9b: a draw above the total the grant was bound with (the drawing case alone, grantor not loaded)", () => {
+  const d = copy();
+  rmSync(join(cases(d), "CASE-1"), { recursive: true });
+  edit(d, "CASE-2", (xs) => {
+    const terms = pl(of(xs, "standing.bound")).terms as Record<string, unknown>;
+    terms.total = 2;
+    pl(of(xs, "standing.bound")).grant = { ...(pl(of(xs, "standing.bound")).grant as Record<string, unknown>), hash: grantHashOf(terms) };
+  });
+  expect(broken(d, "CASE-2")).toContain("it draws 3, above the grant's total of 2");
+});
+
+test("FORGERY 9c: draws in loaded cases that add up past the total, with no settled mirror to say so", () => {
+  const d = copy();
+  edit(d, "CASE-1", (xs) => { xs.splice(xs.findIndex((x) => x.type === "standing.settled"), 1); pl(of(xs, "standing.granted")).total = 4; pl(of(xs, "standing.granted")).per_step = 4; });
+  // CASE-2's single draw is 3 (within 4); a second drawing case that drew 3 more makes 6
+  cpSync(join(cases(d), "CASE-2"), join(cases(d), "CASE-3"), { recursive: true });
+  edit(d, "CASE-3", (xs) => { for (const x of xs) if (x.type === "standing.drew") pl(x).plan = "plan-9"; });
+  expect(broken(d, "CASE-1")).toContain("its draws add up to 6, above the grant's total of 4");
 });

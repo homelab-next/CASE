@@ -148,6 +148,18 @@ test("FORGERY 7: a lapse that signed or published something: a gate.signed or a 
   expect(broken(d, "CASE-2")).toContain("a lapse signs nothing");
 });
 
+test("FORGERY 8: a product.published and a run.finished far down a lapse's commit, behind more than three allowed entries", () => {
+  for (const bad of ["product.published", "run.finished"]) {
+    const d = copy();
+    edit(d, "CASE-2", (xs) => {
+      const l = xs.findIndex((x) => x.type === "deadline.lapsed");
+      const filler = (): Entry => ({ ...structuredClone(xs[l]!), type: "setting.changed", actor: { kind: "system", id: "engine" }, payload: { key: "k", value: 1 } } as Entry);
+      xs.splice(l + 1, 0, filler(), filler(), filler(), filler(), { ...structuredClone(xs[l]!), type: bad, actor: { kind: "system", id: "engine" }, payload: {} } as Entry);
+    });
+    expect(broken(d, "CASE-2")).toContain(`entry ${(readEntries(join(cases(d), "CASE-2")).findIndex((x) => x.type === bad)) + 1} is a ${bad}`);
+  }
+});
+
 test("the entries the check names exist in the honest ledgers (a guard against a vacuous check)", () => {
   expect(readEntries(join(cases(honest), "CASE-2")).map((x) => x.type)).toEqual(expect.arrayContaining(["deadline.started", "deadline.lapsed", "handoff.made", "loop.bound"]));
   expect(readEntries(join(cases(honest), "CASE-1")).map((x) => x.type)).toEqual(expect.arrayContaining(["deadline.started", "deadline.met"]));

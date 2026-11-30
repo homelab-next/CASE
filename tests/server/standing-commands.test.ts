@@ -11,7 +11,7 @@ let e: Env;
 beforeEach(() => { e = env(); });
 afterEach(() => e.close());
 
-const GRANT = { steps: ["verdict"], per_step: 4, uses: 2 };
+const GRANT = { steps: ["verdict"], per_step: 4, total: 40, uses: 2 };
 
 test("accept_plan's args take a standing grant and use_standing, and nothing else new", () => {
   const def = COMMANDS.accept_plan!;

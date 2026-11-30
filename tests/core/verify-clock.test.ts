@@ -137,3 +137,22 @@ test("FORGERY 6: a start that is not the one the first entry carries is still th
   rewrite(d, (xs) => { (at(xs, "clock.bound").payload as { start: string }).start = "2026-12-08T00:00:00.000Z"; return xs; });
   expect(broken(d)).toContain("before the simulated clock's start");
 });
+
+test("FORGERY 7: a clock.bound that is not a clock.bound (a bogus mode and start), in a case with no queries", () => {
+  const d = copy();
+  rewrite(d, (xs) => { (at(xs, "clock.bound").payload as unknown as Record<string, unknown>) = { mode: "bogus", start: "not a date" }; return xs.filter((e) => e.type !== "query.issued"); });
+  expect(broken(d)).toContain("clock.bound (entry 2) is malformed");
+});
+
+test("FORGERY 7b: a clock.bound with an extra field, a start that is no UTC instant, or a missing start", () => {
+  for (const payload of [{ mode: "sim", start: "2026-12-07T09:00:00.000Z", extra: 1 }, { mode: "sim", start: "2026-12-07" }, { mode: "sim" }]) {
+    const d = copy();
+    rewrite(d, (xs) => { (at(xs, "clock.bound").payload as unknown as Record<string, unknown>) = payload; return xs.filter((e) => e.type !== "query.issued"); });
+    expect(broken(d)).toContain("is malformed");
+  }
+});
+
+test("a clock.bound in a setup known not to be synthetic is flagged, and the honest one is not malformed", () => {
+  expect(mine(simDir, { synthetic: false, orgHashes: new Set() }).problems.join("\n")).toContain("a simulated clock exists only in a synthetic setup");
+  expect(mine(simDir, SYN).problems.join("\n")).not.toContain("malformed");
+});

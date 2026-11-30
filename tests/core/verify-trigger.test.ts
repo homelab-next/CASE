@@ -189,3 +189,33 @@ test("a setup that is not synthetic cannot hold a sim-mode firing", () => {
   expect(r.ok).toBe(false);
   expect(r.problems.join("\n")).toContain("a simulated clock exists only in a synthetic setup");
 });
+
+test("FORGERY 10: a firing with a bogus kind and mode (id and time consistent) is named, not passed", () => {
+  const d = copy();
+  edit(d, "CASE-2", (xs) => { fp(xs).kind = "bogus"; fp(xs).mode = "bogus"; });
+  const text = broken(d);
+  expect(text).toContain("trigger.fired (entry 3) is malformed");
+  expect(text).toContain("unknown kind");
+  expect(text).toContain("unknown mode");
+});
+
+test("FORGERY 10b: a firing with a missing field, a wrong type, or an extra kind is malformed; a first-commit forgery cannot skip the schedule checks", () => {
+  for (const f of [(p: Record<string, unknown>) => { delete p.coalesced; }, (p: Record<string, unknown>) => { p.oncalendar = 5; }, (p: Record<string, unknown>) => { p.kind = "inbox"; }]) {
+    const d = copy();
+    edit(d, "CASE-2", (xs) => { f(fp(xs)); });
+    expect(broken(d)).toContain("is malformed");
+  }
+  // a manual kind on a schedule's occurrence off the calendar: manual needs an instant occurrence at or before its time
+  const e = copy();
+  edit(e, "CASE-2", (xs) => { fp(xs).kind = "manual"; fp(xs).oncalendar = null; fp(xs).occurrence = "not an instant"; fp(xs).id = "posture/weekly/not an instant"; });
+  expect(broken(e)).toContain("is not an instant");
+});
+
+test("FORGERY 11: trigger.followed and trigger.skipped with a bogus shape are named", () => {
+  const d = copy();
+  edit(d, "CASE-1", (xs) => { const f = xs.find((x) => x.type === "trigger.followed")!; (f.payload as unknown as Record<string, unknown>) = { id: 7, next: "" }; });
+  expect(broken(d, "CASE-1")).toContain("trigger.followed");
+  const e = copy();
+  edit(e, "CASE-1", (xs) => { const f = xs.find((x) => x.type === "trigger.followed")!; xs.splice(xs.indexOf(f) + 1, 0, { ...structuredClone(f), type: "trigger.skipped", payload: { id: "x", occurrence: "o", reason: "bogus" } } as unknown as Entry); });
+  expect(broken(e, "CASE-1")).toContain("trigger.skipped");
+});

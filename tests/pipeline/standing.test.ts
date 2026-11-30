@@ -13,7 +13,7 @@ beforeEach(() => { e = env(); });
 afterEach(() => e.close());
 
 const W1 = "2026-12-07T09:00:00.000Z", W2 = "2026-12-14T09:00:00.000Z", W3 = "2026-12-21T09:00:00.000Z";
-const GRANT: { steps: string[]; per_step: number; uses: number; until: string | null } = { steps: ["verdict"], per_step: 4, uses: 2, until: null };
+const GRANT: { steps: string[]; per_step: number; total: number; uses: number; until: string | null } = { steps: ["verdict"], per_step: 4, total: 40, uses: 2, until: null };
 const persona: Actor = { kind: "persona", id: "persona-ao", seat: "ao" };
 const agent: Actor = { kind: "agent", id: "x", stage: "plan", profile: "investigation", model: "m", effort: null, where: "machine" };
 const types = (id: string): string[] => e.wb.session(id).entries().map((x) => x.type);
@@ -181,4 +181,32 @@ test("a step the plan left unpriced is priced by the estimate a person asked for
   acceptPlan(s2, { actor: person, use_standing: true, budgets: { s3: 9 } }, e.deps());
   expect(s2.entries().find((x) => x.type === "standing.drew")!.payload).toMatchObject({ plan: "plan-1", steps: { s2: 3, s4: 2 }, uses_after: 1, grant: { case: one } });
   expect(s2.state.skipped).toEqual([]);
+});
+
+test("a grant needs a total the person sets: above zero and not below the per-step amount", () => {
+  const s = e.toPlanGate(e.fire(W1)[0]!);
+  const before = s.entries().length;
+  const refuse = (standing: unknown, re: RegExp): void => { expect(() => acceptPlan(s, { actor: person, budgets: { s2: 3 }, standing: standing as never }, e.deps())).toThrow(re); };
+  refuse({ ...GRANT, total: undefined }, /total amount above zero/);
+  refuse({ ...GRANT, total: 0 }, /total amount above zero/);
+  refuse({ ...GRANT, total: -5 }, /total amount above zero/);
+  refuse({ ...GRANT, total: Number.NaN }, /total amount above zero/);
+  refuse({ ...GRANT, total: 3 }, /below its amount per step/);
+  expect(s.entries().length).toBe(before);
+});
+
+test("a draw that would take the draws past the grant's total is refused, however many uses are left; a spent total binds nothing", () => {
+  granted({ total: 5, uses: 10 });
+  const two = e.toPlanGate(e.fire(W2)[0]!);
+  acceptPlan(two, { actor: person, use_standing: true, budgets: { s3: 9 } }, e.deps()); // draws 3 of 5
+  const three = e.toPlanGate(e.fire(W3)[0]!);
+  const n = three.entries().length;
+  expect(() => acceptPlan(three, { actor: person, use_standing: true, budgets: { s3: 9 } }, e.deps())).toThrow(/total of 5 would be exceeded \(3 drawn, this plan asks 3\)/);
+  expect(three.entries().length).toBe(n);
+  expect(three.state.plan.status).toBe("proposed");
+  e.close(); e = env();
+  granted({ total: 4, uses: 10 });
+  acceptPlan(e.toPlanGate(e.fire(W2)[0]!), { actor: person, use_standing: true, budgets: { s3: 9 } }, e.deps()); // 3 of 4: 1 is left, and the next plan asks 3
+  const next = e.fire(W3)[0]!;
+  expect(() => acceptPlan(e.toPlanGate(next), { actor: person, use_standing: true, budgets: { s3: 9 } }, e.deps())).toThrow(/would be exceeded/);
 });
