@@ -4,6 +4,7 @@
 import type { Json } from "../../core/canonical";
 import { canonical } from "../../core/canonical";
 import type { CaseSession } from "../../core/session";
+import { queryRowLimit } from "../../core/compare";
 import { baselineValues, computeMetrics, STATUS_CARD_TITLE, STATUS_COLUMNS, statusRow } from "../../core/status";
 import type { ComputedMetric, MetricSpec, ResultRows, StatusInputs } from "../../core/status";
 import type { Actor, Card, EntryInput, Marking } from "../../core/types";
@@ -48,8 +49,13 @@ export function statusOf(env: StageEnv): StatusMade | string {
   for (const c of cards) {
     const q = Object.hasOwn(state.queries, c.query!) ? state.queries[c.query!]! : null;
     if (q === null || q.status !== "done" || q.purpose !== "result" || q.result === null || q.pivot === null || !pivots.has(q.pivot)) continue;
+    // a result cut short (partial coverage) would give a count that is too small: never a number from one
+    if (q.coverage !== null && q.coverage.kind === "partial") return `${title}: the result of card ${c.id} is partial (${q.coverage.reason}), so a count over it would be short`;
     const back = storedRows(session, deps.registry, q.result.blob);
     if (back === null) return `${title}: the result of card ${c.id} cannot be read back from its stored blob`;
+    // rows at the row limit (the smaller of the query's own and its source's) are a cut some connectors make silently: a count over them would be short
+    const limits = [queryRowLimit(q.text), deps.registry.source(q.source)?.limits.max_rows ?? null].filter((n): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0);
+    if (limits.length > 0 && back.rows.length >= Math.min(...limits)) return `${title}: the result of card ${c.id} holds ${back.rows.length} rows, its row limit, so a count over it would be short`;
     results.push({ card: c.id, pivot: q.pivot, blob: q.result.blob });
     read.push(c);
     rows.set(q.pivot, [...(rows.get(q.pivot) ?? []), back]);

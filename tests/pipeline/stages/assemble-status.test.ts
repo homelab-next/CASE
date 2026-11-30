@@ -162,3 +162,28 @@ test("a sitrep warning at level clear, with no hit, or with no scope is refused 
   expect(said).toContain("at least one indicator that hit");
   expect(said).toContain("at least one entity in its scope");
 });
+
+test("a result at its row limit is never counted: a pivot that returned the most rows it may stalls the draft with the sentence", async () => {
+  const small = makeRoot({ limit: 5 });
+  try {
+    const base = healthPipeline(small.root);
+    const path = join(small.root, "stages", "assemble.yaml");
+    const sample = parseManifestFile(path, new Uint8Array(readFileSync(path))).body as Record<string, Json>;
+    const made = stageFrom({ ...sample, order: 4, on_pass: null, on_fail: null, product: "status-report", variant: "posture", metrics: METRICS, tools: [...TOOLS, "propose_explanations"] }, H64, "Assemble", true);
+    if (typeof made === "string") throw new Error(made);
+    const pipeline = { ...base, stages: [...base.stages.filter((s) => s.role !== "compare").map((s) => (s.role === "research" ? { ...s, on_pass: "assemble" } : s)), made as StageManifest] };
+    const r = rig(small.root, { pipeline });
+    open.push(r);
+    const scripted = new ScriptedProvider({ id: "scripted", scripts: [{ id: "sample-run", turns: [...RESEARCH, ...[calls(finding(["c1"]), ...FILL), OUT].map((reply) => ({ actor: "analyst", reply }))] }] });
+    const deps = { ...r.deps, providers: new Providers([scripted]) };
+    const engine = new Engine(r.s, deps);
+    engine.start(person);
+    await engine.advance();
+    engine.acceptPlan({ actor: person, budgets: { s1: 1000 } });
+    await engine.advance();
+    expect(r.s.state.drafts).toHaveLength(0);
+    expect(ofType(r.s, "run.paused").map((e) => e.payload.reason)).toEqual([expect.stringMatching(/holds 5 rows, its row limit, so a count over it would be short/)]);
+  } finally {
+    small.close();
+  }
+});

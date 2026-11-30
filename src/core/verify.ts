@@ -1372,9 +1372,12 @@ function statusDraftProblem(caseDir: string, entries: readonly Entry[], d: Entry
     if (q === undefined) return `the result blob ${r.blob} is not the query.result of a finished query of this case`;
     if (q.pivot !== r.pivot) return `the result blob ${r.blob} is the result of pivot ${q.pivot ?? "none"}, not ${r.pivot}`;
     if (q.card !== r.card) return `the result blob ${r.blob} is shown on card ${q.card ?? "none"}, not ${r.card}`;
+    if (q.coverage !== null && q.coverage.kind === "partial") return `the result of card ${r.card} is partial (${q.coverage.reason}): a count over it would be short`;
     if (!Object.hasOwn(before.cards, r.card) || before.cards[r.card]!.place === "discarded") return `card ${r.card} was not a kept card when its numbers were computed`;
     const back = rowsBack(caseDir, entries, q);
     if (back === null) return `the result blob ${r.blob} is missing, or does not read back to the rows its query recorded`;
+    const own = queryRowLimit(q.text);
+    if (own !== null && back.rows.length >= own) return `the result of card ${r.card} holds ${back.rows.length} rows, its query's row limit: a count over it would be short`;
     rows.set(r.pivot, [...(rows.get(r.pivot) ?? []), back]);
   }
   // every kept card of a pivot a metric reads is among those listed
@@ -1426,6 +1429,14 @@ export function verifyStatus(caseDir: string): StatusReport {
     const kind = (draft.product as { kind?: unknown }).kind;
     if (kind === "status-report") {
       drafts += 1;
+      if ((draft.author as { kind?: unknown }).kind !== "agent") {
+        // a person's edit of a report states the numbers an earlier draft of an agent stated (their explanations are theirs to change), and no other
+        const numbers = (p: unknown): string => canonical((isObj(p) && Array.isArray(p.metrics) ? { variant: p.variant, period: p.period, metrics: p.metrics.map((m: Record<string, unknown>) => ({ id: m.id, definition: m.definition, value: m.value, previous: m.previous, delta: m.delta, members: m.members ?? null })) } : null) as Json);
+        const same = entries.some((x) => x.seq < e.seq && x.type === "draft.revised" && isObj(x.payload) && isObj((x.payload as { draft?: unknown }).draft) && ((x.payload as { draft: { author?: { kind?: unknown } } }).draft.author?.kind === "agent")
+          && numbers((x.payload as { draft: { product?: unknown } }).draft.product) === numbers(draft.product));
+        if (!same) problems.push(`draft ${draft.n}: it is a person's edit whose numbers are not those of an earlier draft of an agent`);
+        continue;
+      }
       const why = statusDraftProblem(caseDir, entries, e as Entry & { type: "draft.revised" });
       if (why !== null) problems.push(`draft ${draft.n}: ${why}`);
     } else if (kind === "sitrep") {

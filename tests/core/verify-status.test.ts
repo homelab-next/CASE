@@ -192,3 +192,26 @@ test("FORGERY 9: a sitrep's as_of moved later than its own entry", () => {
   edit(d, (xs) => setProduct(d, xs, (p) => { p.as_of = new Date(Date.parse(p.as_of!) + 3_600_000).toISOString(); }));
   expect(broken(d)).toContain("is not the time of its own entry");
 });
+
+test("a person's edit of a status report that only changes an explanation verifies; one that changes a number is named", () => {
+  const edited = (f: (p: Product) => void): string => {
+    const d = copy(honestSt);
+    // the person's edit is a later draft entry by a human, holding the agent's product with their change
+    rewrite(d, (xs) => {
+      const e = xs.find((x) => x.type === "draft.revised") as Entry & { type: "draft.revised" };
+      const draft = structuredClone((e.payload as unknown as { draft: { n: number; hash: string; author: unknown; product: Product; reason: string } }).draft);
+      f(draft.product);
+      draft.n = 2;
+      draft.author = { kind: "human", id: "analyst" };
+      draft.reason = "edited by a person";
+      draft.hash = sha256Hex(canonical(draft.product as unknown as Json));
+      xs.push({ ...structuredClone(e), type: "draft.revised", actor: { kind: "human", id: "analyst" }, payload: { draft } } as Entry);
+      return xs;
+    });
+    return d;
+  };
+  const fine = edited((p) => { p.metrics![0]!.explanation = "six more hours: the proxy was back"; });
+  expect(verifyStatus(fine)).toMatchObject({ ok: true, drafts: 2 });
+  const lie = edited((p) => { p.metrics![0]!.value = 99; p.metrics![0]!.delta = 39; });
+  expect(verifyStatus(lie).problems.join("\n")).toContain("it is a person's edit whose numbers are not those of an earlier draft of an agent");
+});
