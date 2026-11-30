@@ -65,7 +65,7 @@ test("makeHandoff refuses a request without its rule, a spawn with one, a produc
   expect(() => makeHandoff({ ...base, slot: 6, decl: { id: "h", edge: "spawn", loop: "x", fan_out: { per: "entities", cap: 6 } }, rule: null })).toThrow("past the cap of 6");
 });
 
-test("checkAccept: a seat of the rule; not the requester; a persona only in a synthetic org, recorded simulated; no org, no cross-case duties", () => {
+test("checkAccept: a seat of the rule; not the requester; a persona only in a synthetic org, recorded simulated; no org, no seat duties but not-requester holds", () => {
   const at = "2026-11-30T10:00:00.000Z";
   const sam: Actor = { kind: "human", id: "sam" };
   const r = rule();
@@ -79,8 +79,9 @@ test("checkAccept: a seat of the rule; not the requester; a persona only in a sy
   expect(() => checkAccept({ org: org(false), rule: r, requested_by: { person: "alex" }, at }, bot, {})).toThrow("only in a synthetic setup");
   expect(() => checkAccept({ org: null, rule: r, requested_by: null, at }, bot, {})).toThrow("only in a synthetic setup with an org");
   expect(() => checkAccept({ org: org(true), rule: r, requested_by: null, at }, code, {})).toThrow("only a person");
-  // a setup with no org: the requester may accept, and it is recorded
-  expect(checkAccept({ org: null, rule: r, requested_by: { person: "alex" }, at }, person, {})).toEqual({ signer: { person: "alex" }, seat: "incident-commander", by_policy: [], simulated: false });
+  // a setup with no org: no seat duties, but the request's own not-requester holds; another person accepts, and it is recorded
+  expect(() => checkAccept({ org: null, rule: r, requested_by: { person: "alex" }, at }, person, {})).toThrow("not-requester");
+  expect(checkAccept({ org: null, rule: r, requested_by: { person: "sam" }, at }, person, {})).toEqual({ signer: { person: "alex" }, seat: "incident-commander", by_policy: [], simulated: false });
   expect(() => checkAccept({ org: null, rule: r, requested_by: null, at }, person, { seat: "soc-analyst" })).toThrow("not one of the seats");
   expect(() => checkAccept({ org: org(true), rule: r, requested_by: null, at }, sam, { note: "x".repeat(2001) })).toThrow("a note is at most");
 });

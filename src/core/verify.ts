@@ -360,7 +360,7 @@ export function verifyLinks(caseDir: string, casesDir: string): LinkReport {
 }
 
 // ---------- handoffs (slice 19) ----------
-export type HandoffLinkStatus = "matches" | "not_loaded" | "not_its_receiver" | "not_its_sender" | "head_differs" | "product_differs" | "accepted_by_wrong_seat" | "simulated_outside_synthetic";
+export type HandoffLinkStatus = "matches" | "not_loaded" | "not_its_receiver" | "not_its_sender" | "head_differs" | "product_differs" | "accepted_by_wrong_seat" | "simulated_outside_synthetic" | "accepted_by_requester";
 export interface HandoffReport { ok: boolean; links: { id: string; edge: string; direction: "out" | "in"; case: string; status: HandoffLinkStatus }[] }
 
 interface FullRow { seq: number; ts: string; type: string; hash: string; actor: Actor | null; payload: unknown }
@@ -424,6 +424,9 @@ export function verifyHandoffs(caseDir: string, casesDir: string): HandoffReport
         const at = other.rows.find((x) => x.seq === head.seq);
         if (decision === undefined || decision.type !== `handoff.${String(settled.outcome)}` || at === undefined || at.hash !== head.hash) { push(p.id, edge, "out", p.receiver.case, "head_differs"); continue; }
       }
+      // the receiver is loaded: its decision (actor, seat, kind) is judged as the receiver's own verify judges it, so a forged one the sender mirrored does not pass
+      const bad = decisionChecks(join(casesDir, p.receiver.case), other).find((d) => d.id === p.id && d.status !== "matches");
+      if (bad !== undefined) { push(p.id, edge, "out", p.receiver.case, bad.status); continue; }
       push(p.id, edge, "out", p.receiver.case, "matches");
     }
   }
@@ -442,26 +445,51 @@ export function verifyHandoffs(caseDir: string, casesDir: string): HandoffReport
     })();
     push(rec.id, edge, "in", rec.sender.case, status);
   }
-  // an acceptance, in a receiver (a request) or in the sender's own ledger (an escalate): by a seat of the rule, simulated only in a synthetic setup
+  // an acceptance, in a receiver (a request) or in the sender's own ledger (an escalate)
+  for (const d of decisionChecks(caseDir, me)) push(d.id, d.edge, "in", d.other, d.status);
+  return { ok: links.every((l) => l.status === "matches" || l.status === "not_loaded"), links };
+}
+
+/**
+ * Each decision (`handoff.accepted` or `handoff.declined`) of one ledger, judged: a simulated one only by a persona of a synthetic bound org (a persona with no org
+ * bound is flagged), by a seat the request names (in a bound org the seat acts as one of them, else it is one of them), and, when the request carries not-requester, never
+ * by its requester, with or without an org. A person's decision with no org bound is valid otherwise: before the receiver's run, none is bound and only the host that checked judged it.
+ */
+function decisionChecks(caseDir: string, me: ReturnType<typeof fullRows>): { id: string; edge: string; other: string; status: HandoffLinkStatus }[] {
+  const out: { id: string; edge: string; other: string; status: HandoffLinkStatus }[] = [];
+  const org = ((): Org | null => {
+    const row = me.rows.find((r) => r.type === "org.bound");
+    const blob = row === undefined || !isObj(row.payload) ? null : blobOf(caseDir, row.payload.blob);
+    const parsed = blob === null ? null : parseJson(new TextDecoder().decode(blob))?.value;
+    return isObj(parsed) ? (parsed as unknown as Org) : null;
+  })();
+  const realOrg = me.rows.some((r) => r.type === "org.bound" && isObj(r.payload) && r.payload.synthetic !== true);
+  const received = me.rows.find((r) => r.type === "handoff.received" && r.seq <= 4);
+  const rec = received !== undefined && isObj(received.payload) ? received.payload : null;
   for (const r of me.rows) {
     if ((r.type !== "handoff.accepted" && r.type !== "handoff.declined") || !isObj(r.payload) || typeof r.payload.id !== "string" || typeof r.payload.seat !== "string") continue;
     const id = r.payload.id;
     const made = me.rows.find((x) => x.type === "handoff.made" && isObj(x.payload) && x.payload.id === id)?.payload;
-    const ruleSrc = rec !== null && rec.id === id ? rec.rule : isObj(made) ? made.rule : undefined;
+    const mine = rec !== null && rec.id === id;
+    const ruleSrc = mine ? rec.rule : isObj(made) ? made.rule : undefined;
     const rule = isObj(ruleSrc) && Array.isArray(ruleSrc.seats) ? (ruleSrc as unknown as { seats: string[]; sod: string[] }) : null;
     const signer = r.actor === null ? null : signerOf(r.actor);
     const simulated = r.payload.simulated === true || r.actor?.kind === "persona";
-    const other = rec !== null && rec.id === id && isObj(rec.sender) ? String(rec.sender.case) : "";
-    const edge = rec !== null && rec.id === id ? String(rec.edge) : isObj(made) ? String(made.edge) : "";
-    if (simulated && realOrg) { push(id, edge, "in", other, "simulated_outside_synthetic"); continue; }
-    if (rule === null || signer === null) { push(id, edge, "in", other, "accepted_by_wrong_seat"); continue; }
-    const wrong = org === null
-      ? false // no org bound yet (a request is decided before the receiver's run starts): the seat is the org's, and only the host that checked it could judge
-      : qualifies(org, { gate: "handoff", stage: `handoff-${id}`, seats: rule.seats, quorum: 1, sod: [], options: null, from: { stage: false, org: [] } }, signer, r.payload.seat, r.ts) !== null;
-    push(id, edge, "in", other, wrong ? "accepted_by_wrong_seat" : "matches");
+    const other = mine && isObj(rec.sender) ? String(rec.sender.case) : "";
+    const edge = mine ? String(rec.edge) : isObj(made) ? String(made.edge) : "";
+    const say = (status: HandoffLinkStatus): void => void out.push({ id, edge, other, status });
+    // a simulated decision is a persona's of a synthetic bound org: none bound, or one that is not synthetic, flags it
+    if (simulated && (org === null || realOrg || !org.synthetic)) { say("simulated_outside_synthetic"); continue; }
+    if (rule === null || signer === null) { say("accepted_by_wrong_seat"); continue; }
+    if (Array.isArray(rule.sod) && rule.sod.includes("not-requester") && mine && isSignerLike(rec.requested_by) && sameSigner(rec.requested_by, signer)) { say("accepted_by_requester"); continue; }
+    if (org === null) { say("matches"); continue; } // no org bound yet (a request is decided before the receiver's run starts): the seat may be the org's own id, which only the host that checked it could judge
+    const wrong = qualifies(org, { gate: "handoff", stage: `handoff-${id}`, seats: rule.seats, quorum: 1, sod: [], options: null, from: { stage: false, org: [] } }, signer, r.payload.seat, r.ts) !== null;
+    say(wrong ? "accepted_by_wrong_seat" : "matches");
   }
-  return { ok: links.every((l) => l.status === "matches" || l.status === "not_loaded"), links };
+  return out;
 }
+
+const isSignerLike = (x: unknown): x is { person: string } | { persona: string } => isObj(x) && (typeof x.person === "string" || typeof x.persona === "string");
 
 /** One line per handoff link: `handoff <id>: <case> <status>`. */
 export function handoffLines(r: HandoffReport): string[] {
@@ -469,8 +497,9 @@ export function handoffLines(r: HandoffReport): string[] {
     matches: "matches", not_loaded: "not loaded here, not checked", not_its_receiver: "BROKEN: it is not the receiver this case recorded", not_its_sender: "BROKEN: it is not the sender that names this case",
     head_differs: "BROKEN: its ledger does not hold the decision this case settled", product_differs: "BROKEN: what was delivered is not the product signed",
     accepted_by_wrong_seat: "BROKEN: accepted by a seat the handoff does not name", simulated_outside_synthetic: "BROKEN: a simulated acceptance outside a synthetic setup",
+    accepted_by_requester: "BROKEN: decided by the person who asked, which the request's not-requester rule forbids",
   };
-  return r.links.map((l) => `handoff ${l.id}: ${l.direction === "out" ? "to" : "from"} ${l.case === "" ? "no case" : l.case} ${said[l.status]}`);
+  return r.links.map((l) => `handoff ${l.id}: ${l.direction === "out" ? "to" : "from"} ${l.case === "" ? "no case" : l.case} ${l.status === "not_loaded" ? `${l.direction === "out" ? "receiver" : "sender"} not available here, its ledger not checked` : said[l.status]}`);
 }
 
 /** One line per link: `link <key>: <child> <status>`. */

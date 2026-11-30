@@ -5,7 +5,7 @@ import { canonical } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
 import type { DecidedPayload, HandoffDecl, HandoffTo, MadePayload, ReceivedPayload } from "../core/handoff";
 import { handoffId, HANDOFF_LIMITS } from "../core/handoff";
-import { signerId, signingSeat, sodVerdict } from "../core/org";
+import { sameSigner, signerId, signingSeat, sodVerdict } from "../core/org";
 import type { EffectiveRule, Org, Signer, SodClause } from "../core/org";
 import { Refused } from "../core/refused";
 import { depthOf, signerOf } from "../core/state";
@@ -94,8 +94,8 @@ export interface CheckedAccept { signer: Signer; seat: string; by_policy: SodCla
 
 /**
  * Whether `actor` may accept (or decline) a request at its seat's gate: a person, or a persona (only in a synthetic org, recorded `simulated`), who holds a
- * seat the rule names, and, where the setup's org declares seats, is not the requester when the rule says not-requester. A setup with no org has no cross-case
- * separation of duties: the same person who published the triage may accept the hub's request, and it is recorded. Throws HandoffRefused; writes nothing.
+ * seat the rule names, and, where the setup's org declares seats, is not the requester when the rule says not-requester. A setup with no org has no seat
+ * separation of duties, but a request's own not-requester rule always holds: the person who asked never decides it. Throws HandoffRefused; writes nothing.
  */
 export function checkAccept(check: AcceptCheck, actor: Actor, input: AcceptInput): CheckedAccept {
   const signer = signerOf(actor);
@@ -107,6 +107,7 @@ export function checkAccept(check: AcceptCheck, actor: Actor, input: AcceptInput
   const { org, rule } = check;
   if (org === null) {
     if (simulated) throw new HandoffRefused("a persona accepts a handoff only in a synthetic setup with an org");
+    if (rule.sod.includes("not-requester") && check.requested_by !== null && sameSigner(check.requested_by, signer)) throw new HandoffRefused(`not-requester: ${signerId(signer)} asked for the case, so another signs`);
     const seat = input.seat ?? rule.seats[0]!;
     if (!rule.seats.includes(seat)) throw new HandoffRefused(`${seat} is not one of the seats that accept this handoff (${rule.seats.join(", ")})`);
     return { signer, seat, by_policy: [], simulated: false };

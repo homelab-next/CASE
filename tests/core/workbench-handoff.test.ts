@@ -11,7 +11,7 @@ import type { Org, SodClause } from "../../src/core/org";
 import { handoffRule } from "../../src/core/org";
 import { linksOf } from "../../src/core/state";
 import type { Actor, Product } from "../../src/core/types";
-import { verifyHandoffs } from "../../src/core/verify";
+import { handoffLines, verifyHandoffs } from "../../src/core/verify";
 import { CaseRefused, Workbench } from "../../src/core/workbench";
 import type { NewCase } from "../../src/core/workbench";
 import { checkAccept, decidedPayload, makeHandoff } from "../../src/pipeline/handoffs";
@@ -119,7 +119,7 @@ test("the requester is refused by not-requester; a decline leaves the receiver w
   expect(wb.session("CASE-1").state.handoffs?.made[rr.id]?.status).toBe("declined");
 });
 
-test("a persona's decision is refused in a workbench that is not synthetic; with no org the requester may accept and it is recorded", () => {
+test("a persona's decision is refused in a workbench that is not synthetic; with no org the requester is refused and another person accepts, recorded", () => {
   const s = wb.createCase(sample, person, { loop: "intake-triage" });
   wb.handOff(s.id, hub(s.id), receiver);
   const rr = wb.session("CASE-2").state.handoffs!.received!;
@@ -127,9 +127,10 @@ test("a persona's decision is refused in a workbench that is not synthetic; with
   wb = open(false);
   expect(() => wb.decideHandoff("CASE-2", bot, { id: rr.id, seat: "ic", simulated: true }, true)).toThrow(CaseRefused);
   const rule2 = ruleOf(rr);
-  const c = checkAccept({ org: null, rule: rule2, requested_by: rr.requested_by, at: now() }, person, {});
-  wb.decideHandoff("CASE-2", person, decidedPayload(rr.id, c, {}), true);
-  expect(wb.session("CASE-2").state.handoffs?.received).toMatchObject({ status: "accepted", decided: { seat: "incident-commander", signer: { person: "alex" } } });
+  expect(() => checkAccept({ org: null, rule: rule2, requested_by: rr.requested_by, at: now() }, person, {})).toThrow("not-requester");
+  const c = checkAccept({ org: null, rule: rule2, requested_by: rr.requested_by, at: now() }, sam, {});
+  wb.decideHandoff("CASE-2", sam, decidedPayload(rr.id, c, {}), true);
+  expect(wb.session("CASE-2").state.handoffs?.received).toMatchObject({ status: "accepted", decided: { seat: "incident-commander", signer: { person: "sam" } } });
 });
 
 test("a case with a request awaiting its seat is not unloaded", async () => {
@@ -157,8 +158,8 @@ test("verify reads both sides; a tampered delivered blob, a broken origin and a 
   wb.handOff(s.id, hub(s.id), receiver);
   const rr = wb.session("CASE-2").state.handoffs!.received!;
   const rule2 = ruleOf(rr);
-  const c = checkAccept({ org: org(), rule: rule2, requested_by: rr.requested_by, at: now() }, bot, {});
-  wb.decideHandoff("CASE-2", bot, decidedPayload(rr.id, c, {}, "alex"), true);
+  const c = checkAccept({ org: org(), rule: rule2, requested_by: rr.requested_by, at: now() }, sam, {});
+  wb.decideHandoff("CASE-2", sam, decidedPayload(rr.id, c, {}), true);
   wb.close();
   const statuses = (id: string): string[] => verifyHandoffs(caseDir(id), casesDir()).links.map((l) => `${l.direction}:${l.status}`);
   expect(verifyHandoffs(caseDir("CASE-1"), casesDir())).toMatchObject({ ok: true, links: [{ direction: "out", status: "matches" }] });
@@ -181,4 +182,61 @@ test("verify names a delivered blob that is not the product signed", () => {
   wb.close();
   rmSync(join(caseDir("CASE-2"), "blobs", delivered));
   expect(verifyHandoffs(caseDir("CASE-2"), casesDir())).toMatchObject({ ok: false, links: [{ direction: "in", status: "product_differs" }] });
+});
+
+// the forgeries: each is a decision written straight through decideHandoff (which trusts its caller), so the chain hashes are the writer's own and only the semantic check can catch it
+const statusesOf = (id: string): string[] => verifyHandoffs(caseDir(id), casesDir()).links.map((l) => `${l.direction}:${l.status}`);
+
+test("a decision by the requester is flagged in the receiver and the sender, with no org bound", () => {
+  const s = wb.createCase(sample, person, { loop: "intake-triage" });
+  wb.handOff(s.id, hub(s.id), receiver);
+  const rr = wb.session("CASE-2").state.handoffs!.received!;
+  wb.decideHandoff("CASE-2", person, { id: rr.id, seat: "incident-commander" }, true);
+  wb.close();
+  expect(statusesOf("CASE-2")).toContain("in:accepted_by_requester");
+  expect(statusesOf("CASE-1")).toEqual(["out:accepted_by_requester"]);
+  expect(verifyHandoffs(caseDir("CASE-2"), casesDir()).ok).toBe(false);
+});
+
+test("a decline by the requester is flagged too; another person with no org bound is valid", () => {
+  const s = wb.createCase(sample, person, { loop: "intake-triage" });
+  wb.handOff(s.id, hub(s.id), receiver);
+  const rr = wb.session("CASE-2").state.handoffs!.received!;
+  wb.decideHandoff("CASE-2", person, { id: rr.id, seat: "incident-commander" }, false);
+  wb.close();
+  expect(statusesOf("CASE-2")).toContain("in:accepted_by_requester");
+  wb = open(true);
+  const s2 = wb.createCase(sample, person, { loop: "intake-triage" });
+  wb.handOff(s2.id, { ...hub(s2.id), ...makeHandoff({ ...base(s2.id, 1), decl: { id: "tp-hub", edge: "request", loop: "incident-response" }, rule: rule() }) }, receiver);
+  const id = wb.session("CASE-4").state.handoffs!.received!.id;
+  wb.decideHandoff("CASE-4", sam, { id, seat: "incident-commander" }, true);
+  wb.close();
+  expect(statusesOf("CASE-4")).toEqual(["in:matches", "in:matches"]);
+});
+
+test("a persona's decision with no org bound is flagged, in the receiver and the sender", () => {
+  const s = wb.createCase(sample, person, { loop: "intake-triage" });
+  wb.handOff(s.id, hub(s.id), receiver);
+  const rr = wb.session("CASE-2").state.handoffs!.received!;
+  wb.decideHandoff("CASE-2", bot, { id: rr.id, seat: "ic", simulated: true, played_by: "sam" }, true);
+  wb.close();
+  expect(statusesOf("CASE-2")).toContain("in:simulated_outside_synthetic");
+  expect(statusesOf("CASE-1")).toEqual(["out:simulated_outside_synthetic"]);
+});
+
+test("the live accept refuses the requester with no org bound, and accepts another person there", () => {
+  const rule2 = ruleOf({ rule: { seats: ["incident-commander"], sod: ["not-requester"] } });
+  expect(() => checkAccept({ org: null, rule: rule2, requested_by: { person: "alex" }, at: now() }, person, {})).toThrow("not-requester");
+  expect(checkAccept({ org: null, rule: rule2, requested_by: { person: "alex" }, at: now() }, sam, {})).toMatchObject({ seat: "incident-commander", simulated: false });
+});
+
+test("a sender whose receiver is not in casesDir says so plainly, and does not pass by silence", () => {
+  const s = wb.createCase(sample, person, { loop: "intake-triage" });
+  wb.handOff(s.id, hub(s.id), receiver);
+  const rr = wb.session("CASE-2").state.handoffs!.received!;
+  wb.decideHandoff("CASE-2", sam, { id: rr.id, seat: "incident-commander" }, true);
+  wb.close();
+  const r = verifyHandoffs(caseDir("CASE-1"), join(dir, "elsewhere"));
+  expect(r.links).toMatchObject([{ status: "not_loaded" }]);
+  expect(handoffLines(r)[0]).toContain("receiver not available");
 });
