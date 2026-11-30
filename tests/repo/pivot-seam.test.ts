@@ -126,6 +126,8 @@ test("a connector's run is still called only by the runner", () => {
   const loaded = pivotModulesLoaded();
   expect(loaded.length).toBeGreaterThan(0);
   expect(loaded.filter((f) => /^(run|service|cli)\//.test(f) || f === "index.ts")).toEqual([]);
+  // the explorer (slice 19) reads PATH's pure plan modules, and still nothing of its run or service
+  for (const f of ["plan/explore.ts", "plan/finalplan.ts", "plan/graph.ts"]) expect(loaded).toContain(f);
 });
 
 test("the seam test refuses a connector's run called outside the runner, compose's forwarding of it included", () => {
@@ -339,7 +341,7 @@ function pivotValueImports(): { spec: string; name: string; where: string }[] {
   return out;
 }
 
-test("pivot v0.6.0: every value the workbench imports by name from pivot is still there, of the same kind; explore (v0.5.0) is exported and not yet used", async () => {
+test("pivot v0.6.0: every value the workbench imports by name from pivot is still there, of the same kind; explore (v0.5.0) is exported; slice 19 uses it for the explorer", async () => {
   const imports = pivotValueImports();
   expect(imports.length).toBeGreaterThan(20);
   const missing: string[] = [];
@@ -365,7 +367,8 @@ test("pivot v0.6.0: every value the workbench imports by name from pivot is stil
   expect(typeof build.buildSynth).toBe("function");
   const explore = await import("pivot/plan/explore");
   expect(typeof explore.explore).toBe("function");
-  expect(where(/\bexplore\b.*from "pivot|from "pivot\/plan\/explore"/g)).toEqual([]);
+  // the explorer imports PATH's pure plan modules by their deep paths (explore, finalplan, graph), never the package index
+  expect(where(/\bexplore\b.*from "pivot"|from "pivot"/g)).toEqual([]);
 });
 
 // ---------- slice 18: PATH v0.8.0, the triage truth and the cost part ----------

@@ -5,7 +5,7 @@ import { canonical } from "../core/canonical";
 import type { CaseSession } from "../core/session";
 import type { CaseState, RunState } from "../core/state";
 import { CASE_TYPE_ID, gateChanges, latestDraft, loopOf, runQuestions, waitingOn } from "../core/state";
-import type { Actor, BlobRef, Draft, EntryInput, LessonOrigin, Marking, ModelChoice, Product, RunHold } from "../core/types";
+import type { Actor, BlobRef, Draft, EntryInput, LessonOrigin, Marking, ModelChoice, Plan, Product, RunHold } from "../core/types";
 import type { LessonDraft, StoreState } from "../core/lessons";
 import type { CaseType } from "../modules/case-types";
 import { termsOf } from "../agents/draft";
@@ -23,7 +23,7 @@ import type { LoopCatalog, LoopLock, LoopOutput, ResolvedLoop } from "./loops";
 import type { BlobStore } from "../core/blobs";
 import { firstUnpassedReview, nextStep } from "./next";
 import type { Step } from "./next";
-import { acceptPlan, denyPlan, requestReplan, PROBE_ACTOR, spendPlanBudget } from "./plans";
+import { acceptExplorerPlan, acceptPlan, denyPlan, proposeExplorerPlan, requestReplan, PROBE_ACTOR, spendPlanBudget } from "./plans";
 import { answerChallenge, reviseDraft } from "./revise";
 import { gateSendBack, overrule, overruleSendBack } from "./overrule";
 import { preparedAnswer, waitingReason } from "./questions";
@@ -33,7 +33,8 @@ import { challengeRunner } from "./stages/challenge";
 import { checksRunner } from "./stages/checks";
 import { evaluateRunner } from "./stages/evaluate";
 import { frameRunner } from "./stages/frame";
-import { planRunner } from "./stages/plan";
+import { planRunner, researchWhere } from "./stages/plan";
+import { frameOf } from "./stages/agent";
 import { researchRunner } from "./stages/research";
 import { recoverSession } from "./recover";
 import { logToStderr } from "../core/deliver";
@@ -555,6 +556,21 @@ export class Engine {
    */
   acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string }): void {
     acceptPlan(this.session, input, this.bound);
+  }
+
+  /**
+   * A person's explorer plan (slice 19), proposed in their name at the plan gate: the starts, goals and picks come as identifiers and are rebuilt
+   * from the registry. Throws PlanRefused; advances nothing. The plan is not accepted until the person accepts it.
+   */
+  proposeExplorerPlan(input: { edit: unknown; actor: Actor }): Plan {
+    const d = this.bound;
+    return proposeExplorerPlan(this.session, input, d, frameOf({ session: this.session, deps: d }), researchWhere({ session: this.session, deps: d }));
+  }
+
+  /** "Accept edited plan": the person's explorer plan and its acceptance in one commit, under every rule of `acceptPlan`; budgets by pivot id. */
+  acceptExplorerPlan(input: { edit: unknown; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string }): void {
+    const d = this.bound;
+    acceptExplorerPlan(this.session, input, d, frameOf({ session: this.session, deps: d }), researchWhere({ session: this.session, deps: d }), d);
   }
 
   denyPlan(input: { reason: string; actor: Actor }): void {

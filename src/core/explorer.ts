@@ -8,8 +8,11 @@ export type { PlanExplorerNote } from "./types";
 
 /** A start the person gives: a category (type) or a column, and the value the first lookup starts from. */
 export interface ExplorerStartIn { type: string | null; column: string | null; value: string }
-/** A route the person picked for a goal: the goal's key and the pivot ids of its hops, in order. */
-export interface ExplorerPickIn { goal: string; hops: string[] }
+/**
+ * A route the person picked for a goal: the goal's key and the pivot ids of its hops, in order. `goal` is null for a waypoint, one hop the
+ * person added by itself (it is still a plan step). `value` names which start's value the first hop takes when more than one start has its type.
+ */
+export interface ExplorerPickIn { goal: string | null; hops: string[]; value?: string }
 /** What the person's explorer holds: the catalogue basis it was drawn from, its starts, goals and picks. */
 export interface ExplorerEdit { basis: string; starts: ExplorerStartIn[]; goals: NodeRef[]; picks: ExplorerPickIn[] }
 /** The explorer drawn from the proposed plan: its edit, the agent's own picks (to tell them from the person's), and its opaque playbook steps. */

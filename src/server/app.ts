@@ -30,6 +30,7 @@ import { loopRoutes } from "./loop-routes";
 import { builderRoutes } from "./builder-routes";
 import { memoryRoutes } from "./memory-routes";
 import { improveRoutes } from "./improve-routes";
+import { explorerRoutes } from "./explorer";
 import type { StoreRouteDeps } from "./store-routes";
 import { agentView } from "./converse";
 import { routesFor } from "./seek";
@@ -207,6 +208,8 @@ export function createApp(opts: AppOptions): App {
     wb, hub, deps, human: () => ({ kind: "human", id: config.user }), shown: (r) => shown(deps, r), secrets: () => opts.secrets?.() ?? [],
   });
 
+  const explorerTable = explorerRoutes({ hub, shown: (r) => shown(deps, r) });
+
   const routes: Route[] = [
     { method: "GET", path: /^\/$/, needs: { read: "page" }, kind: "page", handle: () => text(assets.html, "text/html; charset=utf-8") },
     { method: "GET", path: /^\/app\.js$/, needs: { read: "page" }, kind: "api", handle: () => text(assets.js, "text/javascript; charset=utf-8") },
@@ -371,6 +374,7 @@ export function createApp(opts: AppOptions): App {
     ...buildersTable,
     ...memoryTable,
     ...improveTable,
+    ...explorerTable,
   ];
 
   async function route(req: Request): Promise<{ res: Response; kind: Kind }> {

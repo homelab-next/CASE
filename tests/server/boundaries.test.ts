@@ -628,7 +628,7 @@ const GATE_WRITERS: Record<string, RegExp | null> = {
 };
 /** The callers of writeAcceptance, and what each must hold: a person's check before it, or the probe child's policy and the probe's actor. */
 const ACCEPTANCE_CALLERS: Record<string, RegExp[]> = {
-  acceptPlan: [/\bonlyAPerson\(input\.actor\);[\s\S]*\bwriteAcceptance\([^)]*\binput\.actor\)/],
+  acceptPlan: [/\bonlyAPerson\(input\.actor\);[\s\S]*\bwriteAcceptance\([^)]*\binput\.actor\b[^)]*\)/],
   probeAcceptPlan: [/probe_of\?\.plan_gate !== "accept"\) throw/, /\bwriteAcceptance\([^)]*\bPROBE_ACTOR\)/],
 };
 const GATE_PASS = /\btype:\s*["']gate\.passed["']/g;

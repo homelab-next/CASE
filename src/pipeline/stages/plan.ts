@@ -12,7 +12,7 @@ import type { StageEnd, StageEnv } from "../engine";
 import { frameOf, lastPass, noSchema, requestsOfPass, stageAgent, stageOfRole, titleOf } from "./agent";
 
 /** The `where` of the provider chosen for the first stage whose role is research; null when it cannot be resolved. */
-function researchWhere(env: StageEnv): { where: Where } | null {
+export function researchWhere(env: Pick<StageEnv, "session" | "deps">): { where: Where } | null {
   const stage = env.deps.pipeline.stages.find((s) => s.role === "research");
   const choice = stage === undefined ? null : env.session.state.run.stages.find((s) => s.id === stage.id)?.model ?? null;
   const provider = choice === null ? null : env.deps.providers.get(choice.provider);

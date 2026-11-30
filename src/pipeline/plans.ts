@@ -9,8 +9,10 @@ import { runProposal } from "../modules/proposals";
 import type { RunnerDeps, RunQueryResult } from "../modules/runner";
 import type { Hop, SeekLimits } from "../modules/seeker";
 import type { EngineDeps } from "./engine";
+import { planFromEdit } from "./explorer";
 import type { ProfileSpec } from "./manifests";
 import { ClockBehindError } from "../core/ledger";
+import { IdAllocator } from "../core/ids";
 import { checkSignoff, gateRule, NO_SEATS, orgAt, signedCommit, signedPayload, signsAnything } from "./signoff";
 import type { GateDeps } from "./signoff";
 import { pivotWeight } from "../modules/manifests";
@@ -100,7 +102,7 @@ export function buildPlan(
 }
 
 /** The plan step for one hop of a route: its value (empty when an earlier step finds it), the window, the registry's free and weight, no estimate yet, and its pins. */
-function hopStep(id: string, subgoal: string, hop: Hop, value: string, deps: Pick<EngineDeps, "registry" | "config">, window: TimeWindow, research: { where: Where } | null): PlanStep {
+export function hopStep(id: string, subgoal: string, hop: Hop, value: string, deps: Pick<EngineDeps, "registry" | "config">, window: TimeWindow, research: { where: Where } | null): PlanStep {
   const warnings: string[] = [];
   if (!hop.confirmed) warnings.push("unconfirmed source");
   if (research !== null && !mayGo(hop.marking, research.where, deps.config.marking_policy)) {
@@ -226,37 +228,47 @@ const link = (session: CaseSession): { run?: string } => (session.state.run.id =
  * A person accepts the proposed plan. At a plan gate with a rule (slice 17) the person signs it as a seat, judged at the commit's time, and the
  * sign-off is written in the acceptance's commit; at a gate with none, a seat or a note is refused and nothing changes from before.
  */
-export function acceptPlan(session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string }, deps: GateDeps): void {
+export function acceptPlan(
+  session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string }, deps: GateDeps,
+  /** A person's own explorer plan (slice 19), proposed in the same commit: it names the plan and the plan.proposed that carries it, and is built again on each attempt. */
+  explorer?: () => { plan: Plan; lead: EntryInput },
+): void {
   onlyAPerson(input.actor);
-  const plan = proposedPlan(session);
-  const known = new Set(plan.steps.map((s) => s.id));
-  const steps = input.steps === undefined ? plan.steps.map((s) => s.id) : [...new Set(input.steps)];
-  if (steps.length === 0) throw new PlanRefused("a plan with no accepted step cannot be accepted; deny it instead");
-  const unknown = steps.find((s) => !known.has(s));
-  if (unknown !== undefined) throw new PlanRefused(`unknown step: ${unknown}`);
-  const budgets: Record<string, number> = {};
-  for (const [step, budget] of Object.entries(input.budgets ?? {})) {
-    const s = plan.steps.find((x) => x.id === step);
-    if (s === undefined || !steps.includes(step)) throw new PlanRefused(`a budget names ${step}, which is not an accepted step`);
-    if (s.free) throw new PlanRefused(`step ${step} is free and needs no budget`);
-    if (typeof budget !== "number" || !Number.isFinite(budget) || budget <= 0) throw new PlanRefused(`the budget for ${step} must be a number above zero`);
-    budgets[step] = budget;
-  }
-  const sign = { ...(input.seat === undefined ? {} : { seat: input.seat }), ...(input.note === undefined ? {} : { note: input.note }) };
-  // the rule from the run's bound stage and org, whatever the run's status: a paused gate keeps its rule
-  const rule = gateRule(session, deps);
-  if (rule === null) {
-    if (signsAnything(sign)) throw new PlanRefused(NO_SEATS);
-    writeAcceptance(session, plan, steps, budgets, input.actor);
-    return;
-  }
+  const fixed = explorer === undefined ? proposedPlan(session) : null;
   for (let attempt = 0; attempt < SIGN_ATTEMPTS; attempt++) {
+    const { plan, lead } = fixed !== null ? { plan: fixed, lead: undefined } : explorer!();
+    const known = new Set(plan.steps.map((s) => s.id));
+    const steps = input.steps === undefined ? plan.steps.map((s) => s.id) : [...new Set(input.steps)];
+    if (steps.length === 0) throw new PlanRefused("a plan with no accepted step cannot be accepted; deny it instead");
+    const unknown = steps.find((s) => !known.has(s));
+    if (unknown !== undefined) throw new PlanRefused(`unknown step: ${unknown}`);
+    const budgets: Record<string, number> = {};
+    for (const [step, budget] of Object.entries(input.budgets ?? {})) {
+      const s = plan.steps.find((x) => x.id === step);
+      if (s === undefined || !steps.includes(step)) throw new PlanRefused(`a budget names ${step}, which is not an accepted step`);
+      if (s.free) throw new PlanRefused(`step ${step} is free and needs no budget`);
+      if (typeof budget !== "number" || !Number.isFinite(budget) || budget <= 0) throw new PlanRefused(`the budget for ${step} must be a number above zero`);
+      budgets[step] = budget;
+    }
+    const sign = { ...(input.seat === undefined ? {} : { seat: input.seat }), ...(input.note === undefined ? {} : { note: input.note }) };
+    // the rule from the run's bound stage and org, whatever the run's status: a paused gate keeps its rule
+    const rule = gateRule(session, deps);
+    if (rule === null) {
+      if (signsAnything(sign)) throw new PlanRefused(NO_SEATS);
+      try {
+        writeAcceptance(session, plan, steps, budgets, input.actor, undefined, lead);
+      } catch (err) {
+        if (err instanceof StaleSign) continue;
+        throw err;
+      }
+      return;
+    }
     // judged at the time the commit carries; another writer first means judging again at a later time, on the newer ledger
     const at = session.now();
     const checked = checkSignoff(session, orgAt(session, input.actor.id), input.actor, sign, at, rule);
     const signed: EntryInput = { type: "gate.signed", actor: input.actor, ...link(session), payload: signedPayload(checked, sign, { draft_hash: null, plan: plan.id }) };
     try {
-      writeAcceptance(session, plan, steps, budgets, input.actor, { signed, at, head: session.state.seq });
+      writeAcceptance(session, plan, steps, budgets, input.actor, { signed, at, head: session.state.seq }, lead);
       return;
     } catch (err) {
       if (err instanceof ClockBehindError || err instanceof StaleSign) continue;
@@ -271,21 +283,27 @@ class StaleSign extends Error {}
 
 /**
  * plan.accepted for `steps` (in the plan's order), a lane for each sub-goal that has one and no lane yet, and the plan gate passed: one commit.
- * A sign-off, when the gate has a rule, comes first in it, and the commit carries the time it was judged at.
+ * A sign-off, when the gate has a rule, comes first in it, and the commit carries the time it was judged at. `lead`, a person's own plan.proposed
+ * (slice 19), is written first of all, and the sign-off's bounds begin after it.
  */
-function writeAcceptance(session: CaseSession, plan: Plan, steps: string[], budgets: Record<string, number>, actor: Actor, sign?: { signed: EntryInput; at: string; head: number }): void {
+function writeAcceptance(session: CaseSession, plan: Plan, steps: string[], budgets: Record<string, number>, actor: Actor, sign?: { signed: EntryInput; at: string; head: number }, lead?: EntryInput): void {
   const ordered = plan.steps.map((s) => s.id).filter((s) => steps.includes(s));
   session.commit((state, ids) => {
     // a sign-off is judged on the ledger as it was: an entry since then is judged again
     if (sign !== undefined && state.seq !== sign.head) throw new StaleSign();
-    const out: EntryInput[] = [...(sign === undefined ? [] : [sign.signed]), { type: "plan.accepted", actor, ...link(session), payload: { plan: plan.id, steps: ordered, budgets } }];
+    if (lead !== undefined) {
+      // the plan being accepted is the next one: nothing else was proposed, and the plan the person edited is still the one at the gate
+      if (ids.next("plan") !== plan.id) throw new StaleSign();
+    }
+    const out: EntryInput[] = [{ type: "plan.accepted", actor, ...link(session), payload: { plan: plan.id, steps: ordered, budgets } }];
     for (const g of plan.subgoals) {
       if (!g.steps.some((s) => steps.includes(s))) continue;
       if (session.state.lanes.some((l) => l.subgoal === g.id)) continue;
       out.push({ type: "lane.created", actor, ...link(session), payload: { lane: ids.next("lane"), title: g.title, subgoal: g.id } });
     }
     out.push({ type: "gate.passed", actor, ...link(session), payload: { gate: "plan" } });
-    return sign === undefined ? out : signedCommit(out, state.seq + 1);
+    const head = lead === undefined ? [] : [lead];
+    return [...head, ...(sign === undefined ? out : signedCommit([sign.signed, ...out], state.seq + 1 + head.length))];
   }, sign === undefined ? {} : { at: sign.at });
 }
 
@@ -304,6 +322,79 @@ export function probeAcceptPlan(session: CaseSession): boolean {
   if (steps.length === 0) return false;
   writeAcceptance(session, plan, steps, {}, PROBE_ACTOR);
   return true;
+}
+
+/**
+ * What a person's explorer holds, built into a plan on the plan proposed now (slice 19), or why not. Only a person, only at the plan gate with a
+ * proposed plan, never in a probe child (its plan is accepted by code and nothing here widens that), and only on the plan the explorer was
+ * drawn from. The result is a plan with the next plan id and the proposal that carries it; nothing is written.
+ */
+function explorerProposal(
+  session: CaseSession, input: { edit: unknown; actor: Actor }, deps: Pick<EngineDeps, "registry" | "config" | "runner">,
+  frame: { window: TimeWindow; limits: SeekLimits }, research: { where: Where } | null, what: string,
+): { prior: Plan; make: (id: string) => Plan } {
+  onlyAPerson(input.actor, what);
+  const prior = proposedPlan(session);
+  if (session.state.improve.probe_of !== null) throw new PlanRefused("a probe child's plan is accepted by code; the explorer edits no plan there");
+  const basis = isPlainRecord(input.edit) ? input.edit.basis : undefined;
+  if (basis !== undefined && basis !== prior.id) throw new PlanRefused("a newer plan arrived; review it before editing");
+  return {
+    prior,
+    make: (id) => {
+      const built = planFromEdit(id, input.edit, prior, deps, frame, research);
+      if ("errors" in built) throw new PlanRefused(built.errors.join("; "));
+      return built;
+    },
+  };
+}
+/** The stage the plan now at the gate was proposed by: the person's edit is proposed by the same stage. */
+const proposedBy = (session: CaseSession): { stage?: string } => {
+  const e = [...session.entries()].reverse().find((x) => x.type === "plan.proposed");
+  return e === undefined || typeof e.stage !== "string" ? {} : { stage: e.stage };
+};
+
+/** A person proposes the plan their explorer built (ruling R4): one plan.proposed in their name, which they then accept as any plan. Returns the plan. */
+export function proposeExplorerPlan(
+  session: CaseSession, input: { edit: unknown; actor: Actor }, deps: Pick<EngineDeps, "registry" | "config" | "runner">,
+  frame: { window: TimeWindow; limits: SeekLimits }, research: { where: Where } | null,
+): Plan {
+  const { make } = explorerProposal(session, input, deps, frame, research, "propose a plan");
+  const { actor } = input;
+  const by = proposedBy(session);
+  const entries = session.commit((_state, ids) => [{ type: "plan.proposed", actor, ...link(session), ...by, payload: { plan: make(ids.next("plan")) } }]);
+  return (entries[0] as Extract<typeof entries[number], { type: "plan.proposed" }>).payload.plan;
+}
+
+/**
+ * "Accept edited plan" (controller ruling C2): the person's explorer plan and its acceptance in one commit by that person, under every rule of
+ * acceptPlan (a seat and its sign-off where the gate has a rule, separation of duties, budgets). `budgets` is by pivot id, since the steps do
+ * not exist until the plan is built: each applies to every step of that pivot, and a free pivot or one not in the plan is refused.
+ */
+export function acceptExplorerPlan(
+  session: CaseSession, input: { edit: unknown; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string }, deps: Pick<EngineDeps, "registry" | "config" | "runner">,
+  frame: { window: TimeWindow; limits: SeekLimits }, research: { where: Where } | null, gate: GateDeps,
+): void {
+  const { make, prior } = explorerProposal(session, input, deps, frame, research, "decide on a plan");
+  const by = proposedBy(session);
+  const { actor } = input;
+  acceptPlan(session, { actor, ...(input.seat === undefined ? {} : { seat: input.seat }), ...(input.note === undefined ? {} : { note: input.note }), budgets: byPivot(prior, input.budgets, make) }, gate, () => {
+    // the plan that would be the next one, rebuilt on each attempt so its id is the ledger's next
+    const plan = make(new IdAllocator(session.state).next("plan"));
+    if (session.state.plan.current?.id !== prior.id || session.state.plan.status !== "proposed") throw new PlanRefused("a newer plan arrived; review it before editing");
+    return { plan, lead: { type: "plan.proposed", actor, ...link(session), ...by, payload: { plan } } };
+  });
+}
+/** A budget by pivot id as budgets by step id, on the plan the explorer would build. */
+function byPivot(prior: Plan, budgets: Record<string, number> | undefined, make: (id: string) => Plan): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (budgets === undefined || Object.keys(budgets).length === 0) return out;
+  const plan = make(`${prior.id}-preview`);
+  for (const [pivot, budget] of Object.entries(budgets)) {
+    const steps = plan.steps.filter((s) => s.pivot === pivot);
+    if (steps.length === 0) throw new PlanRefused(`a budget names ${pivot}, which is not a lookup of the plan`);
+    for (const s of steps) out[s.id] = budget;
+  }
+  return out;
 }
 
 /** `anchor` is called once the denial is written: closing a run is anchored, and the caller says how. */

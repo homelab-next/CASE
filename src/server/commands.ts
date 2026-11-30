@@ -113,6 +113,37 @@ defineCommand("accept_plan", {
     });
   },
 });
+/** What the explorer's two commands share with accept_plan: the plan the person saw, and a sign-off that names a seat and a note only. */
+function planGate(session: CaseSession, a: Record<string, Json>): SignInput {
+  const edit = a.edit as { basis?: unknown };
+  if (session.state.plan.current !== null && edit.basis !== session.state.plan.current.id) throw new SettingRefused("a newer plan arrived; review it before editing");
+  const sign = signOf(a);
+  if (sign.option !== undefined || sign.conditions !== undefined || sign.expiry !== undefined) {
+    throw new SettingRefused(ruleAtGate(session.state) === null ? NO_SEATS : "a plan gate offers no options: sign it without an option, conditions or an expiry");
+  }
+  return sign;
+}
+// "Propose only" (slice 19): the person's explorer plan, written as their own plan.proposed; they accept it afterwards as any plan
+defineCommand("propose_explorer_plan", {
+  args: obj({ edit: { type: "object" } }), then: then("proposeExplorerPlan"),
+  perform: ({ engine, session, actor }, a) => {
+    planGate(session, a);
+    engine.proposeExplorerPlan({ actor, edit: a.edit });
+  },
+});
+// "Accept edited plan" (slice 19, controller ruling C2): the explorer's plan and its acceptance in one commit, under every rule accept_plan has.
+// Budgets are by pivot id: the steps do not exist until the plan is built.
+defineCommand("accept_explorer_plan", {
+  args: obj({ edit: { type: "object" }, budgets: { type: "object", additionalProperties: { type: "number" } }, ...SIGN_ARGS }, ["edit"]),
+  then: then("acceptExplorerPlan"),
+  perform: ({ engine, session, actor }, a) => {
+    const sign = planGate(session, a);
+    engine.acceptExplorerPlan({
+      actor, edit: a.edit, ...(a.budgets === undefined ? {} : { budgets: a.budgets as Record<string, number> }),
+      ...(sign.seat === undefined ? {} : { seat: sign.seat }), ...(sign.note === undefined ? {} : { note: sign.note }),
+    });
+  },
+});
 defineCommand("deny_plan", { args: obj({ reason: str }), then: then("denyPlan"), perform: ({ engine, actor }, a) => { engine.denyPlan({ actor, reason: text(a, "reason") }); } });
 defineCommand("replan", { args: obj({ note: str }), then: then("replan"), perform: ({ engine, actor }, a) => { engine.replan({ actor, note: text(a, "note") }); } });
 defineCommand("revise", {

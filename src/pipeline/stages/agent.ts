@@ -203,10 +203,10 @@ export function requestsOfPass(entries: readonly Entry[], finished: Entry): Entr
 }
 
 /** The id of the pipeline's stage with this role; null when it has none. */
-export const stageOfRole = (env: StageEnv, role: Role): string | null => env.deps.pipeline.stages.find((s) => s.role === role)?.id ?? null;
+export const stageOfRole = (env: Pick<StageEnv, "session" | "deps">, role: Role): string | null => env.deps.pipeline.stages.find((s) => s.role === role)?.id ?? null;
 
 /** The window and limits Frame chose, with max_hops from the defaults; the case window and the defaults when there is no Frame output. */
-export function frameOf(env: StageEnv): { window: TimeWindow; limits: SeekLimits } {
+export function frameOf(env: Pick<StageEnv, "session" | "deps">): { window: TimeWindow; limits: SeekLimits } {
   const meta = env.session.state.meta;
   const fallback = { window: meta === null ? { from: null, to: null } : { ...meta.window }, limits: { ...DEFAULT_LIMITS } };
   const frame = stageOfRole(env, "frame");
