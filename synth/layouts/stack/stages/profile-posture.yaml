@@ -1,0 +1,18 @@
+# Synthetic, the stack layout (slice 20): the weekly posture report's first stage. Code proposes the plan, one step for each lookup named below (and each profile pivot the registry marks on the
+# source), and the run waits at the plan gate for a person, who gives the costly steps a budget, or uses the standing budget a person granted, or leaves them out.
+# It runs no query and asks no model.
+kind: stage
+id: profile-posture
+title: Profile the posture
+order: 1
+phase: direction
+runs: script
+role: profile
+gate: plan
+reviews: false
+tools: []
+schema: null
+model: null
+profile: { sources: [wazuh-alerts, itsm], pivots: [status_alerts_daily, status_alerts_high_daily, status_agents_alerting, status_open_changes] }
+on_pass: research
+on_fail: null

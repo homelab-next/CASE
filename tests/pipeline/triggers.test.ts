@@ -143,3 +143,10 @@ test("a fired case in a real (non-synthetic) workbench is made on wall time, wit
   expect(s.state.trigger!.fired!.mode).toBe("wall");
   expect(Object.hasOwn(s.state, "clock")).toBe(false);
 });
+
+test("a trigger's objective is the case's objective (a registry id); with none the case has none, as before", () => {
+  const withObjective = tick(decl({ objective: "synth-objective" }), "2026-12-07T09:00:00.000Z");
+  expect(wb.session(withObjective.made[0]!.case).state.meta!.objective).toBe("synth-objective");
+  const without = tick(decl({ id: "other" }), "2026-12-14T09:00:00.000Z");
+  expect(wb.session(without.made[0]!.case).state.meta!.objective).toBeNull();
+});

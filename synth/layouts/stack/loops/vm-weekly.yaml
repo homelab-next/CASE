@@ -1,0 +1,71 @@
+# Synthetic, the stack layout (slice 20): loop Weekly vulnerability report. Which vulnerabilities does the weekly scan hold, and which are new or gone since last week? Count the open findings by severity in code, with their keys as members so the new and the fixed are diffed in code, and publish a status report at the security manager's gate. It ranks nothing. A trigger starts the case and runs it to its FIRST gate (the plan gate); a person (a persona, in a
+# synthetic setup) accepts the plan, giving the costly steps a budget or using the standing budget a person granted; Research runs the accepted steps; the
+# analyst assembles; the checks pass it; the publish gate waits for security-manager. Nothing here passes a gate.
+kind: loop
+id: vm-weekly
+title: Weekly vulnerability report
+about: >-
+  Which vulnerabilities does the weekly scan hold, and which are new or gone since last week? Count the open findings by severity in code, with their keys as members so the new and the fixed are diffed in code, and publish a status report at the security manager's gate. It ranks nothing.
+version: 1
+profile: vm-weekly
+entry: profile-vm
+case_type: status-report
+triggers:
+  - id: weekly
+    schedule: { oncalendar: "Tue *-*-* 06:00:00", coalesce: true }
+    question: "(vulnerability report) What does the weekly scan hold, and what changed since the last one?"
+    window: { last: 7d }
+    link: { baseline: previous }
+    marking: "TLP:GREEN"
+    objective: synth-objective
+stages:
+  - profile-vm
+  - id: research
+    title: Research
+    order: 2
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [run_step, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-vm
+    on_fail: profile-vm
+  - assemble-vm
+  - id: checks
+    title: Checks
+    order: 4
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-vm
+  - id: publish
+    title: Publish
+    order: 5
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [security-manager], quorum: 1 }
+    on_pass: null
+    on_fail: assemble-vm
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
+

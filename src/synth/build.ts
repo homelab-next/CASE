@@ -30,10 +30,10 @@ export const SYNTH_RUN = "synth-run";
 const CASE_TYPES = ["authorization", "blocked-connection", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device", "web-attack"];
 /**
  * The case types a setup of each layout has, in the order the registry lists them (by id): a generic setup exactly today's eleven; a stack setup those,
- * alert-triage (the queue's, slice 18) and incident, after-action and action-request (the hub's, slice 19): fifteen.
+ * alert-triage (the queue's, slice 18), incident, after-action and action-request (the hub's, slice 19), and status-report and warning-watch (the recurring loops', slice 20): seventeen.
  */
 const CASE_TYPES_OF: Record<"generic" | "stack", readonly string[]> = {
-  generic: CASE_TYPES, stack: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request"].sort(),
+  generic: CASE_TYPES, stack: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch"].sort(),
 };
 /** The person a new setup runs as, and the synthetic org it names (slice 17): synth/root/orgs/acme.yaml. A setup built before keeps its configuration. */
 export const SYNTH_USER = "synth-person";

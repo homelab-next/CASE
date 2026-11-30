@@ -1,0 +1,18 @@
+# Synthetic, the stack layout (slice 20): the warning watch's first stage. Code proposes the plan, one step for each lookup named below (and each profile pivot the registry marks on the
+# source), and the run waits at the plan gate for a person, who gives the costly steps a budget, or uses the standing budget a person granted, or leaves them out.
+# It runs no query and asks no model.
+kind: stage
+id: profile-watch
+title: Profile the indicators
+order: 1
+phase: direction
+runs: script
+role: profile
+gate: plan
+reviews: false
+tools: []
+schema: null
+model: null
+profile: { sources: [wazuh-alerts], pivots: [watch_detection_rules, watch_integrity_changes] }
+on_pass: research
+on_fail: null

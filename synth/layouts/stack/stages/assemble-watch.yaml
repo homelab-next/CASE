@@ -1,0 +1,18 @@
+# Synthetic, the stack layout (slice 20): the warning watch's assemble stage. Its product is a sitrep: a warning when the indicators say something is about to
+# happen to named entities, a watch-tick when nothing warrants one. The analyst states it with propose_warning; code sets when it was made (as_of is the time of
+# the draft's own entry), so a warning's lead time is the ledger's, never the analyst's word.
+kind: stage
+id: assemble-watch
+title: Assemble the sitrep
+order: 3
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: sitrep
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_warning, request_research, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

@@ -380,26 +380,27 @@ test("a stack root holds the loop intake-triage: case type alert-triage, a publi
   });
 });
 
-test("the stack root's case types are fifteen: the root's eleven, alert-triage, and slice 19's incident, after-action and action-request; the generic overlay's file keeps its eleven", () => {
+test("the stack root's case types are seventeen: the root's eleven, alert-triage, slice 19's incident, after-action and action-request, and slice 20's status-report and warning-watch; the generic overlay's file keeps its eleven", () => {
   const types = loadCaseTypes(registryOf(built));
   expect(types.problems).toEqual([]);
   const ids = types.types.map((t) => t.id);
-  expect(ids).toHaveLength(15);
+  expect(ids).toHaveLength(17);
   expect(ids).toContain("alert-triage");
   expect(types.types.find((t) => t.id === "alert-triage")).toMatchObject({ title: "Alert triage", about: "One alert group from the queue: dispose of it and say where it goes" });
-  for (const id of ["incident", "after-action", "action-request"]) expect(ids).toContain(id);
-  const NEW = ["alert-triage", "incident", "after-action", "action-request"];
+  for (const id of ["incident", "after-action", "action-request", "status-report", "warning-watch"]) expect(ids).toContain(id);
+  const NEW = ["alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch"];
   expect(ids.filter((id) => !NEW.includes(id))).toEqual((Bun.YAML.parse(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8")) as { types: { id: string }[] }).types.map((t) => t.id).sort());
   expect(readFileSync(join(built.dir, "root", "case-types.yaml"), "utf8")).toBe(readFileSync(join(REPO, "synth", "layouts", "stack", "case-types.yaml"), "utf8"));
   for (const id of NEW) expect(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8")).not.toContain(id);
 });
 
-test("slice 19: a stack root loads clean with the loops incident-response, after-action and action-request and version 2 of intake-triage, each with its handoffs and its gates", () => {
+test("slice 19: a stack root loads clean with the loops incident-response, after-action and action-request and version 3 of intake-triage (slice 20 adds its one trigger), each with its handoffs and its gates", () => {
   composedOf(config, (c) => {
     expect(loadProblems(c)).toEqual([]);
     const loops = c.deps.loops!;
     const triage = loops.current(TRIAGE)!;
-    expect(triage.manifest.version).toBe(2);
+    expect(triage.manifest.version).toBe(3);
+    expect(triage.manifest.triggers).toEqual([{ id: "new-item", event: "alert.item", overlap: "allow", objective: "synth-objective" }]);
     expect(triage.manifest.handoffs!.map((h) => [h.id, h.edge, h.loop, h.when])).toEqual([
       ["tp-escalate-hub", "request", "incident-response", { disposition: "tp-escalate", route: "incident-response" }],
       ["tp-escalate-investigation", "spawn", "investigation", { disposition: "tp-escalate", route: "investigation" }],
@@ -453,6 +454,9 @@ test("a stack setup built before the queue (no triage files, eleven case types, 
   // nor slice 19's loops, stages and profiles, which a setup built before it has none of
   for (const f of ["loops/incident-response.yaml", "loops/after-action.yaml", "loops/action-request.yaml", "stages/assemble-incident.yaml", "stages/assemble-after-action.yaml", "stages/assemble-action-request.yaml",
     "context/incident-response-profile.yaml", "context/after-action-profile.yaml", "context/action-request-profile.yaml"]) rmSync(join(old, "root", f));
+  // nor slice 20's recurring loops, their stages, profiles and aggregate pivots
+  for (const f of ["loops/posture-report.yaml", "loops/vm-weekly.yaml", "loops/warning-watch.yaml", "stages/assemble-posture.yaml", "stages/assemble-vm.yaml", "stages/assemble-watch.yaml", "stages/profile-posture.yaml", "stages/profile-vm.yaml",
+    "stages/profile-watch.yaml", "context/posture-report-profile.yaml", "context/vm-weekly-profile.yaml", "context/warning-watch-profile.yaml", "pivots-status.yaml"]) rmSync(join(old, "root", f));
   cpSync(join(REPO, "synth", "root", "case-types.yaml"), join(old, "root", "case-types.yaml"));
   cpSync(join(REPO, "synth", "root", "context", "schemas", "product.yaml"), join(old, "root", "context", "schemas", "product.yaml"));
   rmSync(join(old, "truth", "triage"), { recursive: true, force: true });

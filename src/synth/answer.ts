@@ -3,7 +3,9 @@
 // its first entry). A format 2 truth's parts and claims_weight are set with it (slice 16); a format 1 truth (a slice 15 setup's) has none, and
 // its answer is written as slice 15 wrote it.
 import { simOptions } from "./clock";
-import { existsSync, readFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { readGroundTruth } from "pivot/synth/truth";
 import type { GroundTruth } from "pivot/synth/truth";
 import { compose } from "../cli/compose";
@@ -17,6 +19,7 @@ import { Engine } from "../pipeline/engine";
 import { queueCaseOf } from "../server/queue";
 import type { EngineDeps } from "../pipeline/engine";
 import { AnswerRefused, answerScale, setKnownAnswer } from "../pipeline/improve/answers";
+import { entityKey } from "../core/parts";
 import type { AnswerPart } from "../core/parts";
 import { SynthRefused } from "./setup";
 import type { SynthContext } from "./setup";
@@ -78,6 +81,24 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
     // the likelihood scale is the case's bound loop's, as improve answer reads it
     const looking = new Engine(session, composed.deps);
     try {
+      // a recurring loop's case (slice 20) is answered from the lake's counts and the storylines' truths, by this command alone
+      if (isStatusCase(session)) {
+        const made = statusAnswerOf(session, ctx.dir);
+        if (typeof made === "string") throw new SynthRefused(made);
+        const n = opts.product ?? session.state.published.reduce<number | null>((m, p) => (m === null || p.n > m ? p.n : m), null);
+        if (n === null) throw new SynthRefused(`${session.id} has published no product; publish it first`);
+        const published = session.state.published.find((x) => x.n === n);
+        const draft = published === undefined ? undefined : session.state.drafts.find((d) => d.hash === published.draft_hash);
+        const marking = strictest(session.state.meta?.marking ?? "TLP:RED", draft?.product.marking);
+        try {
+          setKnownAnswer(session, { runner: looking.bound.runner }, { product: n, text: made.text, findings: [], marking, actor: ctx.human, parts: made.parts, claims_weight: made.claims_weight }, answerScale(looking.bound));
+        } catch (err) {
+          if (err instanceof AnswerRefused) throw new SynthRefused(err.message);
+          throw err;
+        }
+        io.log(`known answer set for product ${n} of ${session.id} from the lake and the setup's storylines (${marking})`);
+        return 0;
+      }
       const set = answerFromTruth(session, looking.bound, config, human, opts.product);
       const truth = truthOfCase(session, config);
       // a triage case (slice 18) also says what its published note scores, in code, against the answer just set
@@ -94,4 +115,94 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
   } finally {
     wb.close();
   }
+}
+
+// ---------- the recurring loops' cases (slice 20) ----------
+// The known answers of the recurring loops' cases (slice 20), by the person's `synth answer` path ONLY (this file is one of the few that read a setup's truths): the one place a setup's lake aggregates and its storylines'
+// ground truths are read for a trigger-made status report or sitrep, so no stage, tool, trigger or event source ever reads them (the Judge stays blind).
+// A status report's answer is a `metric` part (tolerance 0) for each metric, from the lake's own counts for the case window, computed by the same grouping the
+// loop's pivots use. A sitrep's answer is, for each malicious storyline whose precursor had started and whose impact had not come at the tick, a `lead` part
+// (impact_at: the first row of the storyline's latest-starting table, a synthetic convention, provisional; full_ms 24 hours); and a `forbid` part on the entities of
+// the benign storylines with rows in the window (a warning about one zeroes the task). A tick whose window holds no malicious precursor has no warning truth: a
+// warning there is a forbid hit on the entities the storylines name.
+const HOUR = 3_600_000;
+export const WARNING_FULL_MS = 24 * HOUR;
+export const STATUS_LOOPS = ["posture-report", "vm-weekly", "warning-watch"] as const;
+export interface StatusAnswer { text: string; parts: AnswerPart[]; claims_weight: number }
+
+/** True for a case a trigger of one of the recurring loops made. */
+export const isStatusCase = (session: CaseSession): boolean => (STATUS_LOOPS as readonly string[]).includes(session.state.trigger?.fired?.loop ?? "");
+
+const metric = (id: string, truth: number): AnswerPart => ({ id, scorer: "metric", field: "metrics", weight: 10, truth, tolerance: 0, select: id });
+
+/** The lake's counts for the window, each by the grouping its pivot uses. */
+function lakeParts(dir: string, loop: string, from: string, to: string): AnswerPart[] {
+  const db = new Database(join(dir, "lake.sqlite"), { readonly: true });
+  const one = (sql: string, ...args: string[]): number => (db.query(sql).get(...args) as { n: number }).n;
+  try {
+    if (loop === "posture-report") {
+      return [
+        metric("alerts-total", one("select count(*) as n from wazuh_alerts where timestamp >= ? and timestamp < ?", from, to)),
+        metric("alerts-high", one("select count(*) as n from wazuh_alerts where timestamp >= ? and timestamp < ? and rule_level >= 10", from, to)),
+        metric("agents-alerting", one("select count(distinct agent_name) as n from wazuh_alerts where timestamp >= ? and timestamp < ?", from, to)),
+        metric("changes-open", one("select count(distinct number) as n from itsm_change_request where start_date < ? and end_date > ? and state not in ('closed', 'canceled')", to, from)),
+      ];
+    }
+    const finding = "vuln_cve || '|' || resource_name";
+    const inWindow = "time >= ? and time < ?";
+    return [
+      metric("findings-open", one(`select count(*) as n from (select ${finding} as f, vuln_severity as s from ocsf_vulnerability_finding where ${inWindow} group by f, s)`, from, to)),
+      metric("findings-critical", one(`select count(*) as n from (select ${finding} as f from ocsf_vulnerability_finding where ${inWindow} and vuln_severity = 'Critical' group by f)`, from, to)),
+      metric("findings-high", one(`select count(*) as n from (select ${finding} as f from ocsf_vulnerability_finding where ${inWindow} and vuln_severity = 'High' group by f)`, from, to)),
+    ];
+  } finally {
+    db.close();
+  }
+}
+
+/** Every storyline truth of the setup (never a source-health or triage truth), in file order. */
+function storylines(dir: string): GroundTruth[] {
+  const folder = join(dir, "truth");
+  if (!existsSync(folder)) return [];
+  const out: GroundTruth[] = [];
+  for (const name of readdirSync(folder).filter((f) => f.endsWith(".json")).sort()) {
+    const t = readGroundTruth(readFileSync(join(folder, name)));
+    if (t !== null && (t.kind === undefined || t.kind === "storyline") && t.events.length > 0) out.push(t);
+  }
+  return out;
+}
+
+const startOf = (t: GroundTruth): { first: string; impact: string } => {
+  const starts = t.events.map((e) => e.first).sort();
+  return { first: starts[0]!, impact: starts.at(-1)! };
+};
+const keysOf = (ts: readonly GroundTruth[]): string[] => [...new Set(ts.flatMap((t) => t.entities.map((e) => entityKey(e.type, e.value))))].slice(0, 16);
+
+/** The parts for a watch tick over [from, to). */
+function warningParts(dir: string, from: string, to: string): AnswerPart[] {
+  const all = storylines(dir);
+  const parts: AnswerPart[] = [];
+  const warnable = all.filter((t) => t.malicious && startOf(t).first < to && startOf(t).impact > to);
+  warnable.slice(0, 6).forEach((t, i) => parts.push({ id: `lead-${i + 1}`, scorer: "lead", field: "warned", weight: 40, truth: { impact_at: startOf(t).impact, full_ms: WARNING_FULL_MS } }));
+  const benign = all.filter((t) => !t.malicious && t.events.some((e) => e.first < to && e.last >= from));
+  const banned = warnable.length === 0 ? keysOf(all) : keysOf(benign);
+  if (banned.length > 0) parts.push({ id: "no-false-warning", scorer: "forbid", field: "entities", values: banned });
+  return parts;
+}
+
+/**
+ * The answer of a recurring loop's case, from the case window and the setup's lake and truths; a sentence when the case is not one or has no closed window. Reads
+ * the lake and the truths: only the person's `synth answer` calls it.
+ */
+export function statusAnswerOf(session: CaseSession, dir: string): StatusAnswer | string {
+  const fired = session.state.trigger?.fired;
+  const w = session.state.meta?.window;
+  if (fired === undefined || fired === null || !(STATUS_LOOPS as readonly string[]).includes(fired.loop)) return `${session.id} is not a case of a recurring loop`;
+  if (w === undefined || w.from === null || w.to === null) return `${session.id}'s window is open`;
+  const parts = fired.loop === "warning-watch" ? warningParts(dir, w.from, w.to) : lakeParts(dir, fired.loop, w.from, w.to);
+  if (parts.length === 0) return `${session.id}: its window holds nothing a known answer could say`;
+  return {
+    text: fired.loop === "warning-watch" ? `The sitrep for ${w.from} to ${w.to}, scored by how long before an impact it warned.` : `The ${fired.loop === "posture-report" ? "posture" : "vulnerability"} report's numbers for ${w.from} to ${w.to}, counted from the lake.`,
+    parts, claims_weight: 0,
+  };
 }

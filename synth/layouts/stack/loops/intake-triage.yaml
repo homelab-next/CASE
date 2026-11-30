@@ -2,17 +2,21 @@
 # CMDB entry, its changes), run them, draft a triage note (a disposition and a route, which the analyst proposes), check it and publish it at a
 # SOC analyst's gate. The signed publish is the decision; the route is recorded in the note. Version 2 (slice 19): a triage note that escalates now hands
 # off. Routed to incident-response it is a request, which the incident commander's seat accepts before the hub starts (and not the person who signed the
-# note, where the org says so); routed to investigation it is a spawn. Every other route is as it was: recorded in the note, no case and no link.
+# note, where the org says so); routed to investigation it is a spawn. Every other route is as it was: recorded in the note, no case and no link. Version 3
+# (slice 20) adds one trigger, the event alert.item (a queue item has closed), with overlap allow: each item is its own case, and an open one must not make the
+# next skip. Its handoffs are unchanged.
 kind: loop
 id: intake-triage
 title: Intake triage
 about: >-
   What should become of an alert group from the queue? Frame the question, plan and run the free lookups (the asset's criticality, the
   changes that cover it), draft a triage note that disposes every starting alert and chooses a route, and publish it at a SOC analyst's gate.
-version: 2
+version: 3
 profile: intake-triage
 entry: frame
 case_type: alert-triage
+triggers:
+  - { id: new-item, event: alert.item, overlap: allow, objective: synth-objective }
 stages:
   - id: frame
     title: Frame

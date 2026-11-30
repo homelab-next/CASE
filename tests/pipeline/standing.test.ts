@@ -171,3 +171,14 @@ test("old ledgers fold as before: a case with no standing entry has no standing 
   const c = e.wb.createCase({ title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:GREEN" }, person);
   expect(Object.hasOwn(c.state, "standing")).toBe(false);
 });
+
+test("a step the plan left unpriced is priced by the estimate a person asked for (step.estimated), so a code-proposed plan can draw", () => {
+  const one = granted();
+  const two = e.fire(W2)[0]!;
+  const s2 = e.toPlanGate(two);
+  // s4 (pivot verdict) is unpriced in the plan; the person asks what it would cost, which is recorded beside the plan, not in it
+  s2.commit(() => [{ type: "step.estimated", actor: person, payload: { step: "s4", estimate: { amount: 2, unit: "lookups" }, query: null } }]);
+  acceptPlan(s2, { actor: person, use_standing: true, budgets: { s3: 9 } }, e.deps());
+  expect(s2.entries().find((x) => x.type === "standing.drew")!.payload).toMatchObject({ plan: "plan-1", steps: { s2: 3, s4: 2 }, uses_after: 1, grant: { case: one } });
+  expect(s2.state.skipped).toEqual([]);
+});

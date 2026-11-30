@@ -1,0 +1,24 @@
+# Synthetic, the stack layout (slice 20): the posture report's assemble stage. Its product is a status report: code computes each metric from the case's kept
+# result cards (and the earlier report, bound as the baseline) and the analyst explains each change with propose_explanations, and writes the findings and the
+# narrative. The numbers are code's; the metrics below are part of the loop's hashed manifests.
+kind: stage
+id: assemble-posture
+title: Assemble the posture report
+order: 3
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: status-report
+variant: posture
+metrics:
+  - { id: alerts-total, definition: "Alerts that fired in the week, at every level", from: { pivot: status_alerts_daily, agg: sum, field: alerts } }
+  - { id: alerts-high, definition: "Alerts that fired in the week at level 10 or more", from: { pivot: status_alerts_high_daily, agg: sum, field: alerts } }
+  - { id: agents-alerting, definition: "Agents that raised at least one alert in the week", from: { pivot: status_agents_alerting, agg: count }, members: agent }
+  - { id: changes-open, definition: "Change requests with work planned in the week that were not closed or canceled", from: { pivot: status_open_changes, agg: count }, members: change_number }
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_explanations, request_research, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

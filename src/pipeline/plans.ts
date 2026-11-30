@@ -322,8 +322,10 @@ function drawOf(session: CaseSession, plan: Plan, accepted: string[], typed: Rec
   const steps: Record<string, number> = {};
   for (const s of plan.steps) {
     if (!accepted.includes(s.id) || s.free || !bound.terms.steps.includes(s.pivot) || Object.hasOwn(typed, s.id)) continue;
-    if (s.estimate === null || !(s.estimate.amount > 0) || s.estimate.amount > bound.terms.per_step) continue;
-    steps[s.id] = s.estimate.amount;
+    // priced by the plan itself, or by the estimate a person asked for at this gate (recorded beside the plan: a profile stage's steps carry none)
+    const priced = s.estimate ?? (Object.hasOwn(session.state.plan.estimates, s.id) ? session.state.plan.estimates[s.id]! : null);
+    if (priced === null || !(priced.amount > 0) || priced.amount > bound.terms.per_step) continue;
+    steps[s.id] = priced.amount;
   }
   if (Object.keys(steps).length === 0) throw new PlanRefused("no step of this plan can draw on the standing budget: each is outside it, unpriced or over its per-step amount");
   return { grant: { ...bound.grant }, steps, uses_after: status.used + 1 };

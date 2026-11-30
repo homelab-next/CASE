@@ -28,8 +28,10 @@ export interface TriggerDecl {
   window?: { last: string };
   marking?: Marking;
   link?: { baseline: "previous" };
+  /** The objective (a registry id) the case it makes carries, so its checks have one to hold a product to; none when not given. */
+  objective?: string;
 }
-const KEYS = ["id", "schedule", "event", "inbox", "manual", "overlap", "question", "window", "marking", "link"] as const;
+const KEYS = ["id", "schedule", "event", "inbox", "manual", "overlap", "question", "window", "marking", "link", "objective"] as const;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const FORM = "OnCalendar is hourly, daily, weekly, or [Dow,Dow ]*-*-* HH:MM[:SS]";
 
@@ -123,6 +125,7 @@ export function triggerProblem(decl: unknown): string | null {
     const w = decl.window;
     if (!isObj(w) || Object.keys(w).join() !== "last" || !isStr(w.last) || spanMs(w.last) === null) return `${at}: window.last is a span like 12h or 7d (1 minute to ${SCHEDULE_SPAN_MAX_DAYS} days)`;
   }
+  if (decl.objective !== undefined && !(isStr(decl.objective) && ID_PATTERN.test(decl.objective))) return `${at}: objective is the id of an objective (${ID_PATTERN.source})`;
   if (decl.marking !== undefined && !isMarking(decl.marking)) return `${at}: marking is one of the TLP markings`;
   if (decl.link !== undefined && !(isObj(decl.link) && Object.keys(decl.link).join() === "baseline" && decl.link.baseline === "previous")) return `${at}: link.baseline is previous`;
   return null;

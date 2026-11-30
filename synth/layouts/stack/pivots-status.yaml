@@ -1,0 +1,96 @@
+kind: pivots
+# Synthetic, the stack layout (slice 20): the aggregate lookups the three recurring loops run, over the lake's public tables and nothing else. They go from a
+# source to a source like a profile pivot (the plan names the source as its starting value), take the loop's window, and answer in a few rows a status
+# report counts in code. The bucket column holds a value no source id can be, so the lookup yields nothing of type source. The alert index and the OCSF
+# tables are costly (a person gives the steps a budget at the plan gate, or a standing budget supplies it); the ITSM is free.
+pivots:
+  - id: status_alerts_daily
+    title: "Alerts per day, all levels"
+    answers: "how many alerts fired on each day of the window"
+    from: source
+    to: source
+    source: wazuh-alerts
+    query: "select substr(timestamp, 1, 10) as day, count(*) as alerts, '0' as bucket from wazuh_alerts where timestamp >= {window.from} and timestamp < {window.to} group by day order by day limit 500"
+    needs_window: true
+    empty_means: not-seen
+    yields: { bucket: source }
+  - id: status_alerts_high_daily
+    title: "Alerts of level 10 or more per day"
+    answers: "how many alerts at level 10 or more fired on each day of the window"
+    from: source
+    to: source
+    source: wazuh-alerts
+    query: "select substr(timestamp, 1, 10) as day, count(*) as alerts, '0' as bucket from wazuh_alerts where timestamp >= {window.from} and timestamp < {window.to} and rule_level >= 10 group by day order by day limit 500"
+    needs_window: true
+    empty_means: not-seen
+    yields: { bucket: source }
+  - id: status_agents_alerting
+    title: "Agents that raised an alert"
+    answers: "which agents raised at least one alert in the window, and how many"
+    from: source
+    to: source
+    source: wazuh-alerts
+    query: "select agent_name as agent, count(*) as alerts, '0' as bucket from wazuh_alerts where timestamp >= {window.from} and timestamp < {window.to} group by agent_name order by agent_name limit 500"
+    needs_window: true
+    empty_means: not-seen
+    yields: { bucket: source }
+  - id: status_open_changes
+    title: "Change requests with work planned in the window"
+    answers: "which change requests had planned work in the window and were not closed or canceled"
+    from: source
+    to: source
+    source: itsm
+    query: "select number as change_number, min(state) as state, '0' as bucket from itsm_change_request where start_date < {window.to} and end_date > {window.from} and state not in ('closed', 'canceled') group by number order by number limit 500"
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }
+  - id: vm_findings_all
+    title: "Vulnerability findings of the weekly scan"
+    answers: "which vulnerabilities, on which hosts, did the scan find in the window"
+    from: source
+    to: source
+    source: ocsf
+    query: "select vuln_cve || '|' || resource_name as finding, vuln_severity as severity, '0' as bucket from ocsf_vulnerability_finding where time >= {window.from} and time < {window.to} group by finding, severity order by finding limit 500"
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }
+  - id: vm_findings_critical
+    title: "Critical vulnerability findings of the weekly scan"
+    answers: "which critical vulnerabilities did the scan find in the window"
+    from: source
+    to: source
+    source: ocsf
+    query: "select vuln_cve || '|' || resource_name as finding, '0' as bucket from ocsf_vulnerability_finding where time >= {window.from} and time < {window.to} and vuln_severity = 'Critical' group by finding order by finding limit 500"
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }
+  - id: vm_findings_high
+    title: "High vulnerability findings of the weekly scan"
+    answers: "which high vulnerabilities did the scan find in the window"
+    from: source
+    to: source
+    source: ocsf
+    query: "select vuln_cve || '|' || resource_name as finding, '0' as bucket from ocsf_vulnerability_finding where time >= {window.from} and time < {window.to} and vuln_severity = 'High' group by finding order by finding limit 500"
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }
+  - id: watch_detection_rules
+    title: "Detection rules that fired, by rule"
+    answers: "which of the company's custom detection rules (100210 to 100212, 100310, 100402) fired in the window, and how often"
+    from: source
+    to: source
+    source: wazuh-alerts
+    query: "select rule_id as rule, count(*) as alerts, '0' as bucket from wazuh_alerts where timestamp >= {window.from} and timestamp < {window.to} and rule_id in ('100210', '100211', '100212', '100310', '100402') group by rule_id order by rule_id limit 50"
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }
+  - id: watch_integrity_changes
+    title: "File integrity alerts, by rule"
+    answers: "how many file integrity alerts (rules 100500, 100501) fired in the window"
+    from: source
+    to: source
+    source: wazuh-alerts
+    query: "select rule_id as rule, count(*) as alerts, '0' as bucket from wazuh_alerts where timestamp >= {window.from} and timestamp < {window.to} and rule_id in ('100500', '100501') group by rule_id order by rule_id limit 50"
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }

@@ -1,0 +1,23 @@
+# Synthetic, the stack layout (slice 20): the weekly vulnerability report's assemble stage (loop #16 reduced: no ranking). Its product is a status report of the
+# variant vulnerability: the open findings by severity, counted in code from the scan's kept result cards, and the finding keys (CVE|host) as each metric's
+# members, so the next week's report can say in code which are new and which are gone.
+kind: stage
+id: assemble-vm
+title: Assemble the vulnerability report
+order: 3
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: status-report
+variant: vulnerability
+metrics:
+  - { id: findings-open, definition: "Vulnerability findings of the weekly scan", from: { pivot: vm_findings_all, agg: count }, members: finding }
+  - { id: findings-critical, definition: "Critical findings of the weekly scan", from: { pivot: vm_findings_critical, agg: count }, members: finding }
+  - { id: findings-high, definition: "High findings of the weekly scan", from: { pivot: vm_findings_high, agg: count }, members: finding }
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_explanations, request_research, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

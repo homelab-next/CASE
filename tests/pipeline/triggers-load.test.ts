@@ -27,3 +27,9 @@ test("a bad trigger is refused with its sentence; a duplicate id, and an inbox, 
   expect(parseLoop(manifestOf(mini({ triggers: [{ id: "w", schedule: { oncalendar: "weekly" }, cron: "x" }] })))).toContain("cron is not accepted");
   expect(typeof parseLoop(manifestOf(mini({ triggers: "weekly" })))).toBe("string");
 });
+
+test("a trigger's objective is kept as declared, and a bad one is refused with its sentence", () => {
+  const triggers = [{ id: "weekly", schedule: { oncalendar: "weekly" }, objective: "synth-objective" }];
+  expect((parseLoop(manifestOf(mini({ triggers }))) as LoopManifest).triggers).toEqual(triggers as never);
+  expect(parseLoop(manifestOf(mini({ triggers: [{ id: "weekly", schedule: { oncalendar: "weekly" }, objective: "Not An Id" }] })))).toContain("objective is the id of an objective");
+});

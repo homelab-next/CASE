@@ -1,0 +1,81 @@
+# Synthetic, the stack layout (slice 20): loop Warning watch. Is something about to happen to a named entity? Look at the detection indicators over the last day, and state a sitrep: a warning when they say so, a watch tick when they do not. A warning is signed at the duty analyst's gate, and an unsigned one lapses its six-hour clock, which tells the leader and signs nothing. A trigger starts the case and runs it to its FIRST gate (the plan gate); a person (a persona, in a
+# synthetic setup) accepts the plan, giving the costly steps a budget or using the standing budget a person granted; Research runs the accepted steps; the
+# analyst assembles; the checks pass it; the publish gate waits for soc-analyst. Nothing here passes a gate.
+kind: loop
+id: warning-watch
+title: Warning watch
+about: >-
+  Is something about to happen to a named entity? Look at the detection indicators over the last day, and state a sitrep: a warning when they say so, a watch tick when they do not. A warning is signed at the duty analyst's gate, and an unsigned one lapses its six-hour clock, which tells the leader and signs nothing.
+version: 1
+profile: warning-watch
+entry: profile-watch
+case_type: warning-watch
+triggers:
+  - id: midnight
+    schedule: { oncalendar: "daily", coalesce: true }
+    question: "(warning watch) Do the detection indicators of the last day warrant a warning?"
+    window: { last: 24h }
+    overlap: skip
+    marking: "TLP:GREEN"
+    objective: synth-objective
+  - id: noon
+    schedule: { oncalendar: "*-*-* 12:00:00", coalesce: true }
+    question: "(warning watch) Do the detection indicators of the last day warrant a warning?"
+    window: { last: 24h }
+    overlap: skip
+    marking: "TLP:GREEN"
+    objective: synth-objective
+deadlines:
+  - { id: warn-sla, starts: fired, within: 6h, product: { kind: sitrep, variant: warning }, on_lapse: tell-leader }
+stages:
+  - profile-watch
+  - id: research
+    title: Research
+    order: 2
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [run_step, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-watch
+    on_fail: profile-watch
+  - assemble-watch
+  - id: checks
+    title: Checks
+    order: 4
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-watch
+  - id: publish
+    title: Publish
+    order: 5
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [soc-analyst], quorum: 1 }
+    on_pass: null
+    on_fail: assemble-watch
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
+handoffs:
+  - { id: tell-leader, edge: notify, owner_seat: security-manager, on_deadline: warn-sla }

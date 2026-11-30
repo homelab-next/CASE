@@ -135,7 +135,7 @@ function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mod
   const oncalendar = decl.schedule?.oncalendar ?? null;
   const input = {
     title: `${ref.title ?? d.loop}: ${d.occurrence}`, asked: d.event?.question ?? decl.question ?? DEFAULT_QUESTION, why: `triggered by ${d.loop}/${decl.id}`,
-    starting: (d.event?.observables ?? []).map((x) => ({ type: x.type, value: x.value })), window, objective: null, marking: floor,
+    starting: (d.event?.observables ?? []).map((x) => ({ type: x.type, value: x.value })), window, objective: decl.objective ?? null, marking: floor,
   };
   const s = wb.createCase(input, ENGINE, {
     loop: d.loop, ...(ref.case_type === undefined ? {} : { type: ref.case_type, type_by: ENGINE }),

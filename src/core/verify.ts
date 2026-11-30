@@ -450,7 +450,8 @@ export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCh
   const occurrence = str("occurrence"), at = str("at");
   if (str("id") !== `${str("loop")}/${str("trigger")}/${occurrence}`) problems.push(`${name}: its id is not ${str("loop")}/${str("trigger")}/${occurrence}`);
   if (at !== row.ts) problems.push(`${name}: its time ${at} is not the entry's own time ${row.ts}`);
-  else if (occurrence !== "" && at < occurrence) problems.push(`${name}: its time ${at} is before the occurrence ${occurrence}`);
+  // an event's occurrence is the item's key, never an instant: only a schedule's and a manual trigger's is one to compare the time with
+  else if (occurrence !== "" && p.kind !== "event" && at < occurrence) problems.push(`${name}: its time ${at} is before the occurrence ${occurrence}`);
   const sim = me.rows.some((r) => r.type === "clock.bound");
   if (p.mode === "wall" && sim) problems.push(`${name} says it ran on wall time, and the case is bound to a simulated clock`);
   if (p.mode === "sim" && !sim) problems.push(`${name} says it ran on a simulated clock, and the case is not bound to one`);

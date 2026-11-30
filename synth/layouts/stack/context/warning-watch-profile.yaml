@@ -1,0 +1,28 @@
+# Synthetic, the stack layout (slice 20): the warning-watch loop's profile. The analyst weighs the indicators; code sets the time.
+kind: profile
+id: warning-watch
+title: Warning watch
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  research:
+    agent: researcher
+    persona: researcher
+    goal: Run the accepted steps and say, for each source, what its lookups returned and what was not run.
+    procedure: research-sop
+  assemble-watch:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      (warning watch) Weigh the detection indicators of the last day. State a warning (level warn) only when an indicator that hit names an entity something is about to happen to; otherwise state a watch tick. Cite the cards for every indicator; state no time. You propose; the duty analyst signs the publish gate.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: Give the reviewed product a title and a short note for its bundle.
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; a person signs the publish gate.
