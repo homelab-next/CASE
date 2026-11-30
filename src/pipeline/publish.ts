@@ -118,7 +118,6 @@ function heldOverrules(state: Readonly<CaseState>, draft: Draft): OverruleState[
 /** The line under a finding whose value the person set: "Set by the person (likelihood almost certain): <note>". */
 const setBy = (o: Overrule | undefined): string[] => (o === undefined || o.stays === false ? [] : [`Set by the person (${overruleSays(o)}): ${o.note.trim()}`]);
 
-/** `statements`: the cited cards that are the person's statements, with how the person knows each; `overrules`: the person's, by finding. */
 /** The "Disposition" section of a triage note's product.md (slice 18): what was proposed, the seat kinds the route reaches, and what it rests on. */
 function dispositionMarkdown(p: Draft["product"]): string[] {
   if (p.kind !== "triage-note") return [];
@@ -154,6 +153,7 @@ function decisionMarkdown(seal: Seal): string[] {
   ];
 }
 
+/** `statements`: the cited cards that are the person's statements, with how the person knows each; `overrules`: the person's, by finding. */
 function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<string, PersonBasis>, overrules: ReadonlyMap<string, Overrule> = new Map(), seal: Seal | null = null): string {
   const p = draft.product;
   const cites = (ids: string[]): string => (ids.length === 0 ? "none" : ids.map((c) => `[${c}]`).join(" "));

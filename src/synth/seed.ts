@@ -168,7 +168,7 @@ const SEED_TRIAGE_DEFAULT = 24;
 
 /**
  * The items to seed, from `left` (the items not seeded yet, in the order of the sha256 of `<seed>:<item>`): up to ceil(n / 3) of each disposition
- * present, in that order; trimmed from the disposition that has the most, last in that order first, when they exceed n; then filled to n from the
+ * present, in that order; trimmed from the disposition that has the most (on a tie, the first in that order), when they exceed n; then filled to n from the
  * rest in that order. Returned in that order. A balanced blind sample: eight of them hold every disposition there is.
  */
 export function stratified(left: readonly string[], kinds: ReadonlyMap<string, Disposition>, n: number): string[] {
