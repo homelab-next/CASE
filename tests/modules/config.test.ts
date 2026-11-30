@@ -182,13 +182,25 @@ test("write_path is the file the settings came from, or the home file when there
 
 test("loops defaults: default investigation, max_depth 2, max_children 8, store <data_dir>/loops, imports <data_dir>/imported", () => {
   const c = loadConfig({ env: {}, home: "/h", repoRoot: "/repo" });
-  expect(c.loops).toEqual({ default: "investigation", max_depth: 2, max_children: 8, store: "/h/.local/share/research-workbench/loops", imports: "/h/.local/share/research-workbench/imported" });
+  expect(c.loops).toEqual({ default: "investigation", max_depth: 2, max_children: 8, max_fan_out: 16, store: "/h/.local/share/research-workbench/loops", imports: "/h/.local/share/research-workbench/imported" });
   const dir = tmp();
   const p = file(dir, "conf/c.yaml", "data_dir: /d\nloops:\n  default: triage\n  max_children: 3\n  imports: ./in\n  store: ~/shelf\n");
   expect(loadConfig({ path: p, env: {}, home: "/h", repoRoot: "/repo" }).loops)
-    .toEqual({ default: "triage", max_depth: 2, max_children: 3, store: "/h/shelf", imports: join(dir, "conf/in") });
+    .toEqual({ default: "triage", max_depth: 2, max_children: 3, max_fan_out: 16, store: "/h/shelf", imports: join(dir, "conf/in") });
   const q = file(dir, "d.yaml", "data_dir: /d\nloops: {}\n");
-  expect(loadConfig({ path: q, env: {}, home: "/h", repoRoot: "/repo" }).loops).toEqual({ default: "investigation", max_depth: 2, max_children: 8, store: "/d/loops", imports: "/d/imported" });
+  expect(loadConfig({ path: q, env: {}, home: "/h", repoRoot: "/repo" }).loops).toEqual({ default: "investigation", max_depth: 2, max_children: 8, max_fan_out: 16, store: "/d/loops", imports: "/d/imported" });
+});
+
+test("loops.max_fan_out defaults to 16, takes 1 to 64, and refuses 0, 65 and a fraction", () => {
+  const dir = tmp();
+  const opts = { env: {}, home: "/h", repoRoot: "/repo" };
+  expect(loadConfig({ ...opts, path: file(dir, "a.yaml", "loops:\n  max_fan_out: 64\n") }).loops.max_fan_out).toBe(64);
+  expect(loadConfig({ ...opts, path: file(dir, "b.yaml", "loops:\n  max_fan_out: 1\n") }).loops.max_fan_out).toBe(1);
+  for (const [name, text] of [["c.yaml", "loops:\n  max_fan_out: 0\n"], ["d.yaml", "loops:\n  max_fan_out: 65\n"], ["e.yaml", "loops:\n  max_fan_out: 2.5\n"]] as const) {
+    let err: unknown;
+    try { loadConfig({ ...opts, path: file(dir, name, text) }); } catch (e) { err = e; }
+    expect({ name, refused: err instanceof ConfigError }).toEqual({ name, refused: true });
+  }
 });
 
 test("loops.max_depth 0 is allowed (no sub-loops); a negative depth, max_children 0 and an unknown key under loops are refused", () => {

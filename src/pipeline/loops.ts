@@ -37,7 +37,10 @@ export interface LoopLock {
   manifest: { path: string | null; hash: string }; profile: string; entry: string; items: ResolvedItem[]; subloops: { stage: string; loop: string; hash: string }[];
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
-export interface LoopCaps { max_depth: number; max_children: number }
+export interface LoopCaps { max_depth: number; max_children: number;
+  /** The most items a fan-out may declare a cap of (`loops.max_fan_out`); 16 when not given. */
+  max_fan_out?: number }
+export const DEFAULT_MAX_FAN_OUT = 16;
 export interface LoopCatalog {
   /** Every loop manifest and the implicit one, by id with `<`: resolved, or with the problems that stop it. */
   list(): { id: string; manifest: LoopManifest | null; loop: ResolvedLoop | null; problems: string[] }[];
@@ -389,6 +392,27 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     const subloops: { stage: string; loop: string; hash: string }[] = [];
     for (const st of stages) {
       if (st.subloop == null) continue;
+      if (st.subloop.collect !== undefined) {
+        // a collect stage collects an earlier async stage of this loop; what comes back must fit the loop that stage runs
+        const at = stages.findIndex((x) => x.id === st.subloop!.collect);
+        const src = at < 0 ? null : stages[at]!;
+        if (src === null || src.subloop == null || src.subloop.edge !== "async" || at >= stages.indexOf(st)) {
+          problems.push(`stage "${st.id}": collect names "${st.subloop.collect}", which is not an earlier stage with edge async`);
+          continue;
+        }
+        const target = slots.has(src.subloop.loop) ? resolve(src.subloop.loop) : null;
+        if (target?.loop != null) {
+          for (const [name, r] of Object.entries(st.subloop.returns)) {
+            if (!Object.hasOwn(target.loop.manifest.outputs, name)) { problems.push(`stage "${st.id}": loop "${src.subloop.loop}" has no output "${name}"`); continue; }
+            const from = target.loop.manifest.outputs[name]!.from;
+            if (r.as === "draft_section" && from !== "product" && from !== "findings") problems.push(`stage "${st.id}": returns.${name}: a draft section takes a product or findings output, and "${name}" is ${from}`);
+          }
+        }
+        continue;
+      }
+      const fan = st.subloop.fan_out;
+      const most = caps.max_fan_out ?? DEFAULT_MAX_FAN_OUT;
+      if (fan !== undefined && fan.cap > most) problems.push(`stage "${st.id}": the fan-out cap ${fan.cap} is over loops.max_fan_out, which is ${most}`);
       const child = st.subloop.loop;
       const c = slots.has(child) ? resolve(child) : null;
       if (c === null || c.manifest === null) { problems.push(`stage "${st.id}" runs loop "${child}", which is not a loop here`); continue; }

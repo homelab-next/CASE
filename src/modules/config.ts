@@ -60,6 +60,8 @@ export interface Config {
     max_depth: number;
     /** The most sub-loops one case may start, over all its runs. */
     max_children: number;
+    /** The most items a fan-out may declare a cap of (slice 19); default 16, at most 64. */
+    max_fan_out: number;
     /** The folder loop files are exported into, listed from and imported from by name. */
     store: string;
     /** The folder imports land in, one folder each; every folder there is a root that is not trusted unless `roots` lists it. */
@@ -147,6 +149,7 @@ const CONFIG_SCHEMA: Schema = {
         default: { type: "string", minLength: 1 },
         max_depth: { type: "integer", minimum: 0 },
         max_children: { type: "integer", minimum: 1 },
+        max_fan_out: { type: "integer", minimum: 1, maximum: 64 },
         store: { type: "string", minLength: 1 },
         imports: { type: "string", minLength: 1 },
       },
@@ -232,7 +235,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
     secrets_file?: string; seeker?: string; marking_policy?: Partial<Record<Marking, Where[]>>;
     server?: { port?: number }; research?: { parallel?: number }; questions?: { max_open?: number }; glean?: { max_sendbacks?: number };
     cases?: { store?: string; on_complete?: "keep" | "unload"; max_bytes?: number };
-    loops?: { default?: string; max_depth?: number; max_children?: number; store?: string; imports?: string };
+    loops?: { default?: string; max_depth?: number; max_children?: number; max_fan_out?: number; store?: string; imports?: string };
     memory?: { store?: string; files?: string; max_lessons?: number; max_notes?: number };
     improve?: { max_tasks?: number; max_candidates?: number; max_repeats?: number; probe_lookups?: number; probe_tokens?: number; own_tokens?: number;
       min_child_tokens?: number; min_child_lookups?: number; max_prompt_chars?: number; staged?: string;
@@ -273,6 +276,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
       default: given.loops?.default ?? DEFAULT_LOOP,
       max_depth: given.loops?.max_depth ?? 2,
       max_children: given.loops?.max_children ?? 8,
+      max_fan_out: given.loops?.max_fan_out ?? 16,
       store: given.loops?.store !== undefined ? place(given.loops.store) : join(data_dir, "loops"),
       imports: given.loops?.imports !== undefined ? place(given.loops.imports) : join(data_dir, "imported"),
     },

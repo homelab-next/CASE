@@ -56,7 +56,7 @@ const isMissing = (x: Json | { missing: string }): x is { missing: string } =>
  * findings from"). `head` is the parent's head hash, named in each input card's origin; it is not part of the input hash, so a retry of the same
  * attempt finds the same child.
  */
-export function inputsOf(state: Readonly<CaseState>, spec: SubloopSpec, child: Record<string, LoopInput>, head = ""): { inputs: Record<string, Json>; input_hash: string; case: NewCase; cards: Card[] } {
+export function inputsOf(state: Readonly<CaseState>, spec: SubloopSpec, child: Record<string, LoopInput>, head = "", item: FanItem | null = null): { inputs: Record<string, Json>; input_hash: string; case: NewCase; cards: Card[] } {
   const meta = state.meta;
   if (meta === null) throw new Refused("the parent case has not been made");
   const inputs: Record<string, Json> = {};
@@ -73,6 +73,13 @@ export function inputsOf(state: Readonly<CaseState>, spec: SubloopSpec, child: R
     const name = Object.keys(inputs).find((n) => typeOf(n) === type);
     return name === undefined ? undefined : inputs[name];
   };
+  if (item !== null) {
+    // a fan-out child is asked about its own item: the templated question, and the entity as its one observable, where the stage hands those inputs on
+    const q = Object.keys(inputs).find((n) => typeOf(n) === "question");
+    if (q !== undefined && spec.fan_out?.question !== undefined) inputs[q] = fill(spec.fan_out.question, item.text);
+    const o = Object.keys(inputs).find((n) => typeOf(n) === "observables");
+    if (o !== undefined && item.observable !== null) inputs[o] = [{ type: item.observable.type, value: item.observable.value }];
+  }
   const run = state.run.id ?? "";
   const loop = state.loop.bound?.loop ?? state.loop.id ?? DEFAULT_LOOP;
   const cards: Card[] = [];
@@ -103,7 +110,47 @@ export function inputsOf(state: Readonly<CaseState>, spec: SubloopSpec, child: R
     objective: meta.objective,
     marking,
   };
-  return { inputs, input_hash: sha256Hex(canonical(inputs as Json)), case: made, cards };
+  // the item is part of what the child was asked, so two children whose inputs read alike are still two
+  const input_hash = sha256Hex(canonical((item === null ? inputs : { inputs, item: item.key }) as Json));
+  return { inputs, input_hash, case: made, cards };
+}
+
+/** One thing a fan-out makes a child of: the entity or `to_change` entry as the product states it, and the words a question template may use of it. */
+export interface FanItem { key: Json; observable: { type: string; value: string } | null; text: { value: string; action: string; target: string; owner: string } }
+
+/** A question template with `{value}`, `{action}`, `{target}` and `{owner}` filled in. */
+export const fill = (template: string, t: FanItem["text"]): string =>
+  template.replace(/\{(value|action|target|owner)\}/g, (_m, k: keyof FanItem["text"]) => t[k]);
+
+/**
+ * The items a fan-out stage makes children of, from the parent's latest draft, in product order: an assessment's or triage note's entities (only the
+ * `roles` asked for), or an after-action's `to_change`. An item the draft states twice is one. The first `cap` are `items`; the rest are `capped`, and
+ * `offered` is how many there were: nothing past the cap is started, and nothing is dropped unrecorded.
+ */
+export function fanItems(state: Readonly<CaseState>, spec: Pick<SubloopSpec, "fan_out">): { items: FanItem[]; capped: FanItem[]; offered: number } {
+  const fan = spec.fan_out;
+  if (fan === undefined) throw new Refused("this stage fans out over nothing");
+  const draft = latestDraft(state as CaseState);
+  if (draft === null) throw new Refused("the parent has no draft to fan out over");
+  const all: FanItem[] = [];
+  const seen = new Set<string>();
+  const add = (x: FanItem): void => {
+    const k = canonical(x.key);
+    if (seen.has(k)) return;
+    seen.add(k);
+    all.push(x);
+  };
+  if (fan.per === "entities") {
+    for (const e of draft.product.entities ?? []) {
+      if (fan.roles !== undefined && !fan.roles.includes(e.role)) continue;
+      add({ key: { type: e.type, value: e.value }, observable: { type: e.type, value: e.value }, text: { value: e.value, action: "", target: e.value, owner: "" } });
+    }
+  } else {
+    for (const c of draft.product.to_change ?? []) {
+      add({ key: { type: c.type, summary: c.summary, owner: c.owner }, observable: null, text: { value: c.summary, action: c.type, target: c.summary, owner: c.owner } });
+    }
+  }
+  return { items: all.slice(0, fan.cap), capped: all.slice(fan.cap), offered: all.length };
 }
 
 /**

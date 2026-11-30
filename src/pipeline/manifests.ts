@@ -23,7 +23,7 @@ import { DECISION_LIMITS, ID_PATTERN, OPTION_CONDITIONS, OPTION_EXPIRY, signersP
 import { ROUTES } from "../core/triage";
 import type { Route } from "../core/triage";
 import type { DecisionOption, Signers } from "../core/org";
-import { DR_VARIANTS } from "../core/envelope";
+import { DR_VARIANTS, ENTITY_ROLES } from "../core/envelope";
 import type { DrVariant } from "../core/envelope";
 
 /** The improve loop's seven roles, in the order its stages run. */
@@ -41,7 +41,13 @@ export const INPUT_SELECTORS: Record<InputSelector, "question" | "observables" |
   "case.question": "question", "case.observables": "observables", "case.window": "window", "cards.kept": "cards", "findings.latest": "findings", "product.latest": "product",
 };
 export type ReturnSpec = { as: "cards" } | { as: "draft_section"; section: Section };
-export interface SubloopSpec { loop: string; inputs: Record<string, InputSelector>; returns: Record<string, ReturnSpec> }
+/** What a fan-out makes children of: an assessment's or triage note's entities (optionally of some roles), or an after-action's `to_change` list. */
+export interface FanOutSpec { per: "entities" | "to_change"; roles?: string[]; cap: number; question?: string }
+/**
+ * A sub-loop stage's loop, inputs and returns. Slice 19: `edge: async` starts its children without waiting (one per item of `fan_out`, within its cap)
+ * and passes; a later stage with `collect: <async stage id>` (no loop and no inputs of its own: `loop` is "" there) holds on all of them and returns their cards.
+ */
+export interface SubloopSpec { loop: string; inputs: Record<string, InputSelector>; returns: Record<string, ReturnSpec>; edge?: "child" | "async"; fan_out?: FanOutSpec; collect?: string }
 /**
  * What a profile stage profiles (slice 16): the sources (or all), and, while the pinned pivot cannot mark a pivot `profile: true`, the profile
  * pivots by id. A pivot the registry marks is profiled whether or not it is listed here.
@@ -128,6 +134,15 @@ const STAGE_SCHEMA: Schema = {
     loop: { type: "string", minLength: 1 },
     inputs: { type: "object", additionalProperties: { type: "string" } },
     returns: { type: "object", additionalProperties: { type: "object" } },
+    edge: { type: "string", enum: ["child", "async"] },
+    collect: { type: "string", minLength: 1 },
+    fan_out: {
+      type: "object", additionalProperties: false, required: ["per", "cap"],
+      properties: {
+        per: { type: "string", enum: ["entities", "to_change"] }, roles: { type: "array", items: { type: "string", minLength: 1 } },
+        cap: { type: "integer", minimum: 1 }, question: { type: "string", minLength: 1 },
+      },
+    },
     probe: { anyOf: [{ type: "null" }, { type: "object", additionalProperties: false, properties: { plan_gate: { type: "string" } } }] },
     profile: {
       type: "object", additionalProperties: false, required: ["sources"],
@@ -155,6 +170,7 @@ type Body = {
   sampling?: Sampling | null; max_output_tokens?: number | null; max_turns?: number | null; request_extra?: RequestExtra | null;
   fast_model?: { provider: string; model: string; effort?: string | null } | null;
   loop?: string; inputs?: Record<string, string>; returns?: Record<string, Record<string, Json>>;
+  edge?: "child" | "async"; collect?: string; fan_out?: { per: "entities" | "to_change"; roles?: string[]; cap: number; question?: string };
   probe?: { plan_gate?: string } | null;
   profile?: { sources?: string[] | "all"; pivots?: string[] }; compare?: { rules?: unknown; declared?: boolean; variant?: string }; product?: (typeof STAGE_PRODUCTS)[number];
   signers?: Record<string, Json>; decision?: Record<string, Json>; routes?: Json;
@@ -306,17 +322,39 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
   let subloop: SubloopSpec | null = null;
   if (b.runs === "loop") {
     if (b.role !== "subloop") return "a stage that runs a loop has role subloop";
-    if (b.loop === undefined || b.inputs === undefined || b.returns === undefined) return "a stage that runs a loop needs loop, inputs and returns";
     if (b.model != null || b.fast_model != null || (b.tools ?? []).length > 0 || b.schema != null) return "a stage that runs a loop has no model, tools or schema";
-    for (const [name, sel] of Object.entries(b.inputs)) {
-      if (!Object.hasOwn(INPUT_SELECTORS, sel)) return `inputs.${name}: ${JSON.stringify(sel)} is not one of ${Object.keys(INPUT_SELECTORS).join(", ")}`;
+    if (b.collect !== undefined) {
+      // a stage that only collects what an async stage started: nothing of its own to run
+      if (b.loop !== undefined || b.inputs !== undefined || b.edge !== undefined || b.fan_out !== undefined) return "a collect stage names the async stage it collects and what comes back: it has no loop, inputs, edge or fan_out of its own";
+      if (b.returns === undefined) return "a collect stage says what comes back: returns";
+      const returns = returnsOf(b.returns);
+      if (typeof returns === "string") return returns;
+      subloop = { loop: "", inputs: {}, returns, collect: b.collect };
+    } else {
+      if (b.loop === undefined || b.inputs === undefined || (b.returns === undefined && b.edge !== "async")) return "a stage that runs a loop needs loop, inputs and returns";
+      for (const [name, sel] of Object.entries(b.inputs)) {
+        if (!Object.hasOwn(INPUT_SELECTORS, sel)) return `inputs.${name}: ${JSON.stringify(sel)} is not one of ${Object.keys(INPUT_SELECTORS).join(", ")}`;
+      }
+      if (b.fan_out !== undefined && b.edge !== "async") return "only an async stage has fan_out: edge: async";
+      if (b.edge === "async" && Object.keys(b.returns ?? {}).length > 0) return "an async stage returns nothing: the collect stage that collects it says what comes back";
+      const returns = returnsOf(b.returns ?? {});
+      if (typeof returns === "string") return returns;
+      subloop = { loop: b.loop, inputs: { ...b.inputs } as Record<string, InputSelector>, returns };
+      if (b.edge === "async") subloop.edge = "async";
+      if (b.fan_out !== undefined) {
+        const f = b.fan_out;
+        if (f.roles !== undefined && f.per !== "entities") return "fan_out roles are for per: entities";
+        if (f.roles !== undefined) {
+          const bad = f.roles.find((r) => !(ENTITY_ROLES as readonly string[]).includes(r));
+          if (bad !== undefined) return `fan_out roles: "${bad}" is not one of ${ENTITY_ROLES.join(", ")}`;
+        }
+        subloop.fan_out = { per: f.per, ...(f.roles === undefined ? {} : { roles: [...f.roles] }), cap: f.cap, ...(f.question === undefined ? {} : { question: f.question }) };
+      }
     }
-    const returns = returnsOf(b.returns);
-    if (typeof returns === "string") return returns;
-    subloop = { loop: b.loop, inputs: { ...b.inputs } as Record<string, InputSelector>, returns };
   } else {
     if (b.role === "subloop") return "a stage of role subloop runs a loop";
     if (b.loop !== undefined || b.inputs !== undefined || b.returns !== undefined) return "only a stage that runs a loop has loop, inputs or returns";
+    if (b.edge !== undefined || b.collect !== undefined || b.fan_out !== undefined) return "only a stage that runs a loop has edge, collect or fan_out";
   }
   let probe: { plan_gate: "accept" } | null = null;
   if (b.role === "probe") {

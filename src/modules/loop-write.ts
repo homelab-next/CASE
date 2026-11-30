@@ -185,7 +185,7 @@ function plan(deps: SaveDeps, root: string, files: ManifestFile[], opts: { into?
   if (problems.length > 0) return refused(problems);
 
   const roots = rootsOf(deps.config);
-  const caps = { max_depth: deps.config.loops.max_depth, max_children: deps.config.loops.max_children };
+  const caps = { max_depth: deps.config.loops.max_depth, max_children: deps.config.loops.max_children, max_fan_out: deps.config.loops.max_fan_out };
   const trusted = roots.filter((r) => r.trusted).map((r) => r.path);
   mkdirSync(join(deps.config.data_dir, "tmp"), { recursive: true });
   const scratch = mkdtempSync(join(deps.config.data_dir, "tmp", "check-"));
@@ -397,9 +397,10 @@ function stageBody(s: StageManifest): Record<string, Json> {
   if (s.max_turns != null) b.max_turns = s.max_turns;
   if (s.request_extra != null) b.request_extra = JSON.parse(JSON.stringify(s.request_extra)) as Json;
   if (s.subloop != null) {
-    b.loop = s.subloop.loop;
-    b.inputs = { ...s.subloop.inputs };
+    if (s.subloop.collect === undefined) { b.loop = s.subloop.loop; b.inputs = { ...s.subloop.inputs }; } else b.collect = s.subloop.collect;
     b.returns = JSON.parse(JSON.stringify(s.subloop.returns)) as Json;
+    if (s.subloop.edge !== undefined) b.edge = s.subloop.edge;
+    if (s.subloop.fan_out !== undefined) b.fan_out = JSON.parse(JSON.stringify(s.subloop.fan_out)) as Json;
   }
   if (s.probe != null) b.probe = { ...s.probe };
   return b;
