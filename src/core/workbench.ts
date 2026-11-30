@@ -776,13 +776,15 @@ export class Workbench {
    * checked the seat with `checkAccept` and gives the entry's payload; a persona acts only in a synthetic workbench. A request's acceptance is mirrored in the
    * sender by `handoff.settled` when the sender is loaded here (else the next `reconcileHandoffs` does it). The run of an accepted request is the host's to start.
    */
-  decideHandoff(caseId: string, actor: Actor, decided: DecidedLike, accepted: boolean): { id: string; settled: boolean } {
+  decideHandoff(caseId: string, actor: Actor, decided: DecidedLike, accepted: boolean, binding: Extract<EntryInput, { type: "org.bound" }> | null = null): { id: string; settled: boolean } {
     this.open();
     if (actor.kind === "persona" && !this.synthetic) throw new CaseRefused("a persona accepts a handoff only in a synthetic setup");
     const session = this.session(caseId);
     // a persona's decision is judged against the org the ledger bound, as verify judges it: the receiver binds its synthetic org first
-    if (actor.kind === "persona" && session.state.org.bound?.synthetic !== true) throw new CaseRefused("a persona decides a handoff only once the receiver has bound its synthetic org; the receiver must bind its org first");
-    session.commit(() => [{ type: accepted ? "handoff.accepted" : "handoff.declined", actor, payload: decided }]);
+    if (actor.kind === "persona" && session.state.org.bound?.synthetic !== true && (binding === null || binding.payload.synthetic !== true)) throw new CaseRefused("a persona decides a handoff only once the receiver has bound its synthetic org; the receiver must bind its org first");
+    // the engine's org binding, when the receiver has none, goes in the decision's own commit: one write, so verify finds them together
+    const bind = session.state.org.bound === null && binding !== null ? [binding] : [];
+    session.commit(() => [...bind, { type: accepted ? "handoff.accepted" : "handoff.declined", actor, payload: decided }]);
     const last = session.state.handoffs;
     const r = last?.received;
     if (r !== undefined && r !== null && r.id === decided.id && r.decided !== null) return { id: decided.id, settled: this.settle(r) };

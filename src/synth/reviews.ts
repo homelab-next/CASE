@@ -131,10 +131,10 @@ export async function synthSign(ctx: SynthContext, opts: SignOptions): Promise<n
       const input = opts.note === null ? {} : { note: opts.note };
       let seat: string;
       try {
-        host.engine(session.id).bindHandoffOrg();
+        const binding = host.engine(session.id).handoffOrgEntry();
         const checked = checkAccept({ org, rule, requested_by: asked.requested_by, at: new Date().toISOString() }, actor, input);
         seat = checked.seat;
-        wb.decideHandoff(session.id, actor, decidedPayload(asked.id, checked, input, human.id), true);
+        wb.decideHandoff(session.id, actor, decidedPayload(asked.id, checked, input, human.id), true, binding);
       } catch (err) {
         if (!(err instanceof Refused)) throw err;
         io.error(`${session.id}: ${opts.persona} may not accept: ${err.message}`);

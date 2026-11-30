@@ -691,13 +691,22 @@ export class Engine {
    * synthetic setup with a synthetic org.
    */
   bindHandoffOrg(): void {
+    const entry = this.handoffOrgEntry();
+    if (entry !== null) this.session.commit(() => [entry]);
+  }
+
+  /**
+   * The org.bound entry a persona's handoff decision carries in its own commit (the engine's, a system actor), so the binding and the decision share one commit; null
+   * when an org is already bound. SignRefused when this is not a synthetic setup with a synthetic org.
+   */
+  handoffOrgEntry() {
     if (this.deps.synthetic !== true) throw new SignRefused("a persona accepts a handoff only in a synthetic setup; this configuration is not one");
     const loaded = this.deps.org ?? null;
     if (loaded === null || !loaded.org.synthetic) throw new SignRefused("a persona accepts a handoff only in a synthetic org");
-    if (this.session.state.org.bound !== null) return;
+    if (this.session.state.org.bound !== null) return null;
     const blob = this.session.blobs.put(loaded.bytes);
     const { id, version } = loaded.org;
-    this.session.commit(() => [{ type: "org.bound", actor: { kind: "system", id: "engine" }, payload: { org: id, version, hash: loaded.hash, blob, synthetic: true as const } }]);
+    return { type: "org.bound" as const, actor: { kind: "system" as const, id: "engine" }, payload: { org: id, version, hash: loaded.hash, blob, synthetic: true as const } };
   }
 
   /** A person sends the draft back to the stage the pipeline names, or stops the run. Throws PublishRefused. */
