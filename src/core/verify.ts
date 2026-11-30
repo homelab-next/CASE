@@ -360,8 +360,11 @@ export function verifyLinks(caseDir: string, casesDir: string): LinkReport {
 }
 
 // ---------- handoffs (slice 19) ----------
-export type HandoffLinkStatus = "matches" | "not_loaded" | "not_its_receiver" | "not_its_sender" | "head_differs" | "product_differs" | "accepted_by_wrong_seat" | "simulated_outside_synthetic" | "accepted_by_requester";
-export interface HandoffReport { ok: boolean; links: { id: string; edge: string; direction: "out" | "in"; case: string; status: HandoffLinkStatus }[] }
+export type HandoffLinkStatus = "matches" | "not_loaded" | "not_its_receiver" | "not_its_sender" | "head_differs" | "product_differs" | "accepted_by_wrong_seat" | "simulated_outside_synthetic" | "accepted_by_requester" | "org_binding_forged" | "org_not_the_setups";
+export interface HandoffReport { ok: boolean; links: { id: string; edge: string; direction: "out" | "in"; case: string; status: HandoffLinkStatus; note?: string }[]; warnings: string[] }
+/** What verify can take from the setup the case ran in: whether it is a synthetic setup's, and the content hash of each org file it holds. Null: not available. */
+export interface SetupCheck { synthetic: boolean; orgHashes: ReadonlySet<string> }
+type Decided = { id: string; edge: string; other: string; status: HandoffLinkStatus; note?: string; warning?: string };
 
 interface FullRow { seq: number; ts: string; type: string; hash: string; actor: Actor | null; payload: unknown }
 function fullRows(ledgerPath: string): { case: string; rows: FullRow[] } {
@@ -384,10 +387,11 @@ function fullRows(ledgerPath: string): { case: string; rows: FullRow[] } {
  * acceptance is by a seat of the rule (the seat acts as one of its kinds in the org the ledger bound, else is one of its kinds), and a simulated one is in a
  * synthetic setup only. A case at the other end that is not in `casesDir` is not_loaded and does not fail the report. Reads only.
  */
-export function verifyHandoffs(caseDir: string, casesDir: string): HandoffReport {
+export function verifyHandoffs(caseDir: string, casesDir: string, setup: SetupCheck | null = null): HandoffReport {
   const me = fullRows(join(caseDir, "ledger.sqlite"));
   const links: HandoffReport["links"] = [];
-  const push = (id: string, edge: string, direction: "out" | "in", other: string, status: HandoffLinkStatus): void => void links.push({ id, edge, direction, case: other, status });
+  const warnings: string[] = [];
+  const push = (id: string, edge: string, direction: "out" | "in", other: string, status: HandoffLinkStatus, note?: string): void => void links.push({ id, edge, direction, case: other, status, ...(note === undefined ? {} : { note }) });
   const load = (id: string): ReturnType<typeof fullRows> | null | "broken" => {
     if (!CHILD_ID.test(id)) return "broken";
     const path = join(casesDir, id, "ledger.sqlite");
@@ -425,7 +429,7 @@ export function verifyHandoffs(caseDir: string, casesDir: string): HandoffReport
         if (decision === undefined || decision.type !== `handoff.${String(settled.outcome)}` || at === undefined || at.hash !== head.hash) { push(p.id, edge, "out", p.receiver.case, "head_differs"); continue; }
       }
       // the receiver is loaded: its decision (actor, seat, kind) is judged as the receiver's own verify judges it, so a forged one the sender mirrored does not pass
-      const bad = decisionChecks(join(casesDir, p.receiver.case), other).find((d) => d.id === p.id && d.status !== "matches");
+      const bad = decisionChecks(join(casesDir, p.receiver.case), other, setup).find((d) => d.id === p.id && d.status !== "matches");
       if (bad !== undefined) { push(p.id, edge, "out", p.receiver.case, bad.status); continue; }
       push(p.id, edge, "out", p.receiver.case, "matches");
     }
@@ -446,8 +450,11 @@ export function verifyHandoffs(caseDir: string, casesDir: string): HandoffReport
     push(rec.id, edge, "in", rec.sender.case, status);
   }
   // an acceptance, in a receiver (a request) or in the sender's own ledger (an escalate)
-  for (const d of decisionChecks(caseDir, me)) push(d.id, d.edge, "in", d.other, d.status);
-  return { ok: links.every((l) => l.status === "matches" || l.status === "not_loaded"), links };
+  for (const d of decisionChecks(caseDir, me, setup)) {
+    push(d.id, d.edge, "in", d.other, d.status, d.note);
+    if (d.warning !== undefined) warnings.push(`handoff ${d.id}: ${d.warning}`);
+  }
+  return { ok: links.every((l) => l.status === "matches" || l.status === "not_loaded"), links, warnings };
 }
 
 /**
@@ -455,11 +462,12 @@ export function verifyHandoffs(caseDir: string, casesDir: string): HandoffReport
  * bound is flagged), by a seat the request names (in a bound org the seat acts as one of them, else it is one of them), and, when the request carries not-requester, never
  * by its requester, with or without an org. A person's decision with no org bound is valid otherwise: before the receiver's run, none is bound and only the host that checked judged it.
  */
-function decisionChecks(caseDir: string, me: ReturnType<typeof fullRows>): { id: string; edge: string; other: string; status: HandoffLinkStatus }[] {
-  const out: { id: string; edge: string; other: string; status: HandoffLinkStatus }[] = [];
+function decisionChecks(caseDir: string, me: ReturnType<typeof fullRows>, setup: SetupCheck | null): Decided[] {
+  const out: Decided[] = [];
+  const orgRow = me.rows.find((r) => r.type === "org.bound");
+  const orgBlob = orgRow === undefined || !isObj(orgRow.payload) ? null : blobOf(caseDir, orgRow.payload.blob);
   const org = ((): Org | null => {
-    const row = me.rows.find((r) => r.type === "org.bound");
-    const blob = row === undefined || !isObj(row.payload) ? null : blobOf(caseDir, row.payload.blob);
+    const blob = orgBlob;
     const parsed = blob === null ? null : parseJson(new TextDecoder().decode(blob))?.value;
     return isObj(parsed) ? (parsed as unknown as Org) : null;
   })();
@@ -477,14 +485,23 @@ function decisionChecks(caseDir: string, me: ReturnType<typeof fullRows>): { id:
     const simulated = r.payload.simulated === true || r.actor?.kind === "persona";
     const other = mine && isObj(rec.sender) ? String(rec.sender.case) : "";
     const edge = mine ? String(rec.edge) : isObj(made) ? String(made.edge) : "";
-    const say = (status: HandoffLinkStatus): void => void out.push({ id, edge, other, status });
+    const say = (status: HandoffLinkStatus, extra: { note?: string; warning?: string } = {}): void => void out.push({ id, edge, other, status, ...extra });
     // a simulated decision is a persona's of a synthetic bound org: none bound, or one that is not synthetic, flags it
     if (simulated && (org === null || realOrg || !org.synthetic)) { say("simulated_outside_synthetic"); continue; }
+    // the binding itself: written by the engine (a system actor), and, when it sits right before the decision, in the decision's own commit (the same time)
+    if (org !== null && orgRow !== undefined) {
+      const at = me.rows.indexOf(r);
+      const adjacent = at > 0 && me.rows[at - 1] === orgRow;
+      if (orgRow.actor?.kind !== "system" || (adjacent && orgRow.ts !== r.ts) || (simulated && !adjacent)) { say("org_binding_forged"); continue; }
+      // against the setup, when it is available: a synthetic setup, and an org of its own files
+      if (setup !== null && ((simulated || org.synthetic === true) && !setup.synthetic || orgBlob === null || !setup.orgHashes.has(sha256Hex(orgBlob)))) { say("org_not_the_setups"); continue; }
+    }
     if (rule === null || signer === null) { say("accepted_by_wrong_seat"); continue; }
     if (Array.isArray(rule.sod) && rule.sod.includes("not-requester") && mine && isSignerLike(rec.requested_by) && sameSigner(rec.requested_by, signer)) { say("accepted_by_requester"); continue; }
-    if (org === null) { say("matches"); continue; } // no org bound yet (a request is decided before the receiver's run starts): the seat may be the org's own id, which only the host that checked it could judge
+    // no org bound yet (a request is decided before the receiver's run starts): who holds a seat is not in the case, so it is said, not failed
+    if (org === null) { say("matches", { note: "seat not checkable: no org bound" }); continue; }
     const wrong = qualifies(org, { gate: "handoff", stage: `handoff-${id}`, seats: rule.seats, quorum: 1, sod: [], options: null, from: { stage: false, org: [] } }, signer, r.payload.seat, r.ts) !== null;
-    say(wrong ? "accepted_by_wrong_seat" : "matches");
+    say(wrong ? "accepted_by_wrong_seat" : "matches", setup === null && !wrong ? { warning: "org not checked against the setup: setup not available" } : {});
   }
   return out;
 }
@@ -498,8 +515,9 @@ export function handoffLines(r: HandoffReport): string[] {
     head_differs: "BROKEN: its ledger does not hold the decision this case settled", product_differs: "BROKEN: what was delivered is not the product signed",
     accepted_by_wrong_seat: "BROKEN: accepted by a seat the handoff does not name", simulated_outside_synthetic: "BROKEN: a simulated acceptance outside a synthetic setup",
     accepted_by_requester: "BROKEN: decided by the person who asked, which the request's not-requester rule forbids",
+    org_binding_forged: "BROKEN: the org binding is not the engine's, or not in the decision's own commit", org_not_the_setups: "BROKEN: the bound org is not one of the synthetic setup's own",
   };
-  return r.links.map((l) => `handoff ${l.id}: ${l.direction === "out" ? "to" : "from"} ${l.case === "" ? "no case" : l.case} ${l.status === "not_loaded" ? `${l.direction === "out" ? "receiver" : "sender"} not available here, its ledger not checked` : said[l.status]}`);
+  return [...r.links.map((l) => `handoff ${l.id}: ${l.direction === "out" ? "to" : "from"} ${l.case === "" ? "no case" : l.case} ${l.status === "not_loaded" ? `${l.direction === "out" ? "receiver" : "sender"} not available here, its ledger not checked` : said[l.status]}${l.note === undefined ? "" : ` (${l.note})`}`), ...r.warnings.map((w) => `WARNING ${w}`)];
 }
 
 /** One line per link: `link <key>: <child> <status>`. */

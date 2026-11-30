@@ -151,6 +151,10 @@ as `route_seats`, from the assemble stage's `routes`, which are part of the loop
 roles index or an org at Assemble. No case is opened for them and nothing is handed off: that is slice 19's. A repository test holds the `routes` true to
 `reference/nice/roles.yaml`. See [triage.md](triage.md).
 
+## Handoff decisions and the setup
+
+A handoff decision (`handoff.accepted` or `handoff.declined`) is judged by verify against the org bound in its ledger: the binding must be the engine's and in the decision's commit, and, when the setup is given (`--config`, or a `synth.json` found above the case), the bound org must be one of the setup's own org files in a synthetic setup. Without the setup verify warns that the org was not checked against it; with no org bound it notes `seat not checkable: no org bound`. The limit stands: verify cannot know who holds a seat, and a writer who can rewrite the ledger and recompute every hash can forge any of this. Keep the head hash outside the case. See [Handoffs](handoffs.md).
+
 ## There is no sign-in
 
 The workbench has one person per server: the configuration's `user`, which the server names as the actor of every command; a request that

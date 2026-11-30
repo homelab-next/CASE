@@ -6,7 +6,9 @@ import { sha256Hex } from "../core/hash";
 import { orgOf, orgProblem } from "../core/org";
 import type { Org, OrgContext } from "../core/org";
 import { orgKinds } from "../reference/roles";
+import { loadConfig, rootsOf } from "./config";
 import type { Config } from "./config";
+import { loadRegistry } from "./registry-record";
 import type { Registry } from "./registry";
 
 /** An org as a run binds it: the org with every default filled, its canonical bytes and their sha256. */
@@ -40,4 +42,23 @@ export function loadOrg(registry: Registry, config: Pick<Config, "org" | "user" 
   }
   const bytes = canonical(org as unknown as Json);
   return { org, bytes, hash: sha256Hex(bytes) };
+}
+
+/**
+ * What verify takes from the setup a configuration file names: whether it is a synthetic setup's (a synth.json beside it, the mark the live path uses) and the
+ * sha256 of each org file the setup's roots hold, as the loader binds it. Null when the configuration cannot be read (verify then says the setup is not available).
+ */
+export function setupCheckOf(configPath: string): { synthetic: boolean; orgHashes: ReadonlySet<string> } | null {
+  try {
+    const config = loadConfig({ path: configPath });
+    const registry = loadRegistry(rootsOf(config));
+    const orgHashes = new Set<string>();
+    for (const m of registry.all("org")) {
+      if (orgProblem(m.body, { synthetic: config.synthetic, ...seatKinds() }) !== null) continue;
+      orgHashes.add(sha256Hex(canonical(orgOf(m.body) as unknown as Json)));
+    }
+    return { synthetic: config.synthetic, orgHashes };
+  } catch {
+    return null;
+  }
 }

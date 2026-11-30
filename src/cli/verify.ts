@@ -1,11 +1,14 @@
 // bun run src/cli/verify.ts <case-dir>
 // bun run src/cli/verify.ts --ledger <ledger.sqlite> --blobs <blob-dir>   (for example the workbench chain)
 import { existsSync, statSync } from "node:fs";
+import { SYNTH_SETUP_FILE } from "../modules/config";
+import { setupCheckOf } from "../modules/org";
 import { dirname, join, resolve } from "node:path";
 import { compareLines, formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyGates, handoffLines, verifyHandoffs, verifyLedger, verifyLinks, verifyCompare, verifyProbes, verifyPublished, verifyScores, seatLines, verifySeats } from "../core/verify";
 
 const USAGE = [
   "usage: bun run src/cli/verify.ts <case-dir>                          (the directory must contain ledger.sqlite)",
+  "       bun run src/cli/verify.ts <case-dir> --config <config.yaml>          (the setup's configuration, to check a handoff decision's org against it)",
   "       bun run src/cli/verify.ts --ledger <ledger-file> --blobs <blob-dir>",
 ].join("\n");
 
@@ -14,8 +17,9 @@ function usage(): never {
   process.exit(2);
 }
 
-function parseArgs(args: string[]): { ledger: string; blobs: string; caseDir: string | null } {
-  if (args.length === 1 && !args[0]!.startsWith("--")) return { ledger: join(args[0]!, "ledger.sqlite"), blobs: join(args[0]!, "blobs"), caseDir: args[0]! };
+function parseArgs(args: string[]): { ledger: string; blobs: string; caseDir: string | null; config: string | null } {
+  if (args.length === 1 && !args[0]!.startsWith("--")) return { ledger: join(args[0]!, "ledger.sqlite"), blobs: join(args[0]!, "blobs"), caseDir: args[0]!, config: null };
+  if (args.length === 3 && !args[0]!.startsWith("--") && args[1] === "--config") return { ledger: join(args[0]!, "ledger.sqlite"), blobs: join(args[0]!, "blobs"), caseDir: args[0]!, config: args[2]! };
   const named: Record<string, string> = {};
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i]!, value = args[i + 1];
@@ -23,7 +27,16 @@ function parseArgs(args: string[]): { ledger: string; blobs: string; caseDir: st
     named[flag] = value;
   }
   if (named["--ledger"] === undefined || named["--blobs"] === undefined) usage();
-  return { ledger: named["--ledger"], blobs: named["--blobs"], caseDir: null };
+  return { ledger: named["--ledger"], blobs: named["--blobs"], caseDir: null, config: null };
+}
+
+/** The setup a case ran in: the given configuration, else the config.yaml of the nearest folder above the case that holds a synth.json (a synthetic setup). Null: not available. */
+function setupOfCase(caseDir: string, config: string | null): ReturnType<typeof setupCheckOf> {
+  if (config !== null) return setupCheckOf(config);
+  for (let d = dirname(resolve(caseDir)), i = 0; i < 8 && dirname(d) !== d; d = dirname(d), i++) {
+    if (existsSync(join(d, SYNTH_SETUP_FILE))) return setupCheckOf(join(d, "config.yaml"));
+  }
+  return null;
 }
 
 const target = parseArgs(process.argv.slice(2));
@@ -33,7 +46,7 @@ try {
   // a case folder has published bundles to check too; the workbench chain, given by file, has none
   const report = target.caseDir === null ? chain : (() => { const published = verifyPublished(target.caseDir); return { ...chain, ok: chain.ok && published.ok, published }; })();
   // a case's links to its children: each child is looked for beside the case, in the same cases folder
-  const handoffs = target.caseDir === null ? null : verifyHandoffs(target.caseDir, dirname(resolve(target.caseDir)));
+  const handoffs = target.caseDir === null ? null : verifyHandoffs(target.caseDir, dirname(resolve(target.caseDir)), setupOfCase(target.caseDir, target.config));
   const links = target.caseDir === null ? null : verifyLinks(target.caseDir, dirname(resolve(target.caseDir)));
   // an improve case's probes against their children, and its scores against its own blobs; nothing is printed for a case with neither
   const probes = target.caseDir === null ? null : verifyProbes(target.caseDir, dirname(resolve(target.caseDir)));

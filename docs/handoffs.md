@@ -40,6 +40,10 @@ The hub fans out over the delivered product, and each receiving case takes its l
 
 In the stack org, persona-ir holds the seat ir-lead. Under `not-requester`, the requester cannot accept their own request. In a setup with no org file there is no cross-case separation of duties. This is a provisional ruling; the owner may overrule it.
 
+## What verify checks of a decision, and what it cannot
+
+For a handoff decision, verify checks that the seat is one the request names, that the requester did not decide under `not-requester`, and that a persona decided only under a synthetic bound org. Where an org is bound for a decision, the `org.bound` must be written by the engine (a system actor) and, when it sits right before the decision, in the decision's own commit. Given the setup, verify also checks that the setup is a synthetic one (a `synth.json` beside its configuration) and that the bound org's content hash equals one of the org files the setup holds. It finds the setup from `--config <config.yaml>`, else from the nearest folder above the case that holds a `synth.json`. With no setup, it prints `WARNING handoff <id>: org not checked against the setup: setup not available`, which is not a failure. A person's decision with no org bound prints the note `seat not checkable: no org bound`: a case alone does not say who holds a seat, and such decisions are allowed. What no case alone can prove: someone who can rewrite a ledger and recompute every hash can forge a decision, an org binding or an actor. Keep the head hash outside the case (see [Seats](seats.md)).
+
 ## Open items
 
 - ARs stay prose plus a verify plan.
