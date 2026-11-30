@@ -10,6 +10,7 @@ import type { StageMark } from "../derive";
 import { shortLocal } from "../time";
 import type { Ui, View } from "../ui";
 import { AT_GATE } from "../ui";
+import { makeLinks } from "./links";
 
 const PLAN_WORDS = { none: "no plan", proposed: "plan proposed", accepted: "plan accepted", denied: "plan denied", replanning: "re-planning" } as const;
 const SIGN: Record<StageMark, string> = {
@@ -77,7 +78,8 @@ export function makeBrief(ui: Ui, open: Open): View {
   const line2 = h("div", { class: "brief-line brief-status" });
   const strip = h("div", { class: "phase-strip" });
   const notes = h("div", { class: "brief-line brief-notes" });
-  const el = h("section", { class: "brief", name: "Brief" }, line1, line2, notes, strip);
+  const links = makeLinks(ui, store.id, (id) => nav.go({ screen: "case", id }));
+  const el = h("section", { class: "brief", name: "Brief" }, line1, line2, notes, strip, links.el);
   const into1 = slot(line1);
   const into2 = slot(line2);
   const intoStrip = slot(strip);
@@ -101,6 +103,7 @@ export function makeBrief(ui: Ui, open: Open): View {
     const state: CaseState = store.shown;
     const ro = store.at !== null;
     const meta = state.meta;
+    links.update(state, ro);
     el.classList.toggle("collapsed", hiding);
     hideButton.textContent = hiding ? "Show" : "Hide";
     hideButton.title = hiding ? "Show the brief" : "Hide the brief";
@@ -209,6 +212,6 @@ export function makeBrief(ui: Ui, open: Open): View {
       if (n !== published) { published = n; checkCustody(); } else if (back || unpacked || (refused && !packing())) checkCustody();
       render();
     },
-    destroy() { asked++; },
+    destroy() { asked++; links.destroy(); },
   };
 }

@@ -671,6 +671,20 @@ export class Engine {
     return approve(this.session, this.bound, { ...sign, actor: { kind: "persona", id: p.id, seat: p.seat }, seat: sign.seat ?? p.seat }, actor.id);
   }
 
+  /**
+   * The persona that accepts a handoff's request, as an actor (slice 19): only in a synthetic setup, and only a persona of the synthetic org this
+   * configuration names. The receiver has bound no org yet (its run waits for the acceptance), so the configuration's org is the one asked. Throws
+   * SignRefused, writing nothing. The acceptance itself is the workbench's, checked at the seat's gate; nothing here signs or passes a gate.
+   */
+  handoffPersona(persona: string): Actor {
+    if (this.deps.synthetic !== true) throw new SignRefused("a persona accepts a handoff only in a synthetic setup; this configuration is not one");
+    const org = this.deps.org?.org ?? null;
+    if (org === null || !org.synthetic) throw new SignRefused("a persona accepts a handoff only in a synthetic org");
+    const p = org.personas.find((x) => x.id === persona);
+    if (p === undefined) throw new SignRefused(`org ${org.id} lists no persona ${String(persona).slice(0, 64)}`);
+    return { kind: "persona", id: p.id, seat: p.seat };
+  }
+
   /** A person sends the draft back to the stage the pipeline names, or stops the run. Throws PublishRefused. */
   reject(input: { reason: string; stop: boolean; actor: Actor }): void {
     reject(this.session, this.bound.pipeline, input);

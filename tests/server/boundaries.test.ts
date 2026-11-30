@@ -814,7 +814,9 @@ const personasSignOnlyThroughSimulateSign: Rule = (path, text) => {
   if (!/^src\//.test(path) || /^src\/(?:core|web)\//.test(path)) return [];
   const found: string[] = [];
   for (const m of text.matchAll(/\bkind:\s*["']persona["']/g)) {
-    const inSimulate = path === ENGINE_FILE && (methodBody(text, "simulateSign")?.includes(m[0]) ?? false) && text.lastIndexOf("simulateSign(input", m.index!) > text.lastIndexOf("\n  }\n", m.index!);
+    // slice 19: the one other maker, Engine.handoffPersona, refuses outside a synthetic setup and a synthetic org, and signs and passes nothing
+    const inSimulate = path === ENGINE_FILE && (["simulateSign", "handoffPersona"] as const).some((name) =>
+      (methodBody(text, name)?.includes(m[0]) ?? false) && text.lastIndexOf(`\n  ${name}(`, m.index!) > text.lastIndexOf("\n  }\n", m.index!));
     if (!inSimulate) found.push(`${path} makes a persona actor outside Engine.simulateSign`);
   }
   for (const m of text.matchAll(/\batGate\([^)]*,\s*true\)/g)) {
@@ -852,6 +854,7 @@ test("a persona's gate.passed and gate.signed are written only through Engine.si
   expect(personasSignOnlyThroughSimulateSign("src/server/x.ts", `export function go(session, actor) {\n  atGate(session, actor, true);\n}\n`)).toEqual(["src/server/x.ts go takes the persona branch of atGate"]);
   expect(personasSignOnlyThroughSimulateSign(ENGINE_FILE, engine.replace("  simulateSign(input", "  otherSign(input"))).toContain(`${ENGINE_FILE} hands approve a persona's player outside simulateSign`);
   expect(personasSignOnlyThroughSimulateSign(ENGINE_FILE, engine.replace("if (this.deps.synthetic !== true) throw new SignRefused(", "if (false) throw new SignRefused("))).toEqual([`${ENGINE_FILE} simulateSign hands approve a persona without if \\(this\\.deps\\.synthetic !== true\\) throw new SignRefused\\(`]);
+  expect(personasSignOnlyThroughSimulateSign(ENGINE_FILE, engine.replace("\n  handoffPersona(persona", "\n  makePersona(persona"))).toEqual([`${ENGINE_FILE} makes a persona actor outside Engine.simulateSign`]);
   expect(personasSignOnlyThroughSimulateSign(PUBLISH, `export function approve(session, deps, input) {\n  const e = [{ type: "decision.recorded", actor, payload }];\n}\n`)).toEqual([`${PUBLISH} approve decision.recorded is written without signoff.ts's check before it`]);
 });
 
@@ -902,5 +905,13 @@ test("in a real setup a triage note's publish gate is passed only by the person:
     const d = real.dir;
     await real.close();
     rmSync(d, { recursive: true, force: true });
+  }
+});
+
+// ---------- slice 19: the links section and the handoff vocabulary are browser-safe ----------
+test("the handoff vocabulary and the Links section import nothing of the server, the pipeline, the modules, the agents or the cli", () => {
+  for (const f of ["src/core/handoff.ts", "src/web/views/links.ts"]) {
+    const found = imports(readFileSync(join(ROOT, f), "utf8")).filter((s) => ["server", "modules", "agents", "pipeline", "cli"].some((d) => reaches(f, s, `src/${d}`)));
+    expect({ f, found }).toEqual({ f, found: [] });
   }
 });

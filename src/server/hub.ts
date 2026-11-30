@@ -5,9 +5,14 @@ import type { CaseSession } from "../core/session";
 import { unloadDue } from "../core/state";
 import { isMarking, strictest } from "../core/types";
 import type { Actor, Card, Marking } from "../core/types";
+import type { EffectiveRule, Signer } from "../core/org";
 import { CaseNotFoundError, CaseRefused, unloadProblem } from "../core/workbench";
 import type { ChildLink, NewCase, UnloadResult, Workbench } from "../core/workbench";
+import { Refused } from "../core/refused";
 import { Engine } from "../pipeline/engine";
+import { dueOf, fireHandoffs } from "../pipeline/fire";
+import { checkAccept, decidedPayload, HandoffRefused } from "../pipeline/handoffs";
+import type { AcceptInput } from "../pipeline/handoffs";
 import type { EngineDeps, RunSummary } from "../pipeline/engine";
 import { improveHost } from "../pipeline/improve/workbench-host";
 import type { ResolvedLoop } from "../pipeline/loops";
@@ -43,6 +48,8 @@ export class CaseHub {
   private readonly working = new Map<string, number>();
   /** The streams open on each case, so they can be ended when it is unloaded. */
   private readonly streams = new Map<string, Set<(why?: "unloaded") => void>>();
+  /** Why a declared handoff of a case could not be made, from the last time its handoffs were fired (a refused handoff writes nothing; the links read says so). */
+  private readonly handoffsRefused = new Map<string, string[]>();
   /** Proposals being run now, as "case:proposal", so a second press cannot start a second run while the first is still pricing. */
   readonly running = new Set<string>();
 
@@ -174,6 +181,103 @@ export class CaseHub {
     }
   }
 
+  /** What the last firing of a case's declared handoffs could not make: the sentences, none when all went through. */
+  handoffProblems(id: string): string[] {
+    return [...(this.handoffsRefused.get(id) ?? [])];
+  }
+
+  /** Fires the case's declared handoffs (idempotent), noting any it refused; null when the case is gone. Writes only what a handoff is. */
+  private fireCase(id: string): ReturnType<typeof fireHandoffs> | null {
+    try {
+      const report = fireHandoffs(this.wb, this.deps, id);
+      if (report.refused.length > 0) this.handoffsRefused.set(id, report.refused.map((r) => `${r.handoff}: ${r.reason}`));
+      else if (report.made.length > 0 || this.handoffsRefused.has(id)) this.handoffsRefused.delete(id);
+      return report;
+    } catch (error) {
+      if (gone(error)) return null;
+      throw error;
+    }
+  }
+
+  /** Starts the run of a receiver the code owes one (a spawn's, an accepted request's), to its first gate; passes none. In the case's queue. */
+  private async startDue(id: string): Promise<void> {
+    let engine: Engine;
+    try {
+      if (!dueOf(this.wb.session(id).state)) return;
+      engine = this.engine(id);
+      engine.start(ENGINE);
+    } catch (error) {
+      if (gone(error)) return;
+      if (error instanceof Refused) {
+        this.handoffsRefused.set(id, [`its run could not be started: ${error.message.split("\n")[0]!.slice(0, 200)}`]);
+        return;
+      }
+      throw error;
+    }
+    const work = engine.advance();
+    this.follow(id, work);
+    await work;
+  }
+
+  /**
+   * Completes every handoff of every loaded case: fires the declared ones that a signed publish left, starts the receivers code owes a run, and writes the
+   * sender's `handoff.settled` for a request decided while it was not loaded. Idempotent; what is done is left alone. The host calls it at start and after work.
+   */
+  async completeHandoffs(): Promise<void> {
+    for (const c of this.wb.listCases()) await this.serial(c.id, () => void this.fireCase(c.id));
+    this.wb.reconcileHandoffs();
+    for (const c of this.wb.listCases()) await this.serial(c.id, () => this.startDue(c.id));
+    this.wb.reconcileHandoffs();
+  }
+
+  /** After work on a case: its declared handoffs fire if a signed publish left any, and the receivers they made are started. */
+  private afterWork(id: string): void {
+    this.background(this.serial(id, () => {
+      const report = this.fireCase(id);
+      if (report === null || report.made.length === 0) return;
+      this.wb.reconcileHandoffs();
+      for (const made of report.made) {
+        const receiver = this.wb.session(id).state.handoffs?.made[made]?.receiver?.case;
+        if (receiver !== undefined) this.background(this.serial(receiver, () => this.startDue(receiver)));
+      }
+    }));
+  }
+
+  /** The persona actor that may accept a request in this synthetic setup (the engine's check); throws SignRefused otherwise. */
+  personaFor(caseId: string, persona: string): Actor {
+    return this.engine(caseId).handoffPersona(persona);
+  }
+
+  /**
+   * The named seat accepts or declines the handoff a case awaits: a request in its receiver, or an escalate in its own case. The check is the seat's gate
+   * (`checkAccept`: a person, or a persona only in a synthetic setup, who holds a seat of the rule and is not the requester where the org says so); an accepted
+   * request then has its run started by code. Throws HandoffRefused with the sentence, writing nothing.
+   */
+  async decideHandoff(caseId: string, actor: Actor, input: AcceptInput, accepted: boolean, at: string, played_by?: string): Promise<void> {
+    await this.serial(caseId, () => {
+      const session = this.wb.session(caseId);
+      const h = session.state.handoffs;
+      const r = h?.received ?? null;
+      let id: string;
+      let rec: { seats: string[]; sod: EffectiveRule["sod"] } | null;
+      let requested_by: Signer | null;
+      if (r !== null && r.requested && r.status === "requested") {
+        id = r.id; rec = r.rule; requested_by = r.requested_by;
+      } else {
+        const esc = Object.values(h?.made ?? {}).find((m) => m.edge === "escalate" && m.status === "requested");
+        if (esc === undefined) throw new HandoffRefused("no handoff awaits a decision in this case");
+        id = esc.id; rec = esc.rule; requested_by = null;
+      }
+      if (rec === null) throw new HandoffRefused(`handoff ${id} names no seats to decide it`);
+      if (actor.kind === "persona" && this.deps.synthetic !== true) throw new HandoffRefused("a persona accepts a handoff only in a synthetic setup; this configuration is not one");
+      const rule: EffectiveRule = { gate: "handoff", stage: `handoff-${id}`, seats: [...rec.seats], quorum: 1, sod: [...rec.sod], options: null, from: { stage: true, org: [] } };
+      const checked = checkAccept({ org: this.deps.org?.org ?? null, rule, requested_by, at }, actor, input);
+      this.wb.decideHandoff(caseId, actor, decidedPayload(id, checked, input, played_by), accepted);
+    });
+    // an accepted request's run is started by code, in the receiver's queue
+    await this.serial(caseId, () => this.startDue(caseId));
+  }
+
   /** Calls engine.advance() without waiting; a failure goes to onError. */
   drive(id: string): void {
     let started: Promise<unknown>;
@@ -216,6 +320,7 @@ export class CaseHub {
         if (!(error instanceof CaseNotFoundError || error instanceof CaseRefused)) throw error;
       }
       if (due) this.background(this.unloadAfterPublishing(id));
+      this.afterWork(id);
       this.settled(id);
     }));
   }

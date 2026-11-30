@@ -37,6 +37,15 @@ function statusOf(session: CaseSession): QueueStatus {
   return run.status === "none" ? "new" : "working";
 }
 
+/** Where a case's handoffs stand, the one that most needs a person first; null when it made none. */
+function handoffOf(session: CaseSession): QueueRowView["handoff"] | null {
+  const made = Object.values(session.state.handoffs?.made ?? {});
+  if (made.length === 0) return null;
+  const word = (m: (typeof made)[number]): NonNullable<QueueRowView["handoff"]> => (m.status === "accepted" || m.status === "declined" ? m.status : m.edge === "request" || m.edge === "escalate" ? "requested" : "made");
+  const words = made.map(word);
+  return (["requested", "declined", "accepted", "made"] as const).find((w) => words.includes(w)) ?? null;
+}
+
 /** One triage case as the queue reads it: its row, and (when its known answer holds a cost part and it is scored) what the summary counts. */
 export interface QueueCase { row: QueueRowView; counted: QueueRow | null }
 
@@ -57,6 +66,8 @@ export function queueCaseOf(session: CaseSession, created_ts: string, scale: rea
     case: session.id, title: state.meta.title, item, alert: state.meta.starting.find((o) => o.type === "alert")?.value ?? null, opened: created_ts,
     status: statusOf(session), seeded, disposition: null, route: null, route_seats: null, seats: null, score: null,
   };
+  const handoff = handoffOf(session);
+  if (handoff !== null) base.handoff = handoff;
   const last = state.published[state.published.length - 1];
   const note = last === undefined ? undefined : state.drafts.find((d) => d.hash === last.draft_hash);
   if (last === undefined || note === undefined || kindOf(note.product) !== "triage-note") return { row: base, counted: null };

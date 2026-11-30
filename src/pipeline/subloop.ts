@@ -12,7 +12,7 @@ import type { ChildLink, NewCase } from "../core/workbench";
 import type { RunSummary } from "./engine";
 import type { LoopInput, LoopOutput, ResolvedLoop } from "./loops";
 import { DEFAULT_LOOP } from "./loops";
-import type { InputSelector, SubloopSpec } from "./manifests";
+import type { FanOutSpec, InputSelector, SubloopSpec } from "./manifests";
 
 const ENGINE = { kind: "system", id: "engine" } as const;
 /** The most of a finding's statement a returned card's title keeps. */
@@ -128,10 +128,14 @@ export const fill = (template: string, t: FanItem["text"]): string =>
  * `offered` is how many there were: nothing past the cap is started, and nothing is dropped unrecorded.
  */
 export function fanItems(state: Readonly<CaseState>, spec: Pick<SubloopSpec, "fan_out">): { items: FanItem[]; capped: FanItem[]; offered: number } {
-  const fan = spec.fan_out;
-  if (fan === undefined) throw new Refused("this stage fans out over nothing");
+  if (spec.fan_out === undefined) throw new Refused("this stage fans out over nothing");
   const draft = latestDraft(state as CaseState);
   if (draft === null) throw new Refused("the parent has no draft to fan out over");
+  return fanItemsOf(draft.product, spec.fan_out);
+}
+
+/** The same over a product (a handoff fans out over the product the run published). */
+export function fanItemsOf(product: Product, fan: FanOutSpec): { items: FanItem[]; capped: FanItem[]; offered: number } {
   const all: FanItem[] = [];
   const seen = new Set<string>();
   const add = (x: FanItem): void => {
@@ -141,12 +145,12 @@ export function fanItems(state: Readonly<CaseState>, spec: Pick<SubloopSpec, "fa
     all.push(x);
   };
   if (fan.per === "entities") {
-    for (const e of draft.product.entities ?? []) {
+    for (const e of product.entities ?? []) {
       if (fan.roles !== undefined && !fan.roles.includes(e.role)) continue;
       add({ key: { type: e.type, value: e.value }, observable: { type: e.type, value: e.value }, text: { value: e.value, action: "", target: e.value, owner: "" } });
     }
   } else {
-    for (const c of draft.product.to_change ?? []) {
+    for (const c of product.to_change ?? []) {
       add({ key: { type: c.type, summary: c.summary, owner: c.owner }, observable: null, text: { value: c.summary, action: c.type, target: c.summary, owner: c.owner } });
     }
   }

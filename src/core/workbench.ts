@@ -452,8 +452,8 @@ export class Workbench {
       if (!isChildLink(link)) throw new TypeError("a child's link names its parent, run, stage, attempt (1 or more), loop, input hash, depth and floor marking");
       if (link.loop !== loop) throw new TypeError(`a child case is for the loop its link names ("${link.loop}"), not "${loop}"`);
       if (strictest(input.marking, link.floor) !== input.marking) throw new TypeError(`a child case is marked at least ${link.floor}, its floor; this one is ${input.marking}`);
-    } else if (cards.length > 0) {
-      throw new TypeError("only a child case is made with cards");
+    } else if (cards.length > 0 && opts.handoff === undefined) {
+      throw new TypeError("only a child case, or one made by a handoff, is made with cards");
     }
     const { probe, improve, handoff } = opts;
     if (handoff !== undefined) {
@@ -745,7 +745,7 @@ export class Workbench {
    * names it in `handoff.made`. A request's receiver never starts a run here: that waits for `acceptHandoff`. The receiver exists before the sender
    * records it, and a retry adopts it by its link identity, so no receiver is ever made twice.
    */
-  handOff(senderId: string, made: MadeHandoffLike, receiver: { input: NewCase; loop: string; default_loop?: string } | null): { id: string; receiver: string | null; made: boolean } {
+  handOff(senderId: string, made: MadeHandoffLike, receiver: { input: NewCase; loop: string; default_loop?: string; cards?: Card[] } | null): { id: string; receiver: string | null; made: boolean } {
     this.open();
     const sender = this.session(senderId);
     const had = sender.state.handoffs?.made[made.id];
@@ -756,7 +756,7 @@ export class Workbench {
     let rid: string | null = null;
     if (wants) {
       rid = this.findReceiver(made.id, senderId) ?? this.createCase(receiver!.input, ENGINE, {
-        loop: receiver!.loop, ...(receiver!.default_loop === undefined ? {} : { default_loop: receiver!.default_loop }),
+        loop: receiver!.loop, ...(receiver!.default_loop === undefined ? {} : { default_loop: receiver!.default_loop }), ...(receiver!.cards === undefined ? {} : { cards: receiver!.cards }),
         handoff: { floor: made.floor, delivered_text: made.delivered_text, build: (delivered) => made.received(delivered)! },
       }).id;
     }

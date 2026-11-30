@@ -9,8 +9,10 @@ import { join } from "node:path";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
 import { blockers, latestDraft } from "../core/state";
-import type { Marking } from "../core/types";
+import type { Actor, Marking } from "../core/types";
 import type { Engine } from "../pipeline/engine";
+import { carryHandoffs } from "../pipeline/fire";
+import { checkAccept, decidedPayload } from "../pipeline/handoffs";
 import { addDocument } from "../pipeline/person";
 import { currentSignOffs, ruleAtGate } from "../pipeline/signoff";
 import { DOCUMENTS } from "./build";
@@ -108,9 +110,42 @@ export async function synthReviews(ctx: SynthContext, opts: { marking?: Marking 
 /** `bun run synth sign`: a persona signs the gate the case waits at, and the run goes on; 0 when the sign-off was recorded. */
 export async function synthSign(ctx: SynthContext, opts: SignOptions): Promise<number> {
   const { io, human } = ctx;
-  return withWorkbench(ctx, "sign", async (wb, host) => {
+  return withWorkbench(ctx, "sign", async (wb, host, deps) => {
     let session: CaseSession;
     try { session = wb.session(opts.case); } catch (err) { io.error(`${opts.case}: ${messageOf(err)}`); return 1; }
+    const asked = session.state.handoffs?.received ?? null;
+    if (asked !== null && asked.requested && asked.status === "requested") {
+      // a request a handoff made waits for its seat: the persona of the seat accepts it, recorded simulated, and the receiver's run starts to its first gate
+      if (opts.option !== undefined || opts.conditions.length > 0 || opts.expiry !== null) { io.error(`${session.id}: a handoff's acceptance takes a persona and a note only`); return 1; }
+      if (!ctx.config.synthetic) { io.error(`${session.id}: a persona accepts a handoff only in a synthetic setup`); return 1; }
+      const org = deps.org?.org ?? null;
+      let actor: Actor;
+      try {
+        actor = host.engine(session.id).handoffPersona(opts.persona);
+      } catch (err) {
+        if (!(err instanceof Refused)) throw err;
+        io.error(`${session.id}: ${opts.persona} is not a persona of the setup's synthetic org: ${err.message}`);
+        return 1;
+      }
+      const rule = { gate: "handoff" as const, stage: `handoff-${asked.id}`, seats: [...(asked.rule?.seats ?? [])], quorum: 1, sod: [...(asked.rule?.sod ?? [])], options: null, from: { stage: true, org: [] as string[] } };
+      const input = opts.note === null ? {} : { note: opts.note };
+      let seat: string;
+      try {
+        const checked = checkAccept({ org, rule, requested_by: asked.requested_by, at: new Date().toISOString() }, actor, input);
+        seat = checked.seat;
+        wb.decideHandoff(session.id, actor, decidedPayload(asked.id, checked, input, human.id), true);
+      } catch (err) {
+        if (!(err instanceof Refused)) throw err;
+        io.error(`${session.id}: ${opts.persona} may not accept: ${err.message}`);
+        return 1;
+      }
+      const receiver = host.engine(session.id);
+      receiver.start({ kind: "system", id: "engine" });
+      await receiver.advance();
+      wb.reconcileHandoffs();
+      io.log(`${session.id}: ${opts.persona} accepted the request ${asked.id} as ${seat} (simulated, played by ${human.id}); the run is ${session.state.run.status}`);
+      return 0;
+    }
     const engine = host.engine(session.id);
     try {
       engine.simulateSign({
@@ -129,6 +164,10 @@ export async function synthSign(ctx: SynthContext, opts: SignOptions): Promise<n
     const p = signed.payload as { seat: string; option?: string };
     const head = `${session.id}: ${opts.persona} signed as ${p.seat}${p.option === undefined ? "" : ` for ${p.option}`} (simulated, played by ${human.id})`;
     await engine.advance();
+    // a signed publish fires the handoffs its loop declares, and starts the receivers code owes a run
+    const carried = await carryHandoffs(wb, deps, (id) => host.engine(id), session.id);
+    for (const id of carried.made) io.log(`${session.id}: handoff ${id} made`);
+    for (const why of carried.refused) io.error(`${session.id}: handoff ${why}`);
     const s = session.state;
     const published = session.entries().some((e) => e.type === "product.published" && e.seq > signed.seq);
     if (published) {

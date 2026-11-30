@@ -1,0 +1,183 @@
+// Firing the handoffs a loop declares (slice 19), by code, after a person signed the publish gate. A handoff id is `<run>/<handoff>/<slot>` and the
+// sender's `handoff.made` is the record: one already made is found, never made again, so a process that stopped between product.published and the last
+// handoff completes on the next call. The sender names the receiver after it exists, and a retry adopts the receiver by its link identity (the workbench's
+// `handOff`), so there is never a receiver the sender does not name and never two. Nothing here passes a gate, signs, accepts or publishes for anyone.
+import type { Json } from "../core/canonical";
+import type { HandoffDecl } from "../core/handoff";
+import { handoffRule } from "../core/org";
+import type { Signer } from "../core/org";
+import { Refused } from "../core/refused";
+import type { CaseSession } from "../core/session";
+import { loopOf, signerOf } from "../core/state";
+import type { CaseState } from "../core/state";
+import { kindOf } from "../core/envelope";
+import { strictest } from "../core/types";
+import type { Actor, Entry, Product } from "../core/types";
+import type { Workbench } from "../core/workbench";
+import type { EngineDeps } from "./engine";
+import { handoffId, makeHandoff } from "./handoffs";
+import { fanItemsOf, inputsOf } from "./subloop";
+import type { FanItem } from "./subloop";
+import { INPUT_SELECTORS } from "./manifests";
+import type { InputSelector, SubloopSpec } from "./manifests";
+
+const ENGINE: Actor = { kind: "system", id: "engine" };
+
+/** What one call fired: the handoffs it made, the fan-outs it capped, each one it refused with the reason, and the receivers a spawn or request has now. */
+export interface FireReport {
+  made: string[];
+  capped: string[];
+  refused: { handoff: string; reason: string }[];
+}
+
+/** The handoffs the case's loop declares, from the version its run bound (the current one for a case with no run); none for a loop with none. */
+export function declsOf(state: Readonly<CaseState>, deps: Pick<EngineDeps, "loops" | "config">): HandoffDecl[] {
+  const loops = deps.loops;
+  if (loops === undefined) return [];
+  const id = loopOf(state, deps.config.loops.default);
+  const bound = state.loop.bound;
+  const loop = bound === null || bound.loop !== id ? loops.current(id) : loops.atHash(id, bound.hash);
+  return loop === null || typeof loop === "string" ? [] : loop.manifest.handoffs ?? [];
+}
+
+/** Who signed the publish gate that published the entry: the last publish sign-off before it, else the one who passed the gate, else who published. */
+export function publisherOf(entries: readonly Entry[], published: Entry): Signer | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]!;
+    if (e.seq >= published.seq || e.run !== published.run) continue;
+    if ((e.type === "gate.signed" || e.type === "gate.passed") && e.payload.gate === "publish") {
+      const s = signerOf(e.actor);
+      if (s !== null) return s;
+    }
+  }
+  return signerOf(published.actor);
+}
+
+const matches = (decl: HandoffDecl, product: Product): boolean => {
+  const on = decl.on_product;
+  if (on === undefined || kindOf(product) !== on.kind) return false;
+  if (on.variant !== undefined && product.variant !== on.variant) return false;
+  if (decl.when?.disposition !== undefined && product.disposition !== decl.when.disposition) return false;
+  if (decl.when?.route !== undefined && product.route !== decl.when.route) return false;
+  return true;
+};
+
+/**
+ * Fires every declared handoff whose product the run published, in product order (declaration order, then item order), for the case `senderId`. Writes the
+ * sender's `handoff.capped` once per fan-out that offered more than its cap and `handoff.made` for each item within it; a handoff that cannot be made (an
+ * unusable receiver loop, a rule that cannot be used, inputs the receiver does not take) is reported refused and writes nothing, the publish standing.
+ */
+export function fireHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org">, senderId: string): FireReport {
+  const report: FireReport = { made: [], capped: [], refused: [] };
+  const session: CaseSession = wb.session(senderId);
+  const decls = declsOf(session.state, deps).filter((d) => d.on_product !== undefined);
+  if (decls.length === 0) return report;
+  const runId = session.state.run.id;
+  if (runId === null) return report;
+  const entries = session.entries();
+  for (const pub of entries.filter((e) => e.type === "product.published" && e.run === runId)) {
+    if (pub.type !== "product.published") continue;
+    const state = session.state;
+    const draft = state.drafts.findLast((d) => d.hash === pub.payload.draft_hash);
+    if (draft === undefined) continue;
+    const product = draft.product;
+    const sender = loopOf(state, deps.config.loops.default);
+    const publisher = publisherOf(entries, pub);
+    for (const decl of decls) {
+      if (!matches(decl, product)) continue;
+      let items: { slot: number; item: FanItem | null }[] = [{ slot: 0, item: null }];
+      if (decl.fan_out !== undefined) {
+        const f = fanItemsOf(product, decl.fan_out);
+        items = f.items.map((item, slot) => ({ slot, item }));
+        if (f.capped.length > 0 && !(state.handoffs?.capped ?? []).some((c) => c.handoff === decl.id && c.run === runId)) {
+          session.commit(() => [{ type: "handoff.capped", actor: ENGINE, payload: { handoff: decl.id, run: runId, offered: f.offered, kept: items.length } }]);
+          report.capped.push(decl.id);
+        }
+      }
+      for (const { slot, item } of items) {
+        const id = handoffId(runId, decl.id, slot);
+        if (session.state.handoffs?.made[id] !== undefined) continue;
+        try {
+          fireOne(wb, deps, session, { decl, slot, item, product, draft, run: runId, stage: pub.stage ?? "publish", sender, publisher });
+          report.made.push(id);
+        } catch (err) {
+          if (!(err instanceof Refused || err instanceof TypeError)) throw err;
+          report.refused.push({ handoff: id, reason: err.message.split("\n")[0]!.slice(0, 300) });
+        }
+      }
+    }
+  }
+  return report;
+}
+
+interface One { decl: HandoffDecl; slot: number; item: FanItem | null; product: Product; draft: { hash: string; n: number }; run: string; stage: string; sender: string; publisher: Signer | null }
+
+function fireOne(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org">, session: CaseSession, o: One): void {
+  const { decl, slot, item } = o;
+  const state = session.state;
+  const wantsCase = decl.edge === "spawn" || decl.edge === "request";
+  let inputs: Record<string, Json> = {};
+  let receiver: Parameters<Workbench["handOff"]>[2] = null;
+  let made: ReturnType<typeof inputsOf> | null = null;
+  if (wantsCase) {
+    const target = deps.loops?.current(decl.loop!) ?? null;
+    if (target === null) throw new Refused(`handoff ${decl.id}: the loop "${decl.loop}" is not usable here${deps.loops?.problems(decl.loop!)[0] === undefined ? "" : `: ${deps.loops.problems(decl.loop!)[0]}`}`);
+    const given = decl.inputs ?? {};
+    const bad = Object.values(given).find((s) => !Object.hasOwn(INPUT_SELECTORS, s));
+    if (bad !== undefined) throw new Refused(`handoff ${decl.id}: ${JSON.stringify(bad)} is not an input selector`);
+    const spec: SubloopSpec = {
+      loop: decl.loop!, inputs: { ...given } as Record<string, InputSelector>, returns: {},
+      ...(decl.fan_out === undefined ? {} : { edge: "async" as const, fan_out: { per: decl.fan_out.per, cap: decl.fan_out.cap, ...(decl.question === undefined ? {} : { question: decl.question }) } }),
+    };
+    made = inputsOf(state, spec, target.manifest.inputs, session.head().hash, item);
+    inputs = made.inputs;
+  }
+  // a request or an escalate is accepted by the seats it names: the declared ones, or (seats_from: owner) the item's owner
+  let rule = null as ReturnType<typeof handoffRule>;
+  if (decl.edge === "request" || decl.edge === "escalate") {
+    const sigs = decl.signers!;
+    const seats = sigs.seats_from === "owner" ? [item?.text.owner ?? ""] : [...(sigs.seats ?? [])];
+    if (seats.some((s) => s === "")) throw new Refused(`handoff ${decl.id}: an item with no owner has no seat to accept it`);
+    rule = handoffRule({ seats, sod: (sigs.sod ?? []) as never, quorum: 1 }, deps.org?.org ?? null, o.sender, decl.id);
+    if (rule === null || "problem" in rule) throw new Refused(rule === null ? `handoff ${decl.id}: no rule` : rule.problem);
+  }
+  const to = decl.edge === "notify" ? { seat: decl.owner_seat ?? "" } : decl.edge === "escalate" ? { queue: decl.id, seat: rule === null || "problem" in rule ? "" : rule.seats[0]! } : null;
+  if (to !== null && to.seat === "") throw new Refused(`handoff ${decl.id}: it names no seat`);
+  const mk = makeHandoff({
+    sender: session.id, state, decl, run: o.run, stage: o.stage, product: o.product, draft: o.draft, slot, item: item === null ? null : item.key, inputs,
+    rule: rule === null || "problem" in rule ? null : rule, requested_by: decl.edge === "request" ? o.publisher : null, to,
+  });
+  if (made !== null) {
+    const meta = state.meta!;
+    receiver = {
+      loop: decl.loop!, cards: made.cards,
+      input: { ...made.case, title: `${meta.title} (handed off by ${meta.id})`, why: `handed off by ${meta.id}, run ${o.run}, handoff ${decl.id}`, marking: strictest(made.case.marking, mk.floor) },
+    };
+  }
+  wb.handOff(session.id, mk, receiver);
+}
+
+/** Whether the case is a receiver whose run waits for nothing but code: a spawn's, or a request that was accepted, with no run yet. */
+export function dueOf(state: Readonly<CaseState>): boolean {
+  const r = state.handoffs?.received;
+  return r !== undefined && r !== null && state.run.status === "none" && (r.edge === "spawn" || (r.edge === "request" && r.status === "accepted"));
+}
+
+/**
+ * For a host with no hub (the synth commands): fires the case's declared handoffs, then starts the run of each receiver code owes one, to its first gate
+ * (passing none), and settles any decided request in its sender. Returns what it made and started.
+ */
+export async function carryHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org">, engineOf: (id: string) => { start(actor: Actor): void; advance(): Promise<unknown> }, senderId: string): Promise<{ made: string[]; started: string[]; refused: string[] }> {
+  const report = fireHandoffs(wb, deps, senderId);
+  const started: string[] = [];
+  for (const id of report.made) {
+    const receiver = wb.session(senderId).state.handoffs?.made[id]?.receiver?.case;
+    if (receiver === undefined || !dueOf(wb.session(receiver).state)) continue;
+    const engine = engineOf(receiver);
+    engine.start(ENGINE);
+    await engine.advance();
+    started.push(receiver);
+  }
+  wb.reconcileHandoffs();
+  return { made: report.made, started, refused: report.refused.map((r) => `${r.handoff}: ${r.reason}`) };
+}

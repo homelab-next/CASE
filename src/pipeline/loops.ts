@@ -8,6 +8,8 @@ import { sha256Hex } from "../core/hash";
 import type { Schema } from "../core/schema";
 import { validate } from "../core/schema";
 import type { Marking } from "../core/types";
+import { handoffProblem } from "../core/handoff";
+import type { HandoffDecl } from "../core/handoff";
 import { CASE_TYPE_ID } from "../core/state/memory";
 import { loadProfile } from "../agents/context";
 import type { Profile } from "../agents/context";
@@ -31,6 +33,8 @@ export interface LoopManifest {
   uses: { playbooks: string[]; pivots: string[]; sources: string[] };
   /** The case type a case made on this loop takes when the person names none; null when the loop names none. */
   case_type: string | null;
+  /** The handoffs this loop declares (slice 19), written only when the manifest has the key. */
+  handoffs?: HandoffDecl[];
 }
 export interface LoopLock {
   format: 1; loop: string; version: number; title: string; about: string; hash: string; legacy_hash: string | null;
@@ -95,6 +99,8 @@ const LOOP_SCHEMA: Schema = {
     components: { type: "object", additionalProperties: { type: "object" } },
     uses: { type: "object", additionalProperties: false, properties: { playbooks: strList, pivots: strList, sources: strList } },
     case_type: { type: "string", pattern: CASE_TYPE_ID.source },
+    // checked by handoffProblem, so each refusal has its sentence
+    handoffs: { type: "array", items: { type: "object" } },
   },
 };
 
@@ -114,7 +120,7 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
   const b = m.body as unknown as {
     id: string; title: string; about?: string; version: number; profile: string; entry: string; stages: (string | Record<string, Json>)[];
     inputs?: Record<string, { type: LoopInput["type"]; required?: boolean }>; outputs?: Record<string, LoopOutput>; components?: Record<string, Record<string, Json>>;
-    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string;
+    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[];
   };
   const ids: string[] = [];
   for (const s of b.stages) {
@@ -141,10 +147,19 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
   }
   const inputs: Record<string, LoopInput> = {};
   for (const [k, v] of Object.entries(b.inputs ?? {})) inputs[k] = { type: v.type, required: v.required ?? true };
+  const handoffs: HandoffDecl[] = [];
+  for (const raw of b.handoffs ?? []) {
+    const bad = handoffProblem(raw, null);
+    if (bad !== null) return bad;
+    const decl = raw as HandoffDecl;
+    if (handoffs.some((x) => x.id === decl.id)) return `handoff "${decl.id}" is declared twice`;
+    handoffs.push(JSON.parse(JSON.stringify(decl)) as HandoffDecl);
+  }
   return {
     id: b.id, title: b.title, about: b.about ?? "", version: b.version, hash: m.hash, path: m.root === "" ? null : rootRelative(m.root, m.path), root: m.root === "" ? null : m.root,
     implicit: false, profile: b.profile, entry: b.entry, stages: b.stages, inputs, outputs: { ...(b.outputs ?? {}) }, components,
     uses: { playbooks: [...(b.uses?.playbooks ?? [])], pivots: [...(b.uses?.pivots ?? [])], sources: [...(b.uses?.sources ?? [])] }, case_type: b.case_type ?? null,
+    ...(handoffs.length === 0 ? {} : { handoffs }),
   };
 }
 
@@ -307,6 +322,23 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     };
     return walk(id, [id]);
   };
+  /** The loops a loop's declared handoffs start. */
+  const handoffTargets = (id: string): string[] => (slots.get(id)?.manifest?.handoffs ?? []).flatMap((h) => (h.loop === undefined ? [] : [h.loop]));
+  /** A path of declared handoffs from `id` back to itself, or null. */
+  const handoffCycle = (id: string): string[] | null => {
+    const seen = new Set<string>();
+    const walk = (at: string, path: string[]): string[] | null => {
+      for (const c of handoffTargets(at)) {
+        if (c === id) return [...path, c];
+        if (seen.has(c)) continue;
+        seen.add(c);
+        const found = walk(c, [...path, c]);
+        if (found !== null) return found;
+      }
+      return null;
+    };
+    return walk(id, [id]);
+  };
   /** The longest chain of sub-loops from `id`, cycles aside. */
   const longest = (id: string, on: Set<string> = new Set()): string[] => {
     let best = [id];
@@ -327,6 +359,9 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     if (s.manifest === null) { s.problems.push(`there is no loop "${id}"`); return s; }
     const cycle = cycleFrom(id);
     if (cycle !== null) { s.problems.push(`a loop may not run itself: ${cycle.join(" > ")}`); return s; }
+    if (handoffTargets(id).includes(id)) { s.problems.push(`a loop may not hand off to itself: loop "${id}"`); return s; }
+    const hcycle = handoffCycle(id);
+    if (hcycle !== null) { s.problems.push(`the declared handoffs make a cycle: ${hcycle.join(" > ")}`); return s; }
     const chain = longest(id);
     if (chain.length - 1 > caps.max_depth) {
       s.problems.push(`the chain of sub-loops ${chain.join(" > ")} is ${chain.length - 1} deep; loops.max_depth is ${caps.max_depth}`);
@@ -432,6 +467,28 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
         if (r.as === "draft_section" && from !== "product" && from !== "findings") problems.push(`stage "${st.id}": returns.${name}: a draft section takes a product or findings output, and "${name}" is ${from}`);
       }
       subloops.push({ stage: st.id, loop: child, hash: c.loop.pipeline.hash });
+    }
+
+    // handoffs: the receiver must be a usable loop that takes what the handoff gives it, and a fan-out stays within the cap
+    const most = caps.max_fan_out ?? DEFAULT_MAX_FAN_OUT;
+    for (const h of man.handoffs ?? []) {
+      if (h.fan_out !== undefined && h.fan_out.cap > most) problems.push(`handoff "${h.id}": the fan-out cap ${h.fan_out.cap} is over loops.max_fan_out, which is ${most}`);
+      if (h.edge === "notify" && h.owner_seat === undefined) problems.push(`handoff "${h.id}": a notify names the seat it tells: owner_seat`);
+      if (h.loop === undefined) continue;
+      const c = slots.has(h.loop) ? resolve(h.loop) : null;
+      if (c === null || c.manifest === null) { problems.push(`handoff "${h.id}" hands off to loop "${h.loop}", which is not a loop here`); continue; }
+      if (c.loop === null) { problems.push(`handoff "${h.id}": loop "${h.loop}" is not usable: ${c.problems.filter((p) => p !== IMPLICIT_NOTE)[0] ?? "it has problems"}`); continue; }
+      const given = h.inputs ?? {};
+      const take = c.loop.manifest.inputs;
+      for (const [name, input] of Object.entries(take)) {
+        if (input.required && !Object.hasOwn(given, name)) problems.push(`handoff "${h.id}": loop "${h.loop}" needs input "${name}"`);
+      }
+      for (const [name, sel] of Object.entries(given)) {
+        if (!Object.hasOwn(take, name)) { problems.push(`handoff "${h.id}": loop "${h.loop}" has no input "${name}"`); continue; }
+        if (!Object.hasOwn(INPUT_SELECTORS, sel)) { problems.push(`handoff "${h.id}": inputs.${name}: ${JSON.stringify(sel)} is not one of ${Object.keys(INPUT_SELECTORS).join(", ")}`); continue; }
+        const want = take[name]!.type;
+        if (INPUT_SELECTORS[sel as keyof typeof INPUT_SELECTORS] !== want) problems.push(`handoff "${h.id}": input "${name}" is a ${want}, and ${sel} gives a ${INPUT_SELECTORS[sel as keyof typeof INPUT_SELECTORS]}`);
+      }
     }
 
     // the profile, then every component of every stage, each from its source

@@ -31,6 +31,7 @@ import { builderRoutes } from "./builder-routes";
 import { memoryRoutes } from "./memory-routes";
 import { improveRoutes } from "./improve-routes";
 import { explorerRoutes } from "./explorer";
+import { linksRoutes } from "./links";
 import type { StoreRouteDeps } from "./store-routes";
 import { agentView } from "./converse";
 import { routesFor } from "./seek";
@@ -168,6 +169,8 @@ export function createApp(opts: AppOptions): App {
   } catch (error) {
     try { onError(error); } catch { /* a failing reporter must not stop the server */ }
   }
+  // handoffs a stopped process left half done complete now: declared ones fire, receivers owed a run start, a decided request is settled in its sender
+  hub.background(hub.completeHandoffs());
   const open = new Set<() => void>();
   const human = (): Actor => ({ kind: "human", id: config.user });
   const now = opts.now ?? ((): string => new Date().toISOString());
@@ -209,6 +212,7 @@ export function createApp(opts: AppOptions): App {
   });
 
   const explorerTable = explorerRoutes({ hub, shown: (r) => shown(deps, r) });
+  const linksTable = linksRoutes({ hub, deps, user: config.user, now, shown: (r) => shown(deps, r) });
 
   const routes: Route[] = [
     { method: "GET", path: /^\/$/, needs: { read: "page" }, kind: "page", handle: () => text(assets.html, "text/html; charset=utf-8") },
@@ -375,6 +379,7 @@ export function createApp(opts: AppOptions): App {
     ...memoryTable,
     ...improveTable,
     ...explorerTable,
+    ...linksTable,
   ];
 
   async function route(req: Request): Promise<{ res: Response; kind: Kind }> {

@@ -35,6 +35,7 @@ export function queueView(shell: Shell): Screen {
     h("td", { data: { cell: "disposition" } }, r.disposition ?? ""),
     h("td", { data: { cell: "route" } }, r.route ?? ""),
     h("td", { data: { cell: "seats" } }, seatsOf(r)),
+    h("td", { data: { cell: "handoff" } }, r.handoff ?? ""),
     h("td", { data: { cell: "score" } }, r.score === null ? "" : String(r.score)));
 
   const render = (): void => {
@@ -55,7 +56,7 @@ export function queueView(shell: Shell): Screen {
         matrix));
     }
     const shown = view.rows.filter((r) => (status.value === "" || r.status === status.value) && (disposition.value === "" || r.disposition === disposition.value));
-    const heads = ["Case", "Item", "Title", "First alert", "Opened", "Status", "Disposition", "Route", "Seats", "Score"];
+    const heads = ["Case", "Item", "Title", "First alert", "Opened", "Status", "Disposition", "Route", "Seats", "Handoff", "Score"];
     table.appendChild(shown.length === 0
       ? h("p", { class: "queue-none", role: "status" }, view.rows.length === 0 ? "No triage cases yet" : "No triage case matches")
       : h("table", { class: "queue-table" }, h("thead", null, h("tr", null, heads.map((t) => h("th", null, t)))), h("tbody", null, shown.map(rowOf))));

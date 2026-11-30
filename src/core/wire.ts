@@ -2,6 +2,7 @@
  * What crosses between the server and the browser besides entries. Types and one constant, browser-safe: the server and src/web/ both import from here.
  */
 import type { Json } from "./canonical";
+import type { LinkRecord } from "./handoff";
 import type { EffectiveRule, Signer, SodClause } from "./org";
 import type { QueueMatrix } from "./queue";
 import type { Disposition, Route } from "./triage";
@@ -221,6 +222,19 @@ export type QueueStatus = (typeof QUEUE_STATUSES)[number];
 export interface QueueRowView {
   case: string; title: string; item: string | null; alert: string | null; opened: string; status: QueueStatus; seeded: boolean;
   disposition: Disposition | null; route: Route | null; route_seats: string[] | null; seats: { kind: string; seats: string[] }[] | null; score: number | null;
+  /** Slice 19: where the case's handoffs stand (made, requested, accepted, declined); written only when it made one. */
+  handoff?: "made" | "requested" | "accepted" | "declined";
 }
 /** The queue's rows, and the class-balanced summary over the scored ones that are not seeded (null when none is scored). */
 export interface QueueView { rows: QueueRowView[]; summary: { scored: number; matrix: QueueMatrix; cost: number; score: number | null } | null }
+
+// ---------- slice 19: the links read ----------
+// What the links read gives a case: ids, loops, edge and status only, never a card, a product or a query.
+/** The request a case awaits, or has decided: who may decide it, and whether this person may now (the server's own check, with its reason). */
+export interface AwaitingView {
+  id: string; edge: string; sender: string; requested_by: string | null; seats: string[]; sod: string[];
+  status: "requested" | "accepted" | "declined"; note: string | null; decided_by: string | null; simulated: boolean;
+  /** Whether the person using this workbench may accept or decline it now; when not, why. */
+  may: boolean; why: string | null;
+}
+export interface LinksView { links: LinkRecord[]; awaiting: AwaitingView | null; problems: string[] }

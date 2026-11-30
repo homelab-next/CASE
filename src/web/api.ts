@@ -1,6 +1,7 @@
 import type { ExplorePlan } from "pivot/plan/explore";
 import type { ExplorerGraph } from "pivot/plan/explorer-types";
 import type { ExplorerExploreReq, ExplorerPrefill } from "../core/explorer";
+import type { LinksView } from "../core/wire";
 import type { Entry, Marking, ModelChoice, Trigger } from "../core/types";
 import type { AgentView, BuilderSummaryView, BuilderView, CaseMemoryView, CaseSummaryView, CommandResult, Custody, Difference, GateView, ImproveView, LoopFileView, LoopSummaryView, LoopView, Me, MemoryView, ModelView, NewCaseInput, NewImproveInput, Preview, QueueView, Reference, RouteView, StoreView } from "../core/wire";
 
@@ -16,6 +17,11 @@ export type EntryPrefix = "cases" | "builders";
 export type Refusable<T extends object = Record<never, never>> = ({ ok: true } & T) | { ok: false; refused: string[] };
 export interface Api {
   me(): Promise<Me>; cases(): Promise<CaseSummaryView[]>;
+  /** The links of a case (slice 19): ids, edge, loop and status of every link, both directions, and the request it awaits. Never content. */
+  links(caseId: string): Promise<LinksView>;
+  /** The seat accepts or declines the request a case awaits, with an optional note (the server names the actor and refuses in its words). */
+  acceptHandoff(caseId: string, body: { note?: string; persona?: string }): Promise<Refusable>;
+  declineHandoff(caseId: string, body: { note?: string; persona?: string }): Promise<Refusable>;
   /** The triage queue (slice 18): the triage cases, what their published notes disposed and where they routed, and the score once answered. */
   queue(): Promise<QueueView>; reference(): Promise<Reference>; models(caseId: string): Promise<ModelView[]>;
   newCase(input: NewCaseInput): Promise<{ id: string } | { refused: string[] }>;
@@ -144,6 +150,9 @@ export function makeApi(fetcher: Fetcher, origin: string, entries: EntrySource):
     me: () => read<Me>("/api/me"),
     cases: () => read<CaseSummaryView[]>("/api/cases"),
     queue: () => read<QueueView>("/api/queue"),
+    links: (id) => read<LinksView>(`/api/cases/${seg(id)}/links`),
+    acceptHandoff: (id, body) => refusable(`/api/cases/${seg(id)}/handoff/accept`, body),
+    declineHandoff: (id, body) => refusable(`/api/cases/${seg(id)}/handoff/decline`, body),
     reference: () => read<Reference>("/api/reference"),
     models: (id) => read<ModelView[]>(`/api/cases/${seg(id)}/models`),
     async newCase(input) {
