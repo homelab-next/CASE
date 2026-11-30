@@ -540,3 +540,35 @@ test("a product schema that admits the conformance report's kind but not the dec
     `authorize-system: stage assemble-decision makes decision records, and the product schema "product" (context/schemas/product.yaml) refuses the field "kind"; take the envelope's fields from synth/root/context/schemas/product.yaml`,
   ]);
 });
+
+// the routes a triage-note stage names (slice 18)
+const TRIAGE_ROUTES = "{ close: [], merge: [], hold: [soc-analyst], detection-engineering: [soc-analyst, infrastructure-engineer], investigation: [soc-analyst], incident-response: [incident-commander], insider-inquiry: [insider-threat-analyst] }";
+
+test("an assemble stage that makes triage notes needs propose_disposition and a product schema that admits the note's fields", async () => {
+  const tmp = tmpDir();
+  const root = join(tmp, "sample");
+  copySample(root);
+  makeSampleData(join(root, "data"));
+  const stage = join(root, "stages", "assemble.yaml");
+  const original = readFileSync(stage, "utf8");
+  const config = join(tmp, "config.yaml");
+  writeFileSync(config, [`data_dir: ${join(tmp, "data")}`, "roots:", `  - { path: ${JSON.stringify(root)}, trusted: true, credentials: [] }`, ""].join("\n"));
+  const failures = async (): Promise<string[]> => {
+    const r = await preflight(["--config", config, "--no-question"], { env: {}, home: tmp, repoRoot: REPO });
+    return by(r, "loops").filter((c) => c.level === "fail").map((c) => c.detail).filter((d) => d.startsWith("investigation: "));
+  };
+  // a triage-note stage with no propose_disposition: the tool is named, and the sample's schema refuses the note's kind
+  writeFileSync(stage, original.replace("\nreviews: false\n", `\nreviews: false\nproduct: triage-note\nroutes: ${TRIAGE_ROUTES}\n`));
+  expect(await failures()).toEqual([
+    `investigation: stage assemble makes triage notes, and does not offer the tool propose_disposition`,
+    `investigation: stage assemble makes triage notes, and the product schema "product" (context/schemas/product.yaml) refuses the field "kind"; take the envelope's fields from synth/root/context/schemas/product.yaml`,
+  ]);
+  // offering the tool leaves the schema's refusal alone
+  writeFileSync(stage, original.replace("\nreviews: false\n", `\nreviews: false\nproduct: triage-note\nroutes: ${TRIAGE_ROUTES}\n`).replace("propose_narrative,", "propose_narrative, propose_disposition,"));
+  expect(await failures()).toEqual([
+    `investigation: stage assemble makes triage notes, and the product schema "product" (context/schemas/product.yaml) refuses the field "kind"; take the envelope's fields from synth/root/context/schemas/product.yaml`,
+  ]);
+  // the stage as the sample has it asks nothing
+  writeFileSync(stage, original);
+  expect(await failures()).toEqual([]);
+});

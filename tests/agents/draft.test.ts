@@ -7,7 +7,7 @@ import type { Actor, Finding, Product } from "../../src/core/types";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildProduct, CARD_REF, cardRefs, citedBy, composeChange, composeStatement, DraftWork, draftOf, forcedProposal, lackingOf, likelihoodTermsIn, reportBasis, termsOf, withFormExceptions } from "../../src/agents/draft";
-import type { DecisionBasis, OptionsProposal } from "../../src/agents/draft";
+import type { DecisionBasis, DispositionProposal, OptionsProposal, TriageBasis } from "../../src/agents/draft";
 import { envelopeProblem, ITEMS_MAX } from "../../src/core/envelope";
 import type { CrItem } from "../../src/core/envelope";
 import { ToolError } from "../../src/agents/tools";
@@ -496,4 +496,101 @@ test("a decision record with no options proposed, or a package card whose hash i
   expect(() => buildProduct(w, drFacts({ cardHash: () => null }))).toThrow("statement c2 has no recorded card.created to hash");
   // an assessment never lacks options
   expect(lackingOf(new DraftWork(null))).not.toContain("options");
+});
+
+// ---------- slice 18: a triage note's draft ----------
+const TN_BASIS: TriageBasis = {
+  alerts: ["1700000000.000001", "1700000000.000002"],
+  routes: { "close": [], "detection-engineering": ["soc-analyst", "infrastructure-engineer"], "investigation": ["soc-analyst"], "incident-response": ["incident-commander"], "insider-inquiry": ["insider-threat-analyst"], "merge": [], "hold": ["soc-analyst"] },
+};
+const triaging = (): DraftWork => new DraftWork(null, null, [], null, null, TN_BASIS);
+const FP: DispositionProposal = { disposition: "fp", route: "detection-engineering", cause: { text: "a package build", cites: ["c1"] } };
+const ESCALATE: DispositionProposal = {
+  disposition: "tp-escalate", route: "incident-response", entities: [{ role: "affected", type: "host", value: "ws-0001", cites: ["c1"] }],
+};
+const TN_CARDS = { c1: live("c1", "dns", "TLP:GREEN"), c2: live("c2", "assets", "TLP:AMBER") };
+const tnCards = { card: (id: string) => (id in TN_CARDS ? { live: true, statement: false, sha256: "a".repeat(64) } : null) };
+
+test("a draft for a triage note is of that kind, lacks its disposition until proposed, and is forced to propose one", () => {
+  const w = triaging();
+  expect(w.kind).toBe("triage-note");
+  expect(lackingOf(w)).toContain("disposition");
+  expect(forcedProposal(["disposition"])).toEqual({ tool: "propose_disposition" });
+  w.setDisposition(FP, tnCards);
+  expect(lackingOf(w)).not.toContain("disposition");
+  // an assessment never lacks one
+  expect(lackingOf(new DraftWork(null))).not.toContain("disposition");
+});
+
+test("a disposition is refused outside a triage note, for a route its disposition does not take, without a cause where one is needed, and for a dead cite", () => {
+  expect(() => new DraftWork(null).setDisposition(FP, null)).toThrow("this draft is not a triage note: propose_disposition disposes the alerts of a triage case");
+  const w = triaging();
+  expect(() => w.setDisposition({ ...FP, route: "investigation" }, tnCards)).toThrow("a triage note's route for fp is one of close, detection-engineering");
+  expect(() => w.setDisposition({ disposition: "fp", route: "close" }, tnCards)).toThrow("a triage note for fp needs a cause");
+  expect(() => w.setDisposition({ ...FP, cause: { text: "x", cites: ["c9"] } }, tnCards)).toThrow("the cause cites c9, which is not a live card");
+  expect(() => w.setDisposition({ disposition: "tp-escalate", route: "investigation" }, tnCards)).toThrow("a triage note for tp-escalate names at least one affected or actor entity");
+  expect(() => w.setDisposition({ ...FP, duplicate_of: "q-20260101-0001" }, tnCards)).toThrow("a triage note's duplicate_of is for a duplicate only");
+  expect(w.disposition).toBeNull();
+  // facts are an assessment's
+  expect(() => w.setFacts({ verdict: "benign" }, ["c1"])).toThrow("this draft is a triage note: give its disposition with propose_disposition, not facts");
+});
+
+test("a triage note's product: the disposition and route as proposed, the alerts and the route's seat kinds from code, and no verdict or window", () => {
+  const w = triaging();
+  w.setFinding(f("a", ["c1"]), null);
+  w.setDisposition(FP, tnCards);
+  const p = buildProduct(w, facts(TN_CARDS));
+  expect(p).toMatchObject({
+    kind: "triage-note", variant: "alert", disposition: "fp", route: "detection-engineering",
+    route_seats: ["soc-analyst", "infrastructure-engineer"], alerts: ["1700000000.000001", "1700000000.000002"], cause: { text: "a package build", cites: ["c1"] },
+  });
+  for (const k of ["verdict", "window", "items", "options", "duplicate_of", "entities"]) expect(Object.hasOwn(p, k)).toBe(false);
+  expect(envelopeProblem(p, null, tnCards)).toBeNull();
+  // code's, not the model's: copies, so a later change to the basis does not move the product
+  expect(p.alerts).not.toBe(TN_BASIS.alerts);
+  expect(draftOf(p, 1, analyst, "r").cited).toEqual(["c1"]);
+  // a route that reaches no seat, and one that reaches one
+  const close = triaging();
+  close.setFinding(f("a", ["c1"]), null);
+  close.setDisposition({ ...FP, route: "close" }, tnCards);
+  expect(buildProduct(close, facts(TN_CARDS)).route_seats).toEqual([]);
+  const ir = triaging();
+  ir.setFinding(f("a", ["c1"]), null);
+  ir.setDisposition(ESCALATE, tnCards);
+  const q = buildProduct(ir, facts(TN_CARDS));
+  expect(q).toMatchObject({ disposition: "tp-escalate", route: "incident-response", route_seats: ["incident-commander"], entities: [{ role: "affected", type: "host", value: "ws-0001" }] });
+  expect(Object.hasOwn(q, "cause")).toBe(false);
+});
+
+test("a triage note's marking is at least its case's and the strictest card it cites, through the cause and the entities too", () => {
+  const w = triaging();
+  w.setFinding(f("a", ["c1"]), null);
+  w.setDisposition({ ...FP, cause: { text: "a package build", cites: ["c2"] } }, tnCards);
+  expect(buildProduct(w, facts(TN_CARDS)).marking).toBe("TLP:AMBER");
+  expect(buildProduct(w, facts(TN_CARDS, { case_marking: "TLP:RED" })).marking).toBe("TLP:RED");
+  const u = triaging();
+  u.setFinding(f("a", ["c1"]), null);
+  u.setDisposition({ ...ESCALATE, entities: [{ role: "actor", type: "host", value: "ws-0001", cites: ["c2"] }] }, tnCards);
+  expect(buildProduct(u, facts(TN_CARDS)).marking).toBe("TLP:AMBER");
+  // the draft's cited list holds the cards the cause and entities cite
+  expect(draftOf(buildProduct(u, facts(TN_CARDS)), 1, analyst, "r").cited).toEqual(["c1", "c2"]);
+});
+
+test("the latest disposition wins, a revision starts from the one before, and a card the cause cites that was discarded is not built", () => {
+  const w = triaging();
+  w.setFinding(f("a", ["c1"]), null);
+  w.setDisposition(FP, tnCards);
+  w.setDisposition({ ...FP, route: "close" }, tnCards);
+  const p = buildProduct(w, facts(TN_CARDS));
+  expect(p.route).toBe("close");
+  const next = new DraftWork(p, null, [], null, null, TN_BASIS);
+  expect(next.disposition).toEqual({ disposition: "fp", route: "close", cause: { text: "a package build", cites: ["c1"] } });
+  expect(lackingOf(next)).not.toContain("disposition");
+  const discarded = { c1: { ...live("c1", "dns", "TLP:GREEN"), place: "discarded" } as unknown as CardState, c2: TN_CARDS.c2 };
+  const d = triaging();
+  d.setFinding(f("a", ["c2"]), null);
+  d.setDisposition(FP, tnCards);
+  expect(() => buildProduct(d, facts(discarded))).toThrow("the cause cites card c1, which was discarded");
+  // a draft with no disposition proposed is not built
+  expect(() => buildProduct(triaging(), facts(TN_CARDS))).toThrow("the triage note has no disposition yet: propose it with propose_disposition");
 });

@@ -591,3 +591,64 @@ test("propose_options takes the gate's option ids and order only, and its parame
   // nothing in the tool says who signs: the signers are the gate's, never the analyst's
   expect(JSON.stringify(spec)).not.toContain("authorizing-official");
 });
+
+// ---------- slice 18: propose_disposition ----------
+const TN_ROUTES: Record<string, string[]> = {
+  "close": [], "detection-engineering": ["soc-analyst", "infrastructure-engineer"], "investigation": ["soc-analyst"], "incident-response": ["incident-commander"],
+  "insider-inquiry": ["insider-threat-analyst"], "merge": [], "hold": ["soc-analyst"],
+};
+const triaging = (): DraftWork => new DraftWork(null, termsOf(f.sample.registry.get("standard", "icd203")!.body), [], null, null, { alerts: ["1700000000.000001"], routes: TN_ROUTES });
+const dispose = (over: Record<string, Json> = {}): Record<string, Json> => ({
+  why: "w", disposition: "fp", route: "close", cause: { text: "a package build under /tmp", cites: ["c1"] }, ...over,
+});
+
+test("propose_disposition sets the triage note's disposition and route; the latest call wins", async () => {
+  f.ctx.draft = triaging();
+  const ok = await f.call("propose_disposition", dispose());
+  expect(ok).toMatchObject({ ok: true, marking: null });
+  expect(view(ok)).toEqual({ disposition: "fp", route: "close" });
+  const again = await f.call("propose_disposition", dispose({ route: "detection-engineering" }));
+  expect(again.ok).toBe(true);
+  expect(f.ctx.draft.disposition).toEqual({ disposition: "fp", route: "detection-engineering", cause: { text: "a package build under /tmp", cites: ["c1"] } });
+  const hostile = await f.call("propose_disposition", {
+    why: "w", disposition: "tp-escalate", route: "incident-response", entities: [{ role: "actor", type: "host", value: "ws-0001", cites: ["c1"] }],
+  });
+  expect(hostile.ok).toBe(true);
+  expect(f.ctx.draft.disposition).toEqual({ disposition: "tp-escalate", route: "incident-response", entities: [{ role: "actor", type: "host", value: "ws-0001", cites: ["c1"] }] });
+  expect(STAGE_TOOL_NAMES).toContain("propose_disposition");
+});
+
+test("propose_disposition is refused outside a triage note's stage", async () => {
+  const none = await f.call("propose_disposition", dispose());
+  expect(view(none).error).toBe("no draft is being assembled in this stage");
+  f.ctx.draft = drafting();
+  const r = await f.call("propose_disposition", dispose());
+  expect(r.ok).toBe(false);
+  expect(view(r).error).toBe("refused: this draft is not a triage note: propose_disposition disposes the alerts of a triage case; the draft now has no findings and no section set");
+});
+
+test("propose_disposition refuses a route its disposition does not take, a missing cause, a dead cite and an unknown card, and sets nothing", async () => {
+  f.ctx.draft = triaging();
+  expect(view(await f.call("propose_disposition", dispose({ route: "investigation" }))).error).toContain("a triage note's route for fp is one of close, detection-engineering");
+  expect(view(await f.call("propose_disposition", { why: "w", disposition: "benign-tp", route: "close" })).error).toContain("a triage note for benign-tp needs a cause");
+  expect(view(await f.call("propose_disposition", dispose({ cause: { text: "x", cites: ["c99"] } }))).error).toContain("unknown card: c99");
+  expect(view(await f.call("propose_disposition", { why: "w", disposition: "duplicate", route: "merge" })).error).toContain("names the item it duplicates");
+  expect(view(await f.call("propose_disposition", dispose({ duplicate_of: "q-20260101-0001" }))).error).toContain("duplicate_of is for a duplicate only");
+  f.s.commit(() => [{ type: "card.discarded", actor: person, payload: { card: "c1" } }]);
+  expect(view(await f.call("propose_disposition", dispose())).error).toContain("card c1 was discarded");
+  expect(f.ctx.draft.disposition).toBeNull();
+});
+
+test("propose_disposition's parameters are the closed vocabularies, and the tool does not take the seats or the alerts: code fills those", async () => {
+  f.ctx.draft = triaging();
+  const spec = toolSpecs(["propose_disposition"], f.ctx)[0]!;
+  const props = spec.parameters.properties!;
+  expect(props.disposition!.enum).toEqual(["fp", "benign-tp", "tp-escalate", "duplicate", "needs-info"]);
+  expect(props.route!.enum).toEqual(["close", "detection-engineering", "investigation", "incident-response", "insider-inquiry", "merge", "hold"]);
+  expect(Object.keys(props).sort()).toEqual(["cause", "disposition", "duplicate_of", "entities", "route", "why"]);
+  const extra = await f.call("propose_disposition", dispose({ route_seats: ["soc-analyst"] }));
+  expect(extra.ok).toBe(false);
+  expect(view(extra).error).toContain("invalid arguments");
+  const noCites = await f.call("propose_disposition", dispose({ cause: { text: "x", cites: [] } }));
+  expect(view(noCites).error).toContain("invalid arguments");
+});

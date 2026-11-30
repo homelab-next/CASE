@@ -6,7 +6,7 @@ import type { Json } from "../../src/core/canonical";
 import { canonical } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
 import type { CaseSession } from "../../src/core/session";
-import { blockers, latestDraft, loopOf, publishable } from "../../src/core/state";
+import { blockers, fold, latestDraft, loopOf, publishable } from "../../src/core/state";
 import { smallOrg } from "../../src/core/org";
 import { buildBundle } from "../../src/pipeline/publish";
 import { ReviseRefused } from "../../src/pipeline/revise";
@@ -1093,4 +1093,82 @@ test("a decision record's authority is the effective rule under the org the run 
   accept();
   expect(await r.engine.advance()).toMatchObject({ status: "waiting", waiting: "publish" });
   expect(latestDraft(f.s.state)!.product.authority_ref).toBe("leader");
+});
+
+// ---------- slice 18: a triage note's Assemble ----------
+const TN_ROUTES = {
+  "close": [], "detection-engineering": ["soc-analyst", "infrastructure-engineer"], "investigation": ["soc-analyst"], "incident-response": ["incident-commander"],
+  "insider-inquiry": ["insider-threat-analyst"], "merge": [], "hold": ["soc-analyst"],
+};
+const ALERTS = [{ type: "alert", value: "1700000000.000001" }, { type: "host", value: "ws-0001" }, { type: "alert", value: "1700000000.000002" }];
+/** The sample pipeline with a triage note's Assemble: the routes are the stage's, and its tool is propose_disposition. */
+const triagePipeline = (p: Pipeline): Pipeline => ({
+  ...p, stages: p.stages.map((st): StageManifest => (st.role === "assemble" ? { ...st, product: "triage-note", routes: TN_ROUTES, tools: [...st.tools, "propose_disposition"] } as StageManifest : st)),
+});
+const dispose = (over: Record<string, Json> = {}) => call("propose_disposition", {
+  disposition: "tp-escalate", route: "incident-response", entities: [{ role: "affected", type: "host", value: "ws-0001", cites: ["c1"] }], ...over,
+});
+async function goTriage(r: Rig) {
+  r.engine.start(person);
+  await r.engine.advance();
+  accept();
+  return r.engine.advance();
+}
+const reopen = (starting = ALERTS): void => { f.close(); f = fixture(false, starting); cards(); };
+
+test("a triage note's Assemble: the analyst proposes a disposition and a route; code adds the case's starting alerts, in order, and the route's seat kinds", async () => {
+  reopen();
+  const r = rig({ analyst: [calls(finding("the host ran an encoded command", ["c1"]), ...FILL, dispose()), out("first")], evaluator: [EVAL_PASS], adversary: [CHALLENGE_PASS] }, {}, f.s, triagePipeline);
+  expect(await goTriage(r)).toMatchObject({ status: "waiting", waiting: "publish" });
+  const d = latestDraft(f.s.state)!;
+  expect(d.product).toMatchObject({
+    kind: "triage-note", variant: "alert", disposition: "tp-escalate", route: "incident-response", route_seats: ["incident-commander"],
+    alerts: ["1700000000.000001", "1700000000.000002"], entities: [{ role: "affected", type: "host", value: "ws-0001" }],
+  });
+  for (const k of ["verdict", "window", "cause", "duplicate_of", "to", "case_refs"]) expect(Object.hasOwn(d.product, k)).toBe(false);
+  // the analyst is told what it proposes and what code fills, and nothing of who the seats are
+  const task = (JSON.parse(requestText("analyst", 0)) as { messages: { content: string }[] }).messages.map((m) => m.content).join("\n");
+  expect(task).toContain("propose_disposition");
+  expect(task).toContain("tp-escalate");
+  expect(task).not.toContain("incident-commander");
+  // replay == live: folding the ledger again gives the same draft, and a second run over the same case gives the same hash
+  expect(latestDraft(fold(f.s.entries())!)!.hash).toBe(d.hash);
+  const again = f.s.state.drafts.map((x) => x.hash);
+  reopen();
+  const r2 = rig({ analyst: [calls(finding("the host ran an encoded command", ["c1"]), ...FILL, dispose()), out("first")], evaluator: [EVAL_PASS], adversary: [CHALLENGE_PASS] }, {}, f.s, triagePipeline);
+  expect(await goTriage(r2)).toMatchObject({ status: "waiting", waiting: "publish" });
+  expect(f.s.state.drafts.map((x) => x.hash)).toEqual(again);
+});
+
+test("a triage note's analyst who proposes no disposition is made to, and one that never does stalls with no draft", async () => {
+  reopen();
+  const r = rig({ analyst: [calls(finding("the host ran an encoded command", ["c1"]), ...FILL), out("first"), out("first")], evaluator: [EVAL_PASS], adversary: [CHALLENGE_PASS] }, {}, f.s, triagePipeline);
+  const sum = await goTriage(r);
+  const forced = JSON.parse(requestText("analyst", 2)) as { tool_choice: unknown; messages: { content: string }[] };
+  expect(forced.messages.at(-1)!.content).toBe("The draft still has no disposition; propose them with propose_disposition, then answer");
+  expect(forced.tool_choice).toEqual({ type: "function", function: { name: "propose_disposition" } });
+  expect(sum.status).not.toBe("waiting");
+  expect(f.s.state.drafts).toHaveLength(0);
+});
+
+test("a triage note's Assemble over a case with no starting alert stalls, and writes no draft", async () => {
+  reopen([{ type: "host", value: "ws-0001" }]);
+  const r = rig({ analyst: [calls(finding("the host ran an encoded command", ["c1"]), ...FILL, dispose()), out("first")], evaluator: [EVAL_PASS], adversary: [CHALLENGE_PASS] }, {}, f.s, triagePipeline);
+  const sum = await goTriage(r);
+  expect(sum.status).not.toBe("waiting");
+  expect(JSON.stringify(sum)).toContain("a triage note disposes the case's starting alerts, and this case has none");
+  expect(f.s.state.drafts).toHaveLength(0);
+});
+
+test("a disposition whose route its disposition does not take is refused to the analyst; the one that follows is taken", async () => {
+  reopen();
+  const bad = dispose({ route: "close" });
+  const r = rig({ analyst: [calls(finding("the host ran an encoded command", ["c1"]), ...FILL, bad, dispose({ route: "investigation" })), out("first")], evaluator: [EVAL_PASS], adversary: [CHALLENGE_PASS] }, {}, f.s, triagePipeline);
+  expect(await goTriage(r)).toMatchObject({ status: "waiting", waiting: "publish" });
+  const calledIds = ofType("tool.called").filter((e) => e.payload.tool === "propose_disposition").map((e) => e.payload.call);
+  expect(calledIds).toHaveLength(2);
+  const returned = ofType("tool.returned").filter((e) => calledIds.includes(e.payload.call));
+  expect(returned.map((e) => e.payload.ok)).toEqual([false, true]);
+  expect(f.s.blobs.text(returned[0]!.payload.result!.blob)).toContain("a triage note's route for tp-escalate is one of investigation, incident-response, insider-inquiry");
+  expect(latestDraft(f.s.state)!.product).toMatchObject({ route: "investigation", route_seats: ["soc-analyst"] });
 });

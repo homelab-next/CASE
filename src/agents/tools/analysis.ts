@@ -4,8 +4,10 @@ import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverr
 import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/types";
 import type { Schema } from "../../core/schema";
 import { composeStatement, likelihoodMatches } from "../draft";
-import type { DraftWork, OptionsProposal, TextSection } from "../draft";
+import type { DispositionProposal, DraftWork, OptionsProposal, TextSection } from "../draft";
 import { CAUSES, DR_IMPACTS, DR_OPTIONS_MAX, DR_OPTIONS_MIN, DR_RISKS_MAX, ENTITIES_MAX, ENTITY_ROLES, VERDICTS } from "../../core/envelope";
+import { CAUSE_MAX, DISPOSITIONS, ROUTES } from "../../core/triage";
+import type { Disposition, Route } from "../../core/triage";
 import type { CrItem, DrRisk, Entity, EntityRole, FactWindow, Verdict } from "../../core/envelope";
 import { escapeRe } from "../../modules/sqlguard";
 import type { ToolContext, ToolDef, ToolResult } from "./index";
@@ -167,6 +169,31 @@ async function proposeOptions(ctx: ToolContext, a: Record<string, Json>): Promis
   return done(`options, recommending ${proposal.recommendation}`, { options: options.map((o) => o.id), recommendation: proposal.recommendation });
 }
 
+/**
+ * A triage note's disposition and route (slice 18): what the analyst says of the case's alert group, with the cause (for a false or benign alert)
+ * or the entities (for a hostile one) and the cards they rest on. The alerts and the seats the route reaches are code's. The latest call
+ * replaces the one before. It proposes: a person signs the publish gate, and the signed publish is the decision.
+ */
+async function proposeDisposition(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
+  const work = drafting(ctx);
+  if (work.triage === null) throw new ToolError("this draft is not a triage note: propose_disposition disposes the alerts of a triage case");
+  const cause = isPlainObject(a.cause) ? { text: str((a.cause as Record<string, Json>).text), cites: strings((a.cause as Record<string, Json>).cites) } : undefined;
+  const entities = Array.isArray(a.entities)
+    ? (a.entities as Record<string, Json>[]).map((e) => ({ role: str(e.role) as EntityRole, type: str(e.type), value: str(e.value), cites: strings(e.cites) }))
+    : undefined;
+  for (const ids of [cause?.cites ?? [], ...(entities ?? []).map((e) => e.cites)]) {
+    cardsExist(ctx, ids);
+    for (const c of ids) if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): a disposition may not rest on it`);
+  }
+  const proposal: DispositionProposal = {
+    disposition: str(a.disposition) as Disposition, route: str(a.route) as Route,
+    ...(cause === undefined ? {} : { cause }), ...(entities === undefined ? {} : { entities }), ...(typeof a.duplicate_of === "string" ? { duplicate_of: a.duplicate_of } : {}),
+  };
+  const cards = ctx.session.state.cards;
+  work.setDisposition(proposal, { card: (id) => (Object.hasOwn(cards, id) ? { live: cards[id]!.place !== "discarded", statement: false, sha256: "" } : null) });
+  return done(`disposition ${proposal.disposition}, route ${proposal.route}`, { disposition: proposal.disposition, route: proposal.route });
+}
+
 async function requestResearch(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
   const work = drafting(ctx);
   const question = str(a.question);
@@ -257,6 +284,15 @@ function optionsParameters(ids: readonly string[] | null, likelihood: readonly s
   }, ["options", "recommendation", "cites"]);
 }
 
+/** propose_disposition's parameters: the closed vocabularies; never the seats or the alerts, which code fills. */
+function dispositionParameters(): Schema {
+  return params({
+    disposition: { type: "string", enum: [...DISPOSITIONS] }, route: { type: "string", enum: [...ROUTES] },
+    cause: { type: "object", additionalProperties: false, required: ["text", "cites"], properties: { text: { type: "string", minLength: 1, maxLength: CAUSE_MAX, pattern: "\\S" }, cites: citesOne } },
+    entities: { type: "array", items: entity, minItems: 1, maxItems: ENTITIES_MAX }, duplicate_of: idArg,
+  }, ["disposition", "route"]);
+}
+
 export const ANALYSIS_TOOLS: ToolDef[] = [
   {
     name: "propose_assessment",
@@ -296,6 +332,11 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
     parameters: optionsParameters(null, null),
     parametersFor: (ctx) => optionsParameters(ctx.draft?.decision?.options.map((o) => o.id) ?? null, ctx.draft?.terms?.likelihood ?? null),
     call: proposeOptions, refused: refusedProposal,
+  },
+  {
+    name: "propose_disposition",
+    description: "Say what should become of the alert group this case disposes: its disposition (fp, benign-tp, tp-escalate, duplicate or needs-info) and the route (close or detection-engineering for fp and benign-tp; investigation, incident-response or insider-inquiry for tp-escalate; merge for duplicate; hold for needs-info). For fp and benign-tp give the cause, what the activity was, citing the cards that show it. For tp-escalate name the entities with their roles, at least one affected or actor. For duplicate give duplicate_of. Code adds the alerts and the seats the route reaches. You propose: a person signs the publish gate, and the signed publish is the decision. Call it again to replace the proposal.",
+    parameters: dispositionParameters(), call: proposeDisposition, refused: refusedProposal,
   },
   { name: "request_research", description: "Ask for more research on a question the draft cannot answer yet.", parameters: params({ question: text }, ["question"]), call: requestResearch },
   {

@@ -20,6 +20,8 @@ import { compareRulesProblem } from "../core/compare";
 import type { CompareRule } from "../core/compare";
 import type { RequestExtra } from "../agents/providers/extra";
 import { DECISION_LIMITS, ID_PATTERN, OPTION_CONDITIONS, OPTION_EXPIRY, signersProblem } from "../core/org";
+import { ROUTES } from "../core/triage";
+import type { Route } from "../core/triage";
 import type { DecisionOption, Signers } from "../core/org";
 import { DR_VARIANTS } from "../core/envelope";
 import type { DrVariant } from "../core/envelope";
@@ -48,7 +50,7 @@ export interface ProfileSpec { sources: string[] | "all"; pivots?: string[] }
 /** What a compare stage compares (slice 16): its rules, whether the profiled sources' declared quality notes become items, and the report's variant. */
 export interface CompareSpec { rules: CompareRule[]; declared: boolean; variant?: string }
 /** The product kinds an assemble stage may say it makes; with none it makes an assessment. */
-export const STAGE_PRODUCTS = ["conformance-report", "decision-record"] as const;
+export const STAGE_PRODUCTS = ["conformance-report", "decision-record", "triage-note"] as const;
 /** A decision gate's record variant is one of the envelope's DR_VARIANTS (one list) and its options, fixed in the loop. */
 export interface StageDecision { variant: DrVariant; options: DecisionOption[] }
 
@@ -73,6 +75,8 @@ export interface StageManifest extends StageDef { hash: string; order: number; r
   compare?: CompareSpec;
   /** Only on a stage of role assemble, and only when written: the kind of product it makes (absent: an assessment). */
   product?: (typeof STAGE_PRODUCTS)[number];
+  /** Only on a stage with product: triage-note (slice 18), and required there: the seat kinds each route reaches, which the note records. */
+  routes?: Record<Route, string[]>;
   /** Only on a stage with gate plan or publish, and only when written: who signs its gate (quorum 1 and no clause when not given). */
   signers?: Signers;
   /** Only on a stage with gate publish, and only when written: the options its signers choose from, fixed in the loop. */
@@ -137,6 +141,8 @@ const STAGE_SCHEMA: Schema = {
       properties: { rules: { type: "array" }, declared: { type: "boolean" }, variant: { type: "string", minLength: 1, maxLength: 64 } },
     },
     product: { type: "string", enum: [...STAGE_PRODUCTS] },
+    // checked by routesOf, so each refusal has its sentence
+    routes: {},
     // checked by gateOf, so each refusal has its sentence
     signers: { type: "object" },
     decision: { type: "object" },
@@ -151,7 +157,7 @@ type Body = {
   loop?: string; inputs?: Record<string, string>; returns?: Record<string, Record<string, Json>>;
   probe?: { plan_gate?: string } | null;
   profile?: { sources?: string[] | "all"; pivots?: string[] }; compare?: { rules?: unknown; declared?: boolean; variant?: string }; product?: (typeof STAGE_PRODUCTS)[number];
-  signers?: Record<string, Json>; decision?: Record<string, Json>;
+  signers?: Record<string, Json>; decision?: Record<string, Json>; routes?: Json;
 };
 
 /** Why a stage of an improve role cannot run as it says, or null: Select, Probe and Adopt are code or a person's; Propose, Compose and Reflect an agent; Judge either code or an agent. */
@@ -174,6 +180,7 @@ function profileCompareProblem(b: Body): string | null {
   if (b.profile !== undefined && b.role !== "profile") return "only a profile stage has profile";
   if (b.compare !== undefined && b.role !== "compare") return "only a compare stage has compare";
   if (b.product !== undefined && b.role !== "assemble") return "only an assemble stage has product";
+  if (b.routes !== undefined && b.product !== "triage-note") return "only a triage-note stage has routes";
   if (b.role !== "profile" && b.role !== "compare") return null;
   // code alone: no model reads what these stages read, and no tool or schema has anything to do
   if (b.runs !== "script" || b.model != null || b.fast_model != null || (b.tools ?? []).length > 0 || b.schema != null) return `a stage of role ${b.role} runs a script, with no model, tools or schema`;
@@ -194,6 +201,27 @@ const unknownKey = (what: string, o: Record<string, Json>, keys: readonly string
 };
 const idProblem = (what: string, id: Json | undefined): string | null =>
   typeof id === "string" && ID_PATTERN.test(id) ? null : `the ${what} ${JSON.stringify(id ?? null)} does not match ${ID_PATTERN.source}`;
+
+const ROUTES_NEEDS = "a triage-note stage names where each route goes: routes: { <route>: [seat kinds] } for every one of the seven routes";
+
+/** A triage-note stage's routes (slice 18): every one of the seven, each 0 to 4 seat kinds; or why they cannot be used. */
+function routesOf(raw: Json | undefined): Record<Route, string[]> | string {
+  if (raw === undefined || raw === null || typeof raw !== "object" || Array.isArray(raw)) return ROUTES_NEEDS;
+  const unknown = Object.keys(raw).find((k) => !(ROUTES as readonly string[]).includes(k));
+  if (unknown !== undefined) return `routes: "${unknown}" is not a route (${ROUTES.join(", ")})`;
+  const out: Partial<Record<Route, string[]>> = {};
+  for (const route of ROUTES) {
+    if (!Object.hasOwn(raw, route)) return `routes: the route "${route}" is missing: name every one of the seven routes`;
+    const seats = raw[route];
+    if (!Array.isArray(seats) || seats.length > 4) return `routes: "${route}" names 0 to 4 seat kinds`;
+    for (const k of seats) {
+      const bad = idProblem("seat kind", k);
+      if (bad !== null) return `routes: ${bad}`;
+    }
+    out[route] = [...(seats as string[])];
+  }
+  return out as Record<Route, string[]>;
+}
 
 /** The options of a decision gate, or why they cannot be offered. */
 function optionsOf(raw: Json | undefined): DecisionOption[] | string {
@@ -302,6 +330,12 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
   if (runsProblem !== null) return runsProblem;
   const gate = gateOf(b);
   if (typeof gate === "string") return gate;
+  let routes: Record<Route, string[]> | null = null;
+  if (b.product === "triage-note") {
+    const made = routesOf(b.routes);
+    if (typeof made === "string") return made;
+    routes = made;
+  }
   const tools = b.tools ?? [];
   // the Judge is shown the known answers: a tool would let it write them where a later stage's pack reads (a question, a note, memory)
   if (b.role === "judge" && tools.length > 0) return JUDGE_HAS_NO_TOOLS;
@@ -336,6 +370,7 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
     stage.compare = { rules, declared: b.compare.declared!, ...(b.compare.variant === undefined ? {} : { variant: b.compare.variant }) };
   }
   if (b.product !== undefined) stage.product = b.product;
+  if (routes !== null) stage.routes = routes;
   if (gate.signers !== undefined) stage.signers = gate.signers;
   if (gate.decision !== undefined) stage.decision = gate.decision;
   return stage;

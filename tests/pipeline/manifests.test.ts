@@ -511,3 +511,50 @@ test("decision-record is an assemble stage's product; a decision gate needs one 
   const plainDecide = { ...decide }; delete plainDecide.decision;
   expect(pipelineProblem([frame, assemble, checks, plainDecide])).toBe('the assemble stage "assemble" makes a decision record, which needs a publish gate with decision options');
 });
+
+// ---- slice 18: a triage-note stage names where each route goes
+const SEVEN: Record<string, Json> = {
+  "close": [], "detection-engineering": ["soc-analyst", "infrastructure-engineer"], "investigation": ["soc-analyst"], "incident-response": ["incident-commander"],
+  "insider-inquiry": ["insider-threat-analyst"], "merge": [], "hold": ["soc-analyst"],
+};
+const tnStage = (over: Record<string, Json> = {}): Record<string, Json> => ({
+  kind: "stage", id: "assemble-triage", title: "Assemble", order: 4, runs: "agent", role: "assemble", model: MODEL, schema: "assemble-output", tools: ["propose_disposition"],
+  product: "triage-note", routes: SEVEN, ...over,
+});
+/** The stage body with keys removed (a key written as undefined is not an absent one). */
+const omit = (body: Record<string, Json>, ...keys: string[]): Record<string, Json> => Object.fromEntries(Object.entries(body).filter(([k]) => !keys.includes(k)));
+
+test("a triage-note stage names every route's seat kinds; the stage keeps them in order, and a stage with no routes has no field", () => {
+  const s = stageFrom(tnStage(), H64, "Assemble", true) as StageManifest;
+  expect(s.product).toBe("triage-note");
+  expect(s.routes).toEqual(SEVEN as never);
+  expect(Object.keys(s.routes!)).toEqual(["close", "detection-engineering", "investigation", "incident-response", "insider-inquiry", "merge", "hold"]);
+  expect(s.tools).toEqual(["propose_disposition"]);
+  const plain = stageFrom({ ...omit(tnStage(), "product", "routes"), tools: [] }, H64, "Assemble", true) as StageManifest;
+  expect(Object.hasOwn(plain, "routes")).toBe(false);
+  expect(Object.hasOwn(plain, "product")).toBe(false);
+});
+
+test("routes are required on a triage-note stage and refused elsewhere, and each refusal has its sentence", () => {
+  const refused = (over: Record<string, Json>, ...drop: string[]): unknown => stageFrom(omit(tnStage(over), ...drop), H64, "Assemble", true);
+  const without = { ...SEVEN } as Record<string, Json>;
+  delete without.hold;
+  expect(refused({}, "routes")).toBe("a triage-note stage names where each route goes: routes: { <route>: [seat kinds] } for every one of the seven routes");
+  expect(refused({ routes: "all" })).toBe("a triage-note stage names where each route goes: routes: { <route>: [seat kinds] } for every one of the seven routes");
+  expect(refused({ routes: without })).toBe('routes: the route "hold" is missing: name every one of the seven routes');
+  expect(refused({ routes: { ...SEVEN, teleport: [] } })).toBe('routes: "teleport" is not a route (close, detection-engineering, investigation, incident-response, insider-inquiry, merge, hold)');
+  expect(refused({ routes: { ...SEVEN, close: "nobody" } })).toBe('routes: "close" names 0 to 4 seat kinds');
+  expect(refused({ routes: { ...SEVEN, close: ["a", "b", "c", "d", "e"] } })).toBe('routes: "close" names 0 to 4 seat kinds');
+  expect(refused({ routes: { ...SEVEN, close: ["a", "b", "c", "d"] } })).toMatchObject({ product: "triage-note" });
+  expect(refused({ routes: { ...SEVEN, close: ["SOC Analyst"] } })).toBe('routes: the seat kind "SOC Analyst" does not match ^[a-z][a-z0-9-]{0,47}$');
+  // routes belong to a triage-note stage alone
+  expect(refused({ product: "conformance-report" })).toBe("only a triage-note stage has routes");
+  expect(refused({}, "product")).toBe("only a triage-note stage has routes");
+  // and a triage-note stage is an assemble stage
+  expect(refused({ role: "checks", runs: "script", model: null, schema: null, tools: [] })).toBe("only an assemble stage has product");
+});
+
+test("the sample's stage manifests gain no routes: the key is present only when written", () => {
+  const { pipeline } = load();
+  for (const st of pipeline!.stages) expect(Object.hasOwn(st, "routes")).toBe(false);
+});

@@ -721,3 +721,36 @@ test("approve in a probe child is refused: a probe child never publishes", async
     wb.close();
   }
 });
+
+// ---------- slice 18: a triage note's product.md ----------
+const tnProduct = (extra: Record<string, unknown>): Product => ({
+  ...productFor(1), kind: "triage-note", variant: "alert", disposition: "tp-escalate", route: "incident-response", route_seats: ["incident-commander"],
+  alerts: ["1700000000.000001", "1700000000.000002"], entities: [{ role: "affected", type: "host", value: "ws-0001", cites: ["c1"] }], ...extra,
+}) as unknown as Product;
+
+test("a triage note's product.md has a Disposition section: the disposition, the route and its seat kinds, the alerts, the cause and the entities", () => {
+  cards();
+  const hostile = buildBundle(f.s, draftOf(tnProduct({}), 1, human, "r"), { title: "T", note: "n" }, { seq: 1, hash: "x" }, 1).files["product.md"]!;
+  expect(hostile).toContain([
+    "## Disposition", "",
+    "Disposition: tp-escalate.", "Route: incident-response (seat kinds: incident-commander).",
+    "Alerts: 1700000000\\.000001, 1700000000\\.000002.", "Cause: none stated.", "Entities:", "", "- affected host ws\\-0001 [c1]", "",
+  ].join("\n"));
+  // it comes after the change and before the closing marking, and the section is in the one place
+  const lines = hostile.split("\n");
+  expect(lines.filter((l) => l === "## Disposition")).toHaveLength(1);
+  expect(lines.indexOf("## Disposition")).toBeGreaterThan(lines.indexOf("## Change from earlier judgments"));
+  const noEntities = tnProduct({ disposition: "fp", route: "close", route_seats: [], cause: { text: "a package build", cites: ["c1", "c2"] } });
+  delete (noEntities as { entities?: unknown }).entities;
+  const benign = buildBundle(f.s, draftOf(noEntities, 1, human, "r"), { title: "T", note: "n" }, { seq: 1, hash: "x" }, 1).files["product.md"]!;
+  expect(benign).toContain("Disposition: fp.\nRoute: close (seat kinds: none).");
+  expect(benign).toContain("Cause: a package build [c1] [c2].");
+  expect(benign).not.toContain("Entities:");
+  expect(benign).not.toContain("Duplicate of");
+});
+
+test("an assessment's and a conformance report's product.md has no Disposition section", () => {
+  cards();
+  const md = buildBundle(f.s, draftOf(productFor(1), 1, human, "r"), { title: "T", note: "n" }, { seq: 1, hash: "x" }, 1).files["product.md"]!;
+  expect(md).not.toContain("## Disposition");
+});

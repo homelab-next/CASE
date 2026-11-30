@@ -7,10 +7,11 @@ import type { CaseSession } from "../../core/session";
 import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
 import { buildProduct, forcedProposal, lackingOf, carriedCites, composeChange, DEFAULT_VARIANT, DraftWork, draftOf, reportBasis, termsOf } from "../../agents/draft";
-import type { DecisionBasis, ReportBasis } from "../../agents/draft";
+import type { DecisionBasis, ReportBasis, TriageBasis } from "../../agents/draft";
 import type { CompareInputs } from "../../core/compare";
 import { envelopeProblem } from "../../core/envelope";
 import type { DrGate } from "../../core/envelope";
+import { ALERT_TYPE, ROUTE_ALLOWED } from "../../core/triage";
 import { sha256Hex } from "../../core/hash";
 import { canonical } from "../../core/canonical";
 import { effectiveRule } from "../../core/org";
@@ -115,6 +116,17 @@ function decisionOf(env: StageEnv): DecisionBasis | string {
   return { variant: decide.decision.variant, options: rule.options ?? decide.decision.options, authority_ref: rule.seats.join(", ") };
 }
 
+/**
+ * What a triage note is drafted against (slice 18): the case's starting values of type `alert`, in order, and the stage's `routes`. Both are
+ * the ledger's and the manifest's, so a replay reads what the run read. A sentence when the case has no starting alert.
+ */
+function triageOf(env: StageEnv): TriageBasis | string {
+  const alerts = (env.session.state.meta?.starting ?? []).filter((o) => o.type === ALERT_TYPE).map((o) => o.value);
+  if (alerts.length === 0) return "a triage note disposes the case's starting alerts, and this case has none";
+  if (env.stage.routes === undefined) return "the triage-note stage names no routes";
+  return { alerts, routes: env.stage.routes };
+}
+
 /** The sha256 of each card's canonical body as its `card.created` recorded it: what a decision record's package names. */
 function cardHashes(session: StageEnv["session"]): Map<string, string> {
   const out = new Map<string, string>();
@@ -123,7 +135,16 @@ function cardHashes(session: StageEnv["session"]): Map<string, string> {
 }
 
 /** What the analyst is told it may state, only in a stage that makes a conformance report, a decision record or lists propose_facts (so a sample run's task is as before). */
-function statesLines(env: StageEnv, report: ReportBasis | null, decision: DecisionBasis | null = null): string[] {
+function statesLines(env: StageEnv, report: ReportBasis | null, decision: DecisionBasis | null = null, triage: TriageBasis | null = null): string[] {
+  if (triage !== null) {
+    return [
+      `This draft is a triage note on ${triage.alerts.length === 1 ? "1 alert" : `${triage.alerts.length} alerts`}: ${triage.alerts.join(", ")}. Code puts them in it.`,
+      "With propose_disposition say what should become of them: the disposition (fp, benign-tp, tp-escalate, duplicate or needs-info) and the route it takes.",
+      ...(Object.entries(ROUTE_ALLOWED) as [string, readonly string[]][]).map(([d, rs]) => `- ${d}: ${rs.join(", ")}`),
+      "For fp and benign-tp give the cause, what the activity was, citing the cards that show it. For tp-escalate name the entities with their roles, at least one affected or actor. For duplicate give duplicate_of.",
+      "You propose: the route is a proposal, a person signs the publish gate, and the signed publish is the decision.",
+    ];
+  }
   if (decision !== null) {
     // the options and what each takes, and nothing of who signs: the analyst drafts, the signers decide
     return [
@@ -189,7 +210,14 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     if (typeof made === "string") return { kind: "stalled", reason: `${titleOf(env)}: ${made}` };
     decision = made;
   }
-  const work = new DraftWork(latest?.product ?? null, terms, reserved, report, decision);
+  // a triage note disposes the case's starting alerts and records the seat kinds its route reaches, from the stage (slice 18)
+  let triage: TriageBasis | null = null;
+  if (stage.product === "triage-note") {
+    const made = triageOf(env);
+    if (typeof made === "string") return { kind: "stalled", reason: `${titleOf(env)}: ${made}` };
+    triage = made;
+  }
+  const work = new DraftWork(latest?.product ?? null, terms, reserved, report, decision, triage);
 
   const extras: PackPart[] = [];
   let fixes: PackPart | null;
@@ -224,7 +252,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     latest === null ? "There is no draft yet." : `Start from draft ${latest.n}; change only what needs changing. Its sections are kept unless you set them again. Its findings are not kept: this draft holds only the findings you propose now, so propose again each one you keep (name it in replaces to keep its id).`,
     "Propose one finding at a time, set each section, answer each open challenge, then reply with the output.",
     "A finding's claim is the plain assertion; its likelihood is one of the standard's terms; the statement is worded from them by code. The change from earlier judgments is a change_kind and a change_detail.",
-    ...statesLines(env, report, decision),
+    ...statesLines(env, report, decision, triage),
   ].join("\n");
   const actorId = deps.profile.stages[stage.id]?.agent ?? "analyst";
   // the change follows the record: with nothing published in this case, the only change is a first judgment
@@ -237,9 +265,10 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   // an answer over an empty required section or no finding is not accepted; a request for research is not a draft, so it is not held to it
   const lacking = (): string[] => (work.research.length > 0 ? [] : lackingOf(work));
   const lackingAsk = (missing: string[]): string => {
-    const sections = missing.filter((x) => x !== "findings" && x !== "options");
+    const sections = missing.filter((x) => x !== "findings" && x !== "options" && x !== "disposition");
     const tools = [
       ...(sections.length > 0 ? ["propose_narrative"] : []), ...(missing.includes("findings") ? ["propose_assessment"] : []), ...(missing.includes("options") ? ["propose_options"] : []),
+      ...(missing.includes("disposition") ? ["propose_disposition"] : []),
     ].join(" and ");
     return `The draft still has no ${missing.join(", ")}; propose ${missing.length === 1 && missing[0] === "findings" ? "one" : "them"} with ${tools}, then answer`;
   };
@@ -292,7 +321,9 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     options: decision.options,
     card: (id) => (Object.hasOwn(now.cards, id) ? { live: now.cards[id]!.place !== "discarded", statement: now.cards[id]!.person !== undefined, sha256: hashes.get(id) ?? "" } : null),
   };
-  const shape = envelopeProblem(product, gate);
+  // a triage note's cause and entities cite live cards, as the case holds them now
+  const cardsNow = { card: (id: string) => (Object.hasOwn(now.cards, id) ? { live: now.cards[id]!.place !== "discarded", statement: now.cards[id]!.person !== undefined, sha256: "" } : null) };
+  const shape = envelopeProblem(product, gate, cardsNow);
   if (shape !== null) return { kind: "stalled", reason: `${titleOf(env)}: ${shape}` };
   const actor = agentActor(session, actorId);
   const reason = reasonFor(env);

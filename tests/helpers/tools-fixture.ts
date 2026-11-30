@@ -55,11 +55,11 @@ export interface Fixture {
 }
 
 /** A workbench and a case on the sample root; `accepted` also proposes and accepts a hand-built plan. */
-export function fixture(accepted = true): Fixture {
+export function fixture(accepted = true, starting: { type: string; value: string }[] = [{ type: "address", value: START }]): Fixture {
   const dir = mkdtempSync(join(tmpdir(), "tools-"));
   const sample = sampleRoot(dir);
   const wb = Workbench.open(join(dir, "wb"), { onError: () => {} });
-  const s = wb.createCase({ title: "t", asked: "a", why: "w", starting: [{ type: "address", value: START }], window: WINDOW, objective: null, marking: "TLP:GREEN" }, person);
+  const s = wb.createCase({ title: "t", asked: "a", why: "w", starting, window: WINDOW, objective: null, marking: "TLP:GREEN" }, person);
   if (accepted) {
     s.commit((_st, ids) => [{ type: "plan.proposed", actor: agent, payload: { plan: PLAN(ids.next("plan")) } }]);
     s.commit(() => [{ type: "plan.accepted", actor: person, payload: { plan: "plan-1", steps: ["s1", "s2", "s3", "s4"], budgets: {} } }]);

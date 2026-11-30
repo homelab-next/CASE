@@ -4,8 +4,9 @@ import { canonical } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
 import { byItem } from "../core/compare";
 import type { CompareInputs } from "../core/compare";
-import { ITEMS_MAX } from "../core/envelope";
-import type { CrCoverage, CrItem, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, Verdict } from "../core/envelope";
+import { ITEMS_MAX, envelopeProblem } from "../core/envelope";
+import type { CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, Verdict } from "../core/envelope";
+import type { Disposition, Route, TnCause } from "../core/triage";
 import type { DecisionOption } from "../core/org";
 import { CARD_REF, cardRefs } from "../core/state/cites";
 import { BASIS_TEXT, PERSON_SOURCE } from "../core/state/person";
@@ -30,6 +31,8 @@ export function lackingOf(work: DraftWork): string[] {
   if (work.findings.length === 0) out.push("findings");
   // a decision record is not drafted until the gate's options are analysed
   if (work.decision !== null && work.proposal === null) out.push("options");
+  // a triage note is not drafted until its disposition is proposed
+  if (work.triage !== null && work.disposition === null) out.push("disposition");
   return out;
 }
 
@@ -46,7 +49,8 @@ export function forcedProposal(missing: readonly string[]): Forced | null {
     return { tool: "propose_narrative", narrow: (p) => ({ ...p, properties: { ...(p.properties ?? {}), section: { type: "string", enum: [...sections] } } }) };
   }
   if (missing.includes("findings")) return { tool: "propose_assessment" };
-  return missing.includes("options") ? { tool: "propose_options" } : null;
+  if (missing.includes("options")) return { tool: "propose_options" };
+  return missing.includes("disposition") ? { tool: "propose_disposition" } : null;
 }
 
 /** What the draft builder takes from the profile's standard (context/standards): the one place the terms are listed. */
@@ -186,6 +190,20 @@ const copyProposal = (p: OptionsProposal): OptionsProposal => ({
   ...(p.risk === undefined ? {} : { risk: p.risk.map((r) => ({ ...r, cites: [...r.cites] })) }), cites: [...p.cites],
 });
 
+/**
+ * What a triage note is drafted against (slice 18), in code: the case's starting alerts, which it disposes, and the stage's `routes`, the seat kinds
+ * each route reaches. Read from the case and the stage manifest alone (no clock, no roles index, no org), so a replay builds the same note.
+ */
+export interface TriageBasis { alerts: readonly string[]; routes: Readonly<Record<string, readonly string[]>> }
+/** The analyst's proposal for a triage note (propose_disposition): the disposition and the route; never the alerts or the seats, which are code's. */
+export interface DispositionProposal { disposition: Disposition; route: Route; cause?: TnCause; entities?: Entity[]; duplicate_of?: string }
+const copyDisposition = (d: DispositionProposal): DispositionProposal => ({
+  disposition: d.disposition, route: d.route,
+  ...(d.cause === undefined ? {} : { cause: { text: d.cause.text, cites: [...d.cause.cites] } }),
+  ...(d.entities === undefined ? {} : { entities: d.entities.map((e) => ({ ...e, cites: [...e.cites] })) }),
+  ...(d.duplicate_of === undefined ? {} : { duplicate_of: d.duplicate_of }),
+});
+
 /** The draft an analyst is assembling. Nothing here is a revision until the engine builds one from it. */
 export class DraftWork {
   readonly findings: Finding[];
@@ -218,9 +236,20 @@ export class DraftWork {
   readonly decision: DecisionBasis | null;
   /** A decision record's analysis of the options: carried from the record before, as its sections are, and replaced whole by propose_options. */
   proposal: OptionsProposal | null = null;
+  /** Set when the stage makes a triage note: the alerts it disposes and the routes' seat kinds. Null for the other kinds. */
+  readonly triage: TriageBasis | null;
+  /** A triage note's disposition: carried from the note before, and replaced whole by propose_disposition. */
+  disposition: DispositionProposal | null = null;
 
-  constructor(previous: Product | null, terms: StandardTerms | null = null, reserved: readonly string[] = [], report: ReportBasis | null = null, decision: DecisionBasis | null = null) {
+  constructor(previous: Product | null, terms: StandardTerms | null = null, reserved: readonly string[] = [], report: ReportBasis | null = null, decision: DecisionBasis | null = null, triage: TriageBasis | null = null) {
     this.previous = previous;
+    this.triage = triage === null ? null : { alerts: [...triage.alerts], routes: Object.fromEntries(Object.entries(triage.routes).map(([k, v]) => [k, [...v]])) };
+    if (triage !== null && previous !== null && previous.kind === "triage-note" && previous.disposition !== undefined && previous.route !== undefined) {
+      this.disposition = copyDisposition({
+        disposition: previous.disposition, route: previous.route, ...(previous.cause === undefined ? {} : { cause: previous.cause }),
+        ...(previous.entities === undefined ? {} : { entities: previous.entities }), ...(previous.duplicate_of === undefined ? {} : { duplicate_of: previous.duplicate_of }),
+      });
+    }
     this.decision = decision === null ? null : { ...decision, options: decision.options.map((o) => ({ ...o })) };
     if (decision !== null && previous !== null && previous.kind === "decision-record" && previous.options !== undefined && previous.recommendation !== undefined) {
       this.proposal = copyProposal({ options: previous.options, recommendation: previous.recommendation, ...(previous.risk === undefined ? {} : { risk: previous.risk }), cites: [] });
@@ -229,7 +258,7 @@ export class DraftWork {
     this.reserved = [...reserved];
     this.report = report === null ? null : { ...report, items: report.items.map(copyItem), coverage: { ...report.coverage } };
     this.facts = {};
-    if (report === null && decision === null && previous !== null) {
+    if (report === null && decision === null && triage === null && previous !== null) {
       if (previous.verdict !== undefined) this.facts.verdict = previous.verdict;
       if (previous.entities !== undefined) this.facts.entities = previous.entities.map((e) => ({ ...e, cites: [...e.cites] }));
       if (previous.window !== undefined) this.facts.window = { ...previous.window, cites: [...previous.window.cites] };
@@ -267,7 +296,23 @@ export class DraftWork {
 
   /** The kind of product this draft is: a conformance report or a decision record when the stage makes one, else an assessment. */
   get kind(): ProductKind {
-    return this.report !== null ? "conformance-report" : this.decision !== null ? "decision-record" : "assessment";
+    return this.report !== null ? "conformance-report" : this.decision !== null ? "decision-record" : this.triage !== null ? "triage-note" : "assessment";
+  }
+
+  /**
+   * Sets the triage note's disposition, replacing any before it (the latest call wins). Refused outside a triage note, and for what the note's
+   * envelope refuses: a route its disposition does not take, a missing cause, entities, a duplicate_of; with `cards`, a cite that is not live.
+   */
+  setDisposition(p: DispositionProposal, cards: Pick<DrGate, "card"> | null): void {
+    const basis = this.triage;
+    if (basis === null) throw new ToolError("this draft is not a triage note: propose_disposition disposes the alerts of a triage case");
+    const probe = {
+      kind: "triage-note", variant: "alert", disposition: p.disposition, route: p.route, route_seats: [], alerts: basis.alerts,
+      ...(p.cause === undefined ? {} : { cause: p.cause }), ...(p.entities === undefined ? {} : { entities: p.entities }), ...(p.duplicate_of === undefined ? {} : { duplicate_of: p.duplicate_of }),
+    } as unknown as Product;
+    const why = envelopeProblem(probe, null, cards);
+    if (why !== null) throw new ToolError(why);
+    this.disposition = copyDisposition(p);
   }
 
   /**
@@ -288,6 +333,7 @@ export class DraftWork {
   setFacts(f: AssessmentFacts, cites: readonly string[]): void {
     if (this.report !== null) throw new ToolError("this draft is a conformance report: state its items with propose_item, not facts");
     if (this.decision !== null) throw new ToolError("this draft is a decision record: analyse its options with propose_options, not facts");
+    if (this.triage !== null) throw new ToolError("this draft is a triage note: give its disposition with propose_disposition, not facts");
     if (f.verdict !== undefined) this.facts.verdict = f.verdict;
     if (f.entities !== undefined) this.facts.entities = f.entities.map((e) => ({ ...e, cites: [...e.cites] }));
     if (f.window !== undefined) this.facts.window = { ...f.window, cites: [...f.window.cites] };
@@ -359,7 +405,12 @@ export function buildProduct(work: DraftWork, facts: {
   // slice 16: what the facts, the stated items and the compare card cite count as the narrative's do; none when there are none
   const cite = (ids: readonly string[], what: string): void => { for (const id of ids) { const c = live(id, what); if (c !== null) found.set(id, c); } };
   const dr = work.decision === null ? null : work.proposal;
-  if (work.decision !== null) {
+  const tn = work.triage === null ? null : work.disposition;
+  if (work.triage !== null) {
+    if (tn === null) throw new ToolError("the triage note has no disposition yet: propose it with propose_disposition");
+    cite(tn.cause?.cites ?? [], "the cause");
+    for (const e of tn.entities ?? []) cite(e.cites, `entity ${e.type}:${e.value}`);
+  } else if (work.decision !== null) {
     if (dr === null) throw new ToolError("the decision record has no options yet: analyse them with propose_options");
     cite(dr.cites, "the options");
     for (const o of dr.options) cite(o.cites, `option ${o.id}`);
@@ -396,7 +447,18 @@ export function buildProduct(work: DraftWork, facts: {
     alternatives: work.sections.alternatives, assessment: work.sections.assessment, sources: allSources, assumptions: [...facts.assumptions], change: facts.change,
   };
   // an assessment holds a fact only when one was stated, so a draft that stated none hashes as before slice 16
-  if (work.decision !== null && dr !== null) {
+  if (work.triage !== null && tn !== null) {
+    // the alerts and the seat kinds are code's: the case's starting alerts, and what the stage says the route reaches
+    product.kind = "triage-note";
+    product.variant = "alert";
+    product.disposition = tn.disposition;
+    product.route = tn.route;
+    product.route_seats = [...(work.triage.routes[tn.route] ?? [])];
+    product.alerts = [...work.triage.alerts];
+    if (tn.cause !== undefined) product.cause = { text: tn.cause.text, cites: [...tn.cause.cites] };
+    if (tn.entities !== undefined) product.entities = tn.entities.map((e) => ({ ...e, cites: [...e.cites] }));
+    if (tn.duplicate_of !== undefined) product.duplicate_of = tn.duplicate_of;
+  } else if (work.decision !== null && dr !== null) {
     // the package is every statement the record cites, in card order, with the hash of the card as recorded: what the signers rely on
     const pkg: PackageItem[] = cited.filter((c) => c.person !== undefined).sort((a, b) => cardNumber(a.id) - cardNumber(b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((c) => {
       const sha256 = facts.cardHash?.(c.id) ?? null;

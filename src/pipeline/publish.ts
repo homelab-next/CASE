@@ -119,6 +119,24 @@ function heldOverrules(state: Readonly<CaseState>, draft: Draft): OverruleState[
 const setBy = (o: Overrule | undefined): string[] => (o === undefined || o.stays === false ? [] : [`Set by the person (${overruleSays(o)}): ${o.note.trim()}`]);
 
 /** `statements`: the cited cards that are the person's statements, with how the person knows each; `overrules`: the person's, by finding. */
+/** The "Disposition" section of a triage note's product.md (slice 18): what was proposed, the seat kinds the route reaches, and what it rests on. */
+function dispositionMarkdown(p: Draft["product"]): string[] {
+  if (p.kind !== "triage-note") return [];
+  const cites = (ids: string[]): string => ids.map((c) => `[${c}]`).join(" ");
+  const seats = p.route_seats ?? [];
+  const entities = p.entities ?? [];
+  return [
+    "## Disposition", "",
+    // the disposition, the route and the seat kinds are closed vocabularies and ids; the rest is text a person or a model wrote, escaped
+    `Disposition: ${p.disposition ?? ""}.`, `Route: ${p.route ?? ""} (seat kinds: ${seats.length === 0 ? "none" : seats.join(", ")}).`,
+    `Alerts: ${(p.alerts ?? []).map(plain).join(", ")}.`,
+    p.cause === undefined ? "Cause: none stated." : `Cause: ${plain(p.cause.text)} ${cites(p.cause.cites)}.`,
+    ...(p.duplicate_of === undefined ? [] : [`Duplicate of: ${plain(p.duplicate_of)}.`]),
+    ...(entities.length === 0 ? [] : ["Entities:", "", ...entities.map((e) => `- ${e.role} ${plain(e.type)} ${plain(e.value)} ${cites(e.cites)}`)]),
+    "",
+  ];
+}
+
 /** The "Decision" section of a decision record's product.md: the option code recorded, its conditions, its expiry and who signed. */
 function decisionMarkdown(seal: Seal): string[] {
   const d = seal.decision;
@@ -156,6 +174,7 @@ function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<st
     "## Sources and their quality", "", list(p.sources.map((s) => `${s.source}: ${s.quality}`)), "",
     "## Assumptions", "", list(p.assumptions), "",
     "## Change from earlier judgments", "", p.change, "",
+    ...dispositionMarkdown(p),
     ...(seal === null ? [] : decisionMarkdown(seal)),
     p.marking, "",
   ].join("\n");
