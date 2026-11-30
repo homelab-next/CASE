@@ -1,0 +1,26 @@
+# Synthetic, the stack layout: the intake-triage loop's assemble stage. Its product is a triage note: the analyst disposes the alert group with
+# propose_disposition (the disposition, the route, a cause or the entities), and writes the findings and the narrative; code fills the alerts it
+# disposes (the case's starting alerts) and the seats its route reaches (the routes below, which are part of the loop's hashed manifests).
+kind: stage
+id: assemble-triage
+title: Assemble the triage note
+order: 4
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: triage-note
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_disposition, request_research, ask_person]
+routes:
+  close: []
+  merge: []
+  hold: [soc-analyst]
+  detection-engineering: [soc-analyst, infrastructure-engineer]
+  investigation: [soc-analyst]
+  incident-response: [incident-commander]
+  insider-inquiry: [insider-threat-analyst]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

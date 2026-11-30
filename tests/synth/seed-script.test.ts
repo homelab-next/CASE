@@ -232,3 +232,44 @@ test("a source-health task's turns: a researcher a profiled source, an analyst w
   // the storylines' turns are those slice 15 wrote, before the source-health task's
   expect(s.turns.slice(0, tasks().length * 7)).toEqual(parse(seedScript(tasks(), pivotTitle, pivotTo)).turns);
 });
+
+// ---------- slice 18: a queue item's turns ----------
+
+const ITEM = (entity: { type: string; value: string }, n: number): PublicTask => ({
+  storyline: `q-20260301-000${n}`, case_type: "alert-triage", title: `Alerts on ${entity.value}: a rule`,
+  question: `Is the alert group q-20260301-000${n} on ${entity.value} (2 alerts from 2026-03-01T01:00:00.000Z: a rule) malicious, and what should happen next?`,
+  starting: [{ type: "alert", value: "1700000000.000001" }, { type: "alert", value: "1700000000.000002" }, entity],
+  window: { from: "2026-02-28T01:00:00.000Z", to: "2026-03-01T07:00:00.000Z" }, want: "alert", seed_route: ["alert_to_details"],
+});
+const titleOf = (id: string): string | null => `Pivot ${id}`;
+
+test("a queue item's turns are five actors' and two researchers': frame, a plan of the entity's free lookups, a finding that judges nothing, a needs-info disposition held, and a title", () => {
+  const host = ITEM({ type: "host", value: "ws-0001" }, 1);
+  const s = parse(seedScript([], titleOf, () => "x", null, [host]));
+  const mine = s.turns.filter((x) => x.when?.includes(host.question));
+  expect(s.turns.length).toBe(mine.length);
+  expect(mine.map((x) => x.actor)).toEqual(["orchestrator", "planner", "researcher-g1", "researcher-g2", "analyst", "analyst", "analyst", "publisher"]);
+  const plan = JSON.parse(mine.find((x) => x.actor === "planner")!.reply.content!) as { subgoals: { have: unknown[]; want: string; route: string[] }[] };
+  expect(plan.subgoals.map((g) => g.route)).toEqual([["host_to_ci"], ["host_to_changes"]]);
+  expect(plan.subgoals.map((g) => g.want)).toEqual(["account", "change"]);
+  for (const g of plan.subgoals) expect(g.have).toEqual([{ type: "host", value: "ws-0001" }]);
+  const calls = mine.flatMap((x) => x.reply.tool_calls ?? []);
+  expect(calls.filter((c) => c.tool === "propose_assessment")).toHaveLength(1);
+  expect(calls.find((c) => c.tool === "propose_assessment")!.args.cites).toEqual(["{{card:Pivot host_to_ci: ws-0001}}"]);
+  expect(calls.find((c) => c.tool === "propose_disposition")!.args).toMatchObject({ disposition: "needs-info", route: "hold" });
+  // an address entity has one free lookup, the agent list
+  const address = ITEM({ type: "address", value: "198.51.100.7" }, 2);
+  const a = parse(seedScript([], titleOf, () => "x", null, [address]));
+  expect(a.turns.map((x) => x.actor)).toEqual(["orchestrator", "planner", "researcher-g1", "analyst", "analyst", "analyst", "publisher"]);
+  expect((JSON.parse(a.turns.find((x) => x.actor === "planner")!.reply.content!) as { subgoals: { route: string[] }[] }).subgoals.map((g) => g.route)).toEqual([["address_to_agent"]]);
+});
+
+test("the same turns are made for every item and carry the item's own question; no truth word is in them; a script with no queue is as it was", () => {
+  const items = [ITEM({ type: "host", value: "ws-0001" }, 1), ITEM({ type: "host", value: "ws-0002" }, 2)];
+  const text = seedScript([], titleOf, () => "x", null, items);
+  for (const word of ["tp-escalate", "benign-tp", "\"fp\"", "incident-response", "investigation"]) expect({ word, found: text.includes(word) }).toEqual({ word, found: false });
+  const s = parse(text);
+  for (const t of s.turns) expect(t.when!.filter((w) => items.some((i) => i.question === w))).toHaveLength(1);
+  expect(seedScript(tasks(), pivotTitle, pivotTo, health, [])).toBe(seedScript(tasks(), pivotTitle, pivotTo, health));
+  expect(seedScript(tasks(), pivotTitle, pivotTo)).not.toContain("queue item");
+});

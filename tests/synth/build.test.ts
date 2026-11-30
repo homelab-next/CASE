@@ -336,3 +336,14 @@ test("the stack layout's two case types (pivot v0.6.0): web-attack and blocked-c
     { id: "web-attack", title: "Web attack", about: "Requests a WAF or web server saw that try to break an application" },
   ]);
 });
+
+test("a generic setup holds no triage file: no loop intake-triage, no stage assemble-triage, no triage profile, no alert-triage case type (slice 18's overlay is the stack layout's)", () => {
+  const root = join(scripted.dir, "root");
+  for (const f of ["loops/intake-triage.yaml", "stages/assemble-triage.yaml", "context/intake-triage-profile.yaml"]) expect({ f, there: existsSync(join(root, f)) }).toEqual({ f, there: false });
+  expect(readFileSync(join(root, "case-types.yaml"), "utf8")).not.toContain("alert-triage");
+  expect(readFileSync(join(root, "case-types.yaml"), "utf8")).toBe(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8"));
+  expect(existsSync(join(scripted.dir, "truth", "triage"))).toBe(false);
+  expect(readFileSync(join(root, "scripts", "synth-seed.yaml"), "utf8")).not.toContain("propose_disposition");
+  expect(readFileSync(join(root, "context", "schemas", "product.yaml"), "utf8")).not.toContain("triage-note");
+  expect(readFileSync(join(root, "context", "schemas", "product.yaml"), "utf8")).toBe(readFileSync(join(REPO, "synth", "root", "context", "schemas", "product.yaml"), "utf8"));
+});

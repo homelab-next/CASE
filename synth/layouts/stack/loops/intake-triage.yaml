@@ -1,0 +1,102 @@
+# Synthetic, the stack layout: loop #1 intake-triage (slice 18). One alert group of the queue: frame the question, plan free lookups (the host's
+# CMDB entry, its changes), run them, draft a triage note (a disposition and a route, which the analyst proposes), check it and publish it at a
+# SOC analyst's gate. The signed publish is the decision; the route is recorded in the note, and no case, link or handoff is made.
+kind: loop
+id: intake-triage
+title: Intake triage
+about: >-
+  What should become of an alert group from the queue? Frame the question, plan and run the free lookups (the asset's criticality, the
+  changes that cover it), draft a triage note that disposes every starting alert and chooses a route, and publish it at a SOC analyst's gate.
+version: 1
+profile: intake-triage
+entry: frame
+case_type: alert-triage
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: research
+    on_fail: null
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-triage
+    on_fail: plan
+  - assemble-triage
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-triage
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [soc-analyst], quorum: 1 }
+    on_pass: feedback
+    on_fail: assemble-triage
+  - id: feedback
+    title: Feedback
+    order: 7
+    phase: feedback
+    runs: human
+    role: feedback
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: null
+    on_fail: null
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

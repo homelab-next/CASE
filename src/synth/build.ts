@@ -18,6 +18,7 @@ import { loadRegistry } from "../modules/registry-record";
 import type { ProfileSpec } from "../pipeline/manifests";
 import { isProfilePivot, SOURCE_TYPE } from "../pipeline/plans";
 import { newRoot, pointLoop, pointStage } from "../../scripts/new-root";
+import { queueTasks } from "./triage";
 import { REVIEW_SCRIPT, REVIEWS, reviewScript } from "./review-script";
 import { SEED_SCRIPT, seedScript } from "./seed-script";
 import { placeProblem, SETUP_FILE, SETUP_FORMAT, SYNTH_PORT, SynthRefused } from "./setup";
@@ -27,6 +28,8 @@ const REPO = resolve(import.meta.dir, "..", "..");
 /** The scripted model every stage of a --scripted setup names; no script of that name is shipped. */
 export const SYNTH_RUN = "synth-run";
 const CASE_TYPES = ["authorization", "blocked-connection", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device", "web-attack"];
+/** The case types a setup of each layout has: a generic setup exactly today's eleven; a stack setup those and alert-triage, the queue's (slice 18). */
+const CASE_TYPES_OF: Record<"generic" | "stack", readonly string[]> = { generic: CASE_TYPES, stack: ["alert-triage", ...CASE_TYPES] };
 /** The person a new setup runs as, and the synthetic org it names (slice 17): synth/root/orgs/acme.yaml. A setup built before keeps its configuration. */
 export const SYNTH_USER = "synth-person";
 export const SYNTH_ORG = "acme";
@@ -226,7 +229,9 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     cpSync(documents, join(dir, DOCUMENTS), { recursive: true });
     const packages = REVIEWS.map((r) => ({ ...r, text: readFileSync(join(documents, `${r.document}.md`), "utf8") }));
     writeFileSync(join(root, "scripts", `${REVIEW_SCRIPT}.yaml`), reviewScript(packages, built.params));
-    writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(built.tasks.filter((t) => placed.has(t.storyline)), (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health));
+    // a stack setup's queue (slice 18): the turns for each item are made from its public task alone, never its truth
+    const triage = layout === "stack" ? queueTasks(dir) : [];
+    writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(built.tasks.filter((t) => placed.has(t.storyline)), (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health, triage));
 
     const config = join(dir, "config.yaml");
     writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", `user: ${SYNTH_USER}`, `org: ${SYNTH_ORG}`, ""].join("\n"));
@@ -237,7 +242,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     };
     writeFileSync(join(dir, SETUP_FILE), `${canonical(setup as unknown as Json)}\n`);
 
-    check(dir, config, opts.model === "scripted");
+    check(dir, config, opts.model === "scripted", layout === "stack" ? "stack" : "generic");
     return { dir, config, setup, tables: built.tables, files: walk(root).length };
   } catch (err) {
     if (made) rmSync(dir, { recursive: true, force: true });
@@ -246,15 +251,16 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
   }
 }
 
-/** The root loads clean, has its eleven case types, and composes with no problem but, scripted, the ones that name the missing script. */
-function check(dir: string, configFile: string, scripted: boolean): void {
+/** The root loads clean, has its layout's case types (eleven; a stack setup's also alert-triage), and composes with no problem but, scripted, the ones that name the missing script. */
+function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack"): void {
   const problems: string[] = [];
   const registry = loadRegistry([{ path: join(dir, "root"), trusted: true, credentials: [] }]);
   problems.push(...registry.problems.map((p) => `${p.path}: ${p.error}`));
   const types = loadCaseTypes(registry);
   problems.push(...types.problems);
   const ids = types.types.map((t) => t.id);
-  if (ids.join(",") !== CASE_TYPES.join(",")) problems.push(`the case types are ${ids.join(", ") || "none"}, not ${CASE_TYPES.join(", ")}`);
+  const wanted = CASE_TYPES_OF[layout];
+  if (ids.join(",") !== wanted.join(",")) problems.push(`the case types are ${ids.join(", ") || "none"}, not ${wanted.join(", ")}${wanted.filter((t) => !ids.includes(t)).map((t) => `; the case type ${t} is missing`).join("")}`);
   if (problems.length === 0) {
     // the setup's own configuration, read with nothing of the person's: no environment, the setup's folder as the home
     const config = loadConfig({ path: configFile, env: {}, home: dir });

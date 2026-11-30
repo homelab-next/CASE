@@ -17,13 +17,15 @@ import { ITEMS_MAX } from "../../src/core/envelope";
 import { itemKey, scorePart } from "../../src/core/parts";
 import type { AnswerPart } from "../../src/core/parts";
 import type { CaseSession } from "../../src/core/session";
-import { blockers } from "../../src/core/state";
+import { blockers, latestDraft } from "../../src/core/state";
 import type { Actor, Entry } from "../../src/core/types";
 import { compareLines, verifyCase, verifyCompare } from "../../src/core/verify";
 import { Workbench } from "../../src/core/workbench";
 import { loadConfig } from "../../src/modules/config";
 import type { Config } from "../../src/modules/config";
+import { loadCaseTypes } from "../../src/modules/case-types";
 import { loadRegistry } from "../../src/modules/registry-record";
+import { targetProblem } from "../../src/pipeline/improve/select";
 import { Engine } from "../../src/pipeline/engine";
 import { COMPARE_CARD_TITLE } from "../../src/pipeline/stages/compare";
 import { answerFromTruth } from "../../src/synth/answer";
@@ -332,3 +334,167 @@ test("a person works the stack health week to a published report; synth answer s
     wb.close();
   }
 }, 300_000);
+
+// ---------- slice 18: loop #1 intake-triage in the stack overlay ----------
+const TRIAGE = "intake-triage";
+const ROUTE_SEATS = {
+  close: [], merge: [], hold: ["soc-analyst"], "detection-engineering": ["soc-analyst", "infrastructure-engineer"], investigation: ["soc-analyst"],
+  "incident-response": ["incident-commander"], "insider-inquiry": ["insider-threat-analyst"],
+};
+const triageDir = (b: Built): string => join(b.dir, "truth", "triage");
+const queueIds = (b: Built): string[] => (JSON.parse(readFileSync(join(triageDir(b), "queue.json"), "utf8")) as { items: { item: string }[] }).items.map((i) => i.item);
+const triageTruthOf = (b: Built, item: string): GroundTruth => readGroundTruth(readFileSync(join(triageDir(b), `${item}.json`)))!;
+/** The setup's workbench and composition, for one look; both closed again. */
+function composedOf<T>(cfg: Config, look: (c: ReturnType<typeof compose>) => T): T {
+  const wb = Workbench.open(cfg.data_dir, { synthetic: cfg.synthetic, store: cfg.cases.store, max_case_bytes: cfg.cases.max_bytes, memory: cfg.memory.store });
+  try {
+    const composed = compose(cfg, wb);
+    try { return look(composed); } finally { composed.close(); }
+  } finally { wb.close(); }
+}
+const loadProblems = (c: ReturnType<typeof compose>): string[] => c.problems.filter((p) => !p.includes(SYNTH_RUN));
+
+test("a stack root holds the loop intake-triage: case type alert-triage, a publish gate signed by a soc-analyst seat, the routes on its assemble stage; it is improvable", () => {
+  const registry = registryOf(built);
+  expect(registry.problems).toEqual([]);
+  composedOf(config, (c) => {
+    expect(loadProblems(c)).toEqual([]);
+    const loop = c.deps.loops!.current(TRIAGE)!;
+    expect(loop).not.toBeNull();
+    expect(loop.manifest.case_type).toBe("alert-triage");
+    const stages = loop.pipeline.stages;
+    expect(stages.map((s) => s.id)).toEqual(["frame", "plan", "research", "assemble-triage", "checks", "publish", "feedback"]);
+    const plan = stages.find((s) => s.id === "plan")!;
+    expect(plan.gate).toBe("plan");
+    expect(plan.signers).toBeUndefined();
+    const publish = stages.find((s) => s.id === "publish")!;
+    expect(publish.gate).toBe("publish");
+    expect(publish.signers).toMatchObject({ seats: ["soc-analyst"], quorum: 1 });
+    const assemble = stages.find((s) => s.id === "assemble-triage")!;
+    expect(assemble.product).toBe("triage-note");
+    expect(assemble.routes).toEqual(ROUTE_SEATS);
+    expect(assemble.tools).toEqual(expect.arrayContaining(["propose_disposition", "propose_narrative", "request_research", "ask_person", "list_cards", "read_card"]));
+    expect(targetProblem(c.deps.loops!, TRIAGE)).toBeNull();
+    // the stack's source-health loop and seed loop are still there
+    for (const id of ["source-health", "synth-seed", "investigation"]) expect(c.deps.loops!.current(id)).not.toBeNull();
+  });
+});
+
+test("the stack root's case types are twelve: the root's eleven and alert-triage; the generic overlay's file keeps its eleven", () => {
+  const types = loadCaseTypes(registryOf(built));
+  expect(types.problems).toEqual([]);
+  const ids = types.types.map((t) => t.id);
+  expect(ids).toHaveLength(12);
+  expect(ids).toContain("alert-triage");
+  expect(types.types.find((t) => t.id === "alert-triage")).toMatchObject({ title: "Alert triage", about: "One alert group from the queue: dispose of it and say where it goes" });
+  expect(ids.filter((id) => id !== "alert-triage")).toEqual((Bun.YAML.parse(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8")) as { types: { id: string }[] }).types.map((t) => t.id).sort());
+  expect(readFileSync(join(built.dir, "root", "case-types.yaml"), "utf8")).toBe(readFileSync(join(REPO, "synth", "layouts", "stack", "case-types.yaml"), "utf8"));
+  expect(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8")).not.toContain("alert-triage");
+});
+
+test("a stack setup whose root misses the case type alert-triage is refused at build, naming it, and leaves no folder", () => {
+  const layouts = join(tmp, "layouts-no-types");
+  cpSync(join(REPO, "synth", "layouts"), layouts, { recursive: true });
+  rmSync(join(layouts, "stack", "case-types.yaml"));
+  const dir = join(tmp, "refused-no-types");
+  expect(() => buildSetup(dir, { params: STACK, model: "scripted", layouts }, null)).toThrow("alert-triage");
+  expect(existsSync(dir)).toBe(false);
+});
+
+test("a stack setup built before the queue (no triage files, eleven case types, no truth/triage) still loads clean", () => {
+  const old = join(tmp, "old-setup");
+  cpSync(built.dir, old, { recursive: true });
+  for (const f of ["loops/intake-triage.yaml", "stages/assemble-triage.yaml", "context/intake-triage-profile.yaml"]) rmSync(join(old, "root", f));
+  cpSync(join(REPO, "synth", "root", "case-types.yaml"), join(old, "root", "case-types.yaml"));
+  cpSync(join(REPO, "synth", "root", "context", "schemas", "product.yaml"), join(old, "root", "context", "schemas", "product.yaml"));
+  rmSync(join(old, "truth", "triage"), { recursive: true, force: true });
+  const cfg = loadConfig({ path: join(old, "config.yaml"), env: {}, home: join(tmp, "home") });
+  expect(loadCaseTypes(registryOf({ dir: old } as Built)).types).toHaveLength(11);
+  composedOf(cfg, (c) => {
+    expect(loadProblems(c)).toEqual([]);
+    expect(c.deps.loops!.current(TRIAGE)).toBeNull();
+    expect(c.deps.loops!.current("source-health")).not.toBeNull();
+  });
+  rmSync(old, { recursive: true, force: true });
+});
+
+test("the seed script holds turns for every queue item from its public task alone: no truth's summary, claim or disposition word is in it", () => {
+  const ids = queueIds(built);
+  expect(ids.length).toBeGreaterThan(0);
+  const file = join(built.dir, "root", "scripts", "synth-seed.yaml");
+  const text = readFileSync(file, "utf8");
+  const turns = (Bun.YAML.parse(text) as { turns: { actor: string; when: string[]; reply: unknown }[] }).turns;
+  for (const item of ids) {
+    const task = triageTruthOf(built, item).task;
+    const mine = turns.filter((t) => t.when.includes(task.question));
+    expect({ item, actors: [...new Set(mine.map((t) => t.actor))].sort() }).toEqual({ item, actors: expect.arrayContaining(["analyst", "orchestrator", "planner", "publisher"]) });
+    // the item's starting values are what its turns start from
+    expect(JSON.stringify(mine)).toContain(task.starting.find((o) => o.type !== "alert")!.value);
+  }
+  for (const item of ids) {
+    const t = triageTruthOf(built, item);
+    for (const secret of [t.summary, ...t.findings.map((f) => f.claim)]) expect({ item, leaked: text.includes(secret) }).toEqual({ item, leaked: false });
+  }
+  for (const word of ["tp-escalate", "benign-tp", "\"fp\"", "ground-truth", "synth-truth"]) expect({ word, found: text.includes(word) }).toEqual({ word, found: false });
+  for (const s of built.setup.storylines) expect({ s: s.id, found: text.includes(s.id) }).toEqual({ s: s.id, found: false });
+});
+
+/** A case on intake-triage from the item's public task, its agent stages set to the seed script, run to its plan gate, accepted (free steps), and to its publish gate. */
+async function triageToPublishGate(cfg: Config, item: string): Promise<{ id: string; alerts: string[]; entries: Entry[]; draftAlerts: string[] | undefined; kind: string | undefined }> {
+  const task = triageTruthOf(built, item).task;
+  const wb = Workbench.open(cfg.data_dir, { synthetic: cfg.synthetic, store: cfg.cases.store, max_case_bytes: cfg.cases.max_bytes, memory: cfg.memory.store });
+  const composed = compose(cfg, wb);
+  try {
+    const session = wb.createCase({
+      title: task.title, asked: task.question, why: "synthetic task, seed 1", starting: task.starting.map((o) => ({ type: o.type, value: o.value })),
+      window: { from: task.window.from, to: task.window.to }, objective: "synth-objective", marking: "TLP:GREEN",
+    }, { kind: "human", id: cfg.user }, { loop: TRIAGE, type: "alert-triage" });
+    const engine = Engine.open(session, composed.deps);
+    const me: Actor = { kind: "human", id: cfg.user };
+    try {
+      for (const st of composed.deps.loops!.current(TRIAGE)!.pipeline.stages.filter((x) => x.runs === "agent")) engine.setModel(st.id, { provider: "scripted", model: "synth-seed", effort: null }, me);
+      engine.start(me);
+      await engine.advance();
+      expect(session.state.run).toMatchObject({ status: "waiting", waiting: "plan" });
+      const plan = session.state.plan.current!;
+      // the plan's steps are the free lookups: the host's CMDB entry and its changes (an address entity: the agent list)
+      expect(plan.steps.every((s) => s.free)).toBe(true);
+      engine.acceptPlan({ actor: me, steps: plan.steps.map((s) => s.id) });
+      await engine.advance();
+      expect(session.state.run).toMatchObject({ status: "waiting", waiting: "publish" });
+      expect(blockers(session.state, latestDraft(session.state)!.hash)).toEqual([]);
+      const draft = latestDraft(session.state)!;
+      engine.approve({ actor: me, unload_after: false });
+      await engine.advance();
+      expect(session.state.run).toMatchObject({ status: "finished", outcome: "published" });
+      expect(session.state.skipped).toEqual([]);
+      return { id: session.id, alerts: task.starting.filter((o) => o.type === "alert").map((o) => o.value), entries: session.entries(), draftAlerts: draft.product.alerts, kind: draft.product.kind };
+    } finally {
+      engine.close();
+    }
+  } finally {
+    composed.close();
+    wb.close();
+  }
+}
+
+test("on the scripted model a case on intake-triage runs to its plan gate and its publish gate with a triage note of the item's alerts, signed as soc-l2 in acme", async () => {
+  const item = queueIds(built).find((id) => triageTruthOf(built, id).task.starting.some((o) => o.type === "host"))!;
+  const done = await triageToPublishGate(config, item);
+  expect(done.kind).toBe("triage-note");
+  expect(done.draftAlerts).toEqual(done.alerts);
+  const signed = done.entries.filter((e) => e.type === "gate.signed");
+  expect(signed.map((e) => e.type === "gate.signed" && [e.payload.gate, e.payload.seat])).toEqual([["publish", "soc-l2"]]);
+  expect(done.entries.some((e) => e.type === "gate.signed" && e.payload.simulated === true)).toBe(false);
+  // the scripted analyst judges nothing: needs-info, held
+  const draftEntry = done.entries.filter((e) => e.type === "draft.revised").pop()!;
+  expect(draftEntry.type === "draft.revised" && [draftEntry.payload.draft.product.disposition, draftEntry.payload.draft.product.route, draftEntry.payload.draft.product.route_seats]).toEqual(["needs-info", "hold", ["soc-analyst"]]);
+});
+
+test("with no org bound the person signs the same gate as the small org's one seat", async () => {
+  const item = queueIds(built).at(-1)!;
+  const done = await triageToPublishGate({ ...config, org: null }, item);
+  expect(done.draftAlerts).toEqual(done.alerts);
+  expect(done.entries.filter((e) => e.type === "gate.signed").map((e) => e.type === "gate.signed" && [e.payload.gate, e.payload.seat])).toEqual([["publish", "me"]]);
+  expect(done.entries.some((e) => e.type === "org.bound")).toBe(false);
+});

@@ -1,0 +1,41 @@
+# Synthetic, the stack layout: the intake-triage loop's profile. The analyst frames one question and two to four hypotheses, one of them benign,
+# and writes a triage note that disposes every starting alert, cites what makes a benign one benign, names the affected entity of a hostile one and
+# chooses the route. It proposes; a person signs the publish gate.
+kind: profile
+id: intake-triage
+title: Intake triage
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: Turn the alert group into one question and two to four hypotheses, one of them benign, a time window and limits on how far to reach.
+  plan:
+    agent: planner
+    persona: planner
+    goal: Break each hypothesis into sub-goals and choose a route of free pivots for each, such as the host's CMDB entry and the changes that cover it.
+    skills: [ask-the-person]
+  research:
+    agent: researcher
+    persona: researcher
+    goal: Run the accepted steps, collect what each returns and say what was not found.
+    procedure: research-sop
+    skills: [ask-the-person]
+  assemble-triage:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      Dispose of every starting alert and choose where the group goes. Cite the change or the evidence that makes a benign alert benign, name the
+      affected entity of a hostile one, and say what you could not tell. You propose; a person signs the publish gate.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: Give the reviewed triage note a title and a short note for its bundle.
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

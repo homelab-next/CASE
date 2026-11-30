@@ -700,7 +700,7 @@ test("builder.decided is written only in src/server/builder.ts", () => {
 const blindToSynth: Rule = (path, text) =>
   /^src\/(pipeline|agents|server|core|web)\//.test(path) ? imports(text).filter((s) => reaches(path, s, "src/synth")).map((s) => `${path} imports ${s}`) : [];
 /** The three files that read a ground truth, which a person's command runs. */
-const TRUTH_READERS = ["src/synth/tasks.ts", "src/synth/answer.ts", "src/synth/seed.ts"];
+const TRUTH_READERS = ["src/synth/tasks.ts", "src/synth/answer.ts", "src/synth/seed.ts", "src/synth/triage.ts"];
 const readsTruthOnlyThere: Rule = (path, text) =>
   !TRUTH_READERS.includes(path) && /synth-truth|\breadGroundTruth\b/.test(text) ? [`${path} names synth-truth or readGroundTruth`] : [];
 /** What src/synth may not name: a way to reach a network, or pivot's network connectors. */
@@ -715,7 +715,7 @@ test("nothing under src/pipeline, src/agents, src/server, src/core or src/web im
   expect(sources.filter((s) => s.path.startsWith("src/synth/")).length).toBeGreaterThanOrEqual(5);
 });
 
-test("a ground-truth file is read only by src/synth/tasks.ts, answer.ts and seed.ts: no other file under src names synth-truth or readGroundTruth", () => {
+test("a ground-truth file is read only by src/synth/tasks.ts, answer.ts, seed.ts and triage.ts: no other file under src names synth-truth or readGroundTruth", () => {
   expect(sources.flatMap((s) => readsTruthOnlyThere(s.path, s.text))).toEqual([]);
   expect(readsTruthOnlyThere("src/cli/x.ts", `import { readGroundTruth } from "pivot/synth/truth";`)).toHaveLength(1);
   expect(readsTruthOnlyThere("src/synth/setup.ts", `export const TRUTH_DIR = "synth-truth";`)).toHaveLength(1);

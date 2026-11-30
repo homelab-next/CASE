@@ -140,12 +140,76 @@ function healthTurns(t: PublicTask, h: HealthSeed): Turn[] {
   ];
 }
 
+/** The pivots a triage task's free steps run: the host's CMDB entry and its changes; for an address, the agent list (its one free lookup). */
+const HOST_ROUTES = [{ pivot: "host_to_ci", want: "account", ask: "How critical is the host, who owns it and what does it hold?" }, { pivot: "host_to_changes", want: "change", ask: "Which changes had planned work on the host in the window?" }];
+const ADDRESS_ROUTES = [{ pivot: "address_to_agent", want: "agent", ask: "Does a company agent hold this address?" }];
+const TRIAGE_FINDING = "The free lookups the plan named were run for the alert group's entity; this note records what they returned and states no view of what the alerts mean.";
+const TRIAGE_SEEDED = "This is a seeded synthetic task: the free lookups the plan named were run and no judgment was made; the group is held for more information";
+
+/**
+ * The turns of one queue item, made from its public task alone (its question, its starting alerts and its entity): frame, a plan of the free
+ * lookups on the entity, the researchers' notes, a finding that judges nothing, and a needs-info disposition held for more information. Nothing of
+ * a truth enters: the same turns are made for every item, so the script says nothing of which is which.
+ */
+function triageTurns(t: PublicTask, pivotTitle: (id: string) => string | null): Turn[] {
+  const entity = t.starting.find((o) => o.type !== "alert");
+  if (entity === undefined) throw new Error(`the triage task ${t.storyline} has no entity among its starting values`);
+  const routes = entity.type === "host" ? HOST_ROUTES : ADDRESS_ROUTES;
+  const titles = routes.map((r) => pivotTitle(r.pivot));
+  if (titles.some((x) => x === null)) throw new Error(`the triage task ${t.storyline} reads a pivot that is not loaded`);
+  const when = [t.question];
+  const content = (x: unknown): Turn["reply"] => ({ content: JSON.stringify(x) });
+  const cards = routes.map((r, i) => `{{card:${titles[i]}: ${entity.value}}}`);
+  const narrative = (section: string, why: string, text: string) => ({ tool: "propose_narrative", args: { why, section, text, cites: [cards[0]!] } });
+  return [
+    {
+      actor: "orchestrator", when,
+      reply: content({
+        goals: [{ title: t.title, question: t.question, want: t.want }],
+        window: { from: t.window.from, to: t.window.to },
+        limits: { allow_unconfirmed: true, max_weight: null },
+        notes: "A seeded synthetic task: the free lookups on the entity, and no judgment.",
+      }),
+    },
+    {
+      actor: "planner", when,
+      reply: content({
+        goal: t.title,
+        subgoals: routes.map((r) => ({ title: titles[routes.indexOf(r)]!, question: `${r.ask} (${entity.value})`, have: [{ type: entity.type, value: entity.value }], want: r.want, route: [r.pivot] })),
+      }),
+    },
+    ...routes.map((_, i): Turn => ({ actor: `researcher-g${i + 1}`, when, reply: content({ outcome: "answered", found: [], note: "The seeded lookup ran; its card holds what it returned." }) })),
+    { actor: "analyst", when, reply: { tool_calls: [{ tool: "list_cards", args: { why: "See what the free lookups collected." } }] } },
+    {
+      actor: "analyst", when,
+      reply: {
+        tool_calls: [
+          {
+            tool: "propose_assessment",
+            args: { why: "Record that the lookups ran.", claim: TRIAGE_FINDING, likelihood: "roughly even chance", confidence: "low", confidence_basis: `${TRIAGE_SEEDED}.`, cites: [cards[0]!], assumptions: [], reasoning: `${TRIAGE_SEEDED}; the card holds what the lookup returned.` },
+          },
+          narrative("summary", "Summarise the note.", `${TRIAGE_SEEDED}.`),
+          narrative("gaps_and_limits", "Say what the note does not show.", `${TRIAGE_SEEDED}, so the note shows only what the lookups returned.`),
+          narrative("alternatives", "Say what else could explain it.", `${TRIAGE_SEEDED}, so no explanation was weighed.`),
+          narrative("assessment", "Set out the reasoning.", `${TRIAGE_SEEDED}; nothing was assessed.`),
+          { tool: "propose_disposition", args: { why: "Nothing was judged, so more information is needed.", disposition: "needs-info", route: "hold" } },
+        ],
+      },
+    },
+    {
+      actor: "analyst", when,
+      reply: content({ done: true, change_kind: "first judgment", change_detail: "on this question", assumptions: ["The seeded task asks only that the free lookups be run."], note: "A seeded synthetic task; no judgment was made." }),
+    },
+    { actor: "publisher", when, reply: content({ title: `[synthetic] ${t.title}`, note: SEED_NOTE }) },
+  ];
+}
+
 /**
  * The scripted model's script for the seed loop: for each task, the turns of its five agents, each a turn only for a request that holds the
  * task's question. Reads nothing but the tasks and the registry's pivots (a pivot's title names the card a finding cites; the route's last
  * pivot's type is what the sub-goal wants). Every turn is written as JSON, which YAML reads as it is, so any text parses back to itself.
  */
-export function seedScript(tasks: PublicTask[], pivotTitle: (id: string) => string | null, pivotTo: (id: string) => string | null, health: HealthSeed | null = null): string {
+export function seedScript(tasks: PublicTask[], pivotTitle: (id: string) => string | null, pivotTo: (id: string) => string | null, health: HealthSeed | null = null, triage: PublicTask[] = []): string {
   const byStoryline = (a: PublicTask, b: PublicTask): number => (a.storyline < b.storyline ? -1 : a.storyline > b.storyline ? 1 : 0);
   const sorted = [...tasks].sort(byStoryline);
   const healthy = health === null ? [] : [...health.tasks].sort(byStoryline);
@@ -157,8 +221,9 @@ export function seedScript(tasks: PublicTask[], pivotTitle: (id: string) => stri
     "# Synthetic. Written by `bun run synth build` from each storyline's public task alone: one goal, one free lookup on the task's seed",
     "# route, and a product of one finding that says the lookup ran and judges nothing. A source-health task's turns report the free profile",
     "# steps and state one finding that judges nothing. Each turn carries its task's question in `when`.",
+    ...(triage.length === 0 ? [] : ["# A queue item's turns (slice 18) run the free lookups on its entity and dispose of it as needs-info, held."]),
     "turns:",
-    ...[...sorted.flatMap((t) => taskTurns(t, pivotTitle, pivotTo)), ...healthy.flatMap((t) => healthTurns(t, health!))].map((turn) => `  - ${JSON.stringify(turn)}`),
+    ...[...sorted.flatMap((t) => taskTurns(t, pivotTitle, pivotTo)), ...healthy.flatMap((t) => healthTurns(t, health!)), ...triage.flatMap((t) => triageTurns(t, pivotTitle))].map((turn) => `  - ${JSON.stringify(turn)}`),
     "",
   ];
   return lines.join("\n");
