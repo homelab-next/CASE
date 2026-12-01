@@ -21,7 +21,7 @@ import { loadRegistry } from "../../src/modules/registry-record";
 import { CaseHub } from "../../src/server/hub";
 import { buildSetup, SYNTH_RUN } from "../../src/synth/build";
 import type { Built } from "../../src/synth/build";
-import { INSIDER_MARK, insiderInquiryTurns } from "../../src/synth/seed-script";
+import { INSIDER_MARK, breachTurns, insiderInquiryTurns } from "../../src/synth/seed-script";
 import { tellsOf, toldBy } from "../helpers/insider-tells";
 import { scratchDir } from "../helpers/scratch";
 
@@ -57,7 +57,7 @@ beforeAll(() => {
   window = { from: "2026-10-01T00:00:00.000Z", to: "2026-10-05T00:00:00.000Z" };
   const registry = loadRegistry([{ path: join(built.dir, "root"), trusted: true, credentials: [] }]);
   const title = (p: string): string | null => registry.pivot(p)?.title ?? null;
-  const turns = [...insiderInquiryTurns(QUESTION, account, window, "violation", title), ...insiderInquiryTurns(QUESTION2, account, window, "compromised", title)];
+  const turns = [...insiderInquiryTurns(QUESTION, account, window, "violation", title), ...insiderInquiryTurns(QUESTION2, account, window, "compromised", title), ...breachTurns(QUESTION, account, window, "Statement: none", "notify", title)];
   writeFileSync(join(built.dir, "root", "scripts", `${SYNTH_RUN}.yaml`), ["kind: script", `id: ${SYNTH_RUN}`, "title: Test-only scripted inquiry", "context: 65536", "turns:", ...turns.map((x) => `  - ${JSON.stringify(x)}`), ""].join("\n"));
   wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => void errors.push(e) });
   composed = compose(config, wb);
@@ -165,7 +165,7 @@ async function runInquiry(question: string): Promise<CaseSession> {
   return s;
 }
 
-test("an inquiry that finds the account was somebody else's use of it spawns the deconfliction check, handed the account and the window and nothing of the registry; one that finds a violation spawns none yet", async () => {
+test("an inquiry that finds the account was somebody else's use of it spawns the deconfliction check, handed the account and the window and nothing of the registry", async () => {
   const s = await runInquiry(QUESTION2);
   expect(s.state.run).toMatchObject({ status: "finished", outcome: "published" });
   expect(latestDraft(s.state)!.product).toMatchObject({ inquiry: "compromised" });
@@ -177,7 +177,20 @@ test("an inquiry that finds the account was somebody else's use of it spawns the
   expect(child.state.meta!.starting.map((o) => [o.type, o.value])).toEqual([["account", account]]);
   expect(child.state.meta!.compartments).toEqual(expect.arrayContaining(["exercise", "insider"]));
   expect(Object.values(child.state.cards).some((c) => c.derived?.by === "match")).toBe(true);
-  // the first inquiry (a violation) made no handoff
-  expect(Object.values(caseOf().state.handoffs?.made ?? {})).toEqual([]);
   expect(toldBy(child, tellsOf(built.dir), ["a verdict or a plant word"])).toEqual([]);
+});
+
+test("an inquiry that finds a violation spawns the breach assessment, handed the account and the window; it runs to its first gate, the plan gate that starts its clock, and nothing is signed for anyone", async () => {
+  await hub.completeHandoffs();
+  const s = caseOf();
+  const made = Object.values(s.state.handoffs!.made);
+  expect(made.map((m) => [m.edge, m.loop, m.status])).toEqual([["spawn", "breach-assessment", "made"]]);
+  const child = wb.session(made[0]!.receiver!.case);
+  expect(child.state.loop.id).toBe("breach-assessment");
+  expect(child.state.meta!.starting.map((o) => [o.type, o.value])).toEqual([["account", account]]);
+  expect(child.state.meta!.compartments).toEqual(expect.arrayContaining(["insider"]));
+  expect(child.state.run).toMatchObject({ status: "waiting", waiting: "plan" });
+  expect(ofType(child, "gate.signed")).toHaveLength(0);
+  expect(toldBy(child, tellsOf(built.dir), ["a verdict or a plant word"])).toEqual([]);
+  expect(child.state.skipped).toEqual([]);
 });

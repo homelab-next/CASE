@@ -1,0 +1,117 @@
+# Synthetic, the insider layout (slice 23): loop #35 breach-assessment. An insider inquiry that finds a violation spawns it (loops/insider-inquiry.yaml); it is handed the account and the window. Its PLAN gate is signed by the incident
+# commander's seat (a person; a persona of it in a synthetic setup) and that signed gate STARTS the clock: synthetic-72h, an INVENTED regime (no real statute is modelled), 72 simulated hours, met by a published decision record of
+# variant notify. The clock signs nothing: a lapse only notifies the privacy officer (a notify handoff). The COMPUTE stage counts, in code, the records of people and the categories of personal data the account's actions touched,
+# from the stores-touched lookup; no model states a number. The decision record analyses notify and no-notify; the PRIVACY OFFICER and COUNSEL sign the gate (quorum 2, not-author). Compartment insider. Nothing here signs for anyone.
+kind: loop
+id: breach-assessment
+title: Breach assessment
+about: >-
+  Which personal data did this account touch, how many records and which categories, and is a notification owed? Counts in code, a decision record for the privacy officer and counsel, and a simulated 72-hour clock from the signed plan.
+version: 1
+profile: breach-assessment
+entry: frame
+case_type: breach-assessment
+compartments: [insider]
+uses:
+  sources: [person-data, data-inventory, file-audit]
+deadlines:
+  - { id: synthetic-72h, starts: { signed: plan }, within: 72h, product: { kind: decision-record, variant: notify }, on_lapse: tell-privacy }
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [incident-commander], quorum: 1 }
+    on_pass: research
+    on_fail: null
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: compute
+    on_fail: plan
+  - id: compute
+    title: Count the records and categories
+    order: 4
+    phase: processing
+    runs: script
+    role: compute
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    compute: { pivot: account_touched_stores }
+    on_pass: assemble-breach
+    on_fail: null
+  - assemble-breach
+  - id: checks
+    title: Checks
+    order: 6
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-breach
+  - id: publish
+    title: Publish
+    order: 7
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [privacy-officer, counsel], quorum: 2, sod: [not-author] }
+    decision:
+      variant: notify
+      options:
+        - { id: notify, title: Notify, conditions: none, expiry: none }
+        - { id: no-notify, title: Do not notify, conditions: allowed, expiry: none }
+    on_pass: null
+    on_fail: assemble-breach
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
+handoffs:
+  # a lapse of the clock notifies the privacy officer; it signs, publishes and closes nothing
+  - { id: tell-privacy, edge: notify, owner_seat: privacy-officer, on_deadline: synthetic-72h }

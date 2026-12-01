@@ -101,3 +101,10 @@ handoffs:
     inputs: { question: case.question, observables: case.observables, window: case.window }
     on_product: { kind: assessment }
     when: { inquiry: compromised }
+  # an inquiry that finds a violation touched stores of personal data until shown otherwise: it spawns the breach assessment (loop #35), handed the account and the window; the assessment counts in code and starts its own 72-hour clock at its signed plan
+  - id: assess-breach
+    edge: spawn
+    loop: breach-assessment
+    inputs: { question: case.question, observables: case.observables, window: case.window }
+    on_product: { kind: assessment }
+    when: { inquiry: violation }

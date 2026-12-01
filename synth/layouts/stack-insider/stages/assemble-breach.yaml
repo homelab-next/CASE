@@ -1,0 +1,17 @@
+# Synthetic, the insider layout (slice 23): the breach assessment's assemble stage. Its product is a decision record of variant notify: the analyst analyses the gate's two options, citing the counts card code computed and the
+# person's statement. It states no number of its own. It proposes; the privacy officer and counsel decide at the gate.
+kind: stage
+id: assemble-breach
+title: Assemble the decision record
+order: 5
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: decision-record
+tools: [list_cards, read_card, propose_options, propose_narrative, propose_assessment, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

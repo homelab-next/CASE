@@ -4,6 +4,7 @@
 // A source-health task (slice 16) is seeded on the loop source-health, its agent stages set to this script: its researchers report what the
 // accepted profile steps returned, and its analyst states no item and one finding that says the profile ran and judges nothing, citing the
 // compare card.
+import { COMPUTE_CARD_TITLE } from "../pipeline/stages/compute";
 import { MATCH_CARD_TITLE } from "../pipeline/stages/match";
 import type { PublicTask } from "pivot/synth/truth";
 import { SECTIONS } from "../core/types";
@@ -441,5 +442,41 @@ export function deconflictionTurns(question: string, statementTitle: string, rec
     },
     doneTurn(when, "A synthetic deconfliction."),
     publisherTurn(when, "Deconfliction check"),
+  ];
+}
+
+/** The mark every turn of a breach assessment holds in `when`: the question the test asks begins with it. */
+export const BREACH_MARK = "(breach assessment)";
+/**
+ * The turns of one breach assessment (slice 23): frame, a plan of one aggregate lookup (the stores the account touched, with what the data inventory says of them), the researcher, and a decision record that analyses the two options the
+ * privacy officer and counsel decide between (notify and no-notify), citing the counts card code made and the statement the person added. The counts are code's: no turn states a number. The recommendation is the test's own choice.
+ */
+export function breachTurns(question: string, account: string, window: { from: string | null; to: string | null }, statementTitle: string, recommendation: "notify" | "no-notify", pivotTitle: (id: string) => string | null): Turn[] {
+  const when = [question];
+  const stores = pivotTitle("account_touched_stores");
+  if (stores === null) throw new Error("the breach assessment reads a pivot that is not loaded");
+  const cites = [`{{card:${COMPUTE_CARD_TITLE}}}`, `{{card:${statementTitle}}}`];
+  const titles: Record<string, string> = { "notify": "Notify", "no-notify": "Do not notify" };
+  const analysis: Record<string, string> = {
+    "notify": "Notifying is what the counts card's records and categories bear on, in the regime the company has declared.",
+    "no-notify": "Not notifying rests on the counts card showing too little, or nothing, and on the person's statement.",
+  };
+  return [
+    frameTurn(when, `Breach ${account}`, question, "account", window),
+    { actor: "planner", when, reply: asContent({ goal: `Breach ${account}`, subgoals: [{ title: stores, question: `Which stores of personal data did ${account} touch, and how much?`, have: [{ type: "account", value: account }], want: "host", route: ["account_touched_stores"] }] }) },
+    { actor: "researcher-g1", when, reply: asContent({ outcome: "answered", found: [], note: "The accepted lookup ran; its card holds what it returned." }) },
+    { actor: "analyst", when, reply: { tool_calls: [{ tool: "list_cards", args: { why: "See the counts card and the statement." } }] } },
+    {
+      actor: "analyst", when,
+      reply: {
+        tool_calls: [
+          findingCall("The counts card gives, in code, the records and categories of personal data the account's actions touched; this record states no number of its own.", cites),
+          ...sectionCalls(cites, `${HANDOFF_SEEDED}; the counts are code's`),
+          { tool: "propose_options", args: { why: "Analyse each option the gate offers and recommend one.", options: ["notify", "no-notify"].map((id) => ({ id, title: titles[id]!, analysis: analysis[id]!, cites })), recommendation, cites } },
+        ],
+      },
+    },
+    doneTurn(when, "A synthetic breach assessment."),
+    publisherTurn(when, "Breach assessment"),
   ];
 }

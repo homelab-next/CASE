@@ -1,0 +1,41 @@
+# Synthetic, the insider layout (slice 23): the breach assessment's profile. The case is handed an account (by an insider inquiry that found a violation) and a window. Code counts, from the stores-touched lookup, the records of
+# people and the categories of personal data the account's actions touched; the analyst never states a number. It analyses the two options the privacy officer and counsel decide between (notify, do not notify), under the
+# company's INVENTED regime synthetic-72h (72 simulated hours from the signed plan gate; no real statute is modelled). It proposes; two people sign the gate. The people are invented and the tables MODELLED.
+kind: profile
+id: breach-assessment
+title: Breach assessment
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: Turn the referral into one question, a time window and limits on how far to reach. The question is which stores of personal data the account touched and whether a notification is owed.
+  plan:
+    agent: planner
+    persona: planner
+    goal: Plan one free, aggregate lookup, the stores the account touched with what the data inventory says of them.
+    skills: [ask-the-person]
+  research:
+    agent: researcher
+    persona: researcher
+    goal: Run the accepted step, collect what it returns and say what was not found.
+    procedure: research-sop
+    skills: [ask-the-person]
+  assemble-breach:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      Analyse the two options (notify, do not notify) from the counts card, which code computed, and the person's statement. State no number of your own: cite the card. Say what you could not tell. You propose; the privacy officer and
+      counsel decide at the gate.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: Give the reviewed decision record a title and a short note for its bundle.
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

@@ -1,3 +1,5 @@
+import { breachCountsOf, breachOutputProblem } from "./breach";
+import type { BreachCounts } from "./breach";
 import { descriptorProblem, matchOfInputs, matchOutputProblem, registryProblem } from "./match";
 import type { Descriptor, MatchOutput, RegistryExercise } from "./match";
 import { Database } from "bun:sqlite";
@@ -2640,3 +2642,82 @@ export function verifyMatch(caseDir: string, registry?: (hash: string) => Uint8A
   return { ok: true, cards, problem: null };
 }
 export function matchLines(r: MatchReport): string[] { return r.ok && r.cards === 0 ? [] : [r.ok ? `match: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} checked` : `match: BROKEN: ${r.problem ?? "it differs"}`]; }
+
+// ---------- the breach counts (slice 23, #35) ----------
+export interface ComputeReport { ok: boolean; cards: number; problem: string | null }
+/**
+ * Why one compute card is not what its recorded inputs give, or null: its inputs blob is exactly { format, pivot, results, output }; each result is the stored result of a finished query of this case for an accepted step of that
+ * pivot, with the coverage and row limit its query recorded, and every accepted finished step of the pivot is listed; the output is exactly { records, stores, categories } and equals the counts the same code gives over the
+ * stored rows; the card's columns and one row, its `from` cards and its marking are the output's and the results'; and the stage's recorded output is it.
+ */
+function computeCardProblem(caseDir: string, entries: readonly Entry[], at: Entry, card: Card): string | null {
+  const bytes = blobOf(caseDir, card.derived?.inputs);
+  let inputs: unknown = null;
+  try { inputs = bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes)); } catch { inputs = null; }
+  if (!isObj(inputs) || Object.keys(inputs).sort().join() !== "format,output,pivot,results" || inputs.format !== 1 || typeof inputs.pivot !== "string" || !Array.isArray(inputs.results)) return "its inputs blob is missing or is not exactly { format, pivot, results, output }";
+  const op = breachOutputProblem(inputs.output);
+  if (op !== null) return `its output: ${op}`;
+  const output = inputs.output as unknown as BreachCounts;
+  const before = fold(entries as Entry[], at.seq - 1);
+  const plan = before.plan;
+  if (plan.current === null || plan.status !== "accepted") return "there was no accepted plan when it was made";
+  const current = plan.current;
+  const sets: { columns: string[]; rows: Json[][] }[] = [];
+  const listed = new Set<string>();
+  for (const r of inputs.results) {
+    if (!isObj(r) || typeof r.card !== "string" || typeof r.step !== "string" || typeof r.pivot !== "string" || typeof r.blob !== "string" || Object.keys(r).some((k) => !["card", "step", "pivot", "blob", "partial", "limit"].includes(k))) return "a result it lists is not { card, step, pivot, blob }";
+    const q = Object.values(before.queries).find((x) => x.status === "done" && x.purpose === "result" && x.result?.blob === r.blob);
+    if (q === undefined) return `the result blob ${r.blob} is not the query.result of a finished query of this case`;
+    if (q.step !== r.step || q.pivot !== r.pivot || q.card !== r.card || r.pivot !== inputs.pivot) return `the result blob ${r.blob} is not the result of step ${r.step}, pivot ${String(inputs.pivot)}, card ${r.card}`;
+    if (!plan.accepted_steps.includes(r.step) || !current.steps.some((x) => x.id === r.step)) return `step ${r.step} is not an accepted step of the plan`;
+    const partial = q.coverage !== null && q.coverage.kind === "partial" ? q.coverage.reason : null;
+    if ((r.partial ?? null) !== partial) return `the result blob ${r.blob} is recorded with another coverage than its query's`;
+    if (partial !== null) return `the result of card ${r.card} is partial, so a count over it is short`;
+    const back = rowsBack(caseDir, entries, q);
+    if (back === null) return `the result blob ${r.blob} is missing, or does not read back to the rows its query recorded`;
+    const own = queryRowLimit(q.text);
+    if (own !== null && (typeof r.limit !== "number" || r.limit > own)) return `the result blob ${r.blob} is recorded with a row limit above its query's own`;
+    if (typeof r.limit === "number" && back.rows.length >= r.limit) return `the result of card ${r.card} holds its row limit, so a count over it is short`;
+    sets.push(back);
+    listed.add(r.step);
+  }
+  for (const step of current.steps) {
+    if (step.pivot !== inputs.pivot || !plan.accepted_steps.includes(step.id)) continue;
+    const st = Object.hasOwn(plan.steps, step.id) ? plan.steps[step.id]! : null;
+    if (st !== null && COMPARE_READ.has(st.status) && !listed.has(step.id)) return `step ${step.id} (${step.pivot}) was accepted and finished, but its result is not among those it lists`;
+  }
+  const again = breachCountsOf(sets);
+  if (typeof again === "string") return `the counts cannot be recomputed: ${again}`;
+  if (canonical(again as unknown as Json) !== canonical(output as unknown as Json)) return `the output is ${JSON.stringify(output)}, recomputed ${JSON.stringify(again)}`;
+  if (canonical(card.columns as unknown as Json) !== canonical(["records", "stores", "categories"])) return "its columns are not records, stores and categories";
+  if (!Array.isArray(card.rows) || card.rows.length !== 1 || card.row_count !== 1 || canonical(card.rows[0] as Json) !== canonical([output.records, output.stores, output.categories.join(",")])) return "its row is not the output it records";
+  const from = [...new Set((inputs.results as { card: string }[]).map((r) => r.card))].sort(byText);
+  const said = Array.isArray(card.derived?.from) ? card.derived.from : [];
+  if (canonical(said as Json) !== canonical(from)) return `it says it read ${listed2(said)}, its inputs name ${listed2(from)}`;
+  const floor = strictest(...from.map((id) => before.cards[id]?.marking ?? null));
+  if (strictest(card.marking, floor) !== card.marking) return `it is marked ${card.marking}, below ${floor}, the strictest of the cards it read`;
+  const finished = entries.find((e) => e.seq > at.seq && e.type === "stage.finished" && e.run === at.run && isObj(e.payload) && e.payload.stage === at.stage);
+  const recorded = finished !== undefined && isObj(finished.payload) ? (finished.payload as Record<string, unknown>).output : null;
+  if (isObj(recorded)) {
+    const out = blobOf(caseDir, recorded);
+    if (out === null || new TextDecoder().decode(out) !== canonical(output as unknown as Json)) return "the output its stage recorded is not the one the card records";
+  }
+  return null;
+}
+const listed2 = (xs: unknown): string => (Array.isArray(xs) && xs.length > 0 ? xs.join(", ") : "no card");
+
+/** Recomputes every compute card of a case (derived by compute) from its inputs blob and the stored results of its accepted steps. */
+export function verifyCompute(caseDir: string): ComputeReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  let cards = 0;
+  for (const e of entries) {
+    if (e.type !== "card.created" || !isObj(e.payload) || !isObj(e.payload.card)) continue;
+    const card = e.payload.card as Card;
+    if (!isObj(card.derived) || card.derived.by !== "compute") continue;
+    const problem = computeCardProblem(caseDir, entries, e, card);
+    if (problem !== null) return { ok: false, cards, problem: `${card.id}: ${problem}` };
+    cards += 1;
+  }
+  return { ok: true, cards, problem: null };
+}
+export function computeLines(r: ComputeReport): string[] { return r.ok && r.cards === 0 ? [] : [r.ok ? `compute: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} recomputed` : `compute: BROKEN: ${r.problem ?? "it differs"}`]; }
