@@ -24,7 +24,7 @@ test("accept_plan's args take a standing grant and use_standing, and nothing els
 
 test("accept_plan hands the grant and the draw to the engine, under the person's actor", () => {
   let got: unknown = null;
-  const ctx = { engine: { acceptPlan: (i: unknown) => { got = i; } }, session: { state: { plan: { current: null } } }, actor: person, wb: e.wb } as never;
+  const ctx = { engine: { acceptPlan: (i: unknown) => { got = i; return { complete: true, accepted: true }; } }, session: { state: { plan: { current: null } } }, actor: person, wb: e.wb } as never;
   COMMANDS.accept_plan!.perform(ctx, { plan: "plan-1", standing: GRANT, use_standing: true } as never, undefined as never);
   expect(got).toEqual({ actor: person, standing: { ...GRANT, until: null }, use_standing: true });
 });
