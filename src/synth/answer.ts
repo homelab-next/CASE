@@ -21,6 +21,7 @@ import type { EngineDeps } from "../pipeline/engine";
 import { AnswerRefused, answerScale, setKnownAnswer } from "../pipeline/improve/answers";
 import { entityKey } from "../core/parts";
 import type { AnswerPart } from "../core/parts";
+import { withControlIds } from "./org-map";
 import { SynthRefused } from "./setup";
 import type { SynthContext } from "./setup";
 import { truthLabel, truthPath } from "./tasks";
@@ -57,7 +58,7 @@ export function answerFromTruth(
   try {
     // parts only from a format 2 truth that has them, so an answer of a format 1 truth keeps slice 15's bytes
     const parts = truth.format === 2 && truth.parts !== undefined && truth.parts.length > 0 && truth.claims_weight !== undefined
-      ? { parts: truth.parts as AnswerPart[], claims_weight: truth.claims_weight } : {};
+      ? { parts: withControlIds(truth.parts as AnswerPart[]), claims_weight: truth.claims_weight } : {};
     setKnownAnswer(session, { runner: deps.runner }, { product: n, text: truth.summary, findings: truth.findings, marking, actor: human, ...parts }, answerScale(deps));
   } catch (err) {
     if (err instanceof AnswerRefused) throw new SynthRefused(err.message);

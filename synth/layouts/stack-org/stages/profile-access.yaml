@@ -12,6 +12,6 @@ reviews: false
 tools: []
 schema: null
 model: null
-profile: { sources: [org-access], pivots: [leavers_holding_access, entitlements_against_role, entitlements_without_person, idle_entitlements] }
+profile: { sources: [org-access], pivots: [leavers_holding_access, entitlements_against_role, entitlements_without_person, idle_entitlements, mfa_exemptions, privileged_entitlements] }
 on_pass: research
 on_fail: null

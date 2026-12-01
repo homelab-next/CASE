@@ -16,6 +16,7 @@ import { loadCaseTypes } from "../../src/modules/case-types";
 import { loadRegistry } from "../../src/modules/registry-record";
 import { orgKinds } from "../../src/reference/roles";
 import { buildSetup, CASE_TYPES_OF } from "../../src/synth/build";
+import { BATCHES, BATCH_VARIANTS, batchesOf, CONTROL_TRUTH, DISCRIMINATE_MAX, withControlIds } from "../../src/synth/org-map";
 import { SMALL } from "../helpers/org-small";
 import type { Built } from "../../src/synth/build";
 import { scratchDir } from "../helpers/scratch";
@@ -57,17 +58,19 @@ test("drift: the matrix the excess lookup carries is PATH's ROLE_MATRIX too", ()
   expect(pairs.length).toBe(flat.length);
 });
 
-test("the controls load against the roles index, are the four the roadmap names (the first renamed), and each names a free lookup of the built root", () => {
+test("the controls load against the roles index, are the four the roadmap names (the first renamed) and the two control-state controls, and each names a free lookup of the built root", () => {
   const body = yaml(join(OVERLAY, "context", "access-controls.yaml"));
   expect(body.kind).toBe("controls");
   expect(controlsProblem(body, orgKinds().seatKinds)).toBeNull();
   const controls = body.controls as { id: string; owner_seat: string; test: Record<string, unknown> }[];
-  expect(controls.map((c) => c.id)).toEqual(["leaver-holds-access", "excess-access", "orphan-account", "dormant-access"]);
+  expect(controls.map((c) => c.id)).toEqual(["leaver-holds-access", "excess-access", "orphan-account", "dormant-access", "mfa-exempt-unticketed", "admin-unused"]);
   const by = (id: string) => controls.find((c) => c.id === id)!.test;
   expect(by("leaver-holds-access")).toMatchObject({ rule: "no-rows", key: "pair" });
   expect(by("excess-access")).toMatchObject({ rule: "baseline", baseline: "role-matrix", kind: "role-entitlement", key: "pair" });
   expect(by("orphan-account")).toMatchObject({ rule: "no-rows", key: "pair" });
   expect(by("dormant-access")).toMatchObject({ rule: "max", column: "idle_days", agg: "max", max: 90, key: "pair" });
+  expect(by("mfa-exempt-unticketed")).toMatchObject({ rule: "no-rows", key: "pair" });
+  expect(by("admin-unused")).toMatchObject({ rule: "max", column: "idle_days", agg: "max", max: 90, key: "pair" });
   for (const c of controls) {
     const p = registry.pivot(c.test.pivot as string);
     expect(p, `${c.id}: ${String(c.test.pivot)}`).not.toBeNull();
@@ -76,8 +79,15 @@ test("the controls load against the roles index, are the four the roadmap names 
     expect(p!.to).toBe("source");
   }
   // no control id is a storyline id of PATH (an id an analyst sees must not say what a case will be found to be)
-  const ids = new Set(readdirSync(join(STORYLINES, "storylines-stack-org")).map((f) => f.replace(/\.yaml$/, "")));
+  const ids = new Set(["storylines", "storylines-stack", "storylines-stack-org"].flatMap((d) => readdirSync(join(STORYLINES, d)).filter((f) => f.endsWith(".yaml")).map((f) => f.replace(/\.yaml$/, ""))));
+  expect(ids.size).toBeGreaterThan(30);
   for (const c of controls) expect(ids.has(c.id), c.id).toBe(false);
+  // each control is mapped to PATH's truth by the one explicit table: a set of the access sets, or the planted control's own name
+  expect(Object.keys(CONTROL_TRUTH).sort()).toEqual(controls.map((c) => c.id).sort());
+  expect(CONTROL_TRUTH).toEqual({
+    "leaver-holds-access": { set: "leaver-not-removed" }, "excess-access": { set: "excess" }, "orphan-account": { set: "orphan" }, "dormant-access": { set: "dormant" },
+    "mfa-exempt-unticketed": { control: "mfa-gap" }, "admin-unused": { control: "stale-admin" },
+  });
 });
 
 test("the candidate-detection controls load and name lookups of the built root", () => {
@@ -186,5 +196,27 @@ test("the access view's two tables are PATH's own declarations (the same columns
     expect(ours.columns, table).toEqual(theirs(file, table).columns);
     expect(ours.time_column).toBeNull();
   }
-  expect(view.tables.map((t) => t.name)).toEqual(["org_entitlements", "org_people"]);
+  const tickets = view.tables.find((t) => t.name === "helpdesk_tickets")!;
+  expect(tickets.columns).toEqual((yaml(join(STORYLINES, "catalogue-stack-org", "sources", "helpdesk.yaml")).tables as { name: string; columns: unknown[] }[]).find((t) => t.name === "helpdesk_tickets")!.columns);
+  expect(tickets.time_column).toBeNull();
+  expect(view.tables.map((t) => t.name)).toEqual(["org_entitlements", "org_people", "helpdesk_tickets"]);
+  // the excess lookup leaves out a grant a ticket resolved as granted (so what it finds has no cover on record)
+  const pivots = yaml(join(OVERLAY, "pivots-access.yaml")).pivots as { id: string; query: string }[];
+  expect(pivots.find((p) => p.id === "entitlements_against_role")!.query).toContain("helpdesk_tickets");
+});
+
+test("the 16-variant batch cap is held in code: a batch is at most 16, a capability case at most 4 batches (64 variants), one over is refused", () => {
+  expect([BATCH_VARIANTS, BATCHES, DISCRIMINATE_MAX]).toEqual([16, 4, 64]);
+  const keys = (n: number): string[] => Array.from({ length: n }, (_, i) => `v-${String(i + 1).padStart(3, "0")}`);
+  expect(batchesOf(keys(16)).map((b) => b.length)).toEqual([16]);
+  expect(batchesOf(keys(17)).map((b) => b.length)).toEqual([16, 1]);
+  expect(batchesOf(keys(64)).map((b) => b.length)).toEqual([16, 16, 16, 16]);
+  expect(batchesOf(keys(0))).toEqual([]);
+  expect(() => batchesOf(keys(65))).toThrow("at most 64 variants");
+});
+
+test("a storyline's known answer selects a control by the control's own id, never by PATH's storyline-shaped name", () => {
+  const part = (select: string | undefined, scorer = "metric") => ({ id: "deviations", scorer, field: "items", weight: 60, truth: 3, tolerance: 0, ...(select === undefined ? {} : { select }) });
+  expect(withControlIds([part("mfa-gap"), part("stale-admin"), part("alerts-total"), part(undefined), part("mfa-gap", "set")])).toEqual([part("mfa-exempt-unticketed"), part("admin-unused"), part("alerts-total"), part(undefined), part("mfa-gap", "set")]);
+  for (const id of ["mfa-gap", "stale-admin"]) expect(JSON.stringify(withControlIds([part(id)]))).not.toContain(id);
 });

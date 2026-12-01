@@ -106,9 +106,7 @@ test("no request a model was sent and no entry of any case names a storyline, a 
   withCases((cases) => {
     for (const s of cases) {
       for (const e of s.entries()) {
-        // a known answer's metric part on a control-state storyline selects a control by the storyline's own id (PATH's `control` parameter): that key is the judge's, in the answer entry, and is reported to the
-        // controller as an overlap to settle before the control-state controls are declared (an analyst would see a control of that name); it is the one place left out here
-        const shown = JSON.stringify(e.payload, (k, v) => (k === "select" && typeof v === "string" && ["mfa-gap", "stale-admin"].includes(v) ? "<control>" : v));
+        const shown = JSON.stringify(e.payload);
         const texts = [shown, ...(e.type === "model.request" ? [...blobsOf(e.payload)].map((b) => new TextDecoder().decode(s.blobs.get(b))) : [])];
         const named = texts.flatMap((t) => told(t)).filter((w) => w !== "a verdict or a plant word");
         expect({ case: s.id, seq: e.seq, type: e.type, named, at: named.length > 0 ? texts.map((t) => { const m = tells().find((x) => named.includes(x.what) && x.test(t)); return m === undefined ? "" : t.slice(Math.max(0, t.indexOf(m.what) - 80), t.indexOf(m.what) + 80); }).filter((x) => x !== "") : [] }).toEqual({ case: s.id, seq: e.seq, type: e.type, named: [], at: [] });

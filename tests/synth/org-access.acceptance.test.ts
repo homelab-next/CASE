@@ -135,7 +135,7 @@ test("the weekly reports were made on the four Tuesdays, each a conformance repo
     expect(c.state.published).toHaveLength(1);
     const p = productOf(c) as { kind: string; items: { control?: string; basis: string; verdict: string }[]; coverage: { checked: number; in_scope: number } };
     expect(p.kind).toBe("conformance-report");
-    expect(p.coverage.in_scope).toBe(4);
+    expect(p.coverage.in_scope).toBe(6);
     for (const i of p.items) expect([i.basis, typeof i.control]).toEqual(["measured", "string"]);
   }
 });
@@ -152,9 +152,17 @@ test("the last week's report finds what was planted: the leaver's grants and the
   // dormant: the lookup lists what is unused for over 60 days; the rule keeps those over 90
   expect(found("dormant-access")).toEqual(set("dormant"));
   expect(set("dormant").length).toBeGreaterThan(0);
-  // excess: every planted excess is found; what else is found is a pair a ticket asked for, or a head's (a head's role is not in the lake)
-  const excess = found("excess-access");
-  for (const k of set("excess")) expect(excess, k).toContain(k);
+  // excess: the lookup leaves out a grant a ticket resolved as granted, so what it finds is PATH's excess set exactly
+  expect(found("excess-access")).toEqual(set("excess"));
+  expect(set("excess").length).toBeGreaterThan(0);
+  // the control-state controls: the exemption holders and the unused administrator grants PATH planted (control|account keys there, account|entitlement here)
+  const planted = (control: string, waivable = false): string[] => (t as { items: { week?: number; control?: string; deviating?: string[]; waivable?: boolean }[] }).items.filter((x) => x.week === 4 && x.control === control && x.waivable === waivable).flatMap((x) => x.deviating!).map((k) => k.split("|")[1]!).sort();
+  expect(planted("mfa-gap").length).toBeGreaterThan(0);
+  // the unticketed exemptions are PATH's planted ones exactly; a ticket-covered exemption (a break-glass account, or the background's own) is not a deviation of this control
+  expect(found("mfa-exempt-unticketed").map((k) => k.split("|")[0]!)).toEqual([...new Set(planted("mfa-gap"))].sort());
+  for (const a of planted("mfa-gap", true)) expect(found("mfa-exempt-unticketed").map((k) => k.split("|")[0]!), a).not.toContain(a);
+  const admin = found("admin-unused").map((k) => k.split("|")[0]!);
+  for (const a of planted("stale-admin")) expect(admin, a).toContain(a);
   expect(ROLE_MATRIX["administrator"]).toContain("domain-admin");
 });
 

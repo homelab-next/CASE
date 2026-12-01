@@ -28,3 +28,13 @@ controls:
     owner_seat: assessor
     severity: low
     test: { rule: max, pivot: idle_entitlements, entity: org-access, key: pair, column: idle_days, agg: max, max: 90 }
+  - id: mfa-exempt-unticketed
+    title: No account is exempt from the sign-in code prompt without a ticket that granted it
+    owner_seat: assessor
+    severity: high
+    test: { rule: no-rows, pivot: mfa_exemptions, entity: org-access, key: pair }
+  - id: admin-unused
+    title: No administrator grant is unused for more than 90 days
+    owner_seat: assessor
+    severity: high
+    test: { rule: max, pivot: privileged_entitlements, entity: org-access, key: pair, column: idle_days, agg: max, max: 90 }
