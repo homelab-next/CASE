@@ -7,7 +7,7 @@ import { sha256Hex } from "../core/hash";
 import { byItem } from "../core/compare";
 import type { CompareInputs } from "../core/compare";
 import { ITEMS_MAX, envelopeProblem } from "../core/envelope";
-import type { AaChange, Category, AaVariant, ArChange, ArVariant, CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, SrIndicator, SrLevel, SrVariant, StVariant, Verdict } from "../core/envelope";
+import type { AaChange, Category, Deconfliction, Inquiry, NotifyOutcome, AaVariant, ArChange, ArVariant, CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, SrIndicator, SrLevel, SrVariant, StVariant, Verdict } from "../core/envelope";
 import { EXPLANATION_MAX } from "../core/status";
 import type { ComputedMetric } from "../core/status";
 import type { Disposition, Route, TnCause } from "../core/triage";
@@ -152,7 +152,7 @@ export function composeChange(kind: string, detail: string, first: string): stri
 }
 
 /** The facts an assessment may state (slice 16), each set by propose_facts, the latest proposal winning per field. */
-export interface AssessmentFacts { verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category }
+export interface AssessmentFacts { verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome }
 
 /**
  * What a conformance report is built from in code: the compare card it copies, the report's variant, the card's items as items (each also
@@ -350,6 +350,9 @@ export class DraftWork {
       if (previous.verdict !== undefined) this.facts.verdict = previous.verdict;
       if (previous.entities !== undefined) this.facts.entities = previous.entities.map((e) => ({ ...e, cites: [...e.cites] }));
       if (previous.category !== undefined) this.facts.category = previous.category;
+      if (previous.inquiry !== undefined) this.facts.inquiry = previous.inquiry;
+      if (previous.deconfliction !== undefined) this.facts.deconfliction = previous.deconfliction;
+      if (previous.notify !== undefined) this.facts.notify = previous.notify;
       if (previous.window !== undefined) this.facts.window = { ...previous.window, cites: [...previous.window.cites] };
     }
     this.findings = [];
@@ -476,6 +479,9 @@ export class DraftWork {
     if (f.entities !== undefined) this.facts.entities = f.entities.map((e) => ({ ...e, cites: [...e.cites] }));
     if (f.window !== undefined) this.facts.window = { ...f.window, cites: [...f.window.cites] };
     if (f.category !== undefined) this.facts.category = f.category;
+    if (f.inquiry !== undefined) this.facts.inquiry = f.inquiry;
+    if (f.deconfliction !== undefined) this.facts.deconfliction = f.deconfliction;
+    if (f.notify !== undefined) this.facts.notify = f.notify;
     this.factCites = [...new Set([...this.factCites, ...cites])];
   }
 
@@ -659,6 +665,9 @@ export function buildProduct(work: DraftWork, facts: {
     if (work.facts.entities !== undefined) product.entities = work.facts.entities.map((e) => ({ ...e, cites: [...e.cites] }));
     if (work.facts.window !== undefined) product.window = { ...work.facts.window, cites: [...work.facts.window.cites] };
     if (work.facts.category !== undefined) product.category = work.facts.category;
+    if (work.facts.inquiry !== undefined) product.inquiry = work.facts.inquiry;
+    if (work.facts.deconfliction !== undefined) product.deconfliction = work.facts.deconfliction;
+    if (work.facts.notify !== undefined) product.notify = work.facts.notify;
   } else {
     const r = work.report;
     product.kind = "conformance-report";

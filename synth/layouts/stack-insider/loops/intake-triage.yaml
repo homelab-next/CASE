@@ -1,0 +1,137 @@
+# Synthetic, the insider layout (slice 23): intake-triage version 5. One handoff more: a triage that escalates and routes to insider-inquiry spawns the insider inquiry (loop #10), which cannot query until its scope is signed at its plan gate. Every other handoff and stage is the org layout's version 4.
+# Synthetic, the org layout (0.25.0): the stack layout's loop #1 intake-triage, version 4. One handoff more: a triage that escalates and names the unit that owns the entity (a `unit` the analyst found in the org lookups, host_to_unit or account_to_person) asks that unit's owner seat to act, a request to access-action which the owner accepts at the receiver's gate (a person, or a persona in a synthetic setup). No unit named, no request. The stack layout's own file is as it was.
+# Synthetic, the stack layout: loop #1 intake-triage (slice 18). One alert group of the queue: frame the question, plan free lookups (the host's
+# CMDB entry, its changes), run them, draft a triage note (a disposition and a route, which the analyst proposes), check it and publish it at a
+# SOC analyst's gate. The signed publish is the decision; the route is recorded in the note. Version 2 (slice 19): a triage note that escalates now hands
+# off. Routed to incident-response it is a request, which the incident commander's seat accepts before the hub starts (and not the person who signed the
+# note, where the org says so); routed to investigation it is a spawn. Every other route is as it was: recorded in the note, no case and no link. Version 3
+# (slice 20) adds one trigger, the event alert.item (a queue item has closed), with overlap allow: each item is its own case, and an open one must not make the
+# next skip. Its handoffs are unchanged.
+kind: loop
+id: intake-triage
+title: Intake triage
+about: >-
+  What should become of an alert group from the queue? Frame the question, plan and run the free lookups (the asset's criticality, the
+  changes that cover it), draft a triage note that disposes every starting alert and chooses a route, and publish it at a SOC analyst's gate.
+version: 5
+profile: intake-triage
+entry: frame
+case_type: alert-triage
+triggers:
+  - { id: new-item, event: alert.item, overlap: allow, objective: synth-objective }
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: research
+    on_fail: null
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-triage
+    on_fail: plan
+  - assemble-triage
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-triage
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [soc-analyst], quorum: 1 }
+    on_pass: feedback
+    on_fail: assemble-triage
+  - id: feedback
+    title: Feedback
+    order: 7
+    phase: feedback
+    runs: human
+    role: feedback
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: null
+    on_fail: null
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
+handoffs:
+  - id: tp-escalate-hub
+    edge: request
+    loop: incident-response
+    inputs: { question: case.question, observables: case.observables, window: case.window, cards: cards.kept }
+    on_product: { kind: triage-note }
+    when: { disposition: tp-escalate, route: incident-response }
+    signers: { seats: [incident-commander], quorum: 1, sod: [not-requester] }
+  - id: tp-escalate-investigation
+    edge: spawn
+    loop: investigation
+    inputs: { question: case.question, observables: case.observables, window: case.window }
+    on_product: { kind: triage-note }
+    when: { disposition: tp-escalate, route: investigation }
+  - id: tp-escalate-unit-owner
+    edge: request
+    loop: access-action
+    inputs: { question: case.question, window: case.window }
+    on_product: { kind: triage-note }
+    when: { disposition: tp-escalate }
+    signers: { seats_from: unit, sod: [not-requester] }
+  - id: tp-escalate-insider
+    edge: spawn
+    loop: insider-inquiry
+    inputs: { question: case.question, observables: case.observables, window: case.window }
+    on_product: { kind: triage-note }
+    when: { disposition: tp-escalate, route: insider-inquiry }

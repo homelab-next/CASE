@@ -1,0 +1,16 @@
+# Synthetic, the insider layout (slice 23): the insider inquiry's assemble stage. Its product is an assessment: the analyst states, with propose_facts, an inquiry (violation, authorised or compromised), the entities it concerns and
+# the window, and writes the findings and the narrative. Facts about the person are HR's to say: the analyst asks (ask_person) and does not infer them. It proposes; people sign the publish gate.
+kind: stage
+id: assemble-insider
+title: Assemble the inquiry's assessment
+order: 4
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_facts, request_research, answer_challenge, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

@@ -57,3 +57,11 @@ test("seats_from is owner (an item's owner) or unit (the unit the product names)
   expect(handoffProblem({ ...unit, signers: { seats_from: "unit", seats: ["soc-analyst"] } }, seats)).toBe("handoff unit-owner: signers names seats or seats_from, not both");
   expect(handoffProblem({ ...unit, signers: { seats_from: "team" } }, seats)).toBe("handoff unit-owner: seats_from is owner or unit");
 });
+
+// ---------- slice 23: a handoff may be conditional on an assessment's inquiry label ----------
+test("a handoff's when may be an equality on an assessment's inquiry, one of the closed list", () => {
+  const seats = new Set(["soc-analyst"]);
+  expect(handoffProblem({ id: "breach", edge: "spawn", loop: "breach-assessment", on_product: { kind: "assessment" }, when: { inquiry: "violation" } }, seats)).toBeNull();
+  expect(handoffProblem({ id: "breach", edge: "spawn", loop: "breach-assessment", on_product: { kind: "assessment" }, when: { inquiry: "bogus" } }, seats)).toContain("when");
+  expect(handoffProblem({ id: "breach", edge: "spawn", loop: "breach-assessment", on_product: { kind: "assessment" }, when: { verdict: "hostile" } }, seats)).toContain("when");
+});

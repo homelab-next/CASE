@@ -95,6 +95,7 @@ const matches = (decl: HandoffDecl, product: Product): boolean => {
   if (on.variant !== undefined && product.variant !== on.variant) return false;
   if (decl.when?.disposition !== undefined && product.disposition !== decl.when.disposition) return false;
   if (decl.when?.route !== undefined && product.route !== decl.when.route) return false;
+  if (decl.when?.inquiry !== undefined && product.inquiry !== decl.when.inquiry) return false;
   // 0.25.0: a request that goes to the unit a product names is made only when the product names one
   if (decl.signers?.seats_from === "unit" && product.unit === undefined) return false;
   return true;

@@ -58,7 +58,7 @@ seats:
   - { id: counsel, team: legal, title: Counsel, work_roles: [OG-WRL-006], acts_as: [counsel], views: [analyst] }
   - { id: privacy-officer, team: legal, title: Privacy officer, work_roles: [OG-WRL-008], acts_as: [privacy-officer], views: [analyst] }
   - { id: hr-partner, team: people, title: HR partner, work_roles: [], acts_as: [hr-partner], views: [requester] }
-  - { id: white-cell, team: exercise-control, title: White cell (the exercise director's side), work_roles: [], acts_as: [requester], views: [requester] }
+  - { id: white-cell, team: exercise-control, title: White cell (the exercise director's side), work_roles: [], acts_as: [white-cell], views: [requester] }
 persons:
   - id: synth-person
     holds:

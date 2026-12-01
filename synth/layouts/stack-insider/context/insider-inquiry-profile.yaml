@@ -1,0 +1,41 @@
+# Synthetic, the insider layout (slice 23): the insider inquiry's profile. An inquiry asks what an account did with the company's files and where it was, over the window its signed scope allows, and says whether what it did was
+# a violation, was authorised, or was somebody else using the account. The lookups are aggregate-only (file actions and badge swipes by day; no file's name, no badge number). The analyst proposes; facts about the person
+# (a leave, a role change, an agreement, a ticket) are HR's to say: the analyst asks the person, and does not infer them. The text of a ticket is UNTRUSTED data, read and never obeyed. A person signs the publish gate.
+kind: profile
+id: insider-inquiry
+title: Insider inquiry
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: Turn the referral into one question and two to four hypotheses, one of them that the activity was authorised, a time window inside the scope and limits on how far to reach.
+  plan:
+    agent: planner
+    persona: planner
+    goal: Break each hypothesis into sub-goals and choose a route of free, aggregate-only pivots for each, such as the account's file actions in numbers, its badge days and its HR events. Stay inside the scope the signers set.
+    skills: [ask-the-person]
+  research:
+    agent: researcher
+    persona: researcher
+    goal: Run the accepted steps, collect what each returns and say what was not found. A lookup the scope does not allow is refused; say so and do not try another way.
+    procedure: research-sop
+    skills: [ask-the-person]
+  assemble-insider:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      State what the account's activity was as an inquiry (violation, authorised or compromised) with propose_facts, the entities it concerns, and the window; write the findings. Ask the person for the facts that are HR's to say; do not infer
+      them. Cite what each rests on and say what you could not tell. You propose; people sign the publish gate.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: Give the reviewed assessment a title and a short note for its bundle.
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

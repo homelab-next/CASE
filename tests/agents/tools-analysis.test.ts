@@ -738,3 +738,20 @@ test("propose_disposition takes the owning unit (0.25.0) with any disposition, a
   expect(bad.ok).toBe(false);
   expect(f.ctx.draft.disposition).toMatchObject({ disposition: "fp", unit: "unit-c" });
 });
+
+// ---------- slice 23: propose_facts states an inquiry, a deconfliction or a notify ----------
+test("propose_facts may state an inquiry, a deconfliction or a notify with the facts; each closed list refuses any other; each is kept and reaches the built product", async () => {
+  f.ctx.draft = drafting();
+  type Facts = { inquiry?: string; deconfliction?: string; notify?: string };
+  for (const [field, good, bad] of [["inquiry", "authorised", "bogus"], ["deconfliction", "partial", "bogus"], ["notify", "no-notify", "bogus"]] as const) {
+    const ok = await f.call("propose_facts", { why: "w", [field]: good, cites: ["c1"] });
+    expect(ok.ok, field).toBe(true);
+    expect((f.ctx.draft.facts as Facts)[field], field).toBe(good);
+    const refused = await f.call("propose_facts", { why: "w", [field]: bad, cites: ["c1"] });
+    expect(view(refused).error, field).toContain("invalid arguments");
+    expect((f.ctx.draft.facts as Facts)[field], field).toBe(good);
+  }
+  // kept when another fact is proposed
+  expect((await f.call("propose_facts", { why: "w", verdict: "benign", cites: ["c1"] })).ok).toBe(true);
+  expect(f.ctx.draft.facts).toMatchObject({ inquiry: "authorised", deconfliction: "partial", notify: "no-notify", verdict: "benign" });
+});

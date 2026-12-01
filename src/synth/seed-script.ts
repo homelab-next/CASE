@@ -366,3 +366,47 @@ export function actionRequestTurns(question: string, change: WantedChange, entit
     publisherTurn(when, `Action request: ${change.summary}`),
   ];
 }
+
+/** The mark every turn of an insider inquiry holds in `when`: the question the test asks begins with it. */
+export const INSIDER_MARK = "(insider inquiry)";
+/**
+ * The turns of one insider inquiry (slice 23), for an account and a window: frame, a plan of two aggregate lookups (the account's file actions in numbers and its badge days), two researchers,
+ * a finding and an assessment that states an inquiry label, the reviewers' passes and a title. Made from the question, the account and the pivots' titles, all public; no truth. The label is the
+ * test's own choice: the turns state what the inquiry was told to say, never what the lake holds.
+ */
+export function insiderInquiryTurns(question: string, account: string, window: { from: string | null; to: string | null }, inquiry: "violation" | "authorised" | "compromised", pivotTitle: (id: string) => string | null): Turn[] {
+  const when = [question];
+  const summary = pivotTitle("account_file_summary"), badge = pivotTitle("account_to_badge_days");
+  if (summary === null || badge === null) throw new Error("the insider inquiry reads pivots that are not loaded");
+  const cites = [`{{card:${summary}: ${account}}}`];
+  return [
+    frameTurn(when, `Inquiry ${account}`, question, "account", window),
+    {
+      actor: "planner", when,
+      reply: asContent({
+        goal: `Inquiry ${account}`,
+        subgoals: [
+          { title: summary, question: `What did ${account} do with files in the window, in numbers?`, have: [{ type: "account", value: account }], want: "account", route: ["account_file_summary"] },
+          { title: badge, question: `Was ${account} on site on the days it acted?`, have: [{ type: "account", value: account }], want: "account", route: ["account_to_badge_days"] },
+        ],
+      }),
+    },
+    { actor: "researcher-g1", when, reply: asContent({ outcome: "answered", found: [], note: "The accepted lookup ran; its card holds what it returned." }) },
+    { actor: "researcher-g2", when, reply: asContent({ outcome: "answered", found: [], note: "The accepted lookup ran; its card holds what it returned." }) },
+    { actor: "analyst", when, reply: { tool_calls: [{ tool: "list_cards", args: { why: "See what the lookups collected." } }] } },
+    {
+      actor: "analyst", when,
+      reply: {
+        tool_calls: [
+          findingCall(`The account's file actions and badge days were read over the signed scope; this assessment records that and states the inquiry label the test asked for.`, cites),
+          ...sectionCalls(cites, `${HANDOFF_SEEDED}; the facts about the person are HR's to say and were not inferred`),
+          { tool: "propose_facts", args: { why: "State the inquiry's label and the account it concerns.", inquiry, entities: [{ role: "actor", type: "account", value: account, cites }], window: { from: window.from, to: window.to, cites }, cites } },
+        ],
+      },
+    },
+    doneTurn(when, "A synthetic inquiry."),
+    { actor: "evaluator", when, reply: asContent({ pass: true, findings: [] }) },
+    { actor: "adversary", when, reply: asContent({ done: true, summary: "Nothing to challenge: the finding says only that the lookups ran." }) },
+    publisherTurn(when, `Inquiry ${account}`),
+  ];
+}

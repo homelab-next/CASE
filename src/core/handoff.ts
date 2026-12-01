@@ -2,6 +2,7 @@
 // declaration. Browser-safe: no runtime imports but the pure org model and the shared shape checks. A handoff never signs, accepts or publishes for anyone.
 import { isPlainObject } from "./canonical";
 import { isCompartments } from "./compartments";
+import { INQUIRIES } from "./envelope";
 import type { Compartment } from "./compartments";
 import { DECISION_LIMITS, ID_PATTERN, REQUESTER, signersProblem } from "./org";
 import { isSubject } from "./registerguards";
@@ -33,8 +34,8 @@ export interface HandoffDecl {
   on_product?: { kind: string; variant?: string };
   /** Fired by a deadline of the loop that lapsed (slice 20): a notify or an escalate only, instead of `on_product`. */
   on_deadline?: string;
-  /** Equality on a triage note's `disposition` and `route`. */
-  when?: { disposition?: string; route?: string };
+  /** Equality on a triage note's `disposition` and `route`, or (slice 23) an assessment's `inquiry`. */
+  when?: { disposition?: string; route?: string; inquiry?: string };
   fan_out?: { per: FanOutPer; roles?: string[]; cap: number };
   question?: string;
   owner_seat?: string;
@@ -84,7 +85,8 @@ export function handoffProblem(decl: unknown, seatKinds: ReadonlySet<string> | n
   }
   if (decl.when !== undefined) {
     const w = decl.when;
-    if (!isObj(w) || Object.keys(w).length === 0 || Object.keys(w).some((k) => k !== "disposition" && k !== "route") || !Object.values(w).every(isStr)) return `${at}: when is an equality on disposition or route`;
+    if (!isObj(w) || Object.keys(w).length === 0 || Object.keys(w).some((k) => k !== "disposition" && k !== "route" && k !== "inquiry") || !Object.values(w).every(isStr)) return `${at}: when is an equality on disposition, route or inquiry`;
+    if (w.inquiry !== undefined && !(INQUIRIES as readonly string[]).includes(w.inquiry as string)) return `${at}: when.inquiry is one of ${INQUIRIES.join(", ")}`;
   }
   if (decl.fan_out !== undefined) {
     const f = decl.fan_out;

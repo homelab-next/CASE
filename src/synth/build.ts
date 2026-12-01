@@ -2,6 +2,7 @@
 // a configuration of its own and synth.json. Nothing is written outside the folder it is given; a refusal part-way leaves nothing.
 import type { PublicTask } from "pivot/synth/truth";
 import { COMPARTMENTS } from "../core/compartments";
+import { DECONFLICTIONS, INQUIRIES, NOTIFY_OUTCOMES } from "../core/envelope";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { buildSynth, SynthRefused as PivotRefused } from "pivot/synth/build";
@@ -298,7 +299,9 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
 
 /** Where the triage note's `unit` goes in the stack's product schema, and the property (0.25.0, org setups only). */
 const NOTE_UNIT_AFTER = '"duplicate_of": {"type": "string", "minLength": 1},';
-const PRODUCT_COMPARTMENTS = `"compartments": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ${JSON.stringify([...COMPARTMENTS])}}},`;
+/** Slice 23: the three labels an insider setup's assessment may state (PATH's closed lists, which src/core/envelope.ts keeps equal). */
+const PRODUCT_LABELS = `"inquiry": {"type": "string", "enum": ${JSON.stringify([...INQUIRIES])}}, "deconfliction": {"type": "string", "enum": ${JSON.stringify([...DECONFLICTIONS])}}, "notify": {"type": "string", "enum": ${JSON.stringify([...NOTIFY_OUTCOMES])}},`;
+const PRODUCT_COMPARTMENTS = `${PRODUCT_LABELS} "compartments": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ${JSON.stringify([...COMPARTMENTS])}}},`;
 const NOTE_UNIT = '"unit": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},';
 
 /** The root loads clean, has its layout's case types (eleven; a stack setup's fifteen), and composes with no problem but, scripted, the ones that name the missing script. */

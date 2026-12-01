@@ -67,9 +67,9 @@ test("the insider org keeps the org's seats and adds counsel, privacy-officer, h
   expect(added.map((s) => s.id)).toEqual(["counsel", "privacy-officer", "hr-partner", "white-cell"]);
   expect(added.find((s) => s.id === "counsel")).toMatchObject({ work_roles: ["OG-WRL-006"], acts_as: ["counsel"] });
   expect(added.find((s) => s.id === "privacy-officer")).toMatchObject({ work_roles: ["OG-WRL-008"], acts_as: ["privacy-officer"] });
-  // the HR partner signs (a seat kind of its own, with no work role: slice 23, task 4a); the white cell signs nothing
+  // the HR partner signs (a seat kind of its own, with no work role: slice 23, task 4a); the white cell signs the deconfliction's publish gate (a seat kind with no work role, slice 23 task 4b)
   expect(added.find((s) => s.id === "hr-partner")).toMatchObject({ work_roles: [], acts_as: ["hr-partner"], views: ["requester"] });
-  expect(added.find((s) => s.id === "white-cell")).toMatchObject({ work_roles: [], acts_as: ["requester"], views: ["requester"] });
+  expect(added.find((s) => s.id === "white-cell")).toMatchObject({ work_roles: [], acts_as: ["white-cell"], views: ["requester"] });
   const personas = insider.personas as { id: string; seat: string }[];
   const oldPersonas = org.personas as { id: string }[];
   expect(personas.slice(0, oldPersonas.length)).toEqual(oldPersonas as never);

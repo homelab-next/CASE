@@ -1,0 +1,93 @@
+# Synthetic, the insider layout (slice 23): loop #10 insider-inquiry. A triage note routed to insider-inquiry spawns it (loops/intake-triage.yaml, version 5). The case cannot query before its scope is signed: its PLAN gate is the
+# open-watch gate, signed by counsel, the HR partner and the security manager (quorum 3, not-author) with the scope record (the accounts and hosts, the sources, a window of at most 90 days, a cap on lookups). Every lookup is
+# then aggregate-only and inside the scope. The assessment states an inquiry label; facts about the person are HR's to ask, never inferred. The PUBLISH gate is signed by the privacy officer and a leader (quorum 2, not-author):
+# the plan gate's three signers count as the product's authors, so the publish seats are two others and a valid quorum exists. The people are invented and the tables MODELLED. Compartment insider, marking AMBER. Nothing here
+# signs for anyone: a person (a persona, in a synthetic setup) signs each gate.
+kind: loop
+id: insider-inquiry
+title: Insider inquiry
+about: >-
+  Did this account's activity with the company's files, and where its holder was, make a violation, an authorised act or somebody else's use of the account? Inside the signed scope only, with aggregate lookups; the facts about the person are HR's to say.
+version: 1
+profile: insider-inquiry
+entry: frame
+case_type: insider-inquiry
+scope: required
+compartments: [insider]
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [counsel, hr-partner, security-manager], quorum: 3, sod: [not-author] }
+    on_pass: research
+    on_fail: null
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-insider
+    on_fail: plan
+  - assemble-insider
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-insider
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [privacy-officer, leader], quorum: 2, sod: [not-author] }
+    on_pass: null
+    on_fail: assemble-insider
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
