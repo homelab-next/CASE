@@ -279,6 +279,8 @@ who wrote the statements, and `bun run synth sign CASE-N --persona persona-ao --
 sign-off and the publication it completes are `simulated`: reported apart by verify, never counted, and refused by a workbench that is
 not synthetic. The org file and the rules are in [seats.md](seats.md).
 
+The org a stack setup can be built with (`--org`, and `--variants`), its modelled people tables, its three owner seats and its scoring commands are in [org-data.md](org-data.md).
+
 ## Where the ground truth is kept, and who may read it
 
 - The build writes it to `<synth>/truth/`, beside the lake and the root, never in either: no query and no root file reaches it.

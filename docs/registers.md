@@ -100,7 +100,7 @@ Limit: the closure truth is partly circular. A claim is true when the lake holds
 
 ## Deferred
 
-- #29 access review (needs `hr_events` and a role matrix): slice 22.
+- #29 access review: built in slice 22 (see [org-data.md](org-data.md)).
 - #21 `pir-register` and the `pir` register (needs the PL product kind): later.
 - The `systems` register and the `not-system-owner` separation clause: later; the clause stays reserved.
 - Pack, export or import of a register; a real-setup claim intake; a register read by a loop that is not triggered.

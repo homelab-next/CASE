@@ -571,7 +571,7 @@ The stack layout adds two report kinds: an **action request** (AR, whose list of
 
 In the stack org, persona-ir holds the seat ir-lead. Under `not-requester`, the requester cannot accept their own request. In a setup with no org file there is no separation of duties between cases; that is a provisional ruling, and the owner may overrule it. `verify` prints a line for each handoff, and a received request prints twice, once in each ledger.
 
-Open items: an AR stays prose plus a verify plan; links reveal that a case exists until compartments exist; loops #27 and #28 are built in slice 21 (#42 is dropped, see docs/registers.md); and the action-request receiver is a stand-in. The details are in [docs/handoffs.md](docs/handoffs.md).
+Open items: an AR stays prose plus a verify plan; links reveal that a case exists until compartments exist; loops #27 and #28 are built in slice 21 (#42 is dropped, see docs/registers.md); loops #29, #53 and #46 are built in slice 22 (see [docs/org-data.md](docs/org-data.md)); and the action-request receiver is a stand-in. The details are in [docs/handoffs.md](docs/handoffs.md).
 
 ## Triggers, recurrence and a simulated clock
 
@@ -673,6 +673,10 @@ bun run investigate accept-plan CASE-1 --budget s2=0.5 --config <synth>/config.y
 scale, as a few terabytes. The tests build a tiny one (4 days, 12 people, 16 hosts, 2 sites, a twentieth of the volume): a file under 1 MB
 whose tables read as about 13 GB. A build is projected first (the rows of each table at their width, times 1.8 for SQLite's overhead), and one
 projected over 2 GB is refused before a file is made; take fewer days, hosts, people or less volume.
+
+## Org-shaped synthetic data
+
+A stack setup built with `--org` (and `--variants N` for more placements of each storyline) adds an invented org: three business units with owner seats, modelled people, HR events, helpdesk tickets and entitlements (TLP:AMBER, invented people only, built only with `--org`), the access-review, connectivity and capability loops, and three scoring commands, `synth answer`, `synth route-score` and `synth discriminate`. What it holds, its markings and its limits are in [docs/org-data.md](docs/org-data.md).
 
 ## NICE work roles
 

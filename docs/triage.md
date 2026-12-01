@@ -119,5 +119,5 @@ note is published. In a case, the Narrative lens shows a triage note's dispositi
 ## What stays out
 
 Handoffs, links, the escalate gate and a shift lead's bulk close of false alerts (slice 19); triggers, a live queue and a queue connector (slice 20);
-`duplicate` and `needs-info` truths, tickets and HR events (slice 22); rule deployment and backtests (slices 25 and 13); an alert source for a real setup.
+`duplicate` and `needs-info` truths (tickets and HR events are built in slice 22, see [org-data.md](org-data.md)); rule deployment and backtests (slices 25 and 13); an alert source for a real setup.
 No task of this slice passes a gate: only a person does, and personas sign only in synthetic setups.
