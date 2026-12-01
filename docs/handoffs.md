@@ -6,6 +6,8 @@ A handoff is one case starting work in another case. Both cases record it: `hand
 
 - **child**: the sender waits on a child case it starts.
 - **child-async**: the same, but the sender does not wait.
+
+A fan-out may be `per: controls` (slice 21): one child per deviating control of a criterion stage's published conformance report, not waived, with its entities and owner seat. Each child's register subject travels as `handoff.received.item` and `verify` binds it to the sender's item and the register request it names. See [registers.md](registers.md).
 - **spawn**: a case is started and left to run on its own.
 - **request**: the receiver is not run until the named seat accepts it at the receiver's gate (`handoff.accepted`). The seat is a person's; in a synthetic setup a persona may accept, recorded `simulated: true`.
 - **notify** and **escalate**: built, but no stack loop uses them yet.
@@ -48,5 +50,5 @@ For a handoff decision, verify checks that the seat is one the request names, th
 
 - ARs stay prose plus a verify plan.
 - Links reveal that a case exists until compartments exist.
-- Loops #27 and #28 wait for slice 21.
+- Loops #27 and #28 are built in slice 21 (see [registers.md](registers.md)); #42 is dropped.
 - The action-request receiver is a stand-in.

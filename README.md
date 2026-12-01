@@ -571,7 +571,7 @@ The stack layout adds two report kinds: an **action request** (AR, whose list of
 
 In the stack org, persona-ir holds the seat ir-lead. Under `not-requester`, the requester cannot accept their own request. In a setup with no org file there is no separation of duties between cases; that is a provisional ruling, and the owner may overrule it. `verify` prints a line for each handoff, and a received request prints twice, once in each ledger.
 
-Open items: an AR stays prose plus a verify plan; links reveal that a case exists until compartments exist; loops #27 and #28 wait for slice 21; and the action-request receiver is a stand-in. The details are in [docs/handoffs.md](docs/handoffs.md).
+Open items: an AR stays prose plus a verify plan; links reveal that a case exists until compartments exist; loops #27 and #28 are built in slice 21 (#42 is dropped, see docs/registers.md); and the action-request receiver is a stand-in. The details are in [docs/handoffs.md](docs/handoffs.md).
 
 ## Triggers, recurrence and a simulated clock
 
@@ -580,6 +580,10 @@ a person still passes every gate. Recurring cases link to their previous run and
 plan gate, used only when a person ticks "use standing budget"; a deadline clock can lapse and notify, and signs and closes nothing. A synthetic setup has a simulated clock
 that clamps each query's window to the instant it was asked. Stack loops `posture-report`, `vm-weekly`, `warning-watch` and `intake-triage` (version 3) use these.
 The details, the commands and what `verify` can and cannot prove are in [docs/triggers.md](docs/triggers.md).
+
+## Registers
+
+Exceptions (waivers) and plan-of-action items are kept in registers of their own, a hash-chained ledger beside the cases. Only a publish gate a person passes writes an entry, from what was signed and the subject the case was handed; a case reads a register only through a version it bound at its start, and a claim that an item is fixed is closed by measurement or, if a person attests, recorded as overruled. The stack layout's control test, control assessment, exception review and remediation verify loops use them. What is built, the controls month, `synth claims`, what `verify` checks and what it cannot prove, and what is deferred are in [docs/registers.md](docs/registers.md).
 
 ## A synthetic company
 

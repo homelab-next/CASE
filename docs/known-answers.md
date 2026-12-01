@@ -155,3 +155,7 @@ The synthetic company's `source-health` loop uses them; see [synthetic-company.m
   `base` is today's score over the claims and the weighted parts (1000 when nothing else counts). An answer with no `cost` part scores as it always did.
 - Later slices add the scorers left out here (ranking, timeline, calibration), the custody, scope and leakage hard fails, and decide
   whether a penalty below zero is allowed.
+
+## Control and closure parts (slice 21)
+
+A control case's answer uses the same two parts: `set` (the deviating `control|entity` items the truth file holds) and `forbid` (a planted-false claim that the closure check must not report `conform`). No new scorer and no new field name was needed. A waiver is not scored: it is a person's decision, and verify and the acceptance test assert it instead. The closure truth is partly circular (see [registers.md](registers.md)).

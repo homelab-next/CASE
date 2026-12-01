@@ -165,7 +165,7 @@ on a trigger, the OnCalendar subset above (UTC only; the time zone is not a fiel
 ## Open items
 
 - The plan panel has no grant form yet: a standing budget is granted by the command `synth standing grant`, and the person's act is recorded the same way.
-- Item #17 (remediation verify, which closes an item by a register write) is deferred to slice 21.
+- Item #17 (remediation verify, which closes an item by a register write) is built in slice 21 (see [registers.md](registers.md)).
 - Item #16 has no ranking: the vulnerability report is a weekly diff of counts and members, not an NDCG-scored ranking.
 - `deadline_clock`, `version` and `supersedes` stay reserved envelope names; a deadline is a ledger entry, not a product field.
 - The stack's `standing_step_max` default (5) is provisional and revocable by the owner.

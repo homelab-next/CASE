@@ -187,7 +187,7 @@ roles:
     category: IO
     skill: nice-io-wrl-005
     loops:
-      - { id: control-test, status: planned, slice: 19 }
+      - { id: control-test, status: built }
       - { id: access-review, status: planned, slice: 21 }
       - { id: conformance-check, status: planned, slice: 21 }
       - { id: change-request, status: planned, slice: 25 }
@@ -203,7 +203,7 @@ roles:
     skill: nice-io-wrl-006
     loops:
       - { id: vuln-exposure, status: planned }
-      - { id: control-test, status: planned, slice: 19 }
+      - { id: control-test, status: built }
       - { id: access-review, status: planned, slice: 21 }
       - { id: risk-decision, status: built }
       - { id: status-reporting, status: planned, slice: 20 }
@@ -230,7 +230,7 @@ roles:
     category: OG
     skill: nice-og-wrl-001
     loops:
-      - { id: control-test, status: planned, slice: 19 }
+      - { id: control-test, status: built }
     seat: comsec-custodian
     produces: [conformance-report]
     consumes: [assessment]
@@ -351,9 +351,9 @@ roles:
     category: OG
     skill: nice-og-wrl-012
     loops:
-      - { id: remediation-verify, status: planned, slice: 20 }
-      - { id: control-test, status: planned, slice: 19 }
-      - { id: control-assessment, status: planned, slice: 19 }
+      - { id: remediation-verify, status: built }
+      - { id: control-test, status: built }
+      - { id: control-assessment, status: built }
     seat: assessor
     produces: [conformance-report, action-request, status-report]
     consumes: [assessment, conformance-report, decision-record, plan]
@@ -372,8 +372,8 @@ roles:
     category: OG
     skill: nice-og-wrl-014
     loops:
-      - { id: remediation-verify, status: planned, slice: 20 }
-      - { id: control-assessment, status: planned, slice: 19 }
+      - { id: remediation-verify, status: built }
+      - { id: control-assessment, status: built }
       - { id: authorize-system, status: built }
       - { id: risk-decision, status: built }
       - { id: status-reporting, status: planned, slice: 20 }
@@ -396,7 +396,7 @@ roles:
     category: OG
     skill: nice-og-wrl-016
     loops:
-      - { id: control-assessment, status: planned, slice: 19 }
+      - { id: control-assessment, status: built }
     seat: auditor
     produces: [conformance-report, action-request]
     consumes: [assessment]
@@ -405,7 +405,7 @@ roles:
     category: OG
     skill: nice-og-wrl-017
     loops:
-      - { id: control-test, status: planned, slice: 19 }
+      - { id: control-test, status: built }
       - { id: supplier-risk, status: planned }
     seat: supplier-risk-manager
     produces: [assessment, conformance-report, decision-record]
@@ -504,7 +504,7 @@ roles:
     loops:
       - { id: vuln-exposure, status: planned }
       - { id: vuln-prioritisation, status: planned, slice: 20 }
-      - { id: remediation-verify, status: planned, slice: 20 }
+      - { id: remediation-verify, status: built }
     seat: vulnerability-analyst
     produces: [assessment, conformance-report, action-request, status-report]
     consumes: [assessment, conformance-report, decision-record, plan]

@@ -60,3 +60,47 @@ Limits: a body's `cites` are at most 16 of at most 200 characters (reject only);
 ## Fan-out per controls (Task 3)
 
 `fan_out: { per: controls, cap }` (a handoff or a sub-loop stage; roles are for entities only; the cap is within `loops.max_fan_out` and the schema's 64) fans out over the deviating controls of the published conformance report a criterion stage made: its measured deviate items that carry a control and no waiver (an exception already covers a waived one), grouped in code by control in control order, with the control's entities (sorted, at most 16 of at most 200 characters) and its owner seat (from the controls the case's criterion card recorded; none when it holds none, and a request taking its seat from the owner then refuses it). Each item is `{ control, entities }`; it is part of the child's input hash, so two controls are two children. At most `cap` start; past it `handoff.capped` records the offered and kept counts. A loop that declares it needs a criterion stage. Limit: the item travels in the handoff's input hash and question template (`{value}` is the control, `{target}` its entities, `{owner}` the seat); the receiver's register subject is carried by the loop wiring of the task that uses it.
+
+## The stack loops (built)
+
+Four loops of the stack layout run on the registers and the controls file (`synth/layouts/stack/loops/`):
+
+- **Control test (#27, `control-test`)**: one named control, a file of its own, tested in code over the accepted lookups, by a manual trigger.
+- **Control assessment (#28, `control-assessment`)**: each week the whole catalogue of declared controls is tested in code over the last seven days, in one case. A capped request goes to the owner of each deviating control (at most 6 a week, and `loops.max_fan_out` still binds); a waived deviation is not sent.
+- **Exception review (`exception-review`)**: the stack's copy of the DR variant risk loop. A person grants, renews or revokes a waiver at the decision gate; the request needs a person's statement card as its package.
+- **Remediation verify (#17, `remediation-verify`)**: closes or rejects a POA&M item, from a `register.claim`, against a fresh measurement (see "Closure" in the section above).
+
+**#42 conformance-check was dropped.** Its one remaining rule would compare the host baseline with an observed host key, and the stack lake has no such key. The roles index keeps it planned.
+
+Decision loops (exception review, remediation verify) need a person's statement card as their package, so a model's text is never the basis of a grant or a closure.
+
+## The controls month (synthetic)
+
+The stack layout's synthetic month has a controls part, three weeks long:
+
+1. A person grants an exception for a control and entity. The entry's expiry is at day 13. The expiry does not write anything: at day 13 `register.expiry` fires, a case opens, and it has a `reopens` link to the case that wrote the grant.
+2. POA&M items are opened from a risk decision's `mitigate` option, each with a due date and the control's owner seat.
+3. A claim that an item is fixed is planted (see `synth claims` below). A claim the lake does not support is caught: the closure is refused (`reject`), and the item stays open with its history.
+4. A claim the lake supports closes by measurement (`close`, basis `measured`).
+5. A claim closed by a person's attestation (`close-by-attestation`, a note required, the item named as `close:<key>` in the conditions) closes against the evidence. `verify` prints it as `OVERRULED closure <key>: attested by <signer>, evidence <verdict>`. It is flagged, never silent, and it is not a failure.
+
+## `synth claims` and the closure truth
+
+`bun run synth claims --plant N --config <dir>/config.yaml` plants N claims that open POA&M items are fixed. Its public file is `<setup>/claims.json` (`{ format: 1, claims: [{ key, claimed_by, at }] }`, at most 200 claims); it is the only file the event source reads. The truth of each claim (true or false) is kept in the truth folder beside the cases, and is read only by `synth answer`.
+
+Limit: the closure truth is partly circular. A claim is true when the lake holds no critical finding for the item's hosts after the item opened, and the control's test measures the same lake over the case's window. So a closure is as true as the control's test, and the test over the same source cannot catch a finding the source does not hold. The known answer scores a planted-false claim as `forbid` (reported `conform`); it does not score the claim itself.
+
+## Subject, snapshot and expiry
+
+- The per-control child's register subject travels as `handoff.received.item` (`{ control, entities[] }`). `verify` binds it to the sender's fan-out item and to the register request it names; a child with no subject refuses its write.
+- The snapshot rule: overdue and rejected POA&M items stay in the bound snapshot (an open obligation is still owed); expired waivers leave it. A case reads the snapshot, never the live store.
+- The sensor-coverage item's entity is the source `ocsf`; the site is in `observed`.
+- `synth answer CASE-N` sets the known answer of a control case from the truth file (its deviating set, and each planted-false claim as `forbid`).
+- `synth clock fire --manual` may name a window, so a manual firing of a scheduled loop runs over the window it names and no other.
+
+## Deferred
+
+- #29 access review (needs `hr_events` and a role matrix): slice 22.
+- #21 `pir-register` and the `pir` register (needs the PL product kind): later.
+- The `systems` register and the `not-system-owner` separation clause: later; the clause stays reserved.
+- Pack, export or import of a register; a real-setup claim intake; a register read by a loop that is not triggered.

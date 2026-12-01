@@ -280,6 +280,8 @@ Every id is a chip that opens where it lives:
 
 Each page also shows the reverse links ("loaded by", "mentioned in", "covered by", "blocks", "serves").
 
+A case that an expiry reopened shows a `reopens` link to the case that wrote the register entry (its id and status only). A register line on a case names the register, the key, its version and its status (`active`, `overdue`, `expired`, `revoked`, `closed`), computed at the time shown, never stored.
+
 ## 10. Wording rules
 
 - Tile labels: verb or noun, sentence case, 1–3 words ("Work tickets", "Investigate", "Ask for help").

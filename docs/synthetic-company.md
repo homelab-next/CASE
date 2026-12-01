@@ -333,3 +333,14 @@ and needs no code:
 pivot checks a storyline when it loads, so an answer is never refused later. A storyline longer than the period is left out of a build and
 named in its report. In the workbench its `case_type` must be one of the seven storyline case types of `synth/root/case-types.yaml` (`source-gap` is the
 source-health tasks' own): a build checks that the root has them.
+
+## The controls month (slice 21)
+
+In a stack setup the simulated month has a controls part: a granted exception whose expiry (day 13) reopens a case through the trigger machinery, plan-of-action items opened from risk decisions, claims that items are fixed (one false claim is rejected, one true claim closes by measurement, one closes by a recorded attestation that `verify` prints as `OVERRULED`). The claims are planted by a person's command:
+
+```bash
+bun run synth claims --plant N --config <dir>/config.yaml
+```
+
+Its public file is `<setup>/claims.json`; the truth of each claim is kept beside the cases and read only by `bun run synth answer`. The closure truth is partly circular, as [registers.md](registers.md) explains. Nothing in the month is a person's signature: personas pass the gates of the synthetic month and every such entry is recorded `simulated`.
+

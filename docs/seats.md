@@ -92,7 +92,7 @@ function, over the case's own ledger and the bound org:
   the case.
 - `not-same-team`: no team of a seat the signer holds now is a team the requester or an author held at the time of their entry.
 
-`not-system-owner` is reserved and refused until the systems register (slice 21) says who owns a system.
+`not-system-owner` is reserved and refused: the systems register that would say who owns a system is deferred (see [registers.md](registers.md)). Closure is a separation of duties too: `not-requester` with the claimant as the requester.
 
 **Single signer by policy.** The org's `single_signer_sod` (`policy: { single_signer_sod: true }`) lets the one person of an org sign a gate whose clauses they fail. It is
 off by default (and off in the small-org default), refused in an org of more than one person or with any persona, and never applies to a
