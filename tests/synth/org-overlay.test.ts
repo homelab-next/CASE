@@ -237,7 +237,9 @@ test("0.25.0: the org overlay's intake-triage is the stack's with one more hando
   const sOrg = sch(join(built.dir, "root", "context", "schemas", "product.yaml"));
   const sStack = sch(join(REPO, "synth", "layouts", "stack", "context", "schemas", "product.yaml"));
   expect(sOrg.properties.unit).toEqual({ type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,31}$" });
-  const { unit: _u, ...others } = sOrg.properties;
+  // slice 23 (ruling C10): and a connectivity assessment's category, which slice 22 left out
+  expect(Object.keys(sOrg.properties.category as { enum: string[] }).sort()).toEqual(["enum", "type"]);
+  const { unit: _u, category: _k, ...others } = sOrg.properties;
   expect(others).toEqual(sStack.properties);
   expect(registry.problems).toEqual([]);
   expect(registry.get("loop", "intake-triage")!.body.version).toBe(Number(stack.version) + 1);

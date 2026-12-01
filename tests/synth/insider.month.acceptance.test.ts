@@ -69,7 +69,7 @@ function factsOf(story: string): { account: string; host: string; address: strin
   const t = truthOf(story);
   const by = (type: string): string => t.entities.find((e) => e.type === type)!.value;
   const interval = (t.parts!.find((p) => p.scorer === "interval") as { truth: { from: string; to: string } }).truth;
-  return { account: by("account"), host: by("host"), address: t.entities.find((e) => e.type === "address")?.value ?? null, task: t.task.window, interval };
+  return { account: by("account"), host: by("host"), address: t.entities.find((e) => e.type === "address")?.value ?? null, task: t.task.window as { from: string; to: string }, interval };
 }
 
 beforeAll(async () => {

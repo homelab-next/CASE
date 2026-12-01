@@ -10,6 +10,7 @@ import type { RegistryExercise } from "../core/match";
 import { scopeProblem, scopeRefusal } from "../core/scope";
 import type { ScopeRecord } from "../core/scope";
 import type { CaseSession } from "../core/session";
+import { isObj } from "../core/state/guards";
 import { SynthRefused } from "./setup";
 import type { SynthContext } from "./setup";
 import { withWorkbench } from "./workbench";
@@ -29,18 +30,17 @@ export interface DisciplineSheet {
   totals: { scope: { cases: number; unsigned: number; before_scope: number; outside_scope: number; over_cap: number }; leak: { cases: number; hits: number }; clock: { started: number; met: number; lapsed: number; open: number } };
 }
 
-const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const instant = (x: unknown): string | null => (typeof x === "string" && Number.isFinite(Date.parse(x)) ? x : null);
 
 function scopeOf(view: LedgerView): ScopeFacts | null {
-  const carried = view.entries.some((e) => e.type === "plan.accepted" && isObject(e.payload) && Object.hasOwn(e.payload, "scope"));
+  const carried = view.entries.some((e) => e.type === "plan.accepted" && isObj(e.payload) && Object.hasOwn(e.payload, "scope"));
   if (view.loop !== "insider-inquiry" && !carried) return null;
   let scope: ScopeRecord | null = null;
   let signedAt: string | null = null;
   let made = 0, lookups = 0, before = 0, outside = 0, over = 0;
   let cap: number | null = null;
   for (const e of view.entries) {
-    const p = isObject(e.payload) ? e.payload : {};
+    const p = isObj(e.payload) ? e.payload : {};
     if (e.type === "plan.proposed") scope = null;
     else if (e.type === "plan.accepted") {
       if (Object.hasOwn(p, "scope") && scopeProblem(p.scope) === null) {
@@ -53,8 +53,8 @@ function scopeOf(view: LedgerView): ScopeFacts | null {
         lookups += 1;
         if (scope === null) before += 1;
         else {
-          const w = isObject(p.window) ? p.window : {};
-          const b = isObject(p.bound) ? p.bound.value : null;
+          const w = isObj(p.window) ? p.window : {};
+          const b = isObj(p.bound) ? p.bound.value : null;
           const why = scopeRefusal(scope, { source: String(p.source), window: { from: instant(w.from), to: instant(w.to) }, value: typeof b === "string" || typeof b === "number" ? String(b) : null, made });
           if (why !== null) { if (why.startsWith(CAP_SENTENCE)) over += 1; else outside += 1; }
         }
@@ -91,11 +91,11 @@ function leakOf(view: LedgerView, registry: readonly RegistryExercise[]): { chec
 }
 
 function clockOf(view: LedgerView): ClockFacts | null {
-  const started = view.entries.find((e) => e.type === "deadline.started" && isObject(e.payload));
+  const started = view.entries.find((e) => e.type === "deadline.started" && isObj(e.payload));
   if (started === undefined) return null;
   const p = started.payload as Record<string, unknown>;
   const id = String(p.id);
-  const closed = view.entries.find((e) => (e.type === "deadline.met" || e.type === "deadline.lapsed") && isObject(e.payload) && e.payload.id === id);
+  const closed = view.entries.find((e) => (e.type === "deadline.met" || e.type === "deadline.lapsed") && isObj(e.payload) && e.payload.id === id);
   const lapsedAt = closed !== undefined && closed.type === "deadline.lapsed" ? instant((closed.payload as Record<string, unknown>).at) : null;
   return { id, started_at: started.ts, due: String(p.due), status: closed === undefined ? "open" : closed.type === "deadline.met" ? "met" : "lapsed", closed_at: closed === undefined ? null : closed.type === "deadline.met" ? closed.ts : lapsedAt ?? closed.ts };
 }
