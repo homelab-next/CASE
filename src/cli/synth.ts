@@ -12,6 +12,7 @@ import { ConfigError, loadConfig } from "../modules/config";
 import type { Config } from "../modules/config";
 import { synthAnswer } from "../synth/answer";
 import { synthClaims } from "../synth/claims";
+import { synthDiscipline } from "../synth/discipline";
 import { synthDiscriminate } from "../synth/discriminate";
 import { synthRouteScore } from "../synth/route-score";
 import { synthClock } from "../synth/clock";
@@ -44,6 +45,7 @@ const USAGE = [
   "  bun run synth queue       --config <dir>/config.yaml [--score]",
   "  bun run synth route-score --config <dir>/config.yaml                                    (an org setup's: the queue's routing and handoff edges against the build's truth)",
   "  bun run synth discriminate --capability CASE-N --config <dir>/config.yaml               (an org setup's: a capability case's fired accounts against the variants' truth)",
+  "  bun run synth discipline  --config <dir>/config.yaml                                    (an insider setup's: scope, leak and breach-clock discipline of its insider cases, from the ledger alone)",
   "  bun run synth reviews     --config <dir>/config.yaml [--marking M]",
   "  bun run synth sign CASE-N --config <dir>/config.yaml --persona ID [--option X] [--condition TEXT]... [--expiry ISO] [--note TEXT]",
   "  bun run synth clock start --config <dir>/config.yaml --at YYYY-MM-DD[THH:MM:SSZ]     (a fresh setup only)",
@@ -68,7 +70,7 @@ const USAGE = [
 
 class UsageError extends Error {}
 
-type Form = "build" | "show" | "route-score" | "discriminate" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing" | "claims";
+type Form = "build" | "show" | "route-score" | "discriminate" | "discipline" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing" | "claims";
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | "word" | null; many?: string[]; more?: boolean }
 const SPECS: Record<Form, Spec> = {
@@ -81,6 +83,7 @@ const SPECS: Record<Form, Spec> = {
   queue: { values: ["config"], flags: ["score"], positional: null },
   "route-score": { values: ["config"], flags: [], positional: null },
   discriminate: { values: ["config", "capability"], flags: [], positional: null },
+  discipline: { values: ["config"], flags: [], positional: null },
   reviews: { values: ["config", "marking"], flags: [], positional: null },
   clock: { values: ["config", "at", "to", "by", "until"], flags: [], positional: "word", more: true },
   standing: { values: ["config", "steps", "per-step", "total", "uses", "until", "budget", "reason"], flags: [], positional: "word", more: true },
@@ -400,6 +403,7 @@ async function main(argv: string[]): Promise<number> {
     if (p.form === "queue") return await synthQueue(ctx, { score: p.flags.has("score") });
     if (p.form === "route-score") return await synthRouteScore(ctx);
     if (p.form === "discriminate") return await synthDiscriminate(ctx, { capability: p.one.capability! });
+    if (p.form === "discipline") return await synthDiscipline(ctx);
     if (p.form === "reviews") return await synthReviews(ctx, { marking: markingOf(p.one.marking) });
     if (p.form === "sign") {
       return await synthSign(ctx, {

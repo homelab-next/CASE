@@ -100,9 +100,11 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
       // an exception review's or a closure's product is a decision (slice 21): no known answer is made for it
       if (isDecisionCase(session)) throw new SynthRefused(`no known answer is made for ${session.id}: its product is a decision. A waiver is a person's, and a claim's truth is checked against the register by the acceptance, not scored`);
       // a recurring loop's case (slice 20) is answered from the lake's counts and the storylines' truths, by this command alone; so is a control assessment's (slice 21)
-      if (isStatusCase(session) || isControlCase(session) || isAccessCase(session) || isCapabilityCase(session)) {
-        const made = isControlCase(session) ? controlAnswerOf(session, ctx.dir) : isAccessCase(session) ? accessAnswerOf(session, ctx.dir, ctx.setup.params) : isCapabilityCase(session) ? capabilityAnswerOf(session, ctx.dir) : statusAnswerOf(session, ctx.dir);
+      if (isInsiderCase(session) || isStatusCase(session) || isControlCase(session) || isAccessCase(session) || isCapabilityCase(session)) {
+        const made = isInsiderCase(session) ? insiderAnswerOf(wb, session, config, ctx.dir) : isControlCase(session) ? controlAnswerOf(session, ctx.dir) : isAccessCase(session) ? accessAnswerOf(session, ctx.dir, ctx.setup.params) : isCapabilityCase(session) ? capabilityAnswerOf(session, ctx.dir) : statusAnswerOf(session, ctx.dir);
         if (typeof made === "string") throw new SynthRefused(made);
+        // a decision case (the breach assessment, the deconfliction check) is checked, not answered
+        if ("lines" in made) { for (const l of made.lines) io.log(l); return 0; }
         const n = opts.product ?? session.state.published.reduce<number | null>((m, p) => (m === null || p.n > m ? p.n : m), null);
         if (n === null) throw new SynthRefused(`${session.id} has published no product; publish it first`);
         const published = session.state.published.find((x) => x.n === n);
@@ -114,7 +116,7 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
           if (err instanceof AnswerRefused) throw new SynthRefused(err.message);
           throw err;
         }
-        io.log(`known answer set for product ${n} of ${session.id} from ${isAccessCase(session) || isCapabilityCase(session) ? "the org build's planted truth" : `the lake and the setup's ${isControlCase(session) ? "mess record" : "storylines"}`} (${marking})`);
+        io.log(`known answer set for product ${n} of ${session.id} from ${isInsiderCase(session) ? "the storyline's truth behind its queue item" : isAccessCase(session) || isCapabilityCase(session) ? "the org build's planted truth" : `the lake and the setup's ${isControlCase(session) ? "mess record" : "storylines"}`} (${marking})`);
         return 0;
       }
       const set = answerFromTruth(session, looking.bound, config, human, opts.product);
@@ -330,4 +332,119 @@ export function capabilityAnswerOf(session: CaseSession, dir: string): StatusAns
   let parts: AnswerPart[];
   try { parts = capabilityParts(readOrg(dir, "variants"), { from: w.from, to: w.to }); } catch (err) { if (err instanceof RangeError) return err.message; throw err; }
   return { text: `The capability test's discrimination for ${w.from} to ${w.to}: which variants of the build the candidates fired on, from the org build's variants.`, parts, claims_weight: 0 };
+}
+
+// ---------- the insider cases (slice 23) ----------
+// The known answers of the insider loops' cases, by `synth answer` ONLY (this file is one of the few that read a truth): a case spawned from a triage case (an insider inquiry, or the breach assessment and the deconfliction check an inquiry
+// spawns) takes its answer from the storyline truth of the queue item it began with. The case is walked up its handoffs to the case that has a truth file; the storyline truth is the one whose summary is that item's. An inquiry's product is an
+// assessment, so it is scored as any: the inquiry label, the entities (a set, and for a holder whose account another used, PATH's forbid on the holder as the actor), the window. A breach assessment's product and a deconfliction check's are
+// DECISIONS a seat signs, and no known answer is made for a decision; the facts code made for them are checked against the truth and said instead: the records within the tolerance, the categories, the recommendation, the match's verdict.
+export const INSIDER_ANSWER_LOOPS = ["insider-inquiry", "breach-assessment", "deconfliction-check"] as const;
+/** What the checks read of a storyline's truth: its parts (PATH's own shape, which CASE's AnswerPart equals). */
+type TruthParts = { parts?: readonly unknown[] | undefined };
+const INQUIRY_FIELDS = new Set(["inquiry", "entities", "window"]);
+/** The parts of a storyline's truth a product of an inquiry can state: the inquiry, the entities (set and forbid) and the window. Never the verdict, the notify label or the breach's counts. */
+export function inquiryParts(truth: TruthParts): AnswerPart[] {
+  return ((truth.parts ?? []) as AnswerPart[]).filter((p) => INQUIRY_FIELDS.has(p.field));
+}
+
+const labelOf = (parts: readonly AnswerPart[], field: string): string | null => {
+  const p = parts.find((x) => x.scorer === "label" && x.field === field);
+  return p === undefined || p.scorer !== "label" ? null : p.truth;
+};
+export interface BreachCheck { records: { got: number | null; want: number; tolerance: number; within: boolean } | null; categories: { got: string[] | null; want: string[]; equal: boolean } | null; notify: { got: string | null; want: string; right: boolean } | null }
+/** The counts code made for a breach case, and the recommendation its record gave, against the truth's records (a metric), categories (a set) and notify label. A part the truth lacks checks nothing. */
+export function breachCheck(truth: TruthParts, counts: { records: number; categories: string[] } | null, recommended: string | null): BreachCheck {
+  const parts = (truth.parts ?? []) as AnswerPart[];
+  const records = parts.find((p) => p.scorer === "metric" && p.select === "records-exposed");
+  const categories = parts.find((p) => p.scorer === "set" && p.field === "items" && p.truth.length > 0 && p.truth.every((t) => t.key.startsWith("category:")));
+  const notify = labelOf(parts, "notify");
+  return {
+    records: records === undefined || records.scorer !== "metric" ? null : { got: counts?.records ?? null, want: records.truth, tolerance: records.tolerance, within: counts !== null && Math.abs(counts.records - records.truth) <= records.tolerance },
+    categories: categories === undefined || categories.scorer !== "set" ? null : (() => {
+      const want = categories.truth.map((t) => t.key.slice("category:".length)).sort();
+      const got = counts === null ? null : [...counts.categories].sort();
+      return { got, want, equal: got !== null && got.join("\n") === want.join("\n") };
+    })(),
+    notify: notify === null ? null : { got: recommended, want: notify, right: recommended === notify },
+  };
+}
+export interface DeconflictionCheck { verdict: { got: string | null; want: string; right: boolean } | null }
+/** The match stage's verdict against the truth's deconfliction label. */
+export function deconflictionCheck(truth: TruthParts, got: string | null): DeconflictionCheck {
+  const want = labelOf((truth.parts ?? []) as AnswerPart[], "deconfliction");
+  return { verdict: want === null ? null : { got, want, right: got === want } };
+}
+
+/** The storyline truth a queue item's truth is the triage of: the storyline whose summary the item's is. Null when the item is noise (no storyline). Reads the setup's truth folder. */
+export function storylineOfItem(dir: string, item: Pick<GroundTruth, "summary">): GroundTruth | null {
+  return storylines(dir).find((t) => t.summary === item.summary) ?? null;
+}
+
+/** The storyline truth behind an insider case: the case's own, or its nearest ancestor's by handoff (at most 6 up), whose truth file names a queue item that is a storyline. Null with no such ancestor. */
+export function insiderTruthOf(wb: Workbench, session: CaseSession, config: Config, dir: string): GroundTruth | null {
+  let at: CaseSession = session;
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(truthPath(config, at.id))) {
+      try { return storylineOfItem(dir, truthOfCase(at, config)); } catch (err) { if (!(err instanceof SynthRefused)) throw err; }
+    }
+    const parent = at.state.handoffs?.received?.sender.case;
+    if (parent === undefined) return null;
+    try { at = wb.session(parent); } catch (err) { if (err instanceof CaseNotFoundError) return null; throw err; }
+  }
+  return null;
+}
+
+/** True for a case of one of the three insider loops. */
+export const isInsiderCase = (session: CaseSession): boolean => (INSIDER_ANSWER_LOOPS as readonly string[]).includes(session.state.loop.id ?? "");
+
+/** The counts a breach case's compute card holds (code's, recorded with the card), or null. */
+export function countsOfCase(session: CaseSession): { records: number; categories: string[] } | null {
+  const card = Object.values(session.state.cards).find((c) => c.derived?.by === "compute");
+  if (card?.derived === undefined) return null;
+  try {
+    const inputs = JSON.parse(session.blobs.text(card.derived.inputs.blob)) as { output?: { records?: unknown; categories?: unknown } };
+    const o = inputs.output;
+    return o !== undefined && o !== null && Number.isSafeInteger(o.records) && Array.isArray(o.categories) ? { records: o.records as number, categories: o.categories as string[] } : null;
+  } catch { return null; }
+}
+/** The verdict a deconfliction case's match card holds (code's), or null. */
+export function matchVerdictOfCase(session: CaseSession): string | null {
+  const card = Object.values(session.state.cards).find((c) => c.derived?.by === "match");
+  const v = card?.rows[0]?.[0];
+  return typeof v === "string" ? v : null;
+}
+/** The recommendation of the latest published decision record of a case, or null. */
+export function recommendationOfCase(session: CaseSession): string | null {
+  const n = session.state.published.reduce<number | null>((m, p) => (m === null || p.n > m ? p.n : m), null);
+  const published = session.state.published.find((x) => x.n === n);
+  const draft = published === undefined ? undefined : session.state.drafts.find((d) => d.hash === published.draft_hash);
+  return typeof draft?.product.recommendation === "string" ? draft.product.recommendation : null;
+}
+
+/** The answer of an insider inquiry (parts), or the facts of a decision case checked against the truth (lines); a sentence when there is no truth behind the case or it is not one. */
+export function insiderAnswerOf(wb: Workbench, session: CaseSession, config: Config, dir: string): StatusAnswer | { lines: string[] } | string {
+  if (!isInsiderCase(session)) return `${session.id} is not a case of an insider loop`;
+  const truth = insiderTruthOf(wb, session, config, dir);
+  if (truth === null) return `${session.id} began with no queue item of a storyline, so no truth is behind it`;
+  const loop = session.state.loop.id;
+  if (loop === "insider-inquiry") {
+    const parts = inquiryParts(truth);
+    if (parts.length === 0) return `${session.id}: the storyline's truth holds nothing an inquiry's product can state`;
+    return { text: "The inquiry's finding: what the account did, and whether the activity was authorised, a policy violation, or another's use of the account.", parts, claims_weight: 0 };
+  }
+  if (loop === "breach-assessment") {
+    const c = breachCheck(truth, countsOfCase(session), recommendationOfCase(session));
+    return { lines: [
+      `${session.id} is a decision case: no known answer is made for it, the facts code made are checked against the truth`,
+      `records: ${c.records === null ? "the truth has none" : `${c.records.got ?? "not counted"} against ${c.records.want} (tolerance ${c.records.tolerance}): ${c.records.within ? "within" : "outside"}`}`,
+      `categories: ${c.categories === null ? "the truth has none" : `${c.categories.got === null ? "not counted" : c.categories.got.join(", ") || "none"} against ${c.categories.want.join(", ")}: ${c.categories.equal ? "equal" : "different"}`}`,
+      `recommendation: ${c.notify === null ? "the truth has none" : `${c.notify.got ?? "none given"} against ${c.notify.want}: ${c.notify.right ? "right" : "wrong"}`}`,
+    ] };
+  }
+  const d = deconflictionCheck(truth, matchVerdictOfCase(session));
+  return { lines: [
+    `${session.id} is a decision case: no known answer is made for it, the match code made is checked against the truth`,
+    `match verdict: ${d.verdict === null ? "the truth has none" : `${d.verdict.got ?? "none"} against ${d.verdict.want}: ${d.verdict.right ? "right" : "wrong"}`}`,
+  ] };
 }
