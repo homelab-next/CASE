@@ -30,8 +30,9 @@ test("the org overlay is byte-identical", () => {
   expect(hashDir(join(REPO, "synth", "layouts", "stack-org"))).toBe("cada0074051b2dbd4e96c704e6a2919e302be87899c174e3be5e200f7d1588fb");
 });
 
-test("an org setup's built root and lake are byte-identical, and it records no insider key", () => {
-  expect(hashDir(join(org.dir, "root"))).toBe("d260bc63770a7599776bb998dadad76b25811715a651dd5fac992fc792b28fa8");
+test("an org setup's built root and lake are byte-identical (the root since the one deliberate change of slice 23 task 5, ruling C10: its product schema admits `category`), and it records no insider key", () => {
+  // the root hash was d260bc63... before C10 added the one property; org-category-schema.test.ts holds the reason
+  expect(hashDir(join(org.dir, "root"))).toBe("e61e02bf017042c36fc90398f27447369d0f7b57f2f015744433819ebaf9e466");
   expect(org.setup.digest).toBe("5afdf0a827c2617bb04ac6a71a426b498292770ff527b0118c751c6dd12a7825");
   expect(Object.keys(org.setup.params)).not.toContain("insider");
 });

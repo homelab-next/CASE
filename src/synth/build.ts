@@ -3,7 +3,7 @@
 import type { PublicTask } from "pivot/synth/truth";
 import { COMPARTMENTS } from "../core/compartments";
 import { exerciseRegistryFile } from "./registry";
-import { DECONFLICTIONS, INQUIRIES, NOTIFY_OUTCOMES } from "../core/envelope";
+import { CATEGORIES, DECONFLICTIONS, INQUIRIES, NOTIFY_OUTCOMES } from "../core/envelope";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { buildSynth, SynthRefused as PivotRefused } from "pivot/synth/build";
@@ -259,7 +259,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       if (!text.includes(NOTE_UNIT_AFTER)) throw new SynthRefused(`${file}: the stack's product schema has no duplicate_of to place the triage note's unit after`);
       // slice 23: an insider setup's schema also admits the compartment labels a product carries from the cards it cites (src/core/compartments.ts)
       const compartments = opts.params.insider === true ? ` ${PRODUCT_COMPARTMENTS}` : "";
-      writeFileSync(file, text.replace(NOTE_UNIT_AFTER, `${NOTE_UNIT_AFTER} ${NOTE_UNIT}${compartments}`));
+      writeFileSync(file, text.replace(NOTE_UNIT_AFTER, `${NOTE_UNIT_AFTER} ${NOTE_UNIT} ${NOTE_CATEGORY}${compartments}`));
     }
     // slice 23: an insider setup's exercise registry, a static declared-state context file derived from PATH's exercise_registry table (the table stays the source); only the match stage reads it
     if (opts.params.insider === true) writeFileSync(join(root, "context", "exercise-registry.yaml"), exerciseRegistryFile(join(dir, "lake.sqlite")));
@@ -305,6 +305,8 @@ const NOTE_UNIT_AFTER = '"duplicate_of": {"type": "string", "minLength": 1},';
 /** Slice 23: the three labels an insider setup's assessment may state (PATH's closed lists, which src/core/envelope.ts keeps equal). */
 const PRODUCT_LABELS = `"inquiry": {"type": "string", "enum": ${JSON.stringify([...INQUIRIES])}}, "deconfliction": {"type": "string", "enum": ${JSON.stringify([...DECONFLICTIONS])}}, "notify": {"type": "string", "enum": ${JSON.stringify([...NOTIFY_OUTCOMES])}},`;
 const PRODUCT_COMPARTMENTS = `${PRODUCT_LABELS} "compartments": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ${JSON.stringify([...COMPARTMENTS])}}},`;
+/** Slice 22\'s connectivity assessment states a `category`; its first release left the property out of an org setup\'s schema, so such a product failed the schema check (found in slice 23). */
+const NOTE_CATEGORY = `"category": {"type": "string", "enum": ${JSON.stringify([...CATEGORIES])}},`;
 const NOTE_UNIT = '"unit": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},';
 
 /** The root loads clean, has its layout's case types (eleven; a stack setup's fifteen), and composes with no problem but, scripted, the ones that name the missing script. */
