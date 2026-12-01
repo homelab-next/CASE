@@ -4,7 +4,7 @@
 // meets the clock, and a clock past its due time with none lapses and notifies, signing nothing. verify recomputes the counts from the stored rows; a forgery with every hash re-chained is caught. Synthetic only.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TINY_PARAMS } from "pivot/synth/params";
 import { compose } from "../../src/cli/compose";
@@ -164,7 +164,7 @@ test("verify recomputes the counts from the stored rows; the cases are blind", (
 /** A copy of a case's folder in a temporary folder, its ledger rewritten (every hash re-chained) by `edit`. */
 function forged(id: string, edit: (entries: Entry[], put: (text: string) => { blob: string; bytes: number }) => void): string {
   const copy = tempDir("breach-forge-");
-  Bun.spawnSync(["cp", "-r", `${dirOf(id)}/.`, copy]);
+  cpSync(dirOf(id), copy, { recursive: true });
   const store = new BlobStore(join(copy, "blobs"));
   rewrite(copy, (entries) => { edit(entries, (t) => store.put(t)); return entries; });
   return copy;

@@ -35,6 +35,7 @@ The Links panel of a case shows its handoffs in both directions. The queue has a
 - **incident-response** (the hub): accepts an escalated triage, runs to its plan gate, fans out over the affected entities (`scope`, `edge: async`, cap 6), publishes an assessment (signed by the incident commander), and hands off to the after-action as a spawn. It hands off on the product of kind `assessment`.
 - **after-action**: makes one request per change, with `signers: {seats_from: owner}`, capped at 8, and its publish is signed by the incident commander.
 - **action-request**: runs each AR to its publish gate. Publish seats are soc-analyst, threat-analyst, security-architect and security-manager. The accepted owner's seat is not checked at publish yet. The receiver here is a stand-in.
+- **insider loops** (slice 23, insider setups only): intake-triage version 5 spawns the insider inquiry on a note routed to insider-inquiry; an inquiry that states `inquiry: violation` spawns the breach assessment and one that states `compromised` spawns the deconfliction check (`when` may be an equality on an assessment's `inquiry`). A spawn returns nothing to its sender. The deconfliction check's registry never reaches the sender: the child's match stage reads it, and only a verdict, a count of extras and the registry's hash are recorded.
 - **intake-triage** (version 2): a triage that escalates sends a request to the hub, and starts its investigation as a spawn.
 
 The hub fans out over the delivered product, and each receiving case takes its loop's case type.

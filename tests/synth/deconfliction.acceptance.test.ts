@@ -5,7 +5,7 @@
 // and recomputes the verdict from the registry's bytes when they are given; a forgery with every hash recomputed is caught. Synthetic only; a small setup under the scratch folder, removed by its exact path.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TINY_PARAMS } from "pivot/synth/params";
 import { compose } from "../../src/cli/compose";
@@ -28,6 +28,7 @@ import { CaseHub } from "../../src/server/hub";
 import { buildSetup, SYNTH_RUN } from "../../src/synth/build";
 import type { Built } from "../../src/synth/build";
 import { DECONFLICTION_MARK, deconflictionTurns } from "../../src/synth/seed-script";
+import { cleanEnv } from "../helpers/clean-env";
 import { tellsOf, toldBy } from "../helpers/insider-tells";
 import { rewrite, tempDir } from "../helpers/signed-case";
 import { scratchDir } from "../helpers/scratch";
@@ -179,7 +180,7 @@ test("the cases are blind (no storyline, twin, title or variant key) and verify:
 /** A copy of a case's folder in a temporary folder, its ledger rewritten (every hash re-chained) by `edit`. */
 function forged(id: string, edit: (entries: Entry[], blobs: { put: (b: string) => string }) => void): string {
   const copy = tempDir("deconfliction-forge-");
-  Bun.spawnSync(["cp", "-r", `${dirOf(id)}/.`, copy]);
+  cpSync(dirOf(id), copy, { recursive: true });
   const store = new BlobStore(join(copy, "blobs"));
   const put = (text: string): string => store.put(text).blob;
   rewrite(copy, (entries) => { edit(entries, { put }); return entries; });
@@ -243,7 +244,7 @@ test("FORGERY: a descriptor that is not the case's own start, and an output with
 
 test("the verify command checks a deconfliction case and recomputes its match from the setup's registry file; it prints one line", () => {
   const c = cases.exercise!;
-  const r = Bun.spawnSync([process.execPath, "run", join(import.meta.dir, "..", "..", "src", "cli", "verify.ts"), dirOf(c.id), "--config", built.config], { stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH ?? "", HOME: join(tmp, "home") } });
+  const r = Bun.spawnSync([process.execPath, "run", join(import.meta.dir, "..", "..", "src", "cli", "verify.ts"), dirOf(c.id), "--config", built.config], { stdout: "pipe", stderr: "pipe", env: cleanEnv(join(tmp, "home")) });
   const out = r.stdout.toString();
   expect({ code: r.exitCode, line: out.split("\n").find((l) => l.startsWith("match:")) }).toEqual({ code: 0, line: "match: ok, 1 card checked" });
 });

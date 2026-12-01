@@ -52,7 +52,7 @@ does not say which name. The person edits the text and proposes again. This is a
 
 No hiding of a case's existence, no read refusal by TLP or compartment, no roster, no tenant. Those belong to the future access layer, which checks each request against the caller's identity and clearance and answers 401 or 403.
 A test (`tests/server/compartments-reads.test.ts`) fails if a server read route answers a labelled case differently from an unlabelled copy, or if a refusal in `<repo>/src/server` mentions a compartment.
-The exercise registry and the person-level tables are separated from blue-side loops by source lists, not by labels; a person with raw lake access can still read them until that layer exists.
+The exercise registry and the person-level tables are separated from blue-side loops by source lists, not by labels; a person with raw lake access can still read them until that layer exists. The registry is a static context file (`exercise-registry`, label `exercise`) derived by `synth build` from PATH's table, hash-bound into a deconfliction case like a baseline and read by the `match` stage only; its source (`exercise-register`) is in no loop's source list (a test keeps it out). This is a design boundary, not enforcement.
 
 ## The scope of an inquiry (what a case may query)
 

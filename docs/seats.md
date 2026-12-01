@@ -85,7 +85,9 @@ gate. A persona (synthetic setups only, made to sign by the person: `simulate_si
 passes the gate: once personas' sign-offs have made the quorum complete, the person accepts the plan on the same terms, signing nothing more.
 Verify recomputes it: terms present exactly at such a gate, equal in every counted sign-off and in the acceptance, a quorum complete before the
 plan is accepted, and the gate never passed by a persona. A standing budget and a plan of the person's own (the explorer) are accepted only at a
-single-signer plan gate. `hr-partner` is a seat kind that signs with no NICE work role (`requester` still signs nothing).
+single-signer plan gate. `hr-partner` and `white-cell` are seat kinds that sign with no NICE work role (`requester` still signs nothing).
+
+**The insider loops' seats** (slice 23, synthetic setups). Separation of duties `not-author` counts the signers of a plan gate as authors, so a loop's publish seats are chosen so that a quorum exists among the others. The insider inquiry's plan gate (the open-watch gate: it signs the scope) is counsel, the HR partner and the security manager (quorum 3, not-author); its publish gate is the privacy officer and a leader (quorum 2, not-author). The deconfliction check's decision gate is the white cell alone (quorum 1, not-author; proceed, hold or coordinate). The breach assessment's plan gate is the incident commander's seat (quorum 1: the signed gate starts the clock `synthetic-72h`, an invented regime), its decision gate the privacy officer and counsel (quorum 2, not-author; notify or no-notify). Only the person, or a persona in a synthetic setup, signs any of them.
 
 **The person always overrules.** Rejecting a draft and stopping a run stay the person's, at any gate, whatever its signers. A persona never
 rejects or stops.
