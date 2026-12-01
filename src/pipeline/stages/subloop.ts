@@ -1,4 +1,5 @@
 // The sub-loop stage: runs another loop as a child case, linked both ways, and records what came back in one commit of the parent.
+import { withCompartments } from "../../core/compartments";
 import type { Json } from "../../core/canonical";
 import { canonical } from "../../core/canonical";
 import { Refused } from "../../core/refused";
@@ -72,7 +73,7 @@ export const subloopRunner: StageRunner = async (env) => {
       throw err;
     }
     // the floor is the parent's case marking; the child's own marking is at least it and at least each card it is given
-    const link: ChildLink = { parent: session.id, run, stage: stage.id, attempt, loop: spec.loop, input_hash: made.input_hash, depth, floor: s0.meta!.marking };
+    const link: ChildLink = { parent: session.id, run, stage: stage.id, attempt, loop: spec.loop, input_hash: made.input_hash, depth, floor: s0.meta!.marking, ...withCompartments(made.case.compartments ?? []) };
     // a child a stopped process made for this very link, and the parent never recorded, is adopted: never a second one
     const child = children.find(link) ?? children.create(made.case, link, made.cards);
     session.commit((s) => {
@@ -116,7 +117,7 @@ export const subloopRunner: StageRunner = async (env) => {
     const open = recorded(s);
     if (s.run.id !== run || s.run.status === "finished" || open === null || open.finished !== null) return [];
     const back = outcome === "stopped" ? { entries: [] as EntryInput[], cards: [] as string[] }
-      : returnsOf(outputs, spec, { case: child, loop: spec.loop, run: childRun, head: head.hash }, ids);
+      : returnsOf(outputs, spec, { case: child, loop: spec.loop, run: childRun, head: head.hash, compartments: cs.meta?.compartments }, ids);
     const finished: EntryInput = {
       type: "subloop.finished", actor: ENGINE, run, stage: stage.id,
       payload: { stage: stage.id, attempt, child, child_run: childRun, head: { seq: head.seq, hash: head.hash }, outcome, output_hash, output: session.blobs.put(canonical(outputs as Json)), cards: back.cards },
@@ -191,7 +192,7 @@ async function asyncStage(env: StageEnv, spec: SubloopSpec): Promise<StageEnd> {
       if (err instanceof Refused) return { kind: "stalled", reason: `${stage.title}: ${err.message}` };
       throw err;
     }
-    const link: ChildLink = { parent: session.id, run, stage: stage.id, attempt, loop: spec.loop, input_hash: made.input_hash, depth, floor: s0.meta!.marking };
+    const link: ChildLink = { parent: session.id, run, stage: stage.id, attempt, loop: spec.loop, input_hash: made.input_hash, depth, floor: s0.meta!.marking, ...withCompartments(made.case.compartments ?? []) };
     const child = children.find(link) ?? children.create(made.case, link, made.cards);
     session.commit((s) => {
       if (s.run.id !== run || s.run.status === "finished" || have(s, slot) !== null) return [];
@@ -289,7 +290,7 @@ async function collectStage(env: StageEnv, spec: SubloopSpec): Promise<StageEnd>
       const outcome = cs.run.outcome ?? "stopped";
       const outputs = outcome === "stopped" ? {} : outputsOf(cs, loops.get(rec.key)!.manifest.outputs);
       const back = outcome === "stopped" ? { entries: [] as EntryInput[], cards: [] as string[] }
-        : returnsOf(outputs, spec, { case: rec.child, loop: rec.loop, run: cs.run.id!, head: view.head.hash }, ids);
+        : returnsOf(outputs, spec, { case: rec.child, loop: rec.loop, run: cs.run.id!, head: view.head.hash, compartments: cs.meta?.compartments }, ids);
       out.push({
         type: "subloop.finished", actor: ENGINE, run, stage: stage.id,
         payload: {

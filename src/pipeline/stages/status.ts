@@ -8,6 +8,7 @@ import { queryRowLimit } from "../../core/compare";
 import { baselineValues, computeMetrics, STATUS_CARD_TITLE, STATUS_COLUMNS, statusRow } from "../../core/status";
 import type { ComputedMetric, MetricSpec, ResultRows, StatusInputs } from "../../core/status";
 import type { Actor, Card, EntryInput, Marking } from "../../core/types";
+import { unionCompartments, withCompartments } from "../../core/compartments";
 import { strictest } from "../../core/types";
 import type { StatusDraftBasis } from "../../agents/draft";
 import { storedRows } from "../../modules/reuse";
@@ -86,7 +87,7 @@ export function statusCardEntry(env: StageEnv, made: StatusMade, draftHash: stri
     id, title: STATUS_CARD_TITLE,
     body: `${metrics.length} metrics computed in code over ${made.basis.period.from} to ${made.basis.period.to}, from ${made.results.length} result cards${made.baseline === null ? "" : " and the baseline"}.`,
     kind: "result", made_by: "system", query: null, columns: [...STATUS_COLUMNS], column_types: STATUS_COLUMNS.map(() => null),
-    rows: metrics.map(statusRow), row_count: metrics.length, coverage: null, empty: null, marking, source: null, step: null, subgoal: null,
+    rows: metrics.map(statusRow), row_count: metrics.length, coverage: null, empty: null, marking, ...withCompartments(unionCompartments(...made.read.map((c) => c.compartments))), source: null, step: null, subgoal: null,
     why: `status computed in code for draft ${draftHash}`, event_time: null, quality_notes: [],
     derived: { by: "status", inputs: ref, from: [...new Set(made.results.map((r) => r.card))].sort(byText), ...(manifest === null ? {} : { manifest }) },
   };

@@ -171,6 +171,7 @@ function build(config: Config, wb: Workbench, opts: { refuse_hosts?: () => reado
     if (loop === null) problems.push(defaultLoopProblem(id, loops));
     for (const x of loops.list()) problems.push(...x.problems.filter((p) => p !== IMPLICIT_NOTE).map((p) => `loop "${x.id}": ${p}`));
     recordLoops(loops, wb.chain, wb.chainBlobs);
+    wb.loopLabels = (id) => loops.current(id)?.manifest.compartments ?? [];
     seedStore(config, wb, registry, caseTypes.types, problems);
     const built: Built = {
       case_types: caseTypes.types, org,

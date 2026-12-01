@@ -10,6 +10,7 @@ import type { CompareInputs, CompareResult, QualityNoteLike, RowsOf } from "../.
 import type { CrItem } from "../../core/envelope";
 import type { CaseSession } from "../../core/session";
 import type { Actor, Card, Marking } from "../../core/types";
+import { unionCompartments, withCompartments } from "../../core/compartments";
 import { strictest } from "../../core/types";
 import { storedRows } from "../../modules/reuse";
 import type { Registry } from "../../modules/registry";
@@ -131,6 +132,8 @@ export async function compareRunner(env: StageEnv): Promise<StageEnd> {
   // a floor: the strictest of the cards it read and of the sources whose declared notes it quotes
   const declaredMarkings = [...new Set(declared.map((d) => d.source))].map((s) => deps.registry.source(s)?.marking ?? null);
   const marking: Marking = strictest(...read.map((c) => c.marking), ...declaredMarkings.filter((m) => m !== null));
+  // slice 23: at least the labels of the cards it read and of the sources whose declared notes it quotes
+  const labels = unionCompartments(...read.map((c) => c.compartments), ...[...new Set(declared.map((d) => d.source))].map((s) => deps.registry.source(s)?.compartment));
   const count = (v: CrItem["verdict"]): number => made.items.filter((i) => i.verdict === v).length;
   const written = session.commit((s, ids) => {
     if (s.run.id !== state.run.id || s.run.status === "finished") return [];
@@ -139,7 +142,7 @@ export async function compareRunner(env: StageEnv): Promise<StageEnd> {
       title: COMPARE_CARD_TITLE,
       body: `${count("deviate")} deviate, ${count("unknown")} unknown, ${count("conform")} conform. Compared in code over ${from} to ${to}: ${made.coverage.checked} of ${made.coverage.in_scope} sources measured, from ${results.length} profile results${declared.length === 0 ? "" : ` and ${declared.length} declared notes`}.`,
       kind: "result", made_by: "system", query: null, columns: [...COMPARE_COLUMNS], column_types: COMPARE_COLUMNS.map(() => null),
-      rows: made.items.map(itemRow), row_count: made.items.length, coverage: null, empty: null, marking, source: null, step: null, subgoal: null,
+      rows: made.items.map(itemRow), row_count: made.items.length, coverage: null, empty: null, marking, ...withCompartments(labels), source: null, step: null, subgoal: null,
       why: `compare over the accepted steps of ${current.id}`, event_time: null, quality_notes: [],
       derived: { by: "compare", inputs: ref, from: [...new Set(read.map((c) => c.id))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), ...(manifest === null ? {} : { manifest }) },
     };

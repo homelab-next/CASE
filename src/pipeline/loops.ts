@@ -1,4 +1,6 @@
 // A loop: a pipeline named by a manifest, with where each of its stages' components comes from, and its two hashes.
+import { compartmentsProblem, COMPARTMENTS, MAX_COMPARTMENTS } from "../core/compartments";
+import type { Compartment } from "../core/compartments";
 import { readFileSync } from "node:fs";
 import type { Json } from "../core/canonical";
 import { canonical, isPlainObject } from "../core/canonical";
@@ -51,6 +53,8 @@ export interface LoopManifest {
   registers?: RegisterDecl[];
   /** The registers this loop reads (slice 21): each run binds a snapshot of their active entries at its start; written only when the manifest has the key. */
   register_reads?: RegisterName[];
+  /** Slice 23: the compartment labels every case made on this loop carries at least (a default; a case may carry more); written only when the manifest has the key. Labels only. */
+  compartments?: Compartment[];
 }
 export interface LoopLock {
   format: 1; loop: string; version: number; title: string; about: string; hash: string; legacy_hash: string | null;
@@ -133,6 +137,8 @@ const LOOP_SCHEMA: Schema = {
     // checked by registersProblem
     registers: { type: "array", items: { type: "object" } },
     register_reads: { type: "array", maxItems: 2, items: { type: "string", enum: [...REGISTERS] } },
+    // slice 23: checked by compartmentsProblem as well (sorted, each once)
+    compartments: { type: "array", minItems: 1, maxItems: MAX_COMPARTMENTS, items: { type: "string", enum: [...COMPARTMENTS] } },
   },
 };
 
@@ -152,8 +158,9 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
   const b = m.body as unknown as {
     id: string; title: string; about?: string; version: number; profile: string; entry: string; stages: (string | Record<string, Json>)[];
     inputs?: Record<string, { type: LoopInput["type"]; required?: boolean }>; outputs?: Record<string, LoopOutput>; components?: Record<string, Record<string, Json>>;
-    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[];
+    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[]; compartments?: Compartment[];
   };
+  if (b.compartments !== undefined) { const why = compartmentsProblem(b.compartments); if (why !== null) return `the loop's ${why}`; }
   const ids: string[] = [];
   for (const s of b.stages) {
     if (typeof s !== "string") {
@@ -231,6 +238,7 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
     ...(deadlines.length === 0 ? {} : { deadlines }),
     ...(registers.length === 0 ? {} : { registers }),
     ...((b.register_reads ?? []).length === 0 ? {} : { register_reads: [...b.register_reads!] }),
+    ...(b.compartments === undefined ? {} : { compartments: [...b.compartments] }),
   };
 }
 

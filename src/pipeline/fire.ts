@@ -2,6 +2,7 @@
 // sender's `handoff.made` is the record: one already made is found, never made again, so a process that stopped between product.published and the last
 // handoff completes on the next call. The sender names the receiver after it exists, and a retry adopts the receiver by its link identity (the workbench's
 // `handOff`), so there is never a receiver the sender does not name and never two. Nothing here passes a gate, signs, accepts or publishes for anyone.
+import { unionCompartments, withCompartments } from "../core/compartments";
 import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
@@ -200,7 +201,7 @@ function fireOne(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org
     const type = loopCaseType(deps.loops, decl.loop!);
     receiver = {
       loop: decl.loop!, cards: made.cards, ...(type === null ? {} : { type, type_by: { kind: "system", id: "loop-default" } as Actor }),
-      input: { ...made.case, title: `${meta.title} (handed off by ${meta.id})`, why: `handed off by ${meta.id}, run ${o.run}, handoff ${decl.id}`, marking: strictest(made.case.marking, mk.floor) },
+      input: { ...made.case, title: `${meta.title} (handed off by ${meta.id})`, why: `handed off by ${meta.id}, run ${o.run}, handoff ${decl.id}`, marking: strictest(made.case.marking, mk.floor), ...withCompartments(unionCompartments(made.case.compartments, mk.compartments)) },
     };
   }
   wb.handOff(session.id, mk, receiver);

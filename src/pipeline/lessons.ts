@@ -4,7 +4,9 @@
 // fails, declines or is blocked files nothing and the stage passes with the reason.
 import { isPlainObject } from "../core/canonical";
 import type { Json } from "../core/canonical";
-import { draftProblem } from "../core/lessons";
+import { unionCompartments, withCompartments } from "../core/compartments";
+import type { Compartment } from "../core/compartments";
+import { draftProblem, namesOfCase } from "../core/lessons";
 import type { LessonDraft } from "../core/lessons";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
@@ -68,11 +70,11 @@ export function lessonFloor(session: CaseSession, stage: string): Marking {
 }
 
 /** One answered lesson as the model gave it: its title as given, and the draft code builds from it (draftProblem decides whether it is one). */
-function draftOf(x: unknown, caseType: string, marking: Marking): { title: string; draft: unknown } {
+function draftOf(x: unknown, caseType: string, marking: Marking, compartments: readonly Compartment[]): { title: string; draft: unknown } {
   if (!isPlainObject(x)) return { title: "", draft: null };
   return {
     title: typeof x.title === "string" ? x.title : "",
-    draft: { case_type: caseType, title: x.title, text: x.text, triggers: x.triggers, marking, supersedes: null },
+    draft: { case_type: caseType, title: x.title, text: x.text, triggers: x.triggers, marking, supersedes: null, ...withCompartments(compartments) },
   };
 }
 
@@ -118,6 +120,9 @@ export async function proposeLessons(env: StageEnv): Promise<{ output: Json; rea
 
   // read after the model answered: the pass's requests are part of the floor
   const marking = lessonFloor(session, stage.id);
+  // slice 23: the lesson carries at least the labels of the case and of the product it came from, and names none of the case's people
+  const labels = unionCompartments(meta.compartments, d.product.compartments);
+  const names = namesOfCase(state);
   const from: LessonOrigin = {
     kind: "case", case: meta.id, origin: session.entries()[0]!.hash, run, head,
     product: { n: published.n, draft_hash: d.hash }, stage: stage.id, model: true,
@@ -125,7 +130,7 @@ export async function proposeLessons(env: StageEnv): Promise<{ output: Json; rea
   const lessons: Json[] = [];
   const dropped: Json[] = [];
   answered.forEach((x, i) => {
-    const { title: given, draft } = draftOf(x, caseType, marking);
+    const { title: given, draft } = draftOf(x, caseType, marking, labels);
     const shown = scrub(deps.registry, given);
     const problem = draftProblem(draft);
     if (problem !== null) {
@@ -133,7 +138,7 @@ export async function proposeLessons(env: StageEnv): Promise<{ output: Json; rea
       return;
     }
     try {
-      const r = host.propose(draft as LessonDraft, from);
+      const r = host.propose(draft as LessonDraft, from, { names });
       lessons.push({ lesson: r.lesson, title: shown, fresh: r.fresh });
     } catch (err) {
       // a store that fails other than by refusing is a fault, not a model's: the engine pauses the run on it, and a resume files the rest once

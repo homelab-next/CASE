@@ -1,4 +1,6 @@
 // A statement by the person: what they know, recorded as a card of theirs in Incoming (slice 8).
+import { withCompartments } from "../core/compartments";
+import type { Compartment } from "../core/compartments";
 import { sha256Hex } from "../core/hash";
 import { redactSecrets } from "../core/redact";
 import { Refused } from "../core/refused";
@@ -25,10 +27,10 @@ const TITLE_CHARS = 80;
 export const statementTitle = (statement: string): string => `Statement: ${statement.replace(/\s+/g, " ").trim().slice(0, TITLE_CHARS)}`;
 
 /** The card a statement becomes. Pure; the id is the caller's. why is BASIS_TEXT[basis], with ": <detail>" when there is one. */
-export function personCard(id: string, input: { title: string; statement: string; basis: PersonBasis; detail: string; about: Observable[]; answers: string | null; marking: Marking }): Card {
+export function personCard(id: string, input: { title: string; statement: string; basis: PersonBasis; detail: string; about: Observable[]; answers: string | null; marking: Marking; compartments?: readonly Compartment[] }): Card {
   return {
     id, title: input.title, body: input.statement, kind: "note", made_by: "human", query: null, columns: [], column_types: [], rows: [], row_count: 0,
-    coverage: null, empty: null, marking: input.marking, source: null, step: null, subgoal: null,
+    coverage: null, empty: null, marking: input.marking, ...withCompartments(input.compartments ?? []), source: null, step: null, subgoal: null,
     why: input.detail === "" ? BASIS_TEXT[input.basis] : `${BASIS_TEXT[input.basis]}: ${input.detail}`, event_time: null, quality_notes: [],
     person: { basis: input.basis, detail: input.detail, about: input.about.map((o) => ({ type: o.type, value: o.value })), answers: input.answers },
   };
@@ -60,7 +62,7 @@ export function addStatement(session: CaseSession, deps: RunnerDeps, given: { ac
   let id = "";
   session.commit((_s, ids) => {
     id = ids.next("card");
-    const card = personCard(id, { title: statementTitle(input.statement), statement: input.statement, basis: input.basis, detail, about: input.about, answers: null, marking });
+    const card = personCard(id, { title: statementTitle(input.statement), statement: input.statement, basis: input.basis, detail, about: input.about, answers: null, marking, compartments: session.state.meta?.compartments });
     return [{ type: "card.created", actor: input.actor, payload: { card } }];
   });
   return id;
@@ -139,7 +141,7 @@ export function addDocument(session: CaseSession, deps: RunnerDeps, given: { act
   session.commit((_s, next) => planned.map((p) => {
     const id = next.next("card");
     ids.push(id);
-    const card = personCard(id, { title: p.title, statement: p.statement, basis: "told", detail: p.detail, about: [], answers: null, marking: p.marking });
+    const card = personCard(id, { title: p.title, statement: p.statement, basis: "told", detail: p.detail, about: [], answers: null, marking: p.marking, compartments: session.state.meta?.compartments });
     return { type: "card.created", actor: given.actor, payload: { card } };
   }));
   return ids;

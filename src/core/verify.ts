@@ -5,6 +5,9 @@ import { rowsOfBlob } from "pivot/connectors/rows";
 import type { SourceManifest } from "pivot/catalogue/manifests";
 import { BlobStore, collectBlobRefs, isBlobRef } from "./blobs";
 import { canonical, parseJson } from "./canonical";
+import { compartmentsProblem, isCompartments, lacking, unionCompartments } from "./compartments";
+import type { Compartment } from "./compartments";
+import { cardRefs } from "./state/cites";
 import { isFired, isFiredRegister, isFollowed, isSkipped, occurrences, registerOccurrence } from "./trigger";
 import { baseOf, foldRegister } from "./register";
 import { isClockBound, isInstant } from "./clock";
@@ -32,7 +35,7 @@ import { plannedProbes, readAnswers, readProbeOutput, readScoreSheet, repeatsOf 
 import type { OutputScore, ProbeOutput } from "./state/improve";
 import type { LedgerRow, RowFault } from "./ledger";
 import type { CaseState } from "./state";
-import { BLOB_FIELDS, blobFieldNullable, nestedBlobValues, strictest } from "./types";
+import { BLOB_FIELDS, blobFieldNullable, nestedBlobValues, SECTIONS, strictest } from "./types";
 import type { Actor, Card, Entry, EntryType } from "./types";
 import type { PublishedReport } from "./wire";
 
@@ -1748,7 +1751,7 @@ export function verifyMemory(storeDir: string): VerifyReport & { lessons: { ok: 
     const p = e.payload as unknown as LessonDraft & { lesson: unknown; hash: unknown };
     let hash: string | null;
     try {
-      hash = lessonHash({ case_type: p.case_type, title: p.title, text: p.text, triggers: p.triggers, marking: p.marking, supersedes: p.supersedes });
+      hash = lessonHash({ case_type: p.case_type, title: p.title, text: p.text, triggers: p.triggers, marking: p.marking, supersedes: p.supersedes, ...(p.compartments === undefined ? {} : { compartments: p.compartments }) });
     } catch {
       hash = null;
     }
@@ -2352,4 +2355,122 @@ export function verifyCriterion(caseDir: string): CriterionReport {
 export function criterionLines(r: CriterionReport): string[] {
   if (r.ok && r.cards === 0) return [];
   return [r.ok ? `criterion: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} recomputed` : `criterion: BROKEN: ${r.problem ?? "it differs"}`];
+}
+
+// ---------- compartment labels (slice 23) ----------
+
+export interface CompartmentReport { ok: boolean; /** The labelled items read: a case, a card, a product, a link or a handoff that carries a list. */ checked: number; problems: string[] }
+
+const TEXT_OF_PRODUCT = SECTIONS.filter((k) => k !== "key_findings");
+const labelsOf = (x: unknown): Compartment[] => (isObj(x) && isCompartments(x.compartments) ? [...x.compartments] : []);
+
+/** The card ids a draft cites: its findings', its recorded narrative cites and the cards its narrative text names. */
+function citedByDraft(d: { product: Record<string, unknown>; cited?: unknown }): string[] {
+  const ids = new Set<string>();
+  const findings = Array.isArray(d.product.key_findings) ? d.product.key_findings : [];
+  for (const f of findings) if (isObj(f) && Array.isArray(f.cites)) for (const c of f.cites) if (typeof c === "string") ids.add(c);
+  if (Array.isArray(d.cited)) for (const c of d.cited) if (typeof c === "string") ids.add(c);
+  for (const k of TEXT_OF_PRODUCT) if (typeof d.product[k] === "string") for (const id of cardRefs(d.product[k] as string)) ids.add(id);
+  return [...ids];
+}
+
+/**
+ * The compartment labels of a case, recomputed from its own ledger (and, for a child, its parent's when `casesDir` holds it): every list is a sorted set of
+ * known ids (at most four); a product carries at least the case's labels and its cited cards'; a derived card at least those of the cards it read; a note
+ * (a person's statement, a card from another case) at least the case's; a child's link at least its parent's, and the child at least its link's; a handoff's made and
+ * received at least the sender's labels and the product it carried, and the receiver at least what it was handed. A case with no label anywhere is not checked and prints nothing.
+ * These are LABELS: nothing here, or anywhere, refuses a read because of one. What no ledger alone proves: the labels of a source's own result cards (the source manifest
+ * is not in the case), and a rewrite that lowers a label everywhere with a consistent story.
+ */
+export function verifyCompartments(caseDir: string, casesDir: string | null = null): CompartmentReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let checked = 0;
+  const say = (seq: number, what: string): void => void problems.push(`entry ${seq}: ${what}`);
+  /** A list in an entry: its shape is the whole check; true when it is a good one. */
+  const shape = (seq: number, what: string, holder: unknown): boolean => {
+    if (!isObj(holder) || !Object.hasOwn(holder, "compartments")) return true;
+    const why = compartmentsProblem(holder.compartments);
+    if (why !== null) { say(seq, `${what}: ${why}`); return false; }
+    checked += 1;
+    return true;
+  };
+  const need = (seq: number, what: string, have: readonly Compartment[], floor: readonly Compartment[], of: string): void => {
+    const missing = lacking(have, floor);
+    if (missing.length > 0) say(seq, `${what} carries ${have.length === 0 ? "none" : have.join(", ")}, without ${missing.join(", ")}: ${of}`);
+  };
+  let meta: Compartment[] = [];
+  const cards = new Map<string, Compartment[]>();
+  const drafts = new Map<string, Compartment[]>();
+  let link: Compartment[] = [];
+  let received: Compartment[] = [];
+  for (const e of entries) {
+    if (!isObj(e.payload)) continue;
+    const p = e.payload as Record<string, unknown>;
+    switch (e.type) {
+      case "case.created": {
+        if (shape(e.seq, "the case", p)) meta = labelsOf(p);
+        break;
+      }
+      case "subloop.child": {
+        if (!shape(e.seq, "the link", p)) break;
+        link = labelsOf(p);
+        need(e.seq, "the case", meta, link, "at least its link's labels");
+        const parent = typeof p.parent === "string" ? p.parent : null;
+        if (casesDir !== null && parent !== null && CHILD_ID.test(parent) && existsSync(join(casesDir, parent, "ledger.sqlite"))) {
+          const created = entriesOf(join(casesDir, parent, "ledger.sqlite")).find((x) => x.type === "case.created");
+          need(e.seq, "the link", link, labelsOf(created?.payload), `at least its parent ${parent}'s labels`);
+        }
+        break;
+      }
+      case "handoff.received": {
+        if (!shape(e.seq, "the handoff received", p)) break;
+        received = labelsOf(p);
+        need(e.seq, "the case", meta, received, "at least the labels it was handed");
+        const text = blobOf(caseDir, p.delivered);
+        if (text !== null) {
+          try { need(e.seq, "the handoff received", received, labelsOf(JSON.parse(new TextDecoder().decode(text))), "at least its delivered product's labels"); } catch { /* an unreadable blob is the chain check's */ }
+        }
+        break;
+      }
+      case "handoff.made": {
+        if (!shape(e.seq, "the handoff made", p)) break;
+        need(e.seq, "the handoff made", labelsOf(p), meta, "at least the sender case's labels");
+        const from = isObj(p.from) && typeof p.from.draft_hash === "string" ? p.from.draft_hash : null;
+        if (from !== null && drafts.has(from)) need(e.seq, "the handoff made", labelsOf(p), drafts.get(from)!, "at least the product it carried");
+        break;
+      }
+      case "card.created": {
+        const c = p.card;
+        if (!isObj(c) || !shape(e.seq, `card ${typeof c.id === "string" ? c.id : "?"}`, c)) break;
+        const id = String(c.id);
+        const mine = labelsOf(c);
+        cards.set(id, mine);
+        if (isObj(c.derived) && Array.isArray(c.derived.from)) {
+          need(e.seq, `card ${id}`, mine, unionCompartments(...c.derived.from.map((f) => cards.get(String(f)))), "at least the cards it read");
+        } else if (c.person !== undefined || c.from !== undefined) {
+          need(e.seq, `card ${id}`, mine, meta, "a note carries at least the case's labels");
+        }
+        break;
+      }
+      case "draft.revised": {
+        const d = p.draft;
+        if (!isObj(d) || !isObj(d.product) || !shape(e.seq, `draft ${String(d.n)}`, d.product)) break;
+        const mine = labelsOf(d.product);
+        if (typeof d.hash === "string") drafts.set(d.hash, mine);
+        const cited = citedByDraft(d as { product: Record<string, unknown>; cited?: unknown });
+        need(e.seq, `the product of draft ${String(d.n)}`, mine, unionCompartments(meta, ...cited.map((id) => cards.get(id))), "at least the case's labels and its cited cards'");
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return { ok: problems.length === 0, checked, problems };
+}
+
+/** No line for a case with no label; else `compartments: ok, N labelled items recomputed` or `compartments: BROKEN: <the first difference>`. */
+export function compartmentLines(r: CompartmentReport): string[] {
+  if (r.ok && r.checked === 0) return [];
+  return [r.ok ? `compartments: ok, ${r.checked} labelled ${r.checked === 1 ? "item" : "items"} recomputed` : `compartments: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }

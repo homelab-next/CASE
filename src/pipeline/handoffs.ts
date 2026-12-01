@@ -1,5 +1,7 @@
 // Handoffs (slice 19), pure: the entries a handoff writes in a sender and a receiver, and the check of an acceptance at a seat's gate. Nothing here reads a
 // file, a clock or a store: the workbench puts the blobs and writes the entries. A handoff never signs, accepts or publishes for anyone.
+import { unionCompartments, withCompartments } from "../core/compartments";
+import type { Compartment } from "../core/compartments";
 import type { Json } from "../core/canonical";
 import { canonical } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
@@ -42,6 +44,8 @@ export interface MadeHandoff {
   inputs_text: string;
   delivered_text: string;
   floor: Marking;
+  /** Slice 23: at least the sender case's labels and the product's; empty for none. */
+  compartments: Compartment[];
   /** The sender's `handoff.made`, with the receiver it created (null for a notify or an escalate, which have none). */
   made(inputs: BlobRef, receiver: { case: string; origin: string } | null): MadePayload;
   /** The receiver's `handoff.received`; null for a handoff that creates no receiver. */
@@ -71,17 +75,18 @@ export function makeHandoff(i: MakeInput): MadeHandoff {
   if (meta === null) throw new HandoffRefused("the sender has not been made");
   // the receiver is marked at least as strictly as the sender's case and the product it is handed; nothing is lowered in place
   const floor = strictest(meta.marking, i.product.marking);
+  const labels = unionCompartments(meta.compartments, i.product.compartments);
   const rule = i.rule === null ? undefined : { seats: [...i.rule.seats], sod: [...i.rule.sod] as SodClause[] };
   const to = i.to === null ? null : { ...i.to };
   return {
-    id, edge: decl.edge, inputs_text: canonical({ inputs: i.inputs, item: i.item } as unknown as Json), delivered_text, floor,
+    id, edge: decl.edge, inputs_text: canonical({ inputs: i.inputs, item: i.item } as unknown as Json), delivered_text, floor, compartments: labels,
     made: (inputs, receiver) => ({
       id, edge: decl.edge, loop: decl.loop ?? null, slot: i.slot, to, from: { run: i.run, stage: i.stage, draft_hash: i.draft.hash, n: i.draft.n }, input_hash, inputs,
-      depth: depthOf(i.state) + 1, floor, receiver, ...(rule === undefined ? {} : { rule }),
+      depth: depthOf(i.state) + 1, floor, ...withCompartments(labels), receiver, ...(rule === undefined ? {} : { rule }),
     }),
     received: (delivered) => (decl.edge === "spawn" || decl.edge === "request"
       ? {
-        id, edge: decl.edge, sender: { case: i.sender, run: i.run, stage: i.stage }, product_hash, input_hash, floor, requested: decl.edge === "request",
+        id, edge: decl.edge, sender: { case: i.sender, run: i.run, stage: i.stage }, product_hash, input_hash, floor, ...withCompartments(labels), requested: decl.edge === "request",
         requested_by: decl.edge === "request" ? i.requested_by : null, delivered, ...(rule === undefined ? {} : { rule }),
         // slice 21: the child of a fan-out per controls is handed its item (control and entities), the subject a register gate of its loop writes about
         ...(decl.fan_out?.per === "controls" && isSubject(i.item) ? { item: { control: i.item.control, entities: [...i.item.entities] } } : {}),

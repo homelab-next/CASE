@@ -1,4 +1,6 @@
 // A sub-loop: what a parent case gives a child case of another loop, and what comes back. Pure: it reads states and writes nothing.
+import { unionCompartments, withCompartments } from "../core/compartments";
+import type { Compartment } from "../core/compartments";
 import type { Json } from "../core/canonical";
 import { canonical } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
@@ -91,7 +93,7 @@ export function inputsOf(state: Readonly<CaseState>, spec: SubloopSpec, child: R
       cards.push({
         id: c.id, title: foreignText(c.title, meta.id), body: foreignText(c.body, meta.id), kind: "note", made_by: "system", query: null,
         columns: [...c.columns], column_types: [...c.column_types], rows: c.rows.map((row) => [...row]), row_count: c.row_count,
-        coverage: null, empty: null, marking: c.marking, source: null, step: null, subgoal: null, why: `from parent ${meta.id} card ${c.id}`, event_time: null,
+        coverage: null, empty: null, marking: c.marking, ...withCompartments(c.compartments ?? []), source: null, step: null, subgoal: null, why: `from parent ${meta.id} card ${c.id}`, event_time: null,
         quality_notes: [], from: { case: meta.id, loop, run, card: c.id, head },
       });
     }
@@ -101,6 +103,8 @@ export function inputsOf(state: Readonly<CaseState>, spec: SubloopSpec, child: R
   const starting = given("observables");
   const window = given("window");
   const marking = strictest(meta.marking, ...cards.map((c) => c.marking));
+  // slice 23: the child carries at least the parent's labels and those of each card it is given
+  const labels = unionCompartments(meta.compartments, ...cards.map((c) => c.compartments));
   const made: NewCase = {
     title: `${meta.title} (from ${meta.id} · ${stageTitle})`,
     asked: typeof asked === "string" ? asked : meta.asked,
@@ -109,6 +113,7 @@ export function inputsOf(state: Readonly<CaseState>, spec: SubloopSpec, child: R
     window: window !== undefined && window !== null && typeof window === "object" && !Array.isArray(window) ? (window as unknown as NewCase["window"]) : { ...meta.window },
     objective: meta.objective,
     marking,
+    ...withCompartments(labels),
   };
   // the item is part of what the child was asked, so two children whose inputs read alike are still two
   const input_hash = sha256Hex(canonical((item === null ? inputs : { inputs, item: item.key }) as Json));
@@ -272,7 +277,7 @@ const NARRATIVE_SECTIONS: readonly Section[] = SECTIONS.filter((x) => x !== "key
  * The parent's entries for what came back, in order: card.created for each `as: cards`, proposal.created (narrative) for each `as: draft_section`. Card ids
  * come from `ids`. Every returned card is a note the workbench made, with no query, source or rows of the parent, and the marking of what it was made from.
  */
-export function returnsOf(outputs: Record<string, Json>, spec: SubloopSpec, origin: { case: string; loop: string; run: string; head: string }, ids: IdAllocator): { entries: EntryInput[]; cards: string[] } {
+export function returnsOf(outputs: Record<string, Json>, spec: SubloopSpec, origin: { case: string; loop: string; run: string; head: string; compartments?: readonly Compartment[] }, ids: IdAllocator): { entries: EntryInput[]; cards: string[] } {
   const entries: EntryInput[] = [];
   const cards: string[] = [];
   const why = `from sub-loop ${origin.loop} run ${origin.run} of ${origin.case}`;
@@ -281,7 +286,7 @@ export function returnsOf(outputs: Record<string, Json>, spec: SubloopSpec, orig
     const card: Card = {
       id, title: foreignText(over.title, origin.case), body: foreignText(over.body, origin.case), kind: "note", made_by: "system", query: null,
       columns: over.columns ?? [], column_types: over.column_types ?? [], rows: over.rows ?? [], row_count: over.row_count ?? 0,
-      coverage: null, empty: null, marking: over.marking, source: null, step: null, subgoal: null, why, event_time: null, quality_notes: [],
+      coverage: null, empty: null, marking: over.marking, ...withCompartments(origin.compartments ?? []), source: null, step: null, subgoal: null, why, event_time: null, quality_notes: [],
       from: { case: origin.case, loop: origin.loop, run: origin.run, card: over.card, head: origin.head },
     };
     entries.push({ type: "card.created", actor: ENGINE, payload: { card } });

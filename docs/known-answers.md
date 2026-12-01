@@ -113,7 +113,7 @@ The Narrative lens shows an assessment's facts as lines and a conformance report
 
 The other envelope names are reserved for the slices that define them, and a product that holds one is refused by the product's shape
 check now: `from`, `to`, `audience`, `asks`, `signed_by`, `case_refs`, `derived_from`, `requirement_refs`, `deadline_clock`, `criterion`,
-`compartments`, `tenant`, `supersedes` and `version`.
+`tenant`, `supersedes` and `version`. (`compartments` is defined since slice 23: see [compartments.md](compartments.md).)
 
 ## The profile and compare stages
 

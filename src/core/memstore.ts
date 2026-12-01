@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BlobStore } from "./blobs";
 import { Ledger } from "./ledger";
-import { applyLesson, draftProblem, initialStore, isLessonOrigin, lessonHash, REASON_MAX } from "./lessons";
+import { applyLesson, depersonalProblem, draftProblem, initialStore, isLessonOrigin, lessonHash, REASON_MAX } from "./lessons";
 import type { LessonDraft, LessonState, StoreState } from "./lessons";
 import { holdsSecret, redactSecrets } from "./redact";
 import { Refused } from "./refused";
@@ -81,7 +81,7 @@ export class MemoryStore {
   /** Files a proposal and returns it with `fresh` true; a proposal from a case or a seed whose hash and origin are already filed is returned with `fresh` false and nothing is written. Throws MemoryRefused. */
   propose(
     draft: LessonDraft, from: LessonOrigin, actor: Actor,
-    opts: { secrets?: readonly string[]; case_types?: readonly string[]; observables?: readonly string[] } = {},
+    opts: { secrets?: readonly string[]; case_types?: readonly string[]; observables?: readonly string[]; names?: readonly string[] } = {},
   ): { lesson: LessonState; fresh: boolean } {
     const s = this.writable();
     if (actor.kind === "agent") throw new MemoryRefused("a lesson is filed by the workbench or a person, never by a model");
@@ -91,6 +91,8 @@ export class MemoryStore {
     if ((from.kind === "person" && actor.kind !== "human") || (from.kind === "seed" && actor.kind !== "system")) {
       throw new MemoryRefused("a lesson's origin is recorded by who filed it");
     }
+    // slice 23: a lesson from a case of people names none of them (the names are those of the case's cards, given by the one that proposes it)
+    if (opts.names !== undefined) { const named = depersonalProblem(draft, opts.names); if (named !== null) throw new MemoryRefused(named); }
     if (holdsSecret([draft.title, draft.text, ...draft.triggers.map(triggerValue)], opts.secrets ?? [])) throw new MemoryRefused("the lesson holds a secret value");
     if (opts.case_types !== undefined && !opts.case_types.includes(draft.case_type)) throw new MemoryRefused(`there is no case type "${draft.case_type}"`);
     if (opts.observables !== undefined) {
@@ -112,7 +114,7 @@ export class MemoryStore {
       type: "lesson.proposed", actor,
       payload: {
         lesson: id, case_type: draft.case_type, title: draft.title, text: draft.text, triggers: draft.triggers, marking: draft.marking,
-        supersedes: draft.supersedes, hash, from,
+        supersedes: draft.supersedes, hash, from, ...(draft.compartments === undefined ? {} : { compartments: [...draft.compartments] }),
       },
     });
     return { lesson: this.lessonAfter(entry, id), fresh: true };

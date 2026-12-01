@@ -1,0 +1,53 @@
+# Compartment labels
+
+Slice 23 records **compartment labels** on the things an insider inquiry, a legal review and an exercise deconfliction touch, and carries them along. They are LABELS: they are recorded,
+propagated and recomputed by `verify`. **Nothing in this workbench refuses a read, hides a case or checks who is asking because of a label.** Who may see what is a future server-side
+layer's to decide, request by request, against the caller's identity and clearance, and to refuse with 401 or 403. This page is the contract that layer reads.
+
+`<repo>` is this repository, `<synth>` a synthetic setup's folder.
+
+## The labels
+
+Three ids, a fixed list (`COMPARTMENTS` in `<repo>/src/core/compartments.ts`, PATH's own list in `pivot/catalogue/compartments`; a test keeps them equal):
+
+| id | what it labels |
+| --- | --- |
+| `insider` | the people of an insider inquiry: badge, file-access and data-inventory rows, and the cases, cards, products and lessons made from them |
+| `privileged-legal` | a lawyer's work: a legal review and what it was drafted from |
+| `exercise` | the exercise register and the cases made to deconflict against it |
+
+A list on any one item holds one to four ids, **sorted, each once** (a list that is not is refused by name; an item with no label holds no list at all, so every older item is written exactly as it was).
+
+## Where a label is recorded
+
+| item | field | set by |
+| --- | --- | --- |
+| a source | `compartment` in the manifest (PATH's field) | the manifest; the insider tables are `insider`, the exercise register `exercise` (and `TLP:RED`) |
+| a loop | `compartments` in the loop file | the loop's author: a default every case made on the loop carries at least |
+| a case | `compartments` on `case.created` (the case's `meta`) | the loop's default, what the case was handed (a link, a handoff, a given card) and the person's own |
+| a card | `compartments` on the card | the source's labels for a result card; the union of the cards it read for a derived card (compare, criterion, status); the case's for a person's statement or a note the workbench wrote |
+| a product | `compartments` in the envelope (no longer a reserved name) | the case's labels, the cited cards' and the previous draft's |
+| a child's link | `compartments` on `subloop.child` | the parent's labels and those of the cards the child is given |
+| a handoff | `compartments` on `handoff.made` and `handoff.received` | the sender case's labels and the product handed |
+| a lesson | `compartments` on `lesson.proposed` (part of its hash) | the labels of the case and product it was proposed from |
+
+## How a label travels
+
+An output carries **at least the union of its inputs' labels, never lowered in place**, exactly as a marking is (`strictest`). A person's edit of a product keeps every label the previous draft, the case
+and the cited cards carried (an edit that only dropped one is refused). A case is made with at least its link's, its handoff's and each given card's labels (refused otherwise, nothing written).
+
+`verify` recomputes the union from the case's own ledger (with the parent's beside it, for a child) and fails: a list that is not a sorted set of known ids; a product below the case's labels or its cited cards';
+a derived card below the cards it read; a note below the case's; a link below its parent's; a case below its link's or its handoff's; a handoff below the sender's labels or the product it carried. A case with no label prints nothing.
+What no ledger alone proves: the labels of a source's own result cards (the source manifest is not in the case), and a rewrite that lowers a label everywhere with a consistent story.
+
+## De-personalisation of lessons
+
+A lesson proposed from a case whose labels include `insider` or `privileged-legal` is refused **at propose time** if its title, text or a finding trigger holds an account, host or person name that the case's cards hold (its
+starting observables, what its cards observed and extracted, and what a statement is about; types `account`, `user`, `person`, `host`, `hostname`, `email`; names of fewer than three characters are not looked for). The refusal
+does not say which name. The person edits the text and proposes again. This is a check of the text, not of a reader.
+
+## What this page does not do
+
+No hiding of a case's existence, no read refusal by TLP or compartment, no roster, no tenant. Those belong to the future access layer, which checks each request against the caller's identity and clearance and answers 401 or 403.
+A test (`tests/server/compartments-reads.test.ts`) fails if a server read route answers a labelled case differently from an unlabelled copy, or if a refusal in `<repo>/src/server` mentions a compartment.
+The exercise registry and the person-level tables are separated from blue-side loops by source lists, not by labels; a person with raw lake access can still read them until that layer exists.

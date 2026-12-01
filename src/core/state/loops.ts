@@ -1,5 +1,6 @@
 // The fold for loops (slice 12): the loop a case is for, the version a run is bound to, the parent of a child case, and the children a case's
 // runs made. Browser-safe: no runtime imports but the shared shape checks.
+import { isCompartments } from "../compartments";
 import { isMarking, SUBLOOP_OUTCOMES } from "../types";
 import type { BlobRef, Entry, Payloads } from "../types";
 import { isObj, isOneOf, isStr, isStrList, malformed, recordSkip } from "./guards";
@@ -33,7 +34,7 @@ const isLoopSet = (x: unknown): x is Payloads["case.loop_set"] => isObj(x) && is
 const isBound = (x: unknown): x is Payloads["loop.bound"] =>
   isObj(x) && isId(x.loop) && isCount(x.version) && isStr(x.hash) && isBlobRefShape(x.lock);
 const isChild = (x: unknown): x is Payloads["subloop.child"] =>
-  isObj(x) && isId(x.parent) && isId(x.run) && isId(x.stage) && isAttempt(x.attempt) && isId(x.loop) && isStr(x.input_hash) && isCount(x.depth) && isMarking(x.floor);
+  isObj(x) && isId(x.parent) && isId(x.run) && isId(x.stage) && isAttempt(x.attempt) && isId(x.loop) && isStr(x.input_hash) && isCount(x.depth) && isMarking(x.floor) && (x.compartments === undefined || isCompartments(x.compartments));
 const isStarted = (x: unknown): x is Payloads["subloop.started"] =>
   isObj(x) && isId(x.stage) && isAttempt(x.attempt) && isId(x.child) && isId(x.loop) && isStr(x.loop_hash) && isStr(x.input_hash)
   && isBlobRefShape(x.inputs) && isCount(x.depth) && (x.origin === undefined || isStr(x.origin)) && (x.slot === undefined || isCount(x.slot));
@@ -83,7 +84,7 @@ export function applyLoops(s: CaseState, entry: Entry): CaseState {
         return recordSkip(s, entry, CHILD_ONLY);
       }
       return withLoop(s, {
-        parent: { case: p.parent, run: p.run, stage: p.stage, attempt: p.attempt, loop: p.loop, input_hash: p.input_hash, depth: p.depth, floor: p.floor },
+        parent: { case: p.parent, run: p.run, stage: p.stage, attempt: p.attempt, loop: p.loop, input_hash: p.input_hash, depth: p.depth, floor: p.floor, ...(p.compartments === undefined ? {} : { compartments: [...p.compartments] }) },
       });
     }
     case "subloop.started": {

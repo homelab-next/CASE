@@ -1,3 +1,4 @@
+import type { Compartment } from "../compartments";
 import type {
   Actor, BlobRef, Card, Cost, Marking, Challenge, CheckFinding, Coverage, Draft, ExpectedFinding, Finding, ModelChoice, NoteKind, Observable, Payloads,
   Place, Plan, ProposedFile, Proposal, Question, QueryPurpose, ReviewConflict, RunHold, ScoreRow, StageDef, StepOutcome, TimeWindow,
@@ -168,7 +169,7 @@ export interface LoopState {
   /** What the current run started with; null for a run with no loop.bound (one from before slice 12). */
   bound: { loop: string; version: number; hash: string; lock: BlobRef; seq: number } | null;
   /** Set on a child case: the stage of the parent's run that made it. */
-  parent: { case: string; run: string; stage: string; attempt: number; loop: string; input_hash: string; depth: number; floor: Marking } | null;
+  parent: { case: string; run: string; stage: string; attempt: number; loop: string; input_hash: string; depth: number; floor: Marking; compartments?: Compartment[] } | null;
   children: Record<string, SubloopState>;
   /** Every subloop.started of the case, over all its runs. */
   child_count: number;

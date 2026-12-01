@@ -3,6 +3,7 @@
 // this and from the sub-loops: ids, loops, edge and status, never content. Browser-safe: no runtime imports but the shared shape checks.
 import { isCapped, isDecided, isMade, isReceived, isSettled } from "../handoff";
 import type { HandoffEdge, HandoffRuleRecord, HandoffTo, HandoffFrom, LinkRecord } from "../handoff";
+import type { Compartment } from "../compartments";
 import type { Signer } from "../org";
 import type { BlobRef, Entry, Marking } from "../types";
 import { recordSkip, malformed } from "./guards";
@@ -12,12 +13,12 @@ import type { CaseState } from "./types";
 
 export type HandoffStatus = "made" | "requested" | "received" | "accepted" | "declined";
 export interface MadeState {
-  id: string; edge: HandoffEdge; loop: string | null; slot: number; to: HandoffTo | null; from: HandoffFrom; input_hash: string; inputs: BlobRef; depth: number; floor: Marking;
+  id: string; edge: HandoffEdge; loop: string | null; slot: number; to: HandoffTo | null; from: HandoffFrom; input_hash: string; inputs: BlobRef; depth: number; floor: Marking; compartments?: Compartment[];
   receiver: { case: string; origin: string } | null; rule: HandoffRuleRecord | null; status: HandoffStatus; seq: number;
 }
 export interface DecisionRecord { seq: number; outcome: "accepted" | "declined"; seat: string; signer: Signer; simulated: boolean; played_by: string | null; by_policy: string[]; note: string | null }
 export interface ReceivedState {
-  id: string; edge: HandoffEdge; sender: { case: string; run: string; stage: string }; product_hash: string; input_hash: string; floor: Marking; requested: boolean;
+  id: string; edge: HandoffEdge; sender: { case: string; run: string; stage: string }; product_hash: string; input_hash: string; floor: Marking; compartments?: Compartment[]; requested: boolean;
   requested_by: Signer | null; delivered: BlobRef; rule: HandoffRuleRecord | null; status: HandoffStatus; decided: DecisionRecord | null; seq: number;
   /** Slice 21: the item a fan-out per controls handed this child; absent on every other receiver. */
   item?: { control: string; entities: string[] };
@@ -43,7 +44,7 @@ export function applyHandoffs(s: CaseState, entry: Entry): CaseState {
       if (Object.hasOwn(h.made, p.id)) return recordSkip(s, entry, "a handoff is made once");
       const made: MadeState = {
         id: p.id, edge: p.edge, loop: p.loop, slot: p.slot, to: p.to === null ? null : { ...p.to }, from: { ...p.from }, input_hash: p.input_hash, inputs: copyRef(p.inputs),
-        depth: p.depth, floor: p.floor, receiver: p.receiver === null ? null : { ...p.receiver }, rule: p.rule === undefined ? null : { seats: [...p.rule.seats], sod: [...p.rule.sod] },
+        depth: p.depth, floor: p.floor, ...(p.compartments === undefined ? {} : { compartments: [...p.compartments] }), receiver: p.receiver === null ? null : { ...p.receiver }, rule: p.rule === undefined ? null : { seats: [...p.rule.seats], sod: [...p.rule.sod] },
         status: p.edge === "escalate" ? "requested" : "made", seq: entry.seq,
       };
       return withH(s, { ...h, made: { ...h.made, [p.id]: made } });
@@ -55,7 +56,7 @@ export function applyHandoffs(s: CaseState, entry: Entry): CaseState {
         return recordSkip(s, entry, "what a case was handed is recorded by the workbench in its first commit, once");
       }
       const received: ReceivedState = {
-        id: p.id, edge: p.edge, sender: { ...p.sender }, product_hash: p.product_hash, input_hash: p.input_hash, floor: p.floor, requested: p.requested,
+        id: p.id, edge: p.edge, sender: { ...p.sender }, product_hash: p.product_hash, input_hash: p.input_hash, floor: p.floor, ...(p.compartments === undefined ? {} : { compartments: [...p.compartments] }), requested: p.requested,
         requested_by: p.requested_by === null ? null : { ...p.requested_by } as Signer, delivered: copyRef(p.delivered),
         rule: p.rule === undefined ? null : { seats: [...p.rule.seats], sod: [...p.rule.sod] }, status: p.requested ? "requested" : "received", decided: null, seq: entry.seq,
         ...(p.item === undefined ? {} : { item: { control: p.item.control, entities: [...p.item.entities] } }),

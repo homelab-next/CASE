@@ -5,6 +5,7 @@
 // `coverage` and `method`. A decision record (slice 17) must carry `variant`, `options`, `recommendation`, `package` and `authority_ref`, and
 // may carry `risk`. The other envelope names are reserved: a product holding one is refused until the slice that defines it. No product
 // ever holds a decision, its conditions or expiry: the signers decide, and code records it at the gate (`decision.recorded`).
+import { compartmentsProblem } from "./compartments";
 import type { Product } from "./types";
 import { CAUSE_MAX, DISPOSITIONS, ROUTES, ROUTE_ALLOWED, TN_ALERTS_MAX } from "./triage";
 import { isObj, isOneOf, isStr } from "./state/guards";
@@ -37,7 +38,7 @@ export type ItemBasis = (typeof ITEM_BASES)[number];
 export const CAUSES = ["gap", "duplicate", "coverage", "skew", "rename", "random-mac", "partial", "other"] as const;
 export type Cause = (typeof CAUSES)[number];
 /** Envelope names later slices define; refused now, so no old product is in their way. (`from` is in backquotes so the browser-safety scan does not read it as an import.) */
-export const RESERVED_ENVELOPE = ["version", "supersedes", "compartments", "tenant", `from`, "to", "audience", "case_refs", "derived_from", "requirement_refs", "asks", "deadline_clock", "criterion", "signed_by"] as const;
+export const RESERVED_ENVELOPE = ["version", "supersedes", "tenant", `from`, "to", "audience", "case_refs", "derived_from", "requirement_refs", "asks", "deadline_clock", "criterion", "signed_by"] as const;
 /** A decision record's variants (slice 17): an authorization (#30), a risk decision (#31), a design review (#43). */
 export const DR_VARIANTS = ["authorization", "risk", "design"] as const;
 export type DrVariant = (typeof DR_VARIANTS)[number];
@@ -441,6 +442,8 @@ function sitrepProblem(x: Record<string, unknown>, cards: Pick<DrGate, "card"> |
 export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: Pick<DrGate, "card"> | null = null, basis: StatusBasis | null = null): string | null {
   const x = p as unknown as Record<string, unknown>;
   for (const name of RESERVED_ENVELOPE) if (Object.hasOwn(x, name)) return `a product may not hold "${name}" yet: it is a reserved envelope name`;
+  // slice 23: the compartment labels, defined now: a sorted set of known ids (the labels' propagation is verify's and the engine's, not the envelope's)
+  if (Object.hasOwn(x, "compartments")) { const why = compartmentsProblem(x.compartments); if (why !== null) return `a product's ${why}`; }
   for (const name of DECIDED_AT_GATE) if (Object.hasOwn(x, name)) return `a product never holds "${name}": the signers decide, and code records it at the gate`;
   if (Object.hasOwn(x, "kind")) {
     if (x.kind === "assessment") return `kind "assessment" is never written: a product with no kind is an assessment`;

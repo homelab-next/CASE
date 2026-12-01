@@ -1,4 +1,6 @@
 import type { Json } from "../core/canonical";
+import { unionCompartments, withCompartments } from "../core/compartments";
+import type { Compartment } from "../core/compartments";
 import type { Schema } from "../core/schema";
 import { canonical } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
@@ -527,6 +529,8 @@ export function buildProduct(work: DraftWork, facts: {
   assumptions: string[]; change: string;
   /** The markings of the model requests that wrote this text: text a model wrote is as strict as everything that model had seen. */
   written_at?: readonly Marking[];
+  /** Slice 23: the case's compartment labels; the product carries at least them, the cited cards' and the previous draft's. */
+  case_compartments?: readonly Compartment[];
   /** A decision record's: the sha256 of a card's canonical body as `card.created` recorded it; null for a card with no such entry. */
   cardHash?: (id: string) => string | null;
 }): Product {
@@ -594,6 +598,7 @@ export function buildProduct(work: DraftWork, facts: {
     objective: facts.objective, question: facts.question, marking: strictest(facts.case_marking, ...cited.map((c) => c.marking), ...(prev === null ? [] : [prev.marking]), ...(facts.written_at ?? [])),
     summary: work.sections.summary, key_findings: work.findings.map((f) => ({ ...f })), gaps_and_limits: work.sections.gaps_and_limits,
     alternatives: work.sections.alternatives, assessment: work.sections.assessment, sources: allSources, assumptions: [...facts.assumptions], change: facts.change,
+    ...withCompartments(unionCompartments(facts.case_compartments, ...cited.map((c) => c.compartments), prev?.compartments)),
   };
   // an assessment holds a fact only when one was stated, so a draft that stated none hashes as before slice 16
   if (work.status !== null) {

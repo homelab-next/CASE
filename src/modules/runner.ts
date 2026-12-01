@@ -1,6 +1,7 @@
 import type { Json } from "../core/canonical";
 import { canonical, isPlainObject } from "../core/canonical";
 import { clampWindow } from "../core/clock";
+import { withCompartments } from "../core/compartments";
 import { sha256Hex } from "../core/hash";
 import { isCard, isCoverage } from "../core/state/shapes";
 import type { CaseSession } from "../core/session";
@@ -395,7 +396,7 @@ async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Pr
         const card: Card = {
           id: cardId, title: q.title, body: readingOf(rows, out.coverage, empty, inv), kind: "result",
           made_by: actor.kind, query, columns: out.columns, column_types: deps.observables.columnTypes(out.columns, hints, out.rows),
-          rows: out.rows.slice(0, CARD_PREVIEW_ROWS).map((row) => row.map(previewCell)), row_count: rows, coverage: out.coverage, empty, marking: source.marking,
+          rows: out.rows.slice(0, CARD_PREVIEW_ROWS).map((row) => row.map(previewCell)), row_count: rows, coverage: out.coverage, empty, marking: source.marking, ...withCompartments(source.compartment ?? []),
           source: source.id, step: q.step, subgoal: q.subgoal, why: q.why, event_time: observed?.span.first ?? null,
           quality_notes: source.quality_notes.filter((n) => overlaps(n, req.window)).map((n) => n.id),
           ...(observed === null ? {} : { observed }),

@@ -6,6 +6,7 @@ import type { EnteredPayload as RegisterEntered, OpenedPayload as RegisterOpened
 import type { FiredPayload, FollowedPayload, SkippedPayload } from "./trigger";
 import type { StartedPayload as DeadlineStarted, MetPayload as DeadlineMet, LapsedPayload as DeadlineLapsed } from "./deadline";
 import type { BoundPayload as StandingBound, DrewPayload as StandingDrew, GrantedPayload as StandingGranted, RevokedPayload as StandingRevoked, SettledPayload as StandingSettled } from "./standing";
+import type { Compartment } from "./compartments";
 import type { AaChange, ArChange, Category, CrCoverage, CrItem, Deconfliction, DrOption, DrRisk, Entity, FactWindow, Inquiry, NotifyOutcome, PackageItem, SrState, StMetric, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
@@ -46,6 +47,8 @@ export interface Card {
   coverage: Coverage | null;
   empty: EmptyMeans | null;
   marking: Marking;
+  /** Slice 23: the compartment labels the card carries (its source's, or the union of the cards it read); absent for none. Labels only: nothing refuses a read because of one. */
+  compartments?: Compartment[];
   source: string | null;
   step: string | null;
   subgoal: string | null;
@@ -140,6 +143,8 @@ export interface Finding {
 export interface ExpectedFinding { claim: string; likelihood: string; confidence: Finding["confidence"]; asks?: true }
 export interface Product {
   objective: string; question: string; marking: Marking;
+  /** Slice 23: at least the union of the case's labels and its cited cards'; absent for none (stored sorted, each once). */
+  compartments?: Compartment[];
   summary: string; key_findings: Finding[]; gaps_and_limits: string; alternatives: string; assessment: string;
   sources: { source: string; quality: string }[]; assumptions: string[]; change: string;
   /**
@@ -224,6 +229,8 @@ export interface Payloads {
    * none), so a later change of the default does not re-home it. A ledger without it is a case of whatever the default is when its run starts.
    */
   "case.created": { id: string; title: string; asked: string; why: string; starting: Observable[]; window: TimeWindow; objective: string | null; marking: Marking; loop?: string;
+    /** Slice 23: the case's compartment labels (its loop's default, what it was handed, what its cards carry); absent for none. */
+    compartments?: Compartment[];
     /** Slice 17, optional: who asked for the case (a person of the bound org, or, in a synthetic setup, a persona), when not its creator. */
     requested_by?: Signer };
   "case.phase_changed": { phase: string };
@@ -361,7 +368,7 @@ export interface Payloads {
   /** The loop version a run starts with: its id, its version number, its pipeline hash, and the lock (a blob of this case) that lists every manifest by hash. */
   "loop.bound": { loop: string; version: number; hash: string; lock: BlobRef };
   /** In a child case, in the commit of its case.created: the parent case and the run, stage and attempt that made it, what it was given, its depth and its marking floor. */
-  "subloop.child": { parent: string; run: string; stage: string; attempt: number; loop: string; input_hash: string; depth: number; floor: Marking };
+  "subloop.child": { parent: string; run: string; stage: string; attempt: number; loop: string; input_hash: string; depth: number; floor: Marking; compartments?: Compartment[] };
   /**
    * In the parent: a sub-loop stage made (or adopted) a child case for this attempt, with its inputs as a blob of the parent. `origin` is the hash of the
    * child's first entry: with the id, it is which case the child is (ids repeat across workbenches).
@@ -432,7 +439,7 @@ export interface Payloads {
   "memory.bound": { lock: BlobRef; store: { origin: string | null; head: { seq: number; hash: string } }; case_type: string | null; lessons: { lesson: string; hash: string }[] };
   // the memory store's ledger only; a case fold ignores them
   "lesson.proposed": {
-    lesson: string; case_type: string; title: string; text: string; triggers: Trigger[]; marking: Marking; supersedes: string | null; hash: string; from: LessonOrigin;
+    lesson: string; case_type: string; title: string; text: string; triggers: Trigger[]; marking: Marking; supersedes: string | null; hash: string; from: LessonOrigin; compartments?: Compartment[];
   };
   /** A person accepted the proposal whose hash they saw, at a marking at least the proposal's. */
   "lesson.accepted": { lesson: string; hash: string; marking: Marking };

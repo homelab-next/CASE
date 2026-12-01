@@ -3,6 +3,8 @@
 // these entries, and this fold ignores every other type.
 import { canonical, isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
+import { compartmentsProblem } from "./compartments";
+import type { Compartment } from "./compartments";
 import { sha256Hex } from "./hash";
 import { CASE_TYPE_ID, LESSON_ID } from "./state/memory";
 import { isStr, isStrList, isStrOrNull } from "./state/guards";
@@ -18,10 +20,11 @@ export const FINDING_MAX = 200;
 /** The most a reason for a rejection or a retirement may hold. */
 export const REASON_MAX = 500;
 
-export interface LessonDraft { case_type: string; title: string; text: string; triggers: Trigger[]; marking: Marking; supersedes: string | null }
+/** `compartments` (slice 23) is written only when the lesson carries a label (those of the case it was proposed from), so a lesson with none is exactly what it was. */
+export interface LessonDraft { case_type: string; title: string; text: string; triggers: Trigger[]; marking: Marking; supersedes: string | null; compartments?: Compartment[] }
 
 export const lessonHash = (d: LessonDraft): string =>
-  sha256Hex(canonical({ case_type: d.case_type, title: d.title, text: d.text, triggers: d.triggers, marking: d.marking, supersedes: d.supersedes } as unknown as Json));
+  sha256Hex(canonical({ case_type: d.case_type, title: d.title, text: d.text, triggers: d.triggers, marking: d.marking, supersedes: d.supersedes, ...(d.compartments === undefined ? {} : { compartments: d.compartments }) } as unknown as Json));
 
 const TRIGGER_KEYS = ["observable", "source", "finding"] as const;
 /** A line break or a control character: a title holding one could start a line of its own where it is shown to a model. */
@@ -60,6 +63,7 @@ export function draftProblem(d: unknown): string | null {
   if (BREAKS.test(d.title)) return "a lesson's title is one line, with no control characters";
   if (!isStr(d.text) || d.text.trim() === "" || d.text.length > LESSON_TEXT_MAX) return `a lesson needs text of 1 to ${LESSON_TEXT_MAX} characters`;
   if (!isMarking(d.marking)) return "unknown marking";
+  if (Object.hasOwn(d, "compartments")) { const why = compartmentsProblem(d.compartments); if (why !== null) return `a lesson's ${why}`; }
   const TRIGGER = `a trigger is { observable: <type> }, { source: <id> } or { finding: <${FINDING_MIN} to ${FINDING_MAX} characters> }`;
   if (!Array.isArray(d.triggers)) return TRIGGER;
   if (d.triggers.length > MAX_TRIGGERS) return `a lesson has at most ${MAX_TRIGGERS} triggers`;
@@ -157,7 +161,7 @@ export function applyLesson(s: StoreState, e: Entry): StoreState {
       const why = proposedProblem(at, e.actor, q);
       if (why !== null) return skip(at, e, why);
       const lesson: LessonState = {
-        id: q.lesson, case_type: q.case_type, title: q.title, text: q.text, triggers: q.triggers.map(copyTrigger), marking: q.marking, supersedes: q.supersedes,
+        id: q.lesson, case_type: q.case_type, title: q.title, text: q.text, triggers: q.triggers.map(copyTrigger), marking: q.marking, supersedes: q.supersedes, ...(q.compartments === undefined ? {} : { compartments: [...q.compartments] }),
         hash: q.hash, status: "proposed", from: copyOrigin(q.from), proposed_marking: q.marking,
         proposed: { by: { ...e.actor } as Actor, seq: e.seq, ts: e.ts }, decided: null, superseded_by: null, history: [e.seq],
       };
@@ -253,4 +257,34 @@ export function readMemoryLock(bytes: Uint8Array): MemoryLock | null {
   if (!Array.isArray(x.lessons) || !x.lessons.every(isLocked)) return null;
   if (!Array.isArray(x.left_out) || !x.left_out.every(isLeftOut)) return null;
   return x as unknown as MemoryLock;
+}
+
+// ---------- de-personalisation (slice 23, ruling R7) ----------
+
+/** The compartments whose cases' people a lesson must not name. */
+export const PERSONAL_COMPARTMENTS: readonly Compartment[] = ["insider", "privileged-legal"];
+/** The observable types whose values are a person's, an account's or a host's name. */
+export const NAME_TYPES: readonly string[] = ["account", "user", "person", "host", "hostname", "email"];
+/** A name shorter than this is not looked for (it would match inside any word). */
+export const NAME_MIN = 3;
+
+/** Every account, host or person name a case's cards hold: its starting observables, what its cards observed and extracted, and what a statement is about; sorted, each once, lower case. */
+export function namesOfCase(state: { meta: { starting: { type: string; value: string }[] } | null; cards: Record<string, { observed?: { found: { type: string; value: string }[]; from: { type: string; value: string } }; extracted?: { type: string; value: string }[]; person?: { about: { type: string; value: string }[] } }> }): string[] {
+  const out = new Set<string>();
+  const take = (o: { type: string; value: string }): void => { if (NAME_TYPES.includes(o.type) && o.value.trim().length >= NAME_MIN) out.add(o.value.trim().toLowerCase()); };
+  for (const o of state.meta?.starting ?? []) take(o);
+  for (const c of Object.values(state.cards)) {
+    if (c.observed !== undefined) { take(c.observed.from); for (const f of c.observed.found) take(f); }
+    for (const x of c.extracted ?? []) take(x);
+    for (const o of c.person?.about ?? []) take(o);
+  }
+  return [...out].sort(lt);
+}
+
+/** The refusal sentence when a lesson of a personal compartment holds a name of its case (the person edits the text and proposes again); null otherwise. Names no one: only how many. */
+export function depersonalProblem(d: Pick<LessonDraft, "title" | "text" | "triggers" | "compartments">, names: readonly string[]): string | null {
+  if (!(d.compartments ?? []).some((c) => PERSONAL_COMPARTMENTS.includes(c))) return null;
+  const text = [d.title, d.text, ...d.triggers.map((t) => ("observable" in t ? "" : "source" in t ? t.source : t.finding))].join("\n").toLowerCase();
+  const hit = names.filter((n) => text.includes(n)).length;
+  return hit === 0 ? null : `the lesson names ${hit === 1 ? "an account, host or person" : `${hit} accounts, hosts or people`} of its case; a lesson from a case of people is written without them (edit the text and propose it again)`;
 }

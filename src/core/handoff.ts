@@ -1,6 +1,8 @@
 // Handoffs (slice 19): the vocabulary, the shapes of the six ledger entries they write, the declaration a loop manifest makes, and the check of that
 // declaration. Browser-safe: no runtime imports but the pure org model and the shared shape checks. A handoff never signs, accepts or publishes for anyone.
 import { isPlainObject } from "./canonical";
+import { isCompartments } from "./compartments";
+import type { Compartment } from "./compartments";
 import { DECISION_LIMITS, ID_PATTERN, REQUESTER, signersProblem } from "./org";
 import { isSubject } from "./registerguards";
 import type { RegisterSubject } from "./registerguards";
@@ -107,10 +109,10 @@ export type HandoffOutcome = "accepted" | "declined";
 
 export interface MadePayload {
   id: string; edge: HandoffEdge; loop: string | null; slot: number; to: HandoffTo | null; from: HandoffFrom; input_hash: string; inputs: BlobRef;
-  depth: number; floor: Marking; receiver: { case: string; origin: string } | null; rule?: HandoffRuleRecord;
+  depth: number; floor: Marking; compartments?: Compartment[]; receiver: { case: string; origin: string } | null; rule?: HandoffRuleRecord;
 }
 export interface ReceivedPayload {
-  id: string; edge: HandoffEdge; sender: { case: string; run: string; stage: string }; product_hash: string; input_hash: string; floor: Marking;
+  id: string; edge: HandoffEdge; sender: { case: string; run: string; stage: string }; product_hash: string; input_hash: string; floor: Marking; compartments?: Compartment[];
   requested: boolean; requested_by: { person: string } | { persona: string } | null; delivered: BlobRef; rule?: HandoffRuleRecord;
   /** Slice 21, only on the child of a fan-out per controls: the item it was handed (the control and its entities), which the register gate reads its subject from. */
   item?: RegisterSubject;
@@ -127,11 +129,11 @@ const isFrom = (x: unknown): boolean => isObj(x) && isId(x.run) && isId(x.stage)
 
 export const isMade = (x: unknown): x is MadePayload =>
   isObj(x) && isId(x.id) && isOneOf(x.edge, HANDOFF_EDGES) && (x.loop === null || isId(x.loop)) && isCount(x.slot) && (x.to === null || isTo(x.to)) && isFrom(x.from)
-  && isStr(x.input_hash) && isBlobRefShape(x.inputs) && isCount(x.depth) && isMarking(x.floor)
+  && isStr(x.input_hash) && isBlobRefShape(x.inputs) && isCount(x.depth) && isMarking(x.floor) && (x.compartments === undefined || isCompartments(x.compartments))
   && (x.receiver === null || (isObj(x.receiver) && isId(x.receiver.case) && isStr(x.receiver.origin))) && (x.rule === undefined || isRule(x.rule));
 export const isReceived = (x: unknown): x is ReceivedPayload =>
   isObj(x) && isId(x.id) && isOneOf(x.edge, HANDOFF_EDGES) && isObj(x.sender) && isId(x.sender.case) && isId(x.sender.run) && isId(x.sender.stage)
-  && isStr(x.product_hash) && isStr(x.input_hash) && isMarking(x.floor) && isBool(x.requested) && (x.requested_by === null || isSigner(x.requested_by))
+  && isStr(x.product_hash) && isStr(x.input_hash) && isMarking(x.floor) && (x.compartments === undefined || isCompartments(x.compartments)) && isBool(x.requested) && (x.requested_by === null || isSigner(x.requested_by))
   && isBlobRefShape(x.delivered) && (x.rule === undefined || isRule(x.rule)) && (x.item === undefined || isSubject(x.item));
 export const isDecided = (x: unknown): x is DecidedPayload =>
   isObj(x) && isId(x.id) && isId(x.seat) && (x.note === undefined || (isStr(x.note) && x.note.length <= HANDOFF_LIMITS.note_chars))

@@ -1,4 +1,5 @@
 import { Refused } from "../core/refused";
+import { unionCompartments, withCompartments } from "../core/compartments";
 import type { CaseSession } from "../core/session";
 import { activeOverrules, holdsOverrule, latestDraft, overruleSays } from "../core/state";
 import type { CaseState, Overrule } from "../core/state";
@@ -83,11 +84,14 @@ export function revisionEntries(state: Readonly<CaseState>, pipeline: Pipeline, 
   const lowest = strictest(...(latest === null ? [] : [latest.product.marking]), ...(state.meta === null ? [] : [state.meta.marking]), ...cited.map((id) => state.cards[id]!.marking));
   const marking = strictest(product.marking, lowest);
   const lowered = marking !== product.marking;
-  const floor = lowered ? { ...product, marking } : product;
+  // slice 23: the labels never go down either: at least the previous draft's, the case's, each cited card's and the edit's own
+  const labels = unionCompartments(product.compartments, latest?.product.compartments, state.meta?.compartments, ...cited.map((id) => state.cards[id]!.compartments));
+  const raised = labels.length !== (product.compartments ?? []).length;
+  const floor = lowered || raised ? { ...product, marking, ...withCompartments(labels) } : product;
   // what the person left unchanged keeps the cards it cited, so a lowered marking is still checked against them
   const draft = draftOf(floor, state.drafts.length + 1, actor, reason, carried);
   if (latest !== null && latest.hash === draft.hash) {
-    throw new ReviseRefused(lowered ? `the marking cannot be lowered below ${marking}` : "the edit changes nothing in the latest draft");
+    throw new ReviseRefused(lowered ? `the marking cannot be lowered below ${marking}` : raised ? `the compartment labels cannot be lowered below ${labels.join(", ")}` : "the edit changes nothing in the latest draft");
   }
   const out: EntryInput[] = [{ type: "draft.revised", actor, run: run.id, payload: { draft } }];
   const current = run.stages.find((s) => s.id === run.current) ?? null;

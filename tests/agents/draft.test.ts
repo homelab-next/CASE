@@ -649,3 +649,23 @@ test("a triage note's unit (0.25.0) is the analyst's: it reaches the product, is
   plain.setDisposition(ESCALATE, tnCards);
   expect(Object.hasOwn(buildProduct(plain, facts(TN_CARDS)), "unit")).toBe(false);
 });
+
+// ---- Slice 23: compartment labels on a product
+
+const labelled = (id: string, labels: string[] | undefined): CardState => ({ ...card(id, "dns", "TLP:GREEN"), ...(labels === undefined ? {} : { compartments: labels }) } as unknown as CardState);
+
+test("a product carries at least the case's labels, the cited cards' and the previous draft's, sorted and each once; with none it holds no key", () => {
+  const w = new DraftWork(null);
+  w.setFinding(f("a", ["c1"]), null);
+  const cards = { c1: labelled("c1", ["privileged-legal"]), c2: labelled("c2", ["exercise"]) };
+  const p = buildProduct(w, facts(cards, { case_compartments: ["insider"] }));
+  expect(p.compartments).toEqual(["insider", "privileged-legal"]);
+  // an uncited card adds nothing; none at all is exactly the old product
+  expect(buildProduct(w, facts(cards)).compartments).toEqual(["privileged-legal"]);
+  const none = buildProduct(new DraftWork(null), facts({ c1: labelled("c1", undefined) }));
+  expect(Object.keys(none)).not.toContain("compartments");
+  // the next revision never loses what the previous carried
+  const next = buildProduct(new DraftWork(p), facts({ c1: labelled("c1", undefined) }));
+  expect(next.compartments).toEqual(["insider", "privileged-legal"]);
+  expect(envelopeProblem(p)).toBeNull();
+});

@@ -363,7 +363,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   let product;
   try {
     product = buildProduct(work, {
-      objective, question: m.asked, case_marking: m.marking, cards: now.cards, source: (id) => deps.registry.source(id),
+      objective, question: m.asked, case_marking: m.marking, case_compartments: m.compartments, cards: now.cards, source: (id) => deps.registry.source(id),
       untrusted: (id) => { const src = deps.registry.source(id); return src === null || deps.registry.rootOf(src.dir)?.trusted !== true; },
       assumptions: output.assumptions ?? [], change: output.change_kind === undefined ? "" : composeChange(output.change_kind, output.change_detail ?? "", terms?.first_change ?? ""), written_at,
       ...(hashes === null ? {} : { cardHash: (id: string) => hashes.get(id) ?? null }),

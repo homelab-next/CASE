@@ -11,6 +11,7 @@ import { shared } from "../../src/core/lessons";
 import type { CaseSession } from "../../src/core/session";
 import { latestDraft } from "../../src/core/state";
 import type { Actor, Entry, Marking, Product } from "../../src/core/types";
+import type { Compartment } from "../../src/core/compartments";
 import { Workbench } from "../../src/core/workbench";
 import { loadProfile } from "../../src/agents/context";
 import { Providers } from "../../src/agents/providers";
@@ -72,10 +73,10 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function newCase(opts: { type?: string | null; marking?: Marking } = {}): CaseSession {
+function newCase(opts: { type?: string | null; marking?: Marking; compartments?: Compartment[]; account?: string } = {}): CaseSession {
   const type = opts.type === undefined ? "unknown-device" : opts.type;
   const s = wb.createCase(
-    { title: "t", asked: "Who is behind 198.51.100.77?", why: "w", starting: [{ type: "address", value: START }], window: WINDOW, objective: null, marking: opts.marking ?? "TLP:GREEN" },
+    { title: "t", asked: "Who is behind 198.51.100.77?", why: "w", starting: [{ type: "address", value: START }, ...(opts.account === undefined ? [] : [{ type: "account", value: opts.account }])], window: WINDOW, objective: null, marking: opts.marking ?? "TLP:GREEN", ...(opts.compartments === undefined ? {} : { compartments: opts.compartments }) },
     person, type === null ? {} : { type },
   );
   sessions.push(s);
@@ -401,4 +402,46 @@ test("the Feedback agent's requests are in the case's ledger with their packs, l
   expect(kinds).toContain("schema");
   expect(req.payload.tools).toEqual(["list_cards", "read_card"]);
   expect(s.entries().some((e) => e.type === "model.response" && e.payload.request === req.payload.request)).toBe(true);
+});
+
+
+// ---- Slice 23 (compartments and de-personalisation, ruling R7)
+
+test("a lesson from a case with labels carries them (and its product's); a case with none files a lesson exactly as before", async () => {
+  const s = newCase({ compartments: ["insider"] });
+  const r = rig(s, [answer(L1)]);
+  await toApproved(r);
+  await r.engine.advance();
+  expect(filed()).toHaveLength(1);
+  expect(filed()[0]!.compartments).toEqual(["insider"]);
+  expect(wb.memory.entries().map((e) => Object.keys(e.payload as object).includes("compartments"))).toEqual([true]);
+  const plain = newCase();
+  const r2 = rig(plain, [answer(L2)]);
+  await toApproved(r2);
+  await r2.engine.advance();
+  expect(filed().at(-1)!.compartments).toBeUndefined();
+  expect(Object.keys(wb.memory.entries().at(-1)!.payload as object)).not.toContain("compartments");
+});
+
+test("a lesson from a case of people that names one of the case's accounts is refused at propose time, and a clean one passes (the label is carried)", async () => {
+  const s = newCase({ compartments: ["insider"], account: "j.ruiz" });
+  const named: Lesson = { title: "Check J.Ruiz first", text: "The account j.ruiz showed the burst; look there first next time.", triggers: [] };
+  const r = rig(s, [answer(named, L3)]);
+  await toApproved(r);
+  await r.engine.advance();
+  expect(filed().map((l) => l.title)).toEqual([L3.title]);
+  expect(filed()[0]!.compartments).toEqual(["insider"]);
+  const out = outputOf(s, feedbackEnds(s).at(-1)!) as { dropped: { why: string }[] };
+  expect(out.dropped).toHaveLength(1);
+  expect(out.dropped[0]!.why).toContain("names an account, host or person of its case");
+  expect(out.dropped[0]!.why).not.toContain("j.ruiz");
+});
+
+test("a case with no personal label files a lesson that names an account as before", async () => {
+  const s = newCase({ compartments: ["exercise"], account: "j.ruiz" });
+  const named: Lesson = { title: "Check J.Ruiz first", text: "The account j.ruiz showed the burst; look there first next time.", triggers: [] };
+  const r = rig(s, [answer(named)]);
+  await toApproved(r);
+  await r.engine.advance();
+  expect(filed()).toHaveLength(1);
 });

@@ -214,7 +214,7 @@ export function storeHost(get: () => MemoryStore, opts: { secrets?: () => readon
       const store = get();
       return { state: store.state, origin: store.origin(), head: store.head() };
     },
-    propose: (draft, from) => {
+    propose: (draft, from, given) => {
       // a store that cannot be reached now (an export packing it, a load replacing it) is a fault the run pauses on, not a refusal of the lesson
       let store: MemoryStore;
       try {
@@ -227,6 +227,7 @@ export function storeHost(get: () => MemoryStore, opts: { secrets?: () => readon
         ...(opts.secrets === undefined ? {} : { secrets: opts.secrets() }),
         ...(opts.case_types === undefined ? {} : { case_types: opts.case_types() }),
         ...(opts.observables === undefined ? {} : { observables: opts.observables() }),
+        ...(given?.names === undefined ? {} : { names: given.names }),
       });
       return { lesson: r.lesson.id, fresh: r.fresh };
     },

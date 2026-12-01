@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { BlobStore } from "./blobs";
+import { compartmentsProblem, lacking, unionCompartments } from "./compartments";
+import type { Compartment } from "./compartments";
 import { checkedListing, summaryProblem } from "./case-check";
 import type { StoreChecks } from "./case-check";
 import { canonical, isPlainObject, parseJson } from "./canonical";
@@ -68,7 +70,7 @@ export class CaseRefused extends Refused {
 
 /** A builder session, as the Loops page lists it: what it is about, its marking now, and what waits for the person. */
 export interface BuilderSummary { id: string; title: string; loop: string | null; marking: Marking; created_ts: string; open_changes: number; open_probes: number; turns: number }
-export interface NewCase { title: string; asked: string; why: string; starting: Observable[]; window: TimeWindow; objective: string | null; marking: Marking }
+export interface NewCase { title: string; asked: string; why: string; starting: Observable[]; window: TimeWindow; objective: string | null; marking: Marking; compartments?: Compartment[] }
 export interface CaseSummary { id: string; title: string; marking: Marking; created_ts: string; run_status: RunState["status"]; phase: string | null; incoming: number; kept: number;
   /** Jobs with status running: a job left so by a stopped process (a playbook started from the Pivot panel, say) has no run to say so. */
   jobs_running: number;
@@ -83,7 +85,7 @@ export interface CaseSummary { id: string; title: string; marking: Marking; crea
   /** The case's type (state.memory.type); null for a case with none. */
   type: string | null }
 /** What a child case's first commit names of the stage that made it: subloop.child's payload. */
-export interface ChildLink { parent: string; run: string; stage: string; attempt: number; loop: string; input_hash: string; depth: number; floor: Marking }
+export interface ChildLink { parent: string; run: string; stage: string; attempt: number; loop: string; input_hash: string; depth: number; floor: Marking; compartments?: Compartment[] }
 /** A probe child's mark (slice 14): probe.child's payload, and the token budget recorded as budget.set in the same commit. */
 export interface ProbeMark { improve: string; origin: string; probe: string; candidate: string; task: string; plan_gate: "accept"; max_lookups: number; max_tokens: number }
 /** What the person asks of an improve case: improve.requested's payload. */
@@ -364,6 +366,8 @@ export class Workbench {
   private readonly onError: ErrorHandler;
   private readonly maxCaseBytes: number;
   private readonly synthetic: boolean;
+  /** Slice 23: the compartment labels a loop declares (its manifest's `compartments`), set by the composition; a case made on the loop carries at least them. None by default. */
+  loopLabels: (loop: string) => readonly Compartment[] = () => [];
   private readonly simClock: { start: string } | null;
   private readonly beforeUnloadStep: ((step: UnloadStep, part: string) => void) | undefined;
   private readonly lock: Database;
@@ -459,7 +463,12 @@ export class Workbench {
   ): CaseSession {
     this.open();
     if (!isMarking(input?.marking)) throw new TypeError(`unknown marking ${JSON.stringify(input?.marking)}`);
+    // slice 23: the labels, a sorted set of known ids, never fewer than a link's, a handoff's or a given card's (as for a marking, nothing is lowered in place)
+    if (input.compartments !== undefined && !(Array.isArray(input.compartments) && input.compartments.length === 0)) { const why = compartmentsProblem(input.compartments); if (why !== null) throw new TypeError(`a new case's ${why}`); }
     const { loop, link } = opts;
+    // a loop's own labels are a floor for every case made on it (its trigger, a handoff, a child, a person: whichever made it), set by the composition
+    const labels = unionCompartments(input.compartments, loop === undefined && opts.default_loop === undefined ? [] : this.loopLabels(loop ?? opts.default_loop!));
+    input = { ...input, ...(labels.length === 0 ? {} : { compartments: labels }) };
     if (actor?.kind === "system" && actor.id === PROBE_ACTOR_ID) throw new TypeError("improve-probe makes no case");
     const cards = opts.cards ?? [];
     if (loop !== undefined && !(typeof loop === "string" && loop !== "")) throw new TypeError("a case's loop is a non-empty string");
@@ -475,6 +484,7 @@ export class Workbench {
       if (!isChildLink(link)) throw new TypeError("a child's link names its parent, run, stage, attempt (1 or more), loop, input hash, depth and floor marking");
       if (link.loop !== loop) throw new TypeError(`a child case is for the loop its link names ("${link.loop}"), not "${loop}"`);
       if (strictest(input.marking, link.floor) !== input.marking) throw new TypeError(`a child case is marked at least ${link.floor}, its floor; this one is ${input.marking}`);
+      if (lacking(input.compartments, link.compartments).length > 0) throw new TypeError(`a child case carries at least its link's labels (${link.compartments!.join(", ")}); this one lacks ${lacking(input.compartments, link.compartments).join(", ")}`);
     } else if (cards.length > 0 && opts.handoff === undefined) {
       throw new TypeError("only a child case, or one made by a handoff, is made with cards");
     }
@@ -491,6 +501,7 @@ export class Workbench {
       if (loop === undefined) throw new TypeError("a case made by a handoff names the loop it is for");
       if (link !== undefined || probe !== undefined || improve !== undefined || opts.requested_by !== undefined) throw new TypeError("a case made by a handoff is no child, probe or improve case, and names no requester");
       if (strictest(input.marking, handoff.floor) !== input.marking) throw new TypeError(`a case made by a handoff is marked at least ${handoff.floor}, its floor; this one is ${input.marking}`);
+      if (lacking(input.compartments, handoff.compartments).length > 0) throw new TypeError(`a case made by a handoff carries at least the labels it was handed (${handoff.compartments!.join(", ")}); this one lacks ${lacking(input.compartments, handoff.compartments).join(", ")}`);
     }
     if (probe !== undefined) this.checkProbe(input.marking, link, probe);
     if (improve !== undefined) {
@@ -503,15 +514,16 @@ export class Workbench {
     for (const c of cards) {
       if (!isCard({ ...c, id: "c1" })) throw new TypeError("a child's input card is not a card the fold would read");
       if (strictest(input.marking, c.marking) !== input.marking) throw new TypeError(`a child case is marked at least as strictly as each card it is given; one is ${c.marking}, the case ${input.marking}`);
+      if (lacking(input.compartments, c.compartments).length > 0) throw new TypeError(`a child case carries at least the labels of each card it is given; one carries ${c.compartments!.join(", ")}, the case ${(input.compartments ?? []).join(", ") || "none"}`);
     }
     const n = this.nextNumber();
     const id = `CASE-${n}`;
     // The seven case fields and nothing else, with the id last so nothing in the input can replace it.
-    const { title, asked, why, starting, window, objective, marking } = input;
+    const { title, asked, why, starting, window, objective, marking, compartments } = input;
     // the default loop, when no loop is named, is recorded on case.created itself (no second entry), so a later change of the default does not re-home the case
     const { default_loop } = opts;
     if (default_loop !== undefined && (typeof default_loop !== "string" || default_loop === "")) throw new TypeError("a default loop is a loop's id");
-    const fields = caseFields({ title, asked, why, starting, window, objective, marking, id });
+    const fields = caseFields({ title, asked, why, starting, window, objective, marking, id, ...(compartments === undefined || compartments.length === 0 ? {} : { compartments }) });
     // slice 17: who asked for the case, when not its creator (a person of the bound org, or a persona in a synthetic setup); set once, here
     // slice 21: a case a claim fired is asked for by the claimant (the trigger names them, never the caller)
     const requested_by = opts.requested_by ?? trigger?.requested_by;
@@ -544,7 +556,7 @@ export class Workbench {
         if (loop !== undefined) entries.push({ type: "case.loop_set", payload: { loop }, actor: link === undefined ? actor : ENGINE });
         if (link !== undefined) {
           const { parent, run, stage, attempt, input_hash, depth, floor } = link;
-          entries.push({ type: "subloop.child", payload: { parent, run, stage, attempt, loop: link.loop, input_hash, depth, floor }, actor: ENGINE });
+          entries.push({ type: "subloop.child", payload: { parent, run, stage, attempt, loop: link.loop, input_hash, depth, floor, ...(link.compartments === undefined ? {} : { compartments: [...link.compartments] }) }, actor: ENGINE });
         }
         if (handoff !== undefined) entries.push({ type: "handoff.received", payload: handoff.build(session.blobs.put(handoff.delivered_text)), actor: ENGINE });
         if (improve !== undefined) {
@@ -801,7 +813,7 @@ export class Workbench {
         loop: receiver!.loop, ...(receiver!.default_loop === undefined ? {} : { default_loop: receiver!.default_loop }), ...(receiver!.cards === undefined ? {} : { cards: receiver!.cards }),
         // the receiver's case type is its loop's own, recorded as the loop's default (the sender's type is no business of the receiver's)
         ...(receiver!.type === undefined ? {} : { type: receiver!.type, type_by: receiver!.type_by ?? ENGINE }),
-        handoff: { floor: made.floor, delivered_text: made.delivered_text, build: (delivered) => made.received(delivered)! },
+        handoff: { floor: made.floor, compartments: made.compartments, delivered_text: made.delivered_text, build: (delivered) => made.received(delivered)! },
       }).id;
     }
     const origin = rid === null ? null : this.originOf(rid);
@@ -1585,13 +1597,13 @@ export class Workbench {
 const ENGINE: Actor = { kind: "system", id: "engine" };
 /** What `handOff` takes of a made handoff (pipeline/handoffs.ts's MadeHandoff, which src/core may not import). */
 export interface MadeHandoffLike {
-  id: string; floor: Marking; inputs_text: string; delivered_text: string;
+  id: string; floor: Marking; compartments?: Compartment[]; inputs_text: string; delivered_text: string;
   made(inputs: BlobRef, receiver: { case: string; origin: string } | null): Payloads["handoff.made"];
   received(delivered: BlobRef): ReceivedPayload | null;
 }
 export type DecidedLike = Payloads["handoff.accepted"];
 /** A receiver made by a handoff: its floor, the delivered product's text and how to build `handoff.received` from the blob that holds it. */
-export interface ReceivedFor { floor: Marking; delivered_text: string; build(delivered: BlobRef): ReceivedPayload }
+export interface ReceivedFor { floor: Marking; compartments?: Compartment[]; delivered_text: string; build(delivered: BlobRef): ReceivedPayload }
 /** A case a trigger fired: the floor its marking holds, the baseline's text (a product's canonical JSON; null for none) and how to build `trigger.fired` from the blob that holds it and the commit's time. */
 export interface TriggeredFor { floor: Marking; requested_by?: Signer; baseline_text: string | null; standing?: Payloads["standing.bound"] | null; deadlines?: (at: string, firedSeq: number) => Payloads["deadline.started"][]; build(baseline: BlobRef | null, at: string): Payloads["trigger.fired"] }
 const placeholderRef = (): BlobRef => ({ blob: "0".repeat(64), bytes: 0 });
@@ -1618,11 +1630,12 @@ function isChildLink(x: unknown): x is ChildLink {
   const l = x as Record<string, unknown>;
   const count = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0;
   return isLinkText(l.parent) && isLinkText(l.run) && isLinkText(l.stage) && count(l.attempt) && (l.attempt as number) >= 1 && isLinkText(l.loop)
-    && typeof l.input_hash === "string" && count(l.depth) && isMarking(l.floor);
+    && typeof l.input_hash === "string" && count(l.depth) && isMarking(l.floor) && (l.compartments === undefined || compartmentsProblem(l.compartments) === null);
 }
 /** A link's eight fields and nothing else. */
 const linkFields = (l: ChildLink): ChildLink => ({
   parent: l.parent, run: l.run, stage: l.stage, attempt: l.attempt, loop: l.loop, input_hash: l.input_hash, depth: l.depth, floor: l.floor,
+  ...(l.compartments === undefined ? {} : { compartments: [...l.compartments] }),
 });
 /** The child a pause of the case's run waits on; null when the run is not paused on a child. */
 function waitingOn(s: Readonly<CaseState>): string | null {

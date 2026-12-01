@@ -12,6 +12,7 @@ import type { ClaimInput, ControlDecl, CriterionInputs } from "../../core/criter
 import { sha256Hex } from "../../core/hash";
 import type { Snapshot } from "../../core/register";
 import type { Actor, Card, Marking } from "../../core/types";
+import { unionCompartments, withCompartments } from "../../core/compartments";
 import { strictest } from "../../core/types";
 import type { StageEnd, StageEnv } from "../engine";
 import { acceptedResults, compareRowsOf } from "./compare";
@@ -94,7 +95,7 @@ export async function criterionRunner(env: StageEnv): Promise<StageEnd> {
         ? `${count("conform")} verified closed, ${count("deviate")} false closures, ${count("unknown")} unknown. Re-tested over ${from} to ${to}, from ${results.length} profile results; register version ${register!.version.slice(0, 12)}.`
         : `${count("deviate")} deviate (${made.waived} waived), ${count("unknown")} unknown, ${count("conform")} conform. ${made.coverage.checked} of ${made.coverage.in_scope} controls measured over ${from} to ${to}, from ${results.length} profile results; register ${register === null ? "not read" : `version ${register.version.slice(0, 12)}`}.`,
       kind: "result", made_by: "system", query: null, columns: [...CRITERION_COLUMNS], column_types: CRITERION_COLUMNS.map(() => null),
-      rows: made.items.map((i) => [...itemRow(i), i.control, i.waived?.entry ?? null, i.waived?.expiry ?? null]), row_count: made.items.length, coverage: null, empty: null, marking,
+      rows: made.items.map((i) => [...itemRow(i), i.control, i.waived?.entry ?? null, i.waived?.expiry ?? null]), row_count: made.items.length, coverage: null, empty: null, marking, ...withCompartments(unionCompartments(...found.read.map((c) => c.compartments))),
       source: null, step: null, subgoal: null, why: `the controls ${file.id} tested over the accepted steps of ${plan.current!.id}`, event_time: null, quality_notes: [],
       derived: { by: "criterion", inputs: ref, from: [...new Set(found.read.map((c) => c.id))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) },
     };

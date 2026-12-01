@@ -97,7 +97,7 @@ export interface EngineDeps {
 export interface MemoryHost {
   read(): { state: Readonly<StoreState>; origin: string | null; head: { seq: number; hash: string } };
   /** Files a proposal by the workbench ({ kind: "system", id: "feedback" }). Throws Refused. */
-  propose(draft: LessonDraft, from: LessonOrigin): { lesson: string; fresh: boolean };
+  propose(draft: LessonDraft, from: LessonOrigin, opts?: { names?: readonly string[] }): { lesson: string; fresh: boolean };
 }
 export interface StageEnv {
   session: CaseSession; deps: EngineDeps; stage: StageManifest; attempt: number;

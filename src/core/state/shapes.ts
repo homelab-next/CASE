@@ -1,6 +1,7 @@
 // Shape checks for the records the fold and the workbench share. Browser-safe: no runtime imports.
 import { CARD_KINDS, CARD_MAKERS, EMPTY_MEANS, isMarking, PERSON_BASES, STAGE_OUTCOMES } from "../types";
 import type { BlobRef, Card, CardDerived, CardOrigin, ExtractedValue, Observable, Observed, Payloads, PersonStatement, Span, TimeWindow } from "../types";
+import { isCompartments } from "../compartments";
 import { isNum, isObj, isOneOf, isStr, isStrList, isStrOrNull } from "./guards";
 import { isCoverage, isObserved } from "pivot/types";
 
@@ -19,7 +20,7 @@ export const isCard = (x: unknown): x is Card =>
   && isStrOrNull(x.query) && isStrList(x.columns) && Array.isArray(x.column_types) && x.column_types.every(isStrOrNull)
   && Array.isArray(x.rows) && x.rows.every(Array.isArray) && isCount(x.row_count)
   && (x.coverage === null || isCoverage(x.coverage)) && (x.empty === null || isOneOf(x.empty, EMPTY_MEANS))
-  && isMarking(x.marking) && isStrOrNull(x.source) && isStrOrNull(x.step) && isStrOrNull(x.subgoal)
+  && isMarking(x.marking) && (x.compartments === undefined || isCompartments(x.compartments)) && isStrOrNull(x.source) && isStrOrNull(x.step) && isStrOrNull(x.subgoal)
   && isStr(x.why) && isStrOrNull(x.event_time) && isStrList(x.quality_notes) && (x.observed === undefined || isObserved(x.observed))
   && (x.person === undefined || isPersonStatement(x.person)) && (x.from === undefined || isCardOrigin(x.from))
   && (x.extracted === undefined || (Array.isArray(x.extracted) && x.extracted.every(isExtractedValue)))
@@ -42,7 +43,7 @@ const blobRefCopy = (r: BlobRef): BlobRef => r.media === undefined ? { blob: r.b
 /** The fields of a card and nothing else. */
 export function cardFields(c: Card): Card {
   const { id, title, body, kind, made_by, query, columns, column_types, rows, row_count, coverage, empty, marking, source, step, subgoal, why, event_time, quality_notes } = c;
-  const fields: Card = { id, title, body, kind, made_by, query, columns, column_types, rows, row_count, coverage, empty, marking, source, step, subgoal, why, event_time, quality_notes };
+  const fields: Card = { id, title, body, kind, made_by, query, columns, column_types, rows, row_count, coverage, empty, marking, ...(c.compartments === undefined ? {} : { compartments: [...c.compartments] }), source, step, subgoal, why, event_time, quality_notes };
   const seen = c.observed === undefined ? fields : { ...fields, observed: observedFields(c.observed) };
   const observed = c.extracted === undefined ? seen
     : { ...seen, extracted: c.extracted.map((x): ExtractedValue => ({ type: x.type, value: x.value, column: x.column, rule: x.rule, row: x.row, by: "code" })) };
@@ -69,12 +70,12 @@ export type CaseCreated = Payloads["case.created"];
 
 export const isCaseCreated = (x: unknown): x is CaseCreated =>
   isObj(x) && isStr(x.id) && isStr(x.title) && isStr(x.asked) && isStr(x.why) && Array.isArray(x.starting) && x.starting.every(isObservable)
-  && isTimeWindow(x.window) && isStrOrNull(x.objective) && isMarking(x.marking) && (x.loop === undefined || (isStr(x.loop) && x.loop !== ""));
+  && isTimeWindow(x.window) && isStrOrNull(x.objective) && isMarking(x.marking) && (x.loop === undefined || (isStr(x.loop) && x.loop !== "")) && (x.compartments === undefined || isCompartments(x.compartments));
 
 /** The seven case fields of a case.created payload and nothing else: the case's meta. Its `loop`, if any, is the case's loop (state.loop.id). */
 export function caseFields(c: CaseCreated): CaseCreated {
   const { id, title, asked, why, starting, window, objective, marking } = c;
-  return { id, title, asked, why, starting, window, objective, marking };
+  return { id, title, asked, why, starting, window, objective, marking, ...(c.compartments === undefined ? {} : { compartments: [...c.compartments] }) };
 }
 
 /** The shape of a blob reference. The fold does not check that `blob` is a hash; the verifier checks the bytes. */

@@ -3,10 +3,12 @@
 // a person's, named by the server (no body may name an actor), and goes through one queue, so two proposals cannot take one id. A lesson is
 // shared only by a person: accept, reject and retire are MemoryStore's, which refuses any other actor. A lesson's text reaches a case's view
 // only when the case's marking allows it.
+import { unionCompartments, withCompartments } from "../core/compartments";
+import type { Compartment } from "../core/compartments";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isPlainObject } from "../core/canonical";
-import { isTrigger, readMemoryLock, triggerWords } from "../core/lessons";
+import { isTrigger, namesOfCase, readMemoryLock, triggerWords } from "../core/lessons";
 import { fold, runQuestions } from "../core/state";
 import type { LessonDraft, LessonState, MemoryLock } from "../core/lessons";
 import { checkMemoryFile, parseMemoryFileName } from "../core/memfile";
@@ -228,7 +230,7 @@ function proposalOf(fields: Record<string, unknown>): { draft: LessonDraft; case
 }
 
 /** The origin of a person's proposal from a case, and the marking it must have at least: the case's and its latest published product's. */
-function caseOrigin(d: MemoryRouteDeps, id: string): { from: LessonOrigin; floor: Marking } {
+function caseOrigin(d: MemoryRouteDeps, id: string): { from: LessonOrigin; floor: Marking; labels: Compartment[]; names: string[] } {
   const session = d.hub.read(id); // an unknown case is 404
   const st = session.state;
   const marks: Marking[] = [];
@@ -243,6 +245,9 @@ function caseOrigin(d: MemoryRouteDeps, id: string): { from: LessonOrigin; floor
       product: latest === undefined ? null : { n: latest.n, draft_hash: latest.draft_hash }, stage: null, model: false,
     },
     floor: marks.length === 0 ? strictest(null) : strictest(...marks),
+    // slice 23: the lesson carries the case's labels (and its product's), and names none of the case's people when the case is of people
+    labels: unionCompartments(st.meta?.compartments, latest === undefined ? undefined : st.drafts.find((x) => x.hash === latest.draft_hash)?.product.compartments),
+    names: namesOfCase(st),
   };
 }
 
@@ -297,12 +302,13 @@ export function memoryRoutes(d: MemoryRouteDeps): MemoryRoute[] {
         if (typeof fields === "string") return refused(400, fields);
         const made = proposalOf(fields);
         if (typeof made === "string") return refused(400, made);
-        const { draft } = made;
         const origin = made.case === null ? null : caseOrigin(d, made.case);
+        const draft = origin === null ? made.draft : { ...made.draft, ...withCompartments(unionCompartments(made.draft.compartments, origin.labels)) };
         return refusing(() => inLine(() => {
           if (origin !== null && rank(draft.marking) < rank(origin.floor)) throw new MemoryRefused(`a lesson from ${made.case} is marked at least ${origin.floor}`);
           const { lesson } = d.wb.memory.propose(draft, origin?.from ?? { kind: "person" }, d.human(), {
             secrets: d.secrets(), case_types: (d.deps.case_types ?? []).map((t) => t.id), observables: d.deps.registry.types().map((t) => t.id),
+            ...(origin === null ? {} : { names: origin.names }),
           });
           return json(200, { id: lesson.id });
         }));
