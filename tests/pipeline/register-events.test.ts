@@ -96,6 +96,19 @@ test("a renewal before the expiry means the old version does not fire; the renew
   expect(wb.session(r.made[0]!.case).state.trigger!.fired!.register).toMatchObject({ n: 2, reason: "expiry" });
 });
 
+test("a grant that expired and was renewed before the next tick still fires its own expiry once (the renewal does not hide it)", () => {
+  clock = iso(T0);
+  enter("exceptions", "grant", 1, T0, 14);
+  enter("exceptions", "renew", 1, T0 + 19 * DAY, 30);
+  expect(tick(exp, expiry(), iso(T0 + 10 * DAY)).made).toEqual([]);
+  const r = tick(exp, expiry(), iso(T0 + 25 * DAY));
+  expect(r.made).toHaveLength(1);
+  const f = wb.session(r.made[0]!.case).state.trigger!.fired!;
+  expect(f).toMatchObject({ register: { n: 1, reason: "expiry" } });
+  expect(tick(exp, expiry(), iso(T0 + 26 * DAY)).made).toEqual([]);
+  expect(tick(exp, expiry(), iso(T0 + 60 * DAY)).made).toHaveLength(1);
+});
+
 test("a revoked exception and a closed POA&M item fire nothing; an open overdue item fires once, even after a refused claim", () => {
   clock = iso(T0);
   enter("exceptions", "grant", 1, T0, 14);

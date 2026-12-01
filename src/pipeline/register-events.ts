@@ -37,17 +37,22 @@ const observables = (r: FiredRegister): { type: string; value: string }[] => r.s
 function expiryDue(s: Readonly<RegisterState>, after: string, until: string): EventDue[] {
   const out: EventDue[] = [];
   for (const all of Object.values(s.byKey)) {
-    // what was decided by now: a version decided after this instant did not exist at it
+    // every version's own expiry in this interval fires if that version was the standing one at its instant (a later renewal, decided after it, does not hide it)
     const vs = all.filter((v) => v.body.at <= until);
-    if (vs.length === 0) continue;
-    const base = baseOf(vs, vs.length - 1);
-    if (base === null || (base.op !== "grant" && base.op !== "renew" && base.op !== "open") || base.body.expiry === null) continue;
-    const at = base.body.expiry;
-    if (!(at > after && at <= until)) continue;
-    const register: FiredRegister = { register: base.register, key: base.key, n: base.n, reason: "expiry", source_case: base.source.case, subject: { control: base.body.subject.control, entities: [...base.body.subject.entities] } };
-    const what = base.register === "exceptions" ? `The exception ${base.id} for control ${base.body.subject.control} has reached its expiry. Is it still needed (renew it), no longer needed (let it lapse or revoke it), or does the control now hold?`
-      : `The plan-of-action item ${base.id} for control ${base.body.subject.control} is past its due date and still open. Is it fixed, and if not, what is the new plan?`;
-    out.push({ key: registerOccurrence(base.register, base.key, base.n, "expiry"), at, title: `${base.register} ${base.key} reached ${at}`, question: what, observables: observables(register), window: { from: base.body.at, to: at }, register });
+    for (let k = 0; k < vs.length; k++) {
+      const base = vs[k]!;
+      if ((base.op !== "grant" && base.op !== "renew" && base.op !== "open") || base.body.expiry === null) continue;
+      const at = base.body.expiry;
+      if (!(at > after && at <= until)) continue;
+      let j = -1;
+      for (let x = 0; x < vs.length; x++) if (vs[x]!.body.at <= at) j = x;
+      while (j >= 0 && vs[j]!.op === "reject") j--;
+      if (j !== k) continue;
+      const register: FiredRegister = { register: base.register, key: base.key, n: base.n, reason: "expiry", source_case: base.source.case, subject: { control: base.body.subject.control, entities: [...base.body.subject.entities] } };
+      const what = base.register === "exceptions" ? `The exception ${base.id} for control ${base.body.subject.control} has reached its expiry. Is it still needed (renew it), no longer needed (let it lapse or revoke it), or does the control now hold?`
+        : `The plan-of-action item ${base.id} for control ${base.body.subject.control} is past its due date and still open. Is it fixed, and if not, what is the new plan?`;
+      out.push({ key: registerOccurrence(base.register, base.key, base.n, "expiry"), at, title: `${base.register} ${base.key} reached ${at}`, question: what, observables: observables(register), window: { from: base.body.at, to: at }, register });
+    }
   }
   return out;
 }

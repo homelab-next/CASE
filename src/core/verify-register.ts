@@ -3,7 +3,7 @@
 // What no ledger alone proves is in docs/registers.md: that the person who signed was the person they say, that the control and entities are what the case was handed,
 // and that a source case that is not loaded here says the same as it did.
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { canonical } from "./canonical";
 import type { Json } from "./canonical";
 import { REGISTERS_CHAIN } from "./regstore";
@@ -30,6 +30,7 @@ export interface RegisterReport {
 }
 
 const payloadId = (e: Entry): string | null => { const id = isObj(e.payload) ? (e.payload as Record<string, unknown>).id : undefined; return typeof id === "string" ? id : null; };
+const isSubjectShape = (x: unknown): x is { control: string; entities: string[] } => isObj(x) && typeof x.control === "string" && Array.isArray(x.entities) && x.entities.every((e) => typeof e === "string");
 const same = (a: unknown, b: unknown): boolean => canonical(a as Json) === canonical(b as Json);
 const sameSet = (a: readonly string[], b: readonly string[]): boolean => same([...a].sort(), [...b].sort());
 
@@ -80,10 +81,39 @@ export function requestProblems(caseDir: string, entries: readonly Entry[], i: n
   const before = fold(entries.slice(0, i));
   const draft = before.drafts.at(-1)?.hash ?? null;
   if (signed.payload.draft_hash !== draft || d.draft_hash !== draft) bad.push("the decision is not on the latest draft of this case");
-  // the subject is the one its case was handed: the item of a fan-out per controls, or the subject a register event fired it for (never a model's)
-  const handed = before.handoffs?.received?.item ?? before.trigger?.fired?.register?.subject;
-  if (handed !== undefined && p.op !== "close" && p.op !== "reject" && !same({ control: handed.control, entities: [...handed.entities].sort() }, { control: p.body.subject.control, entities: [...p.body.subject.entities].sort() })) {
-    bad.push("its subject is not the item its case was handed");
+  // the subject is the one its case was handed: the item of a fan-out per controls, the subject its delivered product names, or the subject a register event fired it for (never a model's).
+  // Every carrier the case holds must agree with the request, and with the sender's own record when the sender is loaded.
+  if (p.op !== "close" && p.op !== "reject") {
+    const mine = canonical({ control: p.body.subject.control, entities: [...p.body.subject.entities].sort() } as unknown as Json);
+    const norm = (x: unknown): string | null => (isSubjectShape(x) ? canonical({ control: x.control, entities: [...x.entities].sort() } as unknown as Json) : null);
+    const rec = before.handoffs?.received;
+    const carriers: [string, unknown][] = [];
+    if (rec?.item !== undefined) carriers.push(["item", rec.item]);
+    if (rec?.delivered !== undefined) {
+      const bytes = blobOf(caseDir, rec.delivered);
+      let held: unknown;
+      try { held = bytes === null ? undefined : (JSON.parse(new TextDecoder().decode(bytes)) as { value?: { subject?: unknown }; subject?: unknown }); } catch { held = undefined; }
+      const sub = isObj(held) ? (isObj(held.value) ? held.value.subject : held.subject) : undefined;
+      if (sub !== undefined && sub !== null) carriers.push(["delivered product", sub]);
+      // the sender, when loaded: the product delivered is the one its draft hash names, and the item is the one its inputs recorded
+      const senderDir = join(dirname(caseDir), rec.sender.case);
+      if (/^[A-Za-z0-9._-]{1,64}$/.test(rec.sender.case) && existsSync(join(senderDir, "ledger.sqlite"))) {
+        const theirs = entriesOf(join(senderDir, "ledger.sqlite"));
+        const made = theirs.find((x) => x.type === "handoff.made" && isObj(x.payload) && x.payload.id === rec.id)?.payload as Record<string, unknown> | undefined;
+        if (isObj(made)) {
+          if (bytes === null || !isObj(made.from) || made.from.draft_hash !== sha256Hex(bytes)) bad.push("the product its case was handed is not the one its sender recorded");
+          else if (rec.item !== undefined) {
+            const ib = isObj(made.inputs) ? blobOf(senderDir, made.inputs) : null;
+            let theirItem: unknown;
+            try { theirItem = ib === null ? undefined : (JSON.parse(new TextDecoder().decode(ib)) as { item?: unknown }).item; } catch { theirItem = undefined; }
+            if (norm(theirItem) !== mine) bad.push("its subject is not the item its sender recorded");
+          }
+        }
+      }
+    }
+    const fired = before.trigger?.fired?.register?.subject;
+    if (fired !== undefined) carriers.push(["fired subject", fired]);
+    for (const [what, x] of carriers) if (norm(x) !== mine) bad.push(what === "item" || what === "fired subject" ? "its subject is not the item its case was handed" : `its subject is not the subject its case was handed (${what})`);
   }
   // the clause the loop declared: the lock the run bound names it (a run with no loop bound has no lock to name it)
   const started = entries.slice(0, i).reverse().find((x) => x.type === "run.started");
@@ -239,8 +269,10 @@ export function verifyRegisters(storeDir: string, casesDir: string, opts: { stri
   for (const en of state.entries) {
     const src = load(en.source.case);
     if (src === null) {
-      out.not_checked.push(en.id);
-      out.lines.push(`register ${en.id}: from ${en.source.case}, which is not loaded here, so NOT CHECKED`);
+      // an entry with no source case to be found cannot be shown to come from a gated commit: a failure, not a pass (docs/registers.md)
+      const why = `its source case ${en.source.case} is not loaded here, so no gated commit can be shown to have made it`;
+      out.problems.push(`register ${en.id}: ${why}`);
+      out.lines.push(`register ${en.id}: BROKEN: ${why}`);
       continue;
     }
     const at = src.findIndex((x) => x.seq === en.source.seq);

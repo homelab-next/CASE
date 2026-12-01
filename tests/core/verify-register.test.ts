@@ -1,6 +1,6 @@
 // Slice 21, Task 1: verify recomputes registers. Each check has a forgery whose hashes are recomputed (the chain is intact; the content lies) and a payload-shape forgery.
-// A request is recomputed from the commit it sits in; an entry of the store is joined to the request it names; a source or a store not loaded is NOT CHECKED
-// (a failure under --strict); a request the store has not entered is PENDING (not a failure). Synthetic values only.
+// A request is recomputed from the commit it sits in; an entry of the store is joined to the request it names; a store not loaded is NOT CHECKED
+// (a failure under --strict) and a store entry whose source case is not loaded is a failure; a request the store has not entered is PENDING (not a failure). Synthetic values only.
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,7 +57,7 @@ test("a persona's request in a synthetic setup verifies as simulated", async () 
   expect(verifyRegisters(storeDir, into).problems).toEqual([]);
 });
 
-test("a source or a store that is not loaded is NOT CHECKED, a failure only under --strict; a request not yet entered is PENDING, not a failure", async () => {
+test("a store that is not loaded is NOT CHECKED, a failure only under --strict (a source case that is not loaded is a failure, always); a request not yet entered is PENDING, not a failure", async () => {
   const a = await scenario();
   const noStore = verifyRegisterRequests(a.caseDir, null);
   expect(noStore.ok).toBe(true);
@@ -67,10 +67,8 @@ test("a source or a store that is not loaded is NOT CHECKED, a failure only unde
   const empty = mkdtempSync(join(tmpdir(), "verify-register-empty-"));
   tmps.push(empty);
   const noCase = verifyRegisters(a.storeDir, empty);
-  expect(noCase.ok).toBe(true);
-  expect(noCase.not_checked).toHaveLength(1);
-  expect(registerLines(noCase)[0]).toMatch(/NOT CHECKED/);
-  expect(verifyRegisters(a.storeDir, empty, { strict: true }).ok).toBe(false);
+  expect(noCase.ok).toBe(false);
+  expect(registerLines(noCase)[0]).toMatch(/BROKEN: .*source case CASE-1 is not loaded/);
   const b = await scenario({ reconcile: false });
   const pending = verifyRegisterRequests(b.caseDir, b.storeDir);
   expect(pending.ok).toBe(true);
@@ -94,6 +92,24 @@ const CASE_FORGERIES: [string, (es: Entry[]) => void, RegExp][] = [
   ["the key of another subject", (es) => set(reqRow(es), (p) => { p.key = "c-other.0123456789ab"; }), /key is not the key of its subject/],
   ["the request of another run", (es) => { reqRow(es).run = "run-9"; }, /id does not name its run/],
 ];
+test("case forgery, hashes recomputed: a request's subject and key rewritten to another valid pair, in a case handed its subject by a delivered product (no item)", async () => {
+  const { caseDir } = await scenario({ reconcile: false });
+  const lie = { control: "c-other", entities: ["host-z.example"] };
+  rewrite(caseDir, (es) => { set(reqRow(es), (p) => { p.body.subject = lie; p.key = keyOf(lie); }); return es; });
+  const r = verifyRegisterRequests(caseDir, null);
+  expect(r.ok).toBe(false);
+  expect(has(r, /not the subject its case was handed/)).toBe(true);
+});
+
+test("a store entry whose source case is absent is a failure by default (it cannot be shown to come from a gated commit), not a pass", async () => {
+  const a = await scenario();
+  const empty = mkdtempSync(join(tmpdir(), "verify-register-empty2-"));
+  tmps.push(empty);
+  const r = verifyRegisters(a.storeDir, empty);
+  expect(r.ok).toBe(false);
+  expect(has(r, /source case CASE-1 is not loaded.*no gated commit can be shown/)).toBe(true);
+});
+
 for (const [name, edit, why] of CASE_FORGERIES) {
   test(`case forgery, hashes recomputed: ${name}`, async () => {
     const { caseDir } = await scenario({ reconcile: false });
