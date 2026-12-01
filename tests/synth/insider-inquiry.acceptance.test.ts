@@ -35,6 +35,7 @@ let wb: Workbench;
 let hub: CaseHub;
 let composed: ReturnType<typeof compose>;
 let me: Actor;
+const QUESTION2 = `${INSIDER_MARK} Was the account used by somebody else in the window?`;
 let account = "";
 let window: { from: string; to: string };
 let id = "";
@@ -56,7 +57,7 @@ beforeAll(() => {
   window = { from: "2026-10-01T00:00:00.000Z", to: "2026-10-05T00:00:00.000Z" };
   const registry = loadRegistry([{ path: join(built.dir, "root"), trusted: true, credentials: [] }]);
   const title = (p: string): string | null => registry.pivot(p)?.title ?? null;
-  const turns = insiderInquiryTurns(QUESTION, account, window, "violation", title);
+  const turns = [...insiderInquiryTurns(QUESTION, account, window, "violation", title), ...insiderInquiryTurns(QUESTION2, account, window, "compromised", title)];
   writeFileSync(join(built.dir, "root", "scripts", `${SYNTH_RUN}.yaml`), ["kind: script", `id: ${SYNTH_RUN}`, "title: Test-only scripted inquiry", "context: 65536", "turns:", ...turns.map((x) => `  - ${JSON.stringify(x)}`), ""].join("\n"));
   wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, onError: (e) => void errors.push(e) });
   composed = compose(config, wb);
@@ -146,4 +147,37 @@ test("the finished inquiry is blind: no entry or blob of the case, what a model 
   const s = caseOf();
   // the verdict words are the stack's own vocabulary (a tool's verdict enum, the rules' benign hypothesis), excused as insider-blind.test.ts excuses them for model requests
   expect(toldBy(s, tellsOf(built.dir), ["a verdict or a plant word"])).toEqual([]);
+});
+
+/** Runs an inquiry of the given question to the end: three personas sign the plan with the scope, the person accepts, two others sign the publish gate. */
+async function runInquiry(question: string): Promise<CaseSession> {
+  const s = wb.createCase({ title: `Inquiry ${account}`, asked: question, why: "synthetic", starting: [{ type: "account", value: account }], window, objective: "synth-objective", marking: "TLP:AMBER" }, me, { loop: "insider-inquiry", type: "insider-inquiry" });
+  const engine = hub.engine(s.id);
+  engine.start(me);
+  await engine.advance();
+  const steps = s.state.plan.current!.steps.map((x) => x.id);
+  const scope = { accounts: [account], hosts: [], sources: ["file-audit", "badge"], window, query_cap: 10 };
+  for (const persona of ["persona-counsel", "persona-hr", "persona-secmgr"]) engine.simulateSignPlan({ actor: me, persona, steps, scope });
+  engine.acceptPlan({ actor: me, steps, scope });
+  await engine.advance();
+  for (const persona of ["persona-privacy", "persona-ciso"]) engine.simulateSign({ actor: me, persona, conditions: [], expiry: null } as never);
+  await engine.advance();
+  return s;
+}
+
+test("an inquiry that finds the account was somebody else's use of it spawns the deconfliction check, handed the account and the window and nothing of the registry; one that finds a violation spawns none yet", async () => {
+  const s = await runInquiry(QUESTION2);
+  expect(s.state.run).toMatchObject({ status: "finished", outcome: "published" });
+  expect(latestDraft(s.state)!.product).toMatchObject({ inquiry: "compromised" });
+  await hub.completeHandoffs();
+  const made = Object.values(s.state.handoffs!.made);
+  expect(made.map((m) => [m.edge, m.loop, m.status])).toEqual([["spawn", "deconfliction-check", "made"]]);
+  const child = wb.session(made[0]!.receiver!.case);
+  expect(child.state.loop.id).toBe("deconfliction-check");
+  expect(child.state.meta!.starting.map((o) => [o.type, o.value])).toEqual([["account", account]]);
+  expect(child.state.meta!.compartments).toEqual(expect.arrayContaining(["exercise", "insider"]));
+  expect(Object.values(child.state.cards).some((c) => c.derived?.by === "match")).toBe(true);
+  // the first inquiry (a violation) made no handoff
+  expect(Object.values(caseOf().state.handoffs?.made ?? {})).toEqual([]);
+  expect(toldBy(child, tellsOf(built.dir), ["a verdict or a plant word"])).toEqual([]);
 });

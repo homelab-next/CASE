@@ -1,0 +1,26 @@
+# Synthetic, the insider layout (slice 23): the deconfliction check's profile. The case is handed the hosts, accounts and source addresses of some activity and its window; code matches them against the exercise registry and
+# writes a verdict (exercise, not-exercise or partial), a count of extras and the registry's version, and nothing else. The analyst never sees the registry: it analyses the three options the white cell decides between (proceed,
+# hold, coordinate) from that one card and the white cell's own statement. It proposes; the white cell signs the gate. The registry is DATA code reads; no model is given a row of it.
+kind: profile
+id: deconfliction-check
+title: Deconfliction check
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  assemble-deconfliction:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      Analyse the three options (proceed, hold, coordinate) from the match card and the white cell's statement: what each would mean given the verdict and the number of extras. You are not told the exercises and must not guess them.
+      Cite the cards each analysis rests on. You propose; the white cell decides at the gate.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: Give the reviewed decision record a title and a short note for its bundle.
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

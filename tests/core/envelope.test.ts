@@ -155,7 +155,7 @@ const gate: DrGate = { options: GATE_OPTIONS, card: (id) => CARDS[id] ?? null };
 const risk = (over: Partial<DrRisk> = {}): DrRisk => ({ id: "r1", statement: "the patch slips", likelihood: "likely", impact: "moderate", cites: ["c2"], ...over });
 
 test("a decision record holding the gate's options, a recommendation among them and its package is taken, alone and against its gate", () => {
-  expect(DR_VARIANTS).toEqual(["authorization", "risk", "design"]);
+  expect(DR_VARIANTS).toEqual(["authorization", "risk", "design", "deconfliction", "notify"]);
   expect(kindOf(dr())).toBe("decision-record");
   expect(envelopeProblem(dr())).toBeNull();
   expect(envelopeProblem(dr(), gate)).toBeNull();
@@ -204,8 +204,8 @@ test("a decision record holds at most 32 risks, each well formed", () => {
 });
 
 test("a decision record's other fields: its variant, two to six options each once, its authority, and none of the other kinds' fields", () => {
-  expect(envelopeProblem(dr({ variant: "incident" }))).toBe("a decision record's variant is one of authorization, risk, design");
-  expect(envelopeProblem(without(dr(), "variant"))).toBe("a decision record's variant is one of authorization, risk, design");
+  expect(envelopeProblem(dr({ variant: "incident" }))).toBe("a decision record's variant is one of authorization, risk, design, deconfliction, notify");
+  expect(envelopeProblem(without(dr(), "variant"))).toBe("a decision record's variant is one of authorization, risk, design, deconfliction, notify");
   expect(envelopeProblem(dr({ options: drOptions().slice(0, 1), recommendation: "accept" }))).toBe("a decision record offers 2 to 6 options");
   expect(envelopeProblem(dr({ options: [...drOptions(), { ...drOptions()[0]! }] }))).toBe("option accept is named twice");
   expect(envelopeProblem(without(dr(), "authority_ref"))).toBe(`a decision record needs "authority_ref"`);

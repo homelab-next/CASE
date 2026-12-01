@@ -1,0 +1,86 @@
+# Synthetic, the insider layout (slice 23): loop #12 deconfliction-check. A parent (the insider inquiry, or any case whose activity might be an exercise's) spawns it with the activity's hosts, accounts, source addresses and window as
+# starting values. Its MATCH stage (code, no model) matches them against the exercise registry the run's lock names (context/exercise-registry.yaml, hash-bound like a baseline) and writes one card: a verdict
+# (exercise, not-exercise or partial), a count of extras and the registry's version, nothing else. The registry source is in no loop's source list; the registry is read by the match stage only (a design boundary until a
+# server-side layer checks who may read what). The decision record analyses the three options; the WHITE CELL signs the gate (proceed, hold or coordinate), quorum 1. Compartment exercise. The people are invented; nothing here signs for anyone.
+kind: loop
+id: deconfliction-check
+title: Deconfliction check
+about: >-
+  Is this activity a registered exercise's? Match its hosts, accounts, source addresses and window against the exercise registry in code, and let the white cell decide whether to proceed, hold or coordinate. No registry row reaches the case.
+version: 1
+profile: deconfliction-check
+entry: match
+case_type: deconfliction
+compartments: [exercise]
+uses:
+  sources: []
+stages:
+  - id: match
+    title: Match the activity against the exercise registry
+    order: 1
+    phase: processing
+    runs: script
+    role: match
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    match: { registry: exercise-registry }
+    on_pass: assemble-deconfliction
+    on_fail: null
+  - id: assemble-deconfliction
+    title: Assemble the decision record
+    order: 2
+    phase: analysis
+    runs: agent
+    role: assemble
+    gate: null
+    reviews: false
+    product: decision-record
+    tools: [list_cards, read_card, propose_options, propose_narrative, propose_assessment, ask_person]
+    schema: assemble-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: checks
+    on_fail: null
+  - id: checks
+    title: Checks
+    order: 3
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-deconfliction
+  - id: publish
+    title: Publish
+    order: 4
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [white-cell], quorum: 1, sod: [not-author] }
+    decision:
+      variant: deconfliction
+      options:
+        - { id: proceed, title: Proceed, conditions: none, expiry: none }
+        - { id: hold, title: Hold the activity, conditions: none, expiry: none }
+        - { id: coordinate, title: Coordinate with the exercise director, conditions: allowed, expiry: none }
+    on_pass: null
+    on_fail: assemble-deconfliction
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

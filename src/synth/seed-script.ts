@@ -4,6 +4,7 @@
 // A source-health task (slice 16) is seeded on the loop source-health, its agent stages set to this script: its researchers report what the
 // accepted profile steps returned, and its analyst states no item and one finding that says the profile ran and judges nothing, citing the
 // compare card.
+import { MATCH_CARD_TITLE } from "../pipeline/stages/match";
 import type { PublicTask } from "pivot/synth/truth";
 import { SECTIONS } from "../core/types";
 import { COMPARE_CARD_TITLE } from "../pipeline/stages/compare";
@@ -408,5 +409,37 @@ export function insiderInquiryTurns(question: string, account: string, window: {
     { actor: "evaluator", when, reply: asContent({ pass: true, findings: [] }) },
     { actor: "adversary", when, reply: asContent({ done: true, summary: "Nothing to challenge: the finding says only that the lookups ran." }) },
     publisherTurn(when, `Inquiry ${account}`),
+  ];
+}
+
+/** The mark every turn of a deconfliction check holds in `when`: the question the test asks begins with it. */
+export const DECONFLICTION_MARK = "(deconfliction check)";
+/**
+ * The turns of one deconfliction check (slice 23): the analyst lists the cards, states a finding that cites the match card, the four sections, and analyses the three options the white cell decides between; the
+ * publisher gives a title. Made from the question and the title of the white cell's statement alone: the analyst is never told a registry row, and no turn names one. The recommendation is the test's own choice.
+ */
+export function deconflictionTurns(question: string, statementTitle: string, recommendation: "proceed" | "hold" | "coordinate"): Turn[] {
+  const when = [question];
+  const cites = [`{{card:${MATCH_CARD_TITLE}}}`, `{{card:${statementTitle}}}`];
+  const titles: Record<string, string> = { proceed: "Proceed", hold: "Hold the activity", coordinate: "Coordinate with the exercise director" };
+  const analysis: Record<string, string> = {
+    proceed: "Proceeding treats the activity as covered by an exercise, which the match card's verdict and its count of extras bear on.",
+    hold: "Holding stops the activity until the white cell has said whether it is an exercise's.",
+    coordinate: "Coordinating asks the exercise director to say which of the activity's values are the exercise's and which are not.",
+  };
+  return [
+    { actor: "analyst", when, reply: { tool_calls: [{ tool: "list_cards", args: { why: "See the match card and the white cell's statement." } }] } },
+    {
+      actor: "analyst", when,
+      reply: {
+        tool_calls: [
+          findingCall("The match card gives a verdict and a count of extras for the activity this case was handed; the registry itself is not shown and is not guessed.", cites),
+          ...sectionCalls(cites, `${HANDOFF_SEEDED}; the registry is not shown to the analyst`),
+          { tool: "propose_options", args: { why: "Analyse each option the gate offers and recommend one.", options: ["proceed", "hold", "coordinate"].map((id) => ({ id, title: titles[id]!, analysis: analysis[id]!, cites })), recommendation, cites } },
+        ],
+      },
+    },
+    doneTurn(when, "A synthetic deconfliction."),
+    publisherTurn(when, "Deconfliction check"),
   ];
 }

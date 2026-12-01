@@ -1,11 +1,12 @@
 // bun run src/cli/verify.ts <case-dir>
 // bun run src/cli/verify.ts --ledger <ledger.sqlite> --blobs <blob-dir>   (for example the workbench chain)
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { sha256Hex } from "../core/hash";
 import { SYNTH_SETUP_FILE } from "../modules/config";
 import { setupCheckOf } from "../modules/org";
 import { dirname, join, resolve } from "node:path";
 import { registerLines, verifyRegisterRequests, verifyRegisters } from "../core/verify-register";
-import { compareLines, formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyGates, handoffLines, verifyHandoffs, verifyLedger, verifyLinks, verifyCompare, verifyCriterion, criterionLines, verifyStatus, statusLines, verifyClock, clockLines, verifyTriggers, triggerLines, verifyStanding, standingLines, verifyDeadlines, deadlineLines, verifyCompartments, compartmentLines, verifyScope, scopeLines, verifyProbes, verifyPublished, verifyScores, seatLines, verifySeats } from "../core/verify";
+import { compareLines, formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyGates, handoffLines, verifyHandoffs, verifyLedger, verifyLinks, verifyCompare, verifyCriterion, criterionLines, verifyStatus, statusLines, verifyClock, clockLines, verifyTriggers, triggerLines, verifyStanding, standingLines, verifyDeadlines, deadlineLines, verifyCompartments, compartmentLines, verifyScope, scopeLines, verifyMatch, matchLines, verifyProbes, verifyPublished, verifyScores, seatLines, verifySeats } from "../core/verify";
 
 const USAGE = [
   "usage: bun run src/cli/verify.ts <case-dir>                          (the directory must contain ledger.sqlite)",
@@ -40,6 +41,19 @@ function setupOfCase(caseDir: string, config: string | null): ReturnType<typeof 
     if (existsSync(join(d, SYNTH_SETUP_FILE))) return setupCheckOf(join(d, "config.yaml"));
   }
   return null;
+}
+
+/** The exercise registry file of the setup a case lives in (a synthetic insider setup keeps it as context/exercise-registry.yaml), by hash: the bytes a match card is recomputed over; null when the case has no setup or the hash is not its file's. */
+function registryOfCase(caseDir: string, config: string | null): ((hash: string) => Uint8Array | null) | undefined {
+  const start = config !== null ? dirname(resolve(config)) : dirname(resolve(caseDir));
+  for (let d = start, i = 0; i < 8 && dirname(d) !== d; d = dirname(d), i++) {
+    const file = join(d, "root", "context", "exercise-registry.yaml");
+    if (existsSync(join(d, SYNTH_SETUP_FILE)) && existsSync(file)) {
+      const bytes = new Uint8Array(readFileSync(file));
+      return (hash) => (sha256Hex(bytes) === hash ? bytes : null);
+    }
+  }
+  return undefined;
 }
 
 // the register store (slice 21): its chain, its fold, and each entry joined to the case that signed it; a source case not loaded is NOT CHECKED (a failure under --strict)
@@ -95,6 +109,8 @@ try {
   const compartments = target.caseDir === null ? null : verifyCompartments(target.caseDir, dirname(resolve(target.caseDir)));
   // the scope of an inquiry (slice 23): each lookup rescanned against the signed record; nothing is printed for a case with none
   const scope = target.caseDir === null ? null : verifyScope(target.caseDir);
+  // the exercise match of a deconfliction case (slice 23): its card checked and, with the setup's registry file, recomputed; nothing is printed for a case with none
+  const match = target.caseDir === null ? null : verifyMatch(target.caseDir, registryOfCase(target.caseDir, target.config));
   // a case bound to a simulated clock, recomputed; nothing is printed for a case with none
   const clock = target.caseDir === null ? null : verifyClock(target.caseDir, setupOfCase(target.caseDir, target.config));
   // a case a trigger fired, recomputed (its previous case beside it, when there); nothing is printed for a case no trigger fired
@@ -106,8 +122,8 @@ try {
   const deadline = target.caseDir === null ? null : verifyDeadlines(target.caseDir);
   // register requests (slice 21): each recomputed from its commit; nothing is printed for a case with none
   const registers = target.caseDir === null ? null : verifyRegisterRequests(target.caseDir, registerStore, { strict: withStore.strict });
-  console.log([formatReport(report), ...(registers === null ? [] : registerLines(registers)), ...(clock === null ? [] : clockLines(clock)), ...(trigger === null ? [] : triggerLines(trigger)), ...(standing === null ? [] : standingLines(standing)), ...(deadline === null ? [] : deadlineLines(deadline)), ...(links === null ? [] : linkLines(links)), ...(handoffs === null ? [] : handoffLines(handoffs)), ...(probes === null ? [] : probeLines(probes)), ...(scores === null ? [] : scoreLines(scores)), ...(gates === null ? [] : gateLines(gates)), ...(seats === null ? [] : seatLines(seats)), ...(compare === null ? [] : compareLines(compare)), ...(criterion === null ? [] : criterionLines(criterion)), ...(status === null ? [] : statusLines(status)), ...(compartments === null ? [] : compartmentLines(compartments)), ...(scope === null ? [] : scopeLines(scope))].join("\n"));
-  process.exit(report.ok && (links?.ok ?? true) && (handoffs?.ok ?? true) && (probes?.ok ?? true) && (scores?.ok ?? true) && (gates?.ok ?? true) && (seats?.ok ?? true) && (compare?.ok ?? true) && (criterion?.ok ?? true) && (status?.ok ?? true) && (compartments?.ok ?? true) && (scope?.ok ?? true) && (clock?.ok ?? true) && (trigger?.ok ?? true) && (standing?.ok ?? true) && (deadline?.ok ?? true) && (registers?.ok ?? true) ? 0 : 1);
+  console.log([formatReport(report), ...(registers === null ? [] : registerLines(registers)), ...(clock === null ? [] : clockLines(clock)), ...(trigger === null ? [] : triggerLines(trigger)), ...(standing === null ? [] : standingLines(standing)), ...(deadline === null ? [] : deadlineLines(deadline)), ...(links === null ? [] : linkLines(links)), ...(handoffs === null ? [] : handoffLines(handoffs)), ...(probes === null ? [] : probeLines(probes)), ...(scores === null ? [] : scoreLines(scores)), ...(gates === null ? [] : gateLines(gates)), ...(seats === null ? [] : seatLines(seats)), ...(compare === null ? [] : compareLines(compare)), ...(criterion === null ? [] : criterionLines(criterion)), ...(status === null ? [] : statusLines(status)), ...(compartments === null ? [] : compartmentLines(compartments)), ...(scope === null ? [] : scopeLines(scope)), ...(match === null ? [] : matchLines(match))].join("\n"));
+  process.exit(report.ok && (links?.ok ?? true) && (handoffs?.ok ?? true) && (probes?.ok ?? true) && (scores?.ok ?? true) && (gates?.ok ?? true) && (seats?.ok ?? true) && (compare?.ok ?? true) && (criterion?.ok ?? true) && (status?.ok ?? true) && (compartments?.ok ?? true) && (scope?.ok ?? true) && (match?.ok ?? true) && (clock?.ok ?? true) && (trigger?.ok ?? true) && (standing?.ok ?? true) && (deadline?.ok ?? true) && (registers?.ok ?? true) ? 0 : 1);
 } catch (err) {
   if (!(err instanceof UnreadableLedgerError)) throw err;
   console.log(`ledger ${target.ledger}: UNREADABLE (${err.message})`);

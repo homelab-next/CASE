@@ -14,6 +14,8 @@ entry: frame
 case_type: insider-inquiry
 scope: required
 compartments: [insider]
+uses:
+  sources: [badge, file-audit, person-data, data-inventory, org-hr, org-assets, helpdesk]
 stages:
   - id: frame
     title: Frame
@@ -91,3 +93,11 @@ outputs:
   product: { from: product }
   findings: { from: findings }
   cards: { from: cards.kept }
+handoffs:
+  # an inquiry that finds the account was somebody else's use of it asks whether the activity was a registered exercise's (loop #12): the case is handed the activity's starting values and window, and returns nothing to this one
+  - id: deconflict-activity
+    edge: spawn
+    loop: deconfliction-check
+    inputs: { question: case.question, observables: case.observables, window: case.window }
+    on_product: { kind: assessment }
+    when: { inquiry: compromised }

@@ -2,6 +2,7 @@
 // a configuration of its own and synth.json. Nothing is written outside the folder it is given; a refusal part-way leaves nothing.
 import type { PublicTask } from "pivot/synth/truth";
 import { COMPARTMENTS } from "../core/compartments";
+import { exerciseRegistryFile } from "./registry";
 import { DECONFLICTIONS, INQUIRIES, NOTIFY_OUTCOMES } from "../core/envelope";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
@@ -260,6 +261,8 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       const compartments = opts.params.insider === true ? ` ${PRODUCT_COMPARTMENTS}` : "";
       writeFileSync(file, text.replace(NOTE_UNIT_AFTER, `${NOTE_UNIT_AFTER} ${NOTE_UNIT}${compartments}`));
     }
+    // slice 23: an insider setup's exercise registry, a static declared-state context file derived from PATH's exercise_registry table (the table stays the source); only the match stage reads it
+    if (opts.params.insider === true) writeFileSync(join(root, "context", "exercise-registry.yaml"), exerciseRegistryFile(join(dir, "lake.sqlite")));
     // the seed script, from public tasks alone (never a ground truth): the storylines' on the loop synth-seed, and pivot v0.4.0's
     // source-health tasks, which start from nothing, on the loop source-health
     const pivots = loadRegistry([{ path: root, trusted: true, credentials: [] }]);

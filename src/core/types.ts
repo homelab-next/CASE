@@ -72,7 +72,7 @@ export interface Card {
 }
 /** How a derived card was made: by `compare`, from the inputs blob it names (rules, declared notes, result blobs) and the cards it read. */
 export interface CardDerived {
-  by: "compare" | "status" | "criterion"; inputs: BlobRef; from: string[];
+  by: "compare" | "status" | "criterion" | "match" | "compute"; inputs: BlobRef; from: string[];
   /** The bytes of the compare stage manifest the run's lock names, copied into the case; absent for a run that bound no loop. */
   manifest?: BlobRef;
 }

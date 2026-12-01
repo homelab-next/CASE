@@ -40,7 +40,7 @@ export type Cause = (typeof CAUSES)[number];
 /** Envelope names later slices define; refused now, so no old product is in their way. (`from` is in backquotes so the browser-safety scan does not read it as an import.) */
 export const RESERVED_ENVELOPE = ["version", "supersedes", "tenant", `from`, "to", "audience", "case_refs", "derived_from", "requirement_refs", "asks", "deadline_clock", "criterion", "signed_by"] as const;
 /** A decision record's variants (slice 17): an authorization (#30), a risk decision (#31), a design review (#43). */
-export const DR_VARIANTS = ["authorization", "risk", "design"] as const;
+export const DR_VARIANTS = ["authorization", "risk", "design", "deconfliction", "notify"] as const;
 export type DrVariant = (typeof DR_VARIANTS)[number];
 export const DR_IMPACTS = ["low", "moderate", "high"] as const;
 export const DR_RISKS_MAX = 32;

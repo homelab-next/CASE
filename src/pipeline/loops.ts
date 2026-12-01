@@ -1,4 +1,5 @@
 // A loop: a pipeline named by a manifest, with where each of its stages' components comes from, and its two hashes.
+import { registryProblem } from "../core/match";
 import { compartmentsProblem, COMPARTMENTS, MAX_COMPARTMENTS } from "../core/compartments";
 import type { Compartment } from "../core/compartments";
 import { readFileSync } from "node:fs";
@@ -331,6 +332,7 @@ function componentsOf(stage: StageManifest, profile: Profile, checks: readonly s
   const entry = stage.runs === "loop" || !Object.hasOwn(profile.stages, stage.id) ? null : profile.stages[stage.id]!;
   if (entry !== null) out.push(...entryComponents(entry));
   if (stage.schema !== null) out.push(["schema", stage.schema]);
+  if (stage.role === "match" && stage.match !== undefined) out.push(["exercise-registry", stage.match.registry]);
   if (stage.role === "criterion" && stage.criterion !== undefined) out.push(["controls", stage.criterion.controls], ...(stage.criterion.baseline === undefined ? [] : [["baseline", stage.criterion.baseline] as [string, string]]));
   if (stage.role === "checks") {
     for (const id of checks) out.push(["check", id], [CHECK_SCRIPT, id]);
@@ -633,7 +635,7 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     // the controls and baseline files a criterion stage tests: each is a usable file, its owner seats the roles index's
     const seats = new Set(loadRoles().roles.map((r) => r.seat));
     for (const r of resolved) {
-      const bad = r.manifest.kind === "controls" ? controlsProblem(r.manifest.body, seats) : r.manifest.kind === "baseline" ? baselineProblem(r.manifest.body) : null;
+      const bad = r.manifest.kind === "controls" ? controlsProblem(r.manifest.body, seats) : r.manifest.kind === "baseline" ? baselineProblem(r.manifest.body) : r.manifest.kind === "exercise-registry" ? registryProblem(r.manifest.body) : null;
       if (bad !== null) problems.push(`${r.item.kind} "${r.item.id}": ${bad}`);
     }
     if (problems.length > 0) return problems;

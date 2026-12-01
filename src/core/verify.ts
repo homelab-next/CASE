@@ -1,3 +1,5 @@
+import { descriptorProblem, matchOfInputs, matchOutputProblem, registryProblem } from "./match";
+import type { Descriptor, MatchOutput, RegistryExercise } from "./match";
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -2562,3 +2564,79 @@ export function scopeLines(r: ScopeReport): string[] {
   if (r.ok && !r.checked) return [];
   return [r.ok ? `scope: ok, ${r.lookups} ${r.lookups === 1 ? "lookup" : "lookups"} inside the signed scope` : `scope: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }
+
+// ---------- the exercise match (slice 23, #12) ----------
+export interface MatchReport { ok: boolean; cards: number; problem: string | null }
+/**
+ * Why one match card is not what its recorded inputs say, or null: its inputs blob is exactly { format, descriptor, registry: { id, hash }, output }; the descriptor is a descriptor and is the case's own start (the hosts,
+ * accounts and addresses among its starting values, sorted, and its window); the registry's hash is the one the run's lock names for that stage, and is the version the output states; the output is exactly {verdict, extras,
+ * registry_version} with the relations a verdict implies; the card's columns and one row are the output's; the stage's recorded output is it; and, when the registry's bytes are given (the setup's content store), they hash to
+ * the registry's hash, are a registry, and the same code run again over the descriptor gives the same output. Without them the verdict is not recomputed: the case never holds the registry's rows, by design.
+ */
+function matchCardProblem(caseDir: string, entries: readonly Entry[], at: Entry, card: Card, registry: ((hash: string) => Uint8Array | null) | null): string | null {
+  const bytes = blobOf(caseDir, card.derived?.inputs);
+  let inputs: unknown = null;
+  try { inputs = bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes)); } catch { inputs = null; }
+  if (!isObj(inputs) || Object.keys(inputs).sort().join() !== "descriptor,format,output,registry" || inputs.format !== 1) return "its inputs blob is missing or is not exactly { format, descriptor, registry, output }";
+  const dp = descriptorProblem(inputs.descriptor);
+  if (dp !== null) return `its descriptor: ${dp}`;
+  const descriptor = inputs.descriptor as unknown as Descriptor;
+  const reg = inputs.registry;
+  if (!isObj(reg) || Object.keys(reg).sort().join() !== "hash,id" || typeof reg.id !== "string" || typeof reg.hash !== "string" || !/^[0-9a-f]{64}$/.test(reg.hash)) return "its registry is exactly { id, hash }: it records the registry's hash and never its rows";
+  const op = matchOutputProblem(inputs.output, descriptor);
+  if (op !== null) return `its output: ${op}`;
+  const output = inputs.output as unknown as MatchOutput;
+  if (output.registry_version !== reg.hash) return "its output states a registry version that is not the registry hash it records";
+  // the descriptor is the case's own start
+  const created = entries.find((e) => e.type === "case.created" && isObj(e.payload));
+  const made = (created?.payload ?? {}) as Record<string, unknown>;
+  const starting = Array.isArray(made.starting) ? (made.starting as { type: string; value: string }[]) : [];
+  const win = (isObj(made.window) ? made.window : {}) as Record<string, unknown>;
+  const own: Descriptor = { hosts: [], accounts: [], addresses: [], window: { from: String(win.from), to: String(win.to) } };
+  for (const o of starting) {
+    const list = o.type === "host" ? "hosts" : o.type === "account" ? "accounts" : o.type === "address" ? "addresses" : null;
+    if (list !== null && !own[list].includes(o.value)) own[list].push(o.value);
+  }
+  for (const k of ["hosts", "accounts", "addresses"] as const) own[k].sort();
+  if (canonical(own as unknown as Json) !== canonical(descriptor as unknown as Json)) return "its descriptor is not the activity this case was handed (its starting values and window)";
+  const stage = at.stage ?? "";
+  const lock = lockItemHash(entries, caseDir, at.run, stage, "exercise-registry", reg.id);
+  if (lock === null) return "the run's lock names no registry for this stage";
+  if (lock !== reg.hash) return "the registry hash it records is not the registry its run's lock names";
+  if (canonical(card.columns as unknown as Json) !== canonical(["verdict", "extras", "registry_version"])) return "its columns are not verdict, extras and registry_version";
+  if (!Array.isArray(card.rows) || card.rows.length !== 1 || card.row_count !== 1 || canonical(card.rows[0] as Json) !== canonical([output.verdict, output.extras, output.registry_version])) return "its row is not the output it records";
+  const finished = entries.find((e) => e.seq > at.seq && e.type === "stage.finished" && e.run === at.run && isObj(e.payload) && e.payload.stage === at.stage);
+  const recorded = finished !== undefined && isObj(finished.payload) ? (finished.payload as Record<string, unknown>).output : null;
+  if (isObj(recorded)) {
+    const out = blobOf(caseDir, recorded);
+    if (out === null || new TextDecoder().decode(out) !== canonical(output as unknown as Json)) return "the output its stage recorded is not the one the card records";
+  }
+  if (registry !== null) {
+    const file = registry(reg.hash);
+    if (file !== null) {
+      if (sha256Hex(file) !== reg.hash) return "the registry's bytes given are not the bytes of the hash it records";
+      const body = yamlBody(file);
+      const why = registryProblem(body);
+      if (why !== null) return `the registry's bytes given are not a registry: ${why}`;
+      const again = matchOfInputs(descriptor, (body as { exercises: RegistryExercise[] }).exercises, reg.hash);
+      if (canonical(again as unknown as Json) !== canonical(output as unknown as Json)) return `the output is ${JSON.stringify(output)}, recomputed over the registry ${JSON.stringify(again)}`;
+    }
+  }
+  return null;
+}
+
+/** Checks every match card of a case (derived by match) against its inputs, the case's own start and the run's lock, and recomputes it when `registry` gives the bytes of the registry a hash names. */
+export function verifyMatch(caseDir: string, registry?: (hash: string) => Uint8Array | null): MatchReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  let cards = 0;
+  for (const e of entries) {
+    if (e.type !== "card.created" || !isObj(e.payload) || !isObj(e.payload.card)) continue;
+    const card = e.payload.card as Card;
+    if (!isObj(card.derived) || card.derived.by !== "match") continue;
+    const problem = matchCardProblem(caseDir, entries, e, card, registry ?? null);
+    if (problem !== null) return { ok: false, cards, problem: `${card.id}: ${problem}` };
+    cards += 1;
+  }
+  return { ok: true, cards, problem: null };
+}
+export function matchLines(r: MatchReport): string[] { return r.ok && r.cards === 0 ? [] : [r.ok ? `match: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} checked` : `match: BROKEN: ${r.problem ?? "it differs"}`]; }
