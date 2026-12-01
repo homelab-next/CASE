@@ -8,6 +8,7 @@ import { canonical, parseJson } from "./canonical";
 import { compartmentsProblem, isCompartments, lacking, unionCompartments } from "./compartments";
 import type { Compartment } from "./compartments";
 import { cardRefs } from "./state/cites";
+import { planTerms } from "./plan-terms";
 import { scopeProblem, scopeRefusal } from "./scope";
 import type { ScopeRecord } from "./scope";
 import { isFired, isFiredRegister, isFollowed, isSkipped, occurrences, registerOccurrence } from "./trigger";
@@ -32,7 +33,7 @@ import { orgKinds } from "../reference/roles";
 import type { Decision, EffectiveRule, Org, SignOff, Signer, StageGate } from "./org";
 import { apply, fold, initial, latestDraft, probeOutputOf, seatsShapeProblem, signerOf, sodContextOf } from "./state";
 import { PROBE_ACTOR_ID } from "./state/improve";
-import { isObj } from "./state/guards";
+import { isObj, isTermsHash } from "./state/guards";
 import { plannedProbes, readAnswers, readProbeOutput, readScoreSheet, repeatsOf } from "./state/improve";
 import type { OutputScore, ProbeOutput } from "./state/improve";
 import type { LedgerRow, RowFault } from "./ledger";
@@ -1861,7 +1862,7 @@ class SeatBroken extends Error {
 
 interface SeatWait {
   /** Each signer's latest sign-off in this wait, with the draft it signs (at a publish gate only those on the latest draft count). */
-  gate: "plan" | "publish"; rule: EffectiveRule; seq: number; signoffs: (SignOff & { on: string | null })[]; draft: string | null;
+  gate: "plan" | "publish"; rule: EffectiveRule; seq: number; signoffs: (SignOff & { on: string | null; terms?: string })[]; draft: string | null;
   /** The sign-off that completed the quorum, and the decision it made at a decision gate. */
   done: { seq: number; ts: string; actor: unknown; decision: Decision | null; counted: SignOff[] } | null;
 }
@@ -2091,7 +2092,11 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
           if (canonical(recorded as unknown as Json) !== canonical(verdict.by_policy as unknown as Json)) {
             throw new SeatBroken(e.seq, `by_policy is ${listText(recorded)} and the policy waives ${verdict.by_policy.length === 0 ? "nothing" : verdict.by_policy.join(", ")}`);
           }
-          const mine = { ...signOffOfEntry(e, signer), on: p.draft_hash };
+          // slice 23: the sign-offs of a plan gate of more than one signer each sign the terms of the acceptance; no other gate's carries any
+          const termed = p.gate === "plan" && wait.rule.quorum > 1;
+          if (termed && !isTermsHash(p.terms)) throw new SeatBroken(e.seq, "a sign-off at a plan gate of more than one signer names no terms (the hash of the steps, budgets and scope it signs)");
+          if (!termed && p.terms !== undefined) throw new SeatBroken(e.seq, "a sign-off carries terms only at a plan gate of more than one signer");
+          const mine = { ...signOffOfEntry(e, signer), on: p.draft_hash, ...(p.terms === undefined ? {} : { terms: p.terms }) };
           wait.signoffs = [...wait.signoffs.filter((x) => !sameSigner(x.signer, signer)), mine];
           // as the command counts them (currentSignOffs): at a publish gate, the sign-offs on the draft it waits on
           const counting = (wait.gate === "publish" ? wait.signoffs.filter((x) => x.on === where.draft_hash) : wait.signoffs).map(({ on: _on, ...x }) => x as SignOff);
@@ -2137,6 +2142,9 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
           if (byProbe) break;
           if (byReplan) { replanned = true; break; }
           if (w.done === null) throw new SeatBroken(e.seq, `the ${gate} gate was passed before its quorum was complete (${latestSignOffs(w.signoffs).length} of ${w.rule.quorum})`);
+          // slice 23: a persona never accepts a plan or passes its gate; a person passes a plan gate whose quorum personas' sign-offs completed, in a commit of their own
+          if (gate === "plan" && a.kind === "persona") throw new SeatBroken(e.seq, "a persona never passes a plan gate: the person accepts the plan");
+          if (gate === "plan" && a.kind === "human" && isObj(w.done.actor) && w.done.actor.kind === "persona") break;
           const from = entries.findIndex((x) => x.seq === w.done!.seq);
           if (!inSignedCommit(entries, from, i)) throw new SeatBroken(e.seq, `the ${gate} gate was passed outside the commit of the sign-off that completed its quorum`);
           if (canonical(a as unknown as Json) !== canonical(w.done.actor as Json)) throw new SeatBroken(e.seq, "the gate.passed is not by the signer who completed the quorum");
@@ -2173,9 +2181,20 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
         case "plan.proposed":
           replanned = false;
           break;
-        case "plan.accepted":
+        case "plan.accepted": {
           if (replanned) throw new SeatBroken(e.seq, "a plan was accepted after a request for another plan, before a new plan was proposed");
+          // slice 23: a plan gate of more than one signer is passed on the terms every counted sign-off signed, once its quorum is complete
+          if (wait !== null && wait.gate === "plan" && wait.rule.quorum > 1) {
+            checked = true;
+            if (wait.done === null) throw new SeatBroken(e.seq, `the plan was accepted before the quorum of its gate was complete (${latestSignOffs(wait.signoffs).length} of ${wait.rule.quorum})`);
+            const pa = e.payload;
+            const scopeHash = typeof (pa as { scope_hash?: unknown }).scope_hash === "string" ? (pa as { scope_hash: string }).scope_hash : null;
+            const want = planTerms(pa.steps, pa.budgets, scopeHash);
+            const lie = latestSignOffs(wait.signoffs).find((x) => (x as { terms?: string }).terms !== want);
+            if (lie !== undefined) throw new SeatBroken(e.seq, `the plan was accepted on terms (steps, budgets and scope) other than those ${signerId(lie.signer)} signed as ${lie.seat}`);
+          }
           break;
+        }
         case "stage.started":
         case "publish.rejected":
         case "plan.denied":

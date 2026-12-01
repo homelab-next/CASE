@@ -476,7 +476,8 @@ test("signers on a gate-less stage or the adopt gate, an unknown clause, not-sys
   expect(refused(gated("publish", { signers: { seats: ["soc-analyst"], quorum: 0 } }))).toBe("signers: quorum is an integer from 1 to 5");
   expect(refused(gated("publish", { signers: { seats: ["soc-analyst"], quorum: 6 } }))).toBe("signers: quorum is an integer from 1 to 5");
   expect(refused(gated("publish", { signers: { seats: ["soc-analyst"], who: "me" } }))).toBe('signers has an unknown key "who"');
-  expect(refused(gated("plan", { role: "plan", signers: { seats: ["soc-analyst"], quorum: 2 } }))).toBe("a plan gate is signed by exactly one signer (quorum 1); multi-signer plan gates wait for slice 23");
+  // slice 23: a plan gate may name a quorum above one, as a publish gate does
+  expect(refused(gated("plan", { role: "plan", signers: { seats: ["soc-analyst"], quorum: 6 } }))).toBe("signers: quorum is an integer from 1 to 5");
 });
 
 test("a publish gate may offer a decision's options; decision on a plan gate, one option, seven, two with one id, a bad variant or option field are refused", () => {

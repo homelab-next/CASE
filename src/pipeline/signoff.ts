@@ -9,7 +9,7 @@ import type { CaseSession } from "../core/session";
 import type { CaseState, SignOffState } from "../core/state";
 import { latestDraft, loopOf, signerOf, sodContextOf } from "../core/state";
 import type { Actor, Entry, EntryInput, Payloads } from "../core/types";
-import { loadRoles } from "../reference/roles";
+import { loadRoles, EXTRA_SEAT_KINDS } from "../reference/roles";
 import type { EngineDeps } from "./engine";
 import type { Pipeline } from "./manifests";
 
@@ -34,7 +34,7 @@ export { signerOf };
 let kinds: ReadonlySet<string> | null = null;
 /** The seat kinds a rule may name: each NICE role's seat in the roles index (read once). `requester` signs nothing. */
 function seatKinds(): ReadonlySet<string> {
-  kinds ??= new Set(loadRoles().roles.map((r) => r.seat));
+  kinds ??= new Set([...loadRoles().roles.map((r) => r.seat), ...EXTRA_SEAT_KINDS]);
   return kinds;
 }
 
@@ -222,6 +222,7 @@ export function signOffOf(seq: number, signer: Signer, p: Payloads["gate.signed"
     ...(p.conditions !== undefined ? { conditions: [...p.conditions] } : {}),
     ...(p.expiry !== undefined ? { expiry: p.expiry } : {}),
     ...(p.note !== undefined ? { note: p.note } : {}),
+    ...(p.terms !== undefined ? { terms: p.terms } : {}),
     ...(p.simulated === true ? { simulated: true as const } : {}),
     ...(p.played_by !== undefined ? { played_by: p.played_by } : {}),
     ...(p.by_policy !== undefined ? { by_policy: [...p.by_policy] } : {}),

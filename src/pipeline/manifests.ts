@@ -307,7 +307,6 @@ function gateOf(b: Body): { signers?: Signers; decision?: StageDecision } | stri
     const problem = signersProblem("signers", b.signers, null);
     if (problem !== null) return problem;
     const quorum = (b.signers.quorum as number | undefined) ?? 1;
-    if (b.gate === "plan" && quorum !== 1) return "a plan gate is signed by exactly one signer (quorum 1); multi-signer plan gates wait for slice 23";
     out.signers = { seats: [...(seats as string[])], quorum, sod: [...((b.signers.sod ?? []) as Signers["sod"])] };
   }
   if (b.decision !== undefined) {

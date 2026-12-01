@@ -34,7 +34,7 @@ function newCase(required: boolean): CaseSession {
   return s;
 }
 const deps = { pipeline: { id: "inquiry", stages: [] }, config: { loops: { default: "inquiry" } } } as never;
-const accept = (s: CaseSession, scope?: unknown): void => acceptPlan(s, { actor: human, steps: ["s1"], ...(scope === undefined ? {} : { scope }) }, deps);
+const accept = (s: CaseSession, scope?: unknown): void => void acceptPlan(s, { actor: human, steps: ["s1"], ...(scope === undefined ? {} : { scope }) }, deps);
 const refused = (s: CaseSession, scope?: unknown): string => {
   const before = s.state.seq;
   try { accept(s, scope); } catch (e) { expect(e).toBeInstanceOf(PlanRefused); expect(s.state.seq).toBe(before); return (e as Error).message; }

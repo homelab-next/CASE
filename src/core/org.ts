@@ -16,6 +16,8 @@ export const ALL_SEATS = "*";
 export const SMALL_ORG_ID = "small-org";
 /** The seat kind that may sign nothing. */
 export const REQUESTER = "requester";
+/** Seat kinds that sign but are no NICE work role's seat (slice 23): the HR partner of an insider inquiry. A seat may act as one with no work role to justify it. */
+export const NO_ROLE_SEAT_KINDS: readonly string[] = ["hr-partner"];
 export const ID_PATTERN = /^[a-z][a-z0-9-]{0,47}$/;
 export const ORG_LIMITS = { units: 16, teams: 32, seats: 128, persons: 64, personas: 64, gates: 64, seats_per_rule: 8, acts_as: 8, holds: 16 } as const;
 export const QUORUM_MAX = 5;
@@ -177,7 +179,7 @@ export function orgProblem(body: unknown, ctx: OrgContext): string | null {
     for (const k of s.acts_as) {
       if (k === ALL_SEATS) return `seat ${id} acts as "${ALL_SEATS}"; only the small-org default's seat acts as every seat kind`;
       if (k !== REQUESTER && !ctx.seatKinds.has(k)) return `seat ${id} acts as ${JSON.stringify(k)}, which is not a seat kind`;
-      if (k !== REQUESTER && !roles.some((w) => ctx.roleSeat.get(w) === k)) {
+      if (k !== REQUESTER && !NO_ROLE_SEAT_KINDS.includes(k) && !roles.some((w) => ctx.roleSeat.get(w) === k)) {
         return `seat ${id} acts as ${k}, which none of its work roles (${roles.join(", ") || "none"}) justifies`;
       }
     }
@@ -410,7 +412,6 @@ export function effectiveRule(stage: StageGate, org: Org | null, loop: string, s
   const orgQuorum = orgRule?.signers.quorum;
   if (orgQuorum !== undefined && orgQuorum < stageQuorum) return { problem: `org rule ${orgRule!.id} would lower the quorum of ${where} from ${stageQuorum} to ${orgQuorum}` };
   const quorum = Math.max(stageQuorum, orgQuorum ?? 1);
-  if (stage.gate === "plan" && quorum !== 1) return { problem: `${where}: a plan gate is signed by exactly one signer (quorum 1); multi-signer plan gates wait for slice 23` };
   const named = new Set<string>([...(stage.signers?.sod ?? []), ...(orgRule?.signers.sod ?? [])]);
   const sod = SOD_CLAUSES.filter((c) => named.has(c));
   let options: DecisionOption[] | null = null;

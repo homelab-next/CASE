@@ -57,7 +57,7 @@ seats:
   - { id: owner-unit-c, team: team-unit-c-1, title: Unit C owner, work_roles: [OG-WRL-009], acts_as: [product-support-manager, requester], views: [requester] }
   - { id: counsel, team: legal, title: Counsel, work_roles: [OG-WRL-006], acts_as: [counsel], views: [analyst] }
   - { id: privacy-officer, team: legal, title: Privacy officer, work_roles: [OG-WRL-008], acts_as: [privacy-officer], views: [analyst] }
-  - { id: hr-partner, team: people, title: HR partner, work_roles: [], acts_as: [requester], views: [requester] }
+  - { id: hr-partner, team: people, title: HR partner, work_roles: [], acts_as: [hr-partner], views: [requester] }
   - { id: white-cell, team: exercise-control, title: White cell (the exercise director's side), work_roles: [], acts_as: [requester], views: [requester] }
 persons:
   - id: synth-person

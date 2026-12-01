@@ -24,7 +24,7 @@ import { ScriptedProvider } from "../../src/agents/providers/scripted";
 import type { ScriptReply } from "../../src/agents/providers/scripted";
 import { loadConfig } from "../../src/modules/config";
 import type { LoadedOrg } from "../../src/modules/org";
-import { loadRoles } from "../../src/reference/roles";
+import { loadRoles, EXTRA_SEAT_KINDS } from "../../src/reference/roles";
 import { Engine } from "../../src/pipeline/engine";
 import type { EngineDeps, StageEnd, StageRunner } from "../../src/pipeline/engine";
 import { loadPipeline } from "../../src/pipeline/manifests";
@@ -48,7 +48,7 @@ let kinds: { seatKinds: Set<string>; roleSeat: Map<string, string> } | null = nu
 const roleKinds = () => {
   if (kinds === null) {
     const roleSeat = new Map(loadRoles().roles.map((r): [string, string] => [r.id, r.seat]));
-    kinds = { seatKinds: new Set([...roleSeat.values(), REQUESTER]), roleSeat };
+    kinds = { seatKinds: new Set([...roleSeat.values(), ...EXTRA_SEAT_KINDS, REQUESTER]), roleSeat };
   }
   return kinds;
 };

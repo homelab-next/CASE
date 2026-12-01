@@ -68,11 +68,17 @@ test("a gate that names a seat the person holds: both sign as that seat in the s
   }
 });
 
-test("a quorum of two at the plan gate does not load, so no explorer path faces a short quorum: a plan gate is signed by one signer", async () => {
-  s = await served({ before: (dir) => { writeOrg(dir, { synthetic: true }); signStage(dir, "plan", "{ seats: [soc-analyst], quorum: 2 }"); }, config: { user: SIGNER, org: "acme-test", synthetic: true } });
-  const res = await s.post("/api/cases", { title: "t", asked: "a", why: "w", starting: [{ type: "address", value: "198.51.100.77" }], window: { from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z" }, objective: null, marking: "TLP:GREEN" });
-  expect(res.status).toBe(400);
-  expect(JSON.stringify(await res.json())).toContain("a plan gate is signed by exactly one signer (quorum 1)");
+test("a quorum of two at the plan gate (slice 23): the person's own plan is refused in words and writes nothing; accept_plan records a sign-off short of the quorum and the gate keeps waiting", async () => {
+  const t = await twins("{ seats: [soc-analyst], quorum: 2 }");
+  const before = types(t.b).length;
+  const r = await s.command(t.b, "accept_explorer_plan", { edit: edit(await prefill(t.b)), seat: "soc-l2" });
+  expect(r.status).toBe(409);
+  expect(JSON.stringify(r.body)).toContain("single-signer plan gate");
+  expect(types(t.b).length).toBe(before);
+  const signed = await s.command(t.a, "accept_plan", { seat: "soc-l2" });
+  expect(signed.status).toBe(200);
+  expect(types(t.a).slice(-1)).toEqual(["gate.signed"]);
+  expect(s.app.hub.read(t.a).state.plan.status).toBe("proposed");
 });
 
 test("budgets: a budget for a free step, for a step that is not in the plan, or of zero is refused by both, and a costly step without one is accepted with none and does not run", async () => {

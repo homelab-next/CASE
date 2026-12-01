@@ -24,7 +24,8 @@ import type { BlobStore } from "../core/blobs";
 import { firstUnpassedReview, nextStep } from "./next";
 import type { Step } from "./next";
 import type { StandingGrantInput } from "./plans";
-import { acceptExplorerPlan, acceptPlan, denyPlan, proposeExplorerPlan, requestReplan, PROBE_ACTOR, spendPlanBudget } from "./plans";
+import { acceptExplorerPlan, acceptPlan, denyPlan, proposeExplorerPlan, requestReplan, signPlanAsPersona, PROBE_ACTOR, spendPlanBudget } from "./plans";
+import type { PlanSigned } from "./plans";
 import { answerChallenge, reviseDraft } from "./revise";
 import { gateSendBack, overrule, overruleSendBack } from "./overrule";
 import { preparedAnswer, waitingReason } from "./questions";
@@ -577,8 +578,26 @@ export class Engine {
    * A person accepts the proposed plan, whole or in part, with budgets for its costly steps; at a plan gate with a rule, signing it as `seat`
    * (slice 17). Throws PlanRefused or SignRefused; advances nothing.
    */
-  acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean; scope?: unknown }): void {
-    acceptPlan(this.session, input, this.bound);
+  acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean; scope?: unknown }): PlanSigned {
+    return acceptPlan(this.session, input, this.bound);
+  }
+
+  /**
+   * In a synthetic setup, the person makes a persona of the bound org sign a seat of the plan gate the run waits at (slice 23): a plan gate that names more than one signer only, on the
+   * same terms as every other signer's. The persona is the actor, the sign-off is `simulated` and `played_by` the person; it never accepts the plan or passes the gate (the person does,
+   * once the quorum is complete). Refused as `simulateSign` is, and when the gate has one signer. Throws SignRefused or PlanRefused; advances nothing.
+   */
+  simulateSignPlan(input: { actor: Actor; persona: string; seat?: string; note?: string; steps?: string[]; budgets?: Record<string, number>; scope?: unknown }): PlanSigned {
+    const { actor, persona, ...sign } = input;
+    if (actor.kind !== "human") throw new SignRefused("only a person makes a persona sign");
+    const s = this.session.state;
+    if (s.run.status !== "waiting" || s.run.waiting !== "plan") throw new SignRefused("the run is not waiting at a plan gate");
+    if (this.deps.synthetic !== true) throw new SignRefused("a persona signs only in a synthetic setup; this configuration is not one");
+    const org = boundOrg(this.session);
+    if (org === null || !org.synthetic || s.org.bound === null || !s.org.bound.synthetic) throw new SignRefused("the org this run bound is not synthetic; a persona signs only in a synthetic org");
+    const p = org.personas.find((x) => x.id === persona);
+    if (p === undefined) throw new SignRefused(`org ${org.id} lists no persona ${String(persona).slice(0, 64)}`);
+    return signPlanAsPersona(this.session, { ...sign, actor: { kind: "persona", id: p.id, seat: p.seat }, seat: sign.seat ?? p.seat, played_by: actor.id }, this.bound);
   }
 
   /**

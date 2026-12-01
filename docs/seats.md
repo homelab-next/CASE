@@ -69,13 +69,23 @@ signers: { seats: [authorizing-official], quorum: 1, sod: [not-author, not-reque
 The **effective rule** of a gate merges the stage's and the org's rule, strengthen only: the seats are the org rule's when it names any (a
 subset of the stage's, when the stage names any), else the stage's; the quorum is the larger; the clauses are the union. An org can never
 lower a quorum, drop a clause or widen the seats, so a tiered or a swarm SOC is a change of the org file and not of the loops. The rule of
-every gated stage is computed when the run starts, and a rule that is not usable (an unknown seat kind, a plan gate with a quorum above 1,
+every gated stage is computed when the run starts, and a rule that is not usable (an unknown seat kind,
 any rule on the improve loop's adopt gate) refuses the run before anything is written. Each `gate.waiting` records the rule it waits under.
 A gate with no stage signers and no org rule has no rule: it is today's gate, no `gate.signed` is written, and any person passes it.
 
 **Quorum** counts distinct signers (a person or a persona), each by their latest sign-off in this wait and, at a publish gate, on this
 draft. One person holding two qualifying seats counts once. A sign-off short of the quorum is recorded alone and the run keeps waiting; the
-one that completes it passes the gate in the same commit. A plan gate with a rule is signed by one signer, with the plan's acceptance.
+one that completes it passes the gate in the same commit. A plan gate with a rule and a quorum of one is signed by that signer, with the plan's acceptance.
+
+**A plan gate of more than one signer** (slice 23, for an insider inquiry's counsel, HR partner and security manager) uses the same machinery. Each
+sign-off carries `terms`, the hash of what it signs: the accepted steps in the plan's order, their budgets and the scope record's hash (when the
+loop requires a scope). Every signer signs the same terms; a different step list, budget or scope than an earlier sign-off is refused. A sign-off
+short of the quorum is recorded alone. A person who completes the quorum with their own sign-off accepts the plan in that commit, as at any plan
+gate. A persona (synthetic setups only, made to sign by the person: `simulate_sign_plan`) is recorded `simulated` and never accepts a plan or
+passes the gate: once personas' sign-offs have made the quorum complete, the person accepts the plan on the same terms, signing nothing more.
+Verify recomputes it: terms present exactly at such a gate, equal in every counted sign-off and in the acceptance, a quorum complete before the
+plan is accepted, and the gate never passed by a persona. A standing budget and a plan of the person's own (the explorer) are accepted only at a
+single-signer plan gate. `hr-partner` is a seat kind that signs with no NICE work role (`requester` still signs nothing).
 
 **The person always overrules.** Rejecting a draft and stopping a run stay the person's, at any gate, whatever its signers. A persona never
 rejects or stops.

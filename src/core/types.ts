@@ -520,6 +520,8 @@ export interface Payloads {
   "gate.signed": {
     gate: "plan" | "publish"; stage: string; seat: string; draft_hash: string | null; plan: string | null; option?: string; conditions?: string[]; expiry?: string;
     note?: string; simulated?: true; played_by?: string; by_policy?: SodClause[];
+    /** At a plan gate of more than one signer (slice 23): the hash of the terms this sign-off signs (steps, budgets, scope hash); at no other gate. */
+    terms?: string;
   };
   /** What a decision gate's signers decided, computed by code from their sign-offs; written before product.published. */
   "decision.recorded": { stage: string; draft_hash: string; option: string; conditions: string[]; expiry: string | null; authority: string[]; signed_by: SignedBy[] };

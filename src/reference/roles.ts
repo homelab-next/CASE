@@ -4,7 +4,7 @@
 // titles and categories) and against the loop manifests (a built loop is one today). coverage() says, per role, what runs now.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { REQUESTER } from "../core/org";
+import { NO_ROLE_SEAT_KINDS, REQUESTER } from "../core/org";
 import { isObj } from "../core/state/guards";
 import { loadNice, niceSkill, type Nice } from "./nice";
 
@@ -115,6 +115,12 @@ export function loadRoles(file: string = ROLES_FILE, nice: Nice = loadNice(), ro
   return parseRoles(Bun.YAML.parse(readFileSync(file, "utf8")) as unknown, nice, loopManifestExists(roots));
 }
 
+/**
+ * Seat kinds that sign but are no NICE work role's seat (slice 23): the HR partner of an insider inquiry, who holds no cybersecurity work role. Added to every list of seat kinds
+ * (the org loader, verify and the sign-off commands read the same one). `requester` still signs nothing.
+ */
+export const EXTRA_SEAT_KINDS: readonly string[] = NO_ROLE_SEAT_KINDS;
+
 let kinds: { seatKinds: ReadonlySet<string>; roleSeat: ReadonlyMap<string, string> } | null = null;
 /**
  * What an org is checked against (orgProblem's context, less `synthetic`): the seat kinds, each role's seat in the roles index and requester,
@@ -123,7 +129,7 @@ let kinds: { seatKinds: ReadonlySet<string>; roleSeat: ReadonlyMap<string, strin
 export function orgKinds(): { seatKinds: ReadonlySet<string>; roleSeat: ReadonlyMap<string, string> } {
   if (kinds === null) {
     const roleSeat = new Map(loadRoles().roles.map((r): [string, string] => [r.id, r.seat]));
-    kinds = { seatKinds: new Set([...roleSeat.values(), REQUESTER]), roleSeat };
+    kinds = { seatKinds: new Set([...roleSeat.values(), ...EXTRA_SEAT_KINDS, REQUESTER]), roleSeat };
   }
   return kinds;
 }

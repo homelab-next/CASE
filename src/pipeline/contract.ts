@@ -8,7 +8,7 @@
  * - Every refusal is a `Refused` (src/core/refused.ts).
  */
 export type EngineCommand = "start" | "pause" | "resume" | "stop" | "acceptPlan" | "denyPlan" | "replan" | "revise" | "answerChallenge" | "approve" | "reject" | "feedback" | "setModel" | "setBudget" | "setPackLimit" | "rule" | "overrule" | "sendBack"
-  | "adoptDecide" | "setKnownAnswer" | "withdrawKnownAnswer" | "proposeExplorerPlan" | "acceptExplorerPlan";
+  | "adoptDecide" | "setKnownAnswer" | "withdrawKnownAnswer" | "proposeExplorerPlan" | "acceptExplorerPlan" | "simulateSignPlan";
 
 /**
  * Whether the server calls `advance()` after the command. `overrule` advances as `revise` does. `resume` drives by itself; `denyPlan` and `stop` end the run; `answerChallenge`
@@ -21,5 +21,5 @@ export type EngineCommand = "start" | "pause" | "resume" | "stop" | "acceptPlan"
 export const THEN_ADVANCE: Readonly<Record<EngineCommand, boolean>> = {
   start: true, acceptPlan: true, replan: true, revise: true, overrule: true, approve: true, reject: true, sendBack: true, adoptDecide: true,
   pause: false, resume: false, stop: false, denyPlan: false, answerChallenge: false, feedback: false, setModel: false, setBudget: false, setPackLimit: false, rule: false,
-  setKnownAnswer: false, withdrawKnownAnswer: false, proposeExplorerPlan: false, acceptExplorerPlan: true,
+  setKnownAnswer: false, withdrawKnownAnswer: false, proposeExplorerPlan: false, acceptExplorerPlan: true, simulateSignPlan: false,
 };

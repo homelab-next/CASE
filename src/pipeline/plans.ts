@@ -15,10 +15,16 @@ import type { EngineDeps } from "./engine";
 import { planFromEdit } from "./explorer";
 import type { ProfileSpec } from "./manifests";
 import { ClockBehindError } from "../core/ledger";
+import { planTerms } from "../core/plan-terms";
+import { latestSignOffs, sameSigner, signerId } from "../core/org";
+import type { EffectiveRule } from "../core/org";
 import { IdAllocator } from "../core/ids";
 import { grantProblem, STANDING_MAX_DAYS, DAY_MS, STANDING_DEFAULT_STEP_MAX } from "../core/standing";
 import type { GrantedPayload } from "../core/standing";
-import { checkSignoff, gateRule, NO_SEATS, orgAt, signedCommit, signedPayload, signsAnything } from "./signoff";
+import { signerOf } from "../core/state";
+import type { SignOffState } from "../core/state";
+import { checkSignoff, currentSignOffs, gateRule, NO_SEATS, orgAt, quorumAfter, signedCommit, signedPayload, signOffOf, signsAnything } from "./signoff";
+import { SignRefused } from "./signoff";
 import type { GateDeps } from "./signoff";
 import { pivotWeight } from "../modules/manifests";
 import type { PivotManifest } from "../modules/manifests";
@@ -229,6 +235,24 @@ function onlyAPerson(actor: Actor, what = "decide on a plan"): void {
 }
 const link = (session: CaseSession): { run?: string } => (session.state.run.id === null ? {} : { run: session.state.run.id });
 
+/** The accepted steps and their budgets an acceptance or a sign-off names, checked against `plan`. Throws PlanRefused. */
+function termsOf(plan: Plan, input: { steps?: string[]; budgets?: Record<string, number> }): { steps: string[]; budgets: Record<string, number> } {
+  const known = new Set(plan.steps.map((s) => s.id));
+  const steps = input.steps === undefined ? plan.steps.map((s) => s.id) : [...new Set(input.steps)];
+  if (steps.length === 0) throw new PlanRefused("a plan with no accepted step cannot be accepted; deny it instead");
+  const unknown = steps.find((s) => !known.has(s));
+  if (unknown !== undefined) throw new PlanRefused(`unknown step: ${unknown}`);
+  const budgets: Record<string, number> = {};
+  for (const [step, budget] of Object.entries(input.budgets ?? {})) {
+    const s = plan.steps.find((x) => x.id === step);
+    if (s === undefined || !steps.includes(step)) throw new PlanRefused(`a budget names ${step}, which is not an accepted step`);
+    if (s.free) throw new PlanRefused(`step ${step} is free and needs no budget`);
+    if (typeof budget !== "number" || !Number.isFinite(budget) || budget <= 0) throw new PlanRefused(`the budget for ${step} must be a number above zero`);
+    budgets[step] = budget;
+  }
+  return { steps, budgets };
+}
+
 /**
  * A person accepts the proposed plan. At a plan gate with a rule (slice 17) the person signs it as a seat, judged at the commit's time, and the
  * sign-off is written in the acceptance's commit; at a gate with none, a seat or a note is refused and nothing changes from before.
@@ -237,25 +261,15 @@ export function acceptPlan(
   session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean; scope?: unknown }, deps: GateDeps,
   /** A person's own explorer plan (slice 19), proposed in the same commit: it names the plan and the plan.proposed that carries it, and is built again on each attempt. */
   explorer?: () => { plan: Plan; lead: EntryInput },
-): void {
+): PlanSigned {
   onlyAPerson(input.actor);
   if ((input.standing !== undefined || input.use_standing === true) && input.actor.kind !== "human") throw new PlanRefused("only a person may grant or draw on a standing budget");
+  // slice 23: a plan gate of more than one signer takes no standing budget and no plan of the person's own: each is one signer's act
+  if ((input.standing !== undefined || input.use_standing === true || explorer !== undefined) && quorumNow(session, deps) > 1) throw new PlanRefused(SINGLE_SIGNER_ONLY);
   const fixed = explorer === undefined ? proposedPlan(session) : null;
   for (let attempt = 0; attempt < SIGN_ATTEMPTS; attempt++) {
     const { plan, lead } = fixed !== null ? { plan: fixed, lead: undefined } : explorer!();
-    const known = new Set(plan.steps.map((s) => s.id));
-    const steps = input.steps === undefined ? plan.steps.map((s) => s.id) : [...new Set(input.steps)];
-    if (steps.length === 0) throw new PlanRefused("a plan with no accepted step cannot be accepted; deny it instead");
-    const unknown = steps.find((s) => !known.has(s));
-    if (unknown !== undefined) throw new PlanRefused(`unknown step: ${unknown}`);
-    const budgets: Record<string, number> = {};
-    for (const [step, budget] of Object.entries(input.budgets ?? {})) {
-      const s = plan.steps.find((x) => x.id === step);
-      if (s === undefined || !steps.includes(step)) throw new PlanRefused(`a budget names ${step}, which is not an accepted step`);
-      if (s.free) throw new PlanRefused(`step ${step} is free and needs no budget`);
-      if (typeof budget !== "number" || !Number.isFinite(budget) || budget <= 0) throw new PlanRefused(`the budget for ${step} must be a number above zero`);
-      budgets[step] = budget;
-    }
+    const { steps, budgets } = termsOf(plan, input);
     // slice 20: a standing budget drawn supplies the budgets a person would type for the steps it covers; one granted is written in this commit
     const standing = input.use_standing === true ? drawOf(session, plan, steps, budgets, deps) : null;
     if (standing !== null) for (const [k, v] of Object.entries(standing.steps)) budgets[k] = v;
@@ -273,7 +287,12 @@ export function acceptPlan(
         if (err instanceof StaleSign) continue;
         throw err;
       }
-      return;
+      return { complete: true, accepted: true };
+    }
+    if (rule.quorum > 1) {
+      const done = signMany(session, deps, rule, { plan, steps, budgets, scope, sign, actor: input.actor });
+      if (done === null) continue;
+      return done;
     }
     // judged at the time the commit carries; another writer first means judging again at a later time, on the newer ledger
     const at = session.now();
@@ -281,11 +300,102 @@ export function acceptPlan(
     const signed: EntryInput = { type: "gate.signed", actor: input.actor, ...link(session), payload: signedPayload(checked, sign, { draft_hash: null, plan: plan.id }) };
     try {
       writeAcceptance(session, plan, steps, budgets, input.actor, { signed, at, head: session.state.seq }, lead, { granted, drew: standing }, scope);
-      return;
+      return { complete: true, accepted: true };
     } catch (err) {
       if (err instanceof ClockBehindError || err instanceof StaleSign) continue;
       throw err;
     }
+  }
+  throw new PlanRefused("the case kept changing while the plan was being signed; try again");
+}
+
+/** What a plan gate's command reports: whether the quorum is complete, and whether the plan was accepted and the gate passed (a sign-off short of the quorum, or a persona's, leaves the gate waiting). */
+export interface PlanSigned { complete: boolean; accepted: boolean }
+const SINGLE_SIGNER_ONLY = "a standing budget and a plan of the person's own are accepted at a single-signer plan gate; this gate names more than one signer";
+
+/** The quorum of the plan gate the run waits at, or 1 when it has no rule or the rule cannot be used (acceptPlan then says why, as it always did). */
+function quorumNow(session: CaseSession, deps: GateDeps): number {
+  try { return gateRule(session, deps)?.quorum ?? 1; } catch { return 1; }
+}
+
+/**
+ * A plan gate of more than one signer (slice 23), on the machinery of a signed publish gate: each signer signs the same terms (the accepted steps in the plan's order, their budgets and the
+ * scope's hash), and a sign-off short of the quorum is recorded alone while the gate keeps waiting. A person who completes the quorum with their own sign-off accepts the plan in that
+ * commit (as at any plan gate); once personas' sign-offs have made it complete, the person accepts the plan on the same terms with no sign-off of their own, passing the gate. A persona
+ * never accepts a plan and never passes the gate. Returns null when the ledger moved and the caller judges again.
+ */
+function signMany(
+  session: CaseSession, deps: GateDeps, rule: EffectiveRule,
+  a: { plan: Plan; steps: string[]; budgets: Record<string, number>; scope: { record: ScopeRecord; hash: string } | null; sign: { seat?: string; note?: string }; actor: Actor; persona?: string },
+): PlanSigned | null {
+  const state = session.state;
+  const ordered = a.plan.steps.map((s) => s.id).filter((s) => a.steps.includes(s));
+  const terms = planTerms(ordered, a.budgets, a.scope === null ? null : a.scope.hash);
+  const mine = a.actor.kind === "persona" ? null : a.actor;
+  const me = signerOf(a.actor);
+  const others = currentSignOffs(state, rule).filter((x) => me === null || !sameSigner(x.signer, me));
+  const clash = (latestSignOffs(others) as SignOffState[]).find((x) => x.terms !== undefined && x.terms !== terms);
+  if (clash !== undefined) throw new SignRefused(`the terms differ from those ${signerId(clash.signer)} signed as ${clash.seat} (the accepted steps, their budgets and the scope are the same for every signer)`);
+  const counted = latestSignOffs(currentSignOffs(state, rule)) as SignOffState[];
+  // the quorum was completed by sign-offs already: the person accepts the plan on those terms, signing nothing more
+  if (counted.length >= rule.quorum) {
+    if (mine === null) throw new SignRefused("the quorum of this plan gate is complete; the person accepts the plan");
+    if (a.sign.seat !== undefined || a.sign.note !== undefined) throw new SignRefused("the quorum of this plan gate is complete: accept the plan without a seat or a note");
+    if (counted.some((x) => x.terms !== terms)) throw new SignRefused("the terms differ from those the signers signed (the accepted steps, their budgets and the scope)");
+    try {
+      writeAcceptance(session, a.plan, a.steps, a.budgets, a.actor, undefined, undefined, { granted: null, drew: null }, a.scope);
+    } catch (err) {
+      if (err instanceof StaleSign) return null;
+      throw err;
+    }
+    return { complete: true, accepted: true };
+  }
+  const at = session.now();
+  const checked = checkSignoff(session, orgAt(session, a.actor.id), a.actor, a.sign, at, rule);
+  const body = { ...signedPayload(checked, a.sign, { draft_hash: null, plan: a.plan.id }, a.persona), terms };
+  const signed: EntryInput = { type: "gate.signed", actor: a.actor, ...link(session), payload: body };
+  const q = quorumAfter(state, rule, signOffOf(state.seq + 1, checked.signer, body, at));
+  const head = state.seq;
+  // a person's sign-off that completes the quorum is the commit that accepts the plan; every other sign-off is recorded alone
+  if (q.complete && mine !== null) {
+    try {
+      writeAcceptance(session, a.plan, a.steps, a.budgets, a.actor, { signed, at, head }, undefined, { granted: null, drew: null }, a.scope);
+    } catch (err) {
+      if (err instanceof ClockBehindError || err instanceof StaleSign) return null;
+      throw err;
+    }
+    return { complete: true, accepted: true };
+  }
+  try {
+    session.commit((s) => {
+      if (s.seq !== head) throw new StaleSign();
+      return [signed];
+    }, { at });
+  } catch (err) {
+    if (err instanceof ClockBehindError || err instanceof StaleSign) return null;
+    throw err;
+  }
+  return { complete: q.complete, accepted: false };
+}
+
+/**
+ * In a synthetic setup, a persona signs a seat of the plan gate the run waits at (slice 23), made to by the person (`played_by`): a plan gate of more than one signer only, the same terms
+ * as every other signer. The caller (the engine) has checked the setup, the org and the persona; this checks the rule, the seat and separation of duties as a person's sign-off is, and
+ * records it alone. Never accepts the plan, never passes the gate. Throws PlanRefused or SignRefused, writing nothing.
+ */
+export function signPlanAsPersona(
+  session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; played_by: string; seat?: string; note?: string; scope?: unknown }, deps: GateDeps,
+): PlanSigned {
+  if (input.actor.kind !== "persona") throw new PlanRefused("only a persona is made to sign");
+  const plan = proposedPlan(session);
+  for (let attempt = 0; attempt < SIGN_ATTEMPTS; attempt++) {
+    const { steps, budgets } = termsOf(plan, input);
+    const scope = scopeOfAcceptance(session, input.scope);
+    const rule = gateRule(session, deps);
+    if (rule === null || rule.quorum < 2) throw new SignRefused("a persona signs a plan gate only when it names more than one signer");
+    const sign = { ...(input.seat === undefined ? {} : { seat: input.seat }), ...(input.note === undefined ? {} : { note: input.note }) };
+    const done = signMany(session, deps, rule, { plan, steps, budgets, scope, sign, actor: input.actor, persona: input.played_by });
+    if (done !== null) return done;
   }
   throw new PlanRefused("the case kept changing while the plan was being signed; try again");
 }

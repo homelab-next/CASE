@@ -95,6 +95,14 @@ function shortOf(session: CaseSession, r: Approved, who: string): CommandOutcome
   return { signed: { complete: false, needed, message: `${who} as ${seat} is recorded; the gate needs ${needed} more ${needed === 1 ? "signer" : "signers"}` } };
 }
 
+/** A plan gate's sign-off that did not accept the plan: recorded, and how many more signers the gate needs (none: the person accepts the plan). */
+function planShort(session: CaseSession, who: string): CommandOutcome {
+  const seat = session.state.org.wait?.signoffs.reduce((a, b) => (b.seq > a.seq ? b : a)).seat ?? "";
+  const needed = neededAt(session.state);
+  const rest = needed === 0 ? "its quorum is complete; accept the plan" : `the gate needs ${needed} more ${needed === 1 ? "signer" : "signers"}`;
+  return { signed: { complete: false, needed, message: `${who} as ${seat} is recorded; ${rest}` } };
+}
+
 defineCommand("accept_plan", {
   args: obj({
     plan: str, steps: { type: "array", items: str }, budgets: { type: "object", additionalProperties: { type: "number" } },
@@ -113,7 +121,7 @@ defineCommand("accept_plan", {
     if (sign.option !== undefined || sign.conditions !== undefined || sign.expiry !== undefined) {
       throw new SettingRefused(ruleAtGate(session.state) === null ? NO_SEATS : "a plan gate offers no options: sign it without an option, conditions or an expiry");
     }
-    engine.acceptPlan({
+    const signed = engine.acceptPlan({
       actor,
       ...(a.steps === undefined ? {} : { steps: a.steps as string[] }),
       ...(a.budgets === undefined ? {} : { budgets: a.budgets as Record<string, number> }),
@@ -124,6 +132,25 @@ defineCommand("accept_plan", {
     });
     // a draw is mirrored in its grant's ledger by code, at once when that case is here (idempotent; a stop between is completed by the next call)
     if (a.use_standing === true) reconcileStanding(wb);
+    // slice 23: a plan gate of more than one signer: a sign-off short of the quorum is recorded and the gate keeps waiting
+    return signed.accepted ? {} : planShort(session, "your sign-off");
+  },
+});
+// In a synthetic setup, the person makes a persona of the bound org sign a seat of a plan gate that names more than one signer (the person then accepts the plan): the body names the persona, never an actor
+defineCommand("simulate_sign_plan", {
+  args: obj({
+    plan: str, persona: str, steps: { type: "array", items: str }, budgets: { type: "object", additionalProperties: { type: "number" } }, scope: { type: "object" }, note: str,
+  }, ["plan", "persona"]),
+  then: then("simulateSignPlan"),
+  perform: ({ engine, session, actor }, a) => {
+    if (session.state.plan.current !== null && session.state.plan.current.id !== a.plan) throw new SettingRefused("a newer plan arrived; review it before signing");
+    const persona = text(a, "persona");
+    engine.simulateSignPlan({
+      actor, persona,
+      ...(a.steps === undefined ? {} : { steps: a.steps as string[] }), ...(a.budgets === undefined ? {} : { budgets: a.budgets as Record<string, number> }),
+      ...(a.scope === undefined ? {} : { scope: a.scope }), ...(a.note === undefined ? {} : { note: text(a, "note") }),
+    });
+    return planShort(session, `${persona}'s sign-off`);
   },
 });
 // slice 20: a person ends a standing budget their case granted; no later bind or draw

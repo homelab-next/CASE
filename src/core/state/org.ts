@@ -5,13 +5,13 @@ import { OPTION_CONDITIONS, OPTION_EXPIRY, SOD_CLAUSES } from "../org";
 import type { EffectiveRule, SignOff, Signer, SodClause, SodContext } from "../org";
 import { GATES } from "../types";
 import type { Actor, BlobRef, Entry } from "../types";
-import { isBool, isNum, isObj, isOneOf, isStr, isStrList, isStrOrNull, recordSkip } from "./guards";
+import { isBool, isNum, isObj, isOneOf, isStr, isStrList, isStrOrNull, isTermsHash, recordSkip } from "./guards";
 import { isBlobRefShape } from "./shapes";
 import type { CaseState } from "./types";
 
 /** One sign-off of the current wait, as its `gate.signed` gave it; each optional field only when the entry has it. */
 export interface SignOffState extends SignOff {
-  ts: string; gate: "plan" | "publish"; stage: string; draft_hash: string | null; plan: string | null; note?: string; played_by?: string;
+  ts: string; gate: "plan" | "publish"; stage: string; draft_hash: string | null; plan: string | null; note?: string; played_by?: string; terms?: string;
 }
 export interface OrgState {
   /** The org the latest run bound; null: the small-org default (no `org.bound`). */
@@ -72,7 +72,7 @@ export function seatsShapeProblem(entry: Entry): string | null {
     case "gate.signed":
       return isOneOf(p.gate, SIGN_GATES) && isStr(p.stage) && isStr(p.seat) && isStrOrNull(p.draft_hash) && isStrOrNull(p.plan)
         && opt(p, "option", isStr) && opt(p, "conditions", isStrList) && opt(p, "expiry", isStr) && opt(p, "note", isStr)
-        && opt(p, "simulated", isTrue) && opt(p, "played_by", isStr) && opt(p, "by_policy", isClauses) ? null : bad;
+        && opt(p, "simulated", isTrue) && opt(p, "played_by", isStr) && opt(p, "by_policy", isClauses) && opt(p, "terms", isTermsHash) ? null : bad;
     case "decision.recorded":
       return isStr(p.stage) && isStr(p.draft_hash) && isStr(p.option) && isStrList(p.conditions) && isStrOrNull(p.expiry) && isStrList(p.authority)
         && Array.isArray(p.signed_by) && p.signed_by.every(isSignedBy) ? null : bad;
@@ -102,6 +102,7 @@ function signOffOf(entry: Entry & { type: "gate.signed" }, signer: Signer): Sign
     ...(p.conditions !== undefined ? { conditions: [...p.conditions] } : {}),
     ...(p.expiry !== undefined ? { expiry: p.expiry } : {}),
     ...(p.note !== undefined ? { note: p.note } : {}),
+    ...(p.terms !== undefined ? { terms: p.terms } : {}),
     ...(p.simulated === true ? { simulated: true as const } : {}),
     ...(p.played_by !== undefined ? { played_by: p.played_by } : {}),
     ...(p.by_policy !== undefined ? { by_policy: [...p.by_policy] } : {}),

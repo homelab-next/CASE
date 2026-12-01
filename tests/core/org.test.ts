@@ -241,9 +241,9 @@ describe("effectiveRule", () => {
     expect((effectiveRule({ gate: "adopt" }, o, "improve", "adopt") as { problem: string }).problem).toMatch(/adopt gate takes no signers/);
     expect(effectiveRule({ gate: "adopt" }, null, "improve", "adopt")).toBeNull();
   });
-  test("a plan gate at quorum 2 is refused, from the stage or the org", () => {
-    expect((effectiveRule({ gate: "plan", signers: { seats: ["soc-analyst"], quorum: 2 } }, null, "l", "plan") as { problem: string }).problem).toMatch(/plan gate is signed by exactly one signer/);
-    expect((effectiveRule({ gate: "plan", signers: { seats: ["soc-analyst"] } }, o, "investigation", "plan") as { problem: string }).problem).toMatch(/plan gate is signed by exactly one signer/);
+  test("a plan gate at quorum 2 is a rule like a publish gate's (slice 23), from the stage or the org", () => {
+    expect(effectiveRule({ gate: "plan", signers: { seats: ["soc-analyst"], quorum: 2 } }, null, "l", "plan")).toMatchObject({ gate: "plan", quorum: 2 });
+    expect(effectiveRule({ gate: "plan", signers: { seats: ["soc-analyst"] } }, o, "investigation", "plan")).toMatchObject({ gate: "plan", quorum: 2 });
   });
   test("not-system-owner, unknown clauses, requester, * and bad quorums are refused", () => {
     const p = (s: Record<string, unknown>) => (effectiveRule(pub(s), null, "l", "s") as { problem: string }).problem;

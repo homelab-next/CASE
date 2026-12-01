@@ -512,6 +512,29 @@ test("simulate_sign names the persona, never an actor, and checks the draft the 
   expect(types(id).filter((t) => t === "gate.signed")).toEqual([]);
 });
 
+test("slice 23: simulate_sign_plan makes a persona sign a plan gate of two signers, says what is left, and never passes the gate; the person's own sign-off completes it in the acceptance's commit", async () => {
+  let org = "";
+  s = await served({ before: (root) => { org = writeOrg(root, { synthetic: true }); signStage(root, "plan", "{ seats: [soc-analyst], quorum: 2 }"); }, config: { user: SIGNER, org: "acme-test", synthetic: true } });
+  expect(org).toBe("acme-test");
+  const id = await s.newCase();
+  await s.toPlanGate(id);
+  const plan = s.app.hub.read(id).state.plan.current!.id;
+  expect(await s.command(id, "simulate_sign_plan", { plan: "plan-99", persona: "persona-pod" })).toEqual({ status: 409, body: { ok: false, refused: ["a newer plan arrived; review it before signing"] } });
+  expect((await s.command(id, "simulate_sign_plan", { plan, persona: "persona-pod", actor: { kind: "persona", id: "persona-pod", seat: "pod" } })).status).toBe(400);
+  const before = s.entries(id).length;
+  const r = await s.command(id, "simulate_sign_plan", { plan, persona: "persona-pod", note: "peer check" });
+  expect(r).toEqual({ status: 200, body: { ok: true, seq: expect.any(Number), signed: { complete: false, needed: 1, message: "persona-pod's sign-off as pod is recorded; the gate needs 1 more signer" } } });
+  await s.app.hub.idle();
+  expect(types(id).slice(before)).toEqual(["gate.signed"]);
+  expect(s.entries(id).at(-1)!).toMatchObject({ actor: { kind: "persona", id: "persona-pod" }, payload: { gate: "plan", seat: "pod", simulated: true, played_by: SIGNER, note: "peer check" } });
+  expect(s.app.hub.read(id).state.run).toMatchObject({ status: "waiting", waiting: "plan" });
+  const done = await s.command(id, "accept_plan", { plan, seat: "soc-l2" });
+  expect(done.status).toBe(200);
+  await s.app.hub.idle();
+  expect(s.app.hub.read(id).state.plan.status).toBe("accepted");
+  expect(s.app.hub.read(id).state.skipped).toEqual([]);
+});
+
 test("a person who fails a clause is refused naming it and whom it is about; a persona who passes it signs", async () => {
   const { id } = await seated("{ seats: [soc-analyst], quorum: 1, sod: [not-requester] }", { synthetic: true });
   const created = s.entries(id).find((e) => e.type === "case.created")!;

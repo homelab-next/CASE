@@ -233,7 +233,6 @@ test("a rule that cannot be used refuses the start with its sentence and writes 
   const cases: [Gates, LoadedOrg | null, RegExp][] = [
     [{ publish: { signers: { seats: ["soc-analyst"], quorum: 2, sod: [] } } }, lower, /would lower the quorum/],
     [{ publish: { signers: { seats: ["not-a-kind"], quorum: 1, sod: [] } } }, null, /not-a-kind.*not a seat kind/],
-    [{ plan: { signers: { seats: ["soc-analyst"], quorum: 2, sod: [] } } }, null, /plan gate is signed by exactly one signer/],
   ];
   for (const [g, org, why] of cases) {
     const r = rig(g, { org, synthetic: true });
