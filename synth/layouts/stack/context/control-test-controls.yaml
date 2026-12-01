@@ -1,0 +1,12 @@
+# Synthetic, the stack layout (slice 21): the one control a control test (loop #27) tests when a person asks for it by name. It is the stack's critical-findings control,
+# alone, in a file of its own, so a test of one control runs one control's lookups only.
+kind: controls
+id: control-test-controls
+title: A control tested on its own
+version: 1
+controls:
+  - id: critical-findings
+    title: No host holds a critical vulnerability
+    owner_seat: system-administrator
+    severity: critical
+    test: { rule: no-rows, pivot: vm_critical_hosts, entity: ocsf, key: host }

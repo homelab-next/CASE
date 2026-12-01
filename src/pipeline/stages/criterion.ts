@@ -35,8 +35,9 @@ export async function criterionRunner(env: StageEnv): Promise<StageEnd> {
   // the controls file the run's lock names, read from the components the run bound; its bytes are kept in the case under their hash
   const file = deps.components?.get(stage.id, "controls", spec.controls) ?? null;
   if (file === null) return { kind: "stalled", reason: `${title}: the controls "${spec.controls}" are not among the components this run bound` };
-  if (file.text === null) return { kind: "stalled", reason: `${title}: the controls "${spec.controls}" have no text` };
-  const bytes = new TextEncoder().encode(file.text);
+  // a YAML manifest has no text (only a Markdown one does): its bytes are the ones the loop's lock put in the content store under its hash
+  const bytes = file.text !== null ? new TextEncoder().encode(file.text) : deps.content?.has(file.hash) === true ? deps.content.get(file.hash) : null;
+  if (bytes === null) return { kind: "stalled", reason: `${title}: the controls "${spec.controls}" have no text` };
   if (sha256Hex(bytes) !== file.hash) return { kind: "stalled", reason: `${title}: the controls "${spec.controls}" are not the bytes the run locked` };
   const bad = controlsProblem(file.body, null);
   if (bad !== null) return { kind: "stalled", reason: `${title}: ${bad}` };

@@ -115,6 +115,27 @@ test("a step left out gives unknown, never conform; a run that reads no register
   expect(r.s.state.registers).toBeUndefined();
 });
 
+test("a controls file read from a YAML manifest (its text null, as the registry gives it) is read from the content store by its hash, and kept in the case", async () => {
+  const r = make(null);
+  const comps = rootComponents(r.deps.registry);
+  const yamlManifest = { ...manifest, text: null };
+  r.deps.components = { get: (s: string, kind: string, id: string) => (kind === "controls" && id === "stack-controls" ? (yamlManifest as never) : comps.get(s, kind, id)), items: () => comps.items() };
+  const bytes = new TextEncoder().encode(TEXT);
+  r.deps.content = { has: (h: string) => h === manifest.hash, get: (h: string) => (h === manifest.hash ? bytes : new Uint8Array()) } as never;
+  expect(await run(r)).toMatchObject({ status: "finished", outcome: "completed" });
+  expect(cardOf(r).rows.length).toBe(2);
+  expect(r.s.blobs.text(manifest.hash)).toBe(TEXT);
+  expect(verifyCriterion(r.s.dir)).toEqual({ ok: true, cards: 1, problem: null });
+  // a content store that holds other bytes under the hash is refused: the run never reads what it did not lock
+  const other = make(null);
+  other.deps.components = { get: (s: string, kind: string, id: string) => (kind === "controls" && id === "stack-controls" ? (yamlManifest as never) : comps.get(s, kind, id)), items: () => comps.items() };
+  other.deps.content = { has: () => true, get: () => new TextEncoder().encode("kind: controls\n") } as never;
+  other.engine.start(person);
+  await other.engine.advance();
+  other.engine.acceptPlan({ actor: person, budgets: { s1: 1000 } });
+  expect(JSON.stringify(await other.engine.advance())).toContain("are not the bytes the run locked");
+});
+
 test("a stage whose controls the run did not bind stalls with a sentence", async () => {
   const r = make(null);
   const base = rootComponents(r.deps.registry);

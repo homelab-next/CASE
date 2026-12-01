@@ -1,0 +1,69 @@
+# Synthetic, the stack layout (slice 21): loop Control test (#27). One named control (a file of its own) is tested in code over the accepted lookups, by a manual trigger,
+# and the assessor publishes the conformance report. It reads no register and writes none. Nothing here passes a gate.
+kind: loop
+id: control-test
+title: Control test
+about: >-
+  Does one named control hold over a window? Test it in code over the accepted lookups and publish a conformance report at the assessor's gate. The assessor is not the control's owner: that is the org's to say at the gate, not new code.
+version: 1
+profile: controls
+entry: profile-controls
+case_type: control-assessment
+triggers:
+  - id: asked
+    manual: true
+    question: "(control test) Does the control hold over the last week?"
+    window: { last: 7d }
+    marking: "TLP:GREEN"
+    objective: synth-objective
+stages:
+  - profile-controls
+  - id: research
+    title: Research
+    order: 2
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [run_step, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: criterion-test
+    on_fail: profile-controls
+  - criterion-test
+  - assemble-controls
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-controls
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [assessor], quorum: 1 }
+    on_pass: null
+    on_fail: assemble-controls
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

@@ -1,0 +1,18 @@
+# Synthetic, the stack layout (slice 21): the control loops' first stage. Code proposes the plan, one step for each lookup the controls need (and each profile pivot the
+# registry marks on the two sources), and the run waits at the plan gate for a person, who accepts the steps the controls need, with a budget for the costly ones.
+# It runs no query and asks no model.
+kind: stage
+id: profile-controls
+title: Profile the sources the controls read
+order: 1
+phase: direction
+runs: script
+role: profile
+gate: plan
+reviews: false
+tools: []
+schema: null
+model: null
+profile: { sources: [ocsf, wazuh-agents], pivots: [ocsf_network_sensor_daily, wazuh_agents_sites, vm_critical_hosts] }
+on_pass: research
+on_fail: null

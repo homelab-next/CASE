@@ -575,7 +575,8 @@ function firedRegister(me: { case: string; rows: FullRow[] }, row: FullRow, case
     else {
       if (entry.source.case !== reg.source_case) say(`the firing reopens ${reg.source_case}, and the entry was written by ${entry.source.case}`);
       if (canonical({ control: entry.body.subject.control, entities: [...entry.body.subject.entities].sort() } as unknown as Json) !== canonical({ control: reg.subject.control, entities: [...reg.subject.entities].sort() } as unknown as Json)) say("its subject is not the entry's");
-      const stood = versions.filter((v) => v.body.at <= fired.at);
+      // what stood at the firing: the versions decided by then, not this case's own (what this case decides follows its firing, even in a simulated clock that has not moved)
+      const stood = versions.filter((v) => v.body.at <= fired.at && v.source.case !== me.case);
       const latest = stood.at(-1);
       const base = stood.length === 0 ? null : baseOf(stood, stood.length - 1);
       if (entry.body.at > fired.at) say("the entry was decided after the firing");
@@ -986,6 +987,14 @@ export function verifyHandoffs(caseDir: string, casesDir: string, setup: SetupCh
       const made = other.rows.find((x) => x.type === "handoff.made" && isObj(x.payload) && x.payload.id === rec.id)?.payload;
       if (!isObj(made) || !isObj(made.receiver) || made.receiver.case !== me.case || made.receiver.origin !== me.rows[0]?.hash) return "not_its_sender";
       if (!isObj(made.from) || made.from.draft_hash !== rec.product_hash) return "product_differs";
+      // slice 21: the item a fan-out per controls handed this child is the one its sender recorded: the sender's inputs blob is the text its input hash covers
+      if (rec.item !== undefined) {
+        const bytes = isObj(made.inputs) ? blobOf(join(casesDir, rec.sender.case as string), made.inputs) : null;
+        if (bytes === null || sha256Hex(bytes) !== made.input_hash || rec.input_hash !== made.input_hash) return "product_differs";
+        let held: unknown;
+        try { held = (JSON.parse(new TextDecoder().decode(bytes)) as { item?: unknown }).item; } catch { return "product_differs"; }
+        if (canonical(held as Json) !== canonical(rec.item as Json)) return "product_differs";
+      }
       return "matches";
     })();
     push(rec.id, edge, "in", rec.sender.case, status);

@@ -1,0 +1,15 @@
+kind: pivots
+# Synthetic, the stack layout (slice 21): the one lookup the controls' tests need that the catalogue does not hold. The hosts the weekly scan holds a critical
+# finding for, over the case window: a host, not a finding, so the same host can come back in a later scan (a finding CVE|host never does in this lake), which is
+# what a claim that a host is fixed can be wrong about. It goes from a source to a source like a profile pivot and answers in a few rows a control tests in code.
+pivots:
+  - id: vm_critical_hosts
+    title: "Hosts with a critical vulnerability finding in the weekly scan"
+    answers: "which hosts did the scan hold a critical vulnerability for in the window"
+    from: source
+    to: source
+    source: ocsf
+    query: "select resource_name as host, count(*) as findings, '0' as bucket from ocsf_vulnerability_finding where time >= {window.from} and time < {window.to} and vuln_severity = 'Critical' group by host order by host limit 500"
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }

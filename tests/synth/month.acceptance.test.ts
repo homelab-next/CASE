@@ -318,10 +318,11 @@ test("nothing a case records names a storyline: the month's ledgers and blobs ho
   }
 });
 
-test("the month made 75 cases: 51 triage cases (one per closed item), two posture, two vulnerability and twenty watch cases, all by triggers", () => {
+test("the month made 76 cases: 51 triage cases (one per closed item), two posture, two vulnerability and twenty watch cases, all by triggers", () => {
   const all = cases();
   const by: Record<string, number> = {};
   for (const c of all) by[c.state.trigger?.fired?.loop ?? "none"] = (by[c.state.trigger?.fired?.loop ?? "none"] ?? 0) + 1;
-  expect(by).toEqual({ "intake-triage": 51, "posture-report": 2, "vm-weekly": 2, "warning-watch": 20 });
-  expect(all).toHaveLength(75);
+  // slice 21: the control assessment's weekly trigger fires once more in these ten days (its first Tuesday); the slice 20 loops' cases are as they were
+  expect(by).toEqual({ "intake-triage": 51, "posture-report": 2, "vm-weekly": 2, "warning-watch": 20, "control-assessment": 1 });
+  expect(all).toHaveLength(76);
 });

@@ -6,6 +6,7 @@ import { sha256Hex } from "../core/hash";
 import type { DecidedPayload, HandoffDecl, HandoffTo, MadePayload, ReceivedPayload } from "../core/handoff";
 import { handoffId, HANDOFF_LIMITS } from "../core/handoff";
 import { sameSigner, signerId, signingSeat, sodVerdict } from "../core/org";
+import { isSubject } from "../core/registerguards";
 import type { EffectiveRule, Org, Signer, SodClause } from "../core/org";
 import { Refused } from "../core/refused";
 import { depthOf, signerOf } from "../core/state";
@@ -82,6 +83,8 @@ export function makeHandoff(i: MakeInput): MadeHandoff {
       ? {
         id, edge: decl.edge, sender: { case: i.sender, run: i.run, stage: i.stage }, product_hash, input_hash, floor, requested: decl.edge === "request",
         requested_by: decl.edge === "request" ? i.requested_by : null, delivered, ...(rule === undefined ? {} : { rule }),
+        // slice 21: the child of a fan-out per controls is handed its item (control and entities), the subject a register gate of its loop writes about
+        ...(decl.fan_out?.per === "controls" && isSubject(i.item) ? { item: { control: i.item.control, entities: [...i.item.entities] } } : {}),
       }
       : null),
   };

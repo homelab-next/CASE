@@ -1,0 +1,18 @@
+# Synthetic, the stack layout (slice 21): the control loops' assemble stage. Its product is a conformance report of the variant controls (the closure variant for a
+# claim): code copies the criterion card's items into it, measured, each with its control and, for a waived deviation, the entry; the analyst writes only the findings
+# and the narrative (it proposes no item).
+kind: stage
+id: assemble-controls
+title: Assemble the control report
+order: 4
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: conformance-report
+tools: [list_cards, read_card, propose_narrative, propose_assessment, request_research, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

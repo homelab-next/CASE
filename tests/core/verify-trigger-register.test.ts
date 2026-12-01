@@ -62,11 +62,11 @@ const check = (d: string, opts: { store?: string | null; strict?: boolean } = {}
 const firedOf = (xs: Entry[]) => xs.find((e) => e.type === "trigger.fired")!.payload as unknown as { register: Record<string, unknown>; id: string; occurrence: string };
 const problems = (r: { problems: string[] }): string => r.problems.join("\n");
 /** An entry made in a copied store, from an invented source, as the store's engine would. */
-function enterInStore(dir: string, op: "renew" | "close" | "reject" | "revoke", register: "exceptions" | "poam", at: string, expiry: string | null): void {
+function enterInStore(dir: string, op: "renew" | "close" | "reject" | "revoke", register: "exceptions" | "poam", at: string, expiry: string | null, source = "CASE-9"): void {
   const store = RegisterStore.open(join(dir, "_registers"), { synthetic: true, now: () => at });
   try {
     const n = store.state.byKey[`${register}/${KEY}`]!.length + 1;
-    store.enter({ case: "CASE-9", seq: 50 + n, hash: "b".repeat(63) + n }, { id: `run-1/other/${n}`, decl: "other", register, op, option: "opt", key: KEY, body: { subject: { control: SUBJECT.control, entities: [...SUBJECT.entities].sort() }, owner: ["ao"], reason: "later", expiry, conditions: [], at } });
+    store.enter({ case: source, seq: 50 + n, hash: "b".repeat(63) + n }, { id: `run-1/other/${n}`, decl: "other", register, op, option: "opt", key: KEY, body: { subject: { control: SUBJECT.control, entities: [...SUBJECT.entities].sort() }, owner: ["ao"], reason: "later", expiry, conditions: [], at } });
   } finally {
     store.close();
   }
@@ -247,4 +247,13 @@ test("FORGERY (loop lock): an expiry firing whose bound loop version declares th
   const claimed = copy(claim);
   bindLock(claimed, [{ id: "fires", event: "register.expiry" }]);
   expect(problems(check(claimed))).toMatch(/declares the event register\.expiry for trigger fires, not register\.claim/);
+});
+
+test("a claim case that decided its own item at the very instant it was fired still verifies: its own decision is after its firing, whatever the clock says; another case's is not", () => {
+  const own = copy(claim);
+  enterInStore(own, "close", "poam", CLAIM_AT, null, "CASE-2");
+  expect(check(own)).toMatchObject({ ok: true, problems: [] });
+  const other = copy(claim);
+  enterInStore(other, "close", "poam", CLAIM_AT, null, "CASE-9");
+  expect(problems(check(other))).toMatch(/is not an open item at the firing|was superseded/);
 });

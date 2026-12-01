@@ -1,0 +1,80 @@
+# Synthetic, the stack layout (slice 21): loop Remediation verify (#17). A claim that a plan-of-action item is fixed starts a case (a claim is never a register write). The case
+# tests the item's control again over a fresh window, in code: conform verifies the fix, deviate is a false closure, unknown never closes. At the assessor's gate,
+# accept-verification closes each verified item and records a refusal (reject) for each other claimed item, defer writes nothing, and close-by-attestation (a note is required)
+# closes the items the signer names whatever the evidence says: recorded, flagged OVERRULED by verify, never silent. The claimant is the requester: the signer is another person.
+kind: loop
+id: remediation-verify
+title: Remediation verify
+about: >-
+  Is a claimed fix of a plan-of-action item real? Test the control again over a fresh window in code and let the assessor close the verified items, refuse the false closures, or overrule by attestation, at the gate. No option closes an unmeasured item by code.
+version: 1
+profile: controls
+entry: profile-controls
+case_type: control-assessment
+register_reads: [poam]
+triggers:
+  - id: claimed
+    event: register.claim
+    overlap: allow
+    objective: synth-objective
+stages:
+  - profile-controls
+  - id: research
+    title: Research
+    order: 2
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [run_step, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: criterion-closure
+    on_fail: profile-controls
+  - criterion-closure
+  - assemble-exception
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-exception
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [assessor], quorum: 1, sod: [not-requester] }
+    decision:
+      variant: authorization
+      options:
+        - { id: accept-verification, title: Accept the verification, conditions: none, expiry: none }
+        - { id: defer, title: Defer, conditions: none, expiry: none }
+        - { id: close-by-attestation, title: Close by attestation, conditions: required, expiry: none }
+    on_pass: null
+    on_fail: assemble-exception
+registers:
+  - { id: close-verified, register: poam, op: close, on_option: accept-verification, subject: claims, basis: measured }
+  - { id: reject-unverified, register: poam, op: reject, on_option: accept-verification, subject: claims, basis: measured }
+  - { id: close-attested, register: poam, op: close, on_option: close-by-attestation, subject: claims, basis: attested }
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

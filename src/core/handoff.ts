@@ -2,6 +2,8 @@
 // declaration. Browser-safe: no runtime imports but the pure org model and the shared shape checks. A handoff never signs, accepts or publishes for anyone.
 import { isPlainObject } from "./canonical";
 import { DECISION_LIMITS, ID_PATTERN, REQUESTER, signersProblem } from "./org";
+import { isSubject } from "./registerguards";
+import type { RegisterSubject } from "./registerguards";
 import type { SodClause } from "./org";
 import { isBool, isObj, isOneOf, isStr, isStrList } from "./state/guards";
 import { isBlobRefShape, isCount } from "./state/shapes";
@@ -110,6 +112,8 @@ export interface MadePayload {
 export interface ReceivedPayload {
   id: string; edge: HandoffEdge; sender: { case: string; run: string; stage: string }; product_hash: string; input_hash: string; floor: Marking;
   requested: boolean; requested_by: { person: string } | { persona: string } | null; delivered: BlobRef; rule?: HandoffRuleRecord;
+  /** Slice 21, only on the child of a fan-out per controls: the item it was handed (the control and its entities), which the register gate reads its subject from. */
+  item?: RegisterSubject;
 }
 export interface DecidedPayload { id: string; seat: string; note?: string; simulated?: true; played_by?: string; by_policy?: SodClause[] }
 export interface SettledPayload { id: string; outcome: HandoffOutcome; head: { seq: number; hash: string } }
@@ -128,7 +132,7 @@ export const isMade = (x: unknown): x is MadePayload =>
 export const isReceived = (x: unknown): x is ReceivedPayload =>
   isObj(x) && isId(x.id) && isOneOf(x.edge, HANDOFF_EDGES) && isObj(x.sender) && isId(x.sender.case) && isId(x.sender.run) && isId(x.sender.stage)
   && isStr(x.product_hash) && isStr(x.input_hash) && isMarking(x.floor) && isBool(x.requested) && (x.requested_by === null || isSigner(x.requested_by))
-  && isBlobRefShape(x.delivered) && (x.rule === undefined || isRule(x.rule));
+  && isBlobRefShape(x.delivered) && (x.rule === undefined || isRule(x.rule)) && (x.item === undefined || isSubject(x.item));
 export const isDecided = (x: unknown): x is DecidedPayload =>
   isObj(x) && isId(x.id) && isId(x.seat) && (x.note === undefined || (isStr(x.note) && x.note.length <= HANDOFF_LIMITS.note_chars))
   && (x.simulated === undefined || x.simulated === true) && (x.played_by === undefined || isId(x.played_by))

@@ -1,4 +1,4 @@
-# The case types of a stack setup (slice 18, 19, 20): the root's eleven, alert-triage (the queue's), incident, after-action and action-request (the hub's), and status-report and warning-watch (the recurring loops'). Replaces the root's file in a stack setup only.
+# The case types of a stack setup (slice 18, 19, 20): the root's eleven, alert-triage (the queue's), incident, after-action and action-request (the hub's), and status-report and warning-watch (the recurring loops'), and control-assessment (the control loops'). Replaces the root's file in a stack setup only.
 kind: case-types
 id: synth-case-types
 title: Synthetic case types
@@ -54,3 +54,6 @@ types:
   - id: warning-watch
     title: Warning watch
     about: "Whether the detection indicators of the last day warrant a warning (a sitrep)"
+  - id: control-assessment
+    title: Control assessment
+    about: "Whether declared controls hold over a window, tested in code, and whether a claimed fix is real (a conformance report)"

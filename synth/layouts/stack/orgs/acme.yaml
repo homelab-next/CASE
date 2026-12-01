@@ -55,6 +55,7 @@ personas:
   - { id: persona-ea, seat: enterprise-architect }
   - { id: persona-ciso, seat: ciso }
   - { id: persona-sysowner, seat: system-owner }
+  - { id: persona-assessor, seat: assessor }
 gates:
   # the review board: both architects sign a design review
   - { id: review-board, loop: design-review, stage: decide, signers: { quorum: 2 } }

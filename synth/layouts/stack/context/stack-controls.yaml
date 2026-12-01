@@ -1,0 +1,19 @@
+# Synthetic, the stack layout (slice 21): the controls the stack's control assessment tests in code, over the stored results of the accepted profile steps. Each has one
+# compare rule as its test; the model states no verdict. The owner seat is a seat kind of the roles index. sensor-coverage: a site with agents and no sensor traffic.
+# critical-findings: a host the weekly scan holds a critical finding for. (The roadmap's declared-agents control, #42 reduced, is left out: this lake has no observed
+# host key a baseline can be tested against: its alerts name 23 of its 23 hosts over the month and a rename leaves only the new name in the agent list.)
+kind: controls
+id: stack-controls
+title: Stack controls
+version: 1
+controls:
+  - id: sensor-coverage
+    title: Every site with agents has sensor traffic
+    owner_seat: security-architect
+    severity: high
+    test: { rule: coverage, pivot: ocsf_network_sensor_daily, entity: ocsf, key: site, count: row_count, expected_pivot: wazuh_agents_sites, expected_key: site }
+  - id: critical-findings
+    title: No host holds a critical vulnerability
+    owner_seat: system-administrator
+    severity: critical
+    test: { rule: no-rows, pivot: vm_critical_hosts, entity: ocsf, key: host }

@@ -1,0 +1,16 @@
+# Synthetic, the stack layout (slice 21): the criterion stage of the control test (loop #27): the one control in its own file, no register read.
+kind: stage
+id: criterion-test
+title: Test the control
+order: 3
+phase: processing
+runs: script
+role: criterion
+gate: null
+reviews: false
+tools: []
+schema: null
+model: null
+criterion: { controls: control-test-controls }
+on_pass: assemble-controls
+on_fail: null

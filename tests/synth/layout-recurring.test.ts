@@ -45,7 +45,7 @@ test("the three recurring loops and intake-triage v3 load usable in a built stac
     composed.close();
     wb.close();
   }
-  const refs = triggerRefs(loops).map((r) => `${r.loop}/${r.decl.id}`).sort();
+  const refs = triggerRefs(loops).filter((r) => !["control-assessment", "control-test", "exception-review", "remediation-verify"].includes(r.loop)).map((r) => `${r.loop}/${r.decl.id}`).sort();
   expect(refs).toEqual(["intake-triage/new-item", "posture-report/weekly", "vm-weekly/weekly", "warning-watch/midnight", "warning-watch/noon"]);
   const weekly = triggerRefs(loops).find((r) => r.loop === "posture-report")!.decl;
   expect(weekly).toMatchObject({ schedule: { oncalendar: "Mon *-*-* 06:00:00", coalesce: true }, window: { last: "7d" }, link: { baseline: "previous" } });
@@ -86,9 +86,9 @@ test("the stack's product schema admits a status report and a sitrep the envelop
   expect(envelopeProblem(product)).toBeNull();
 });
 
-test("a stack setup has seventeen case types: the fifteen, status-report and warning-watch", () => {
+test("a stack setup has eighteen case types: the fifteen, status-report and warning-watch, and slice 21's control-assessment", () => {
   const types = (yaml("synth/layouts/stack/case-types.yaml").types as { id: string }[]).map((t) => t.id);
-  expect(types).toHaveLength(17);
+  expect(types).toHaveLength(18);
   expect(types).toContain("status-report");
   expect(types).toContain("warning-watch");
 });

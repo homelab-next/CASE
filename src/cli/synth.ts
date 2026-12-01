@@ -11,6 +11,7 @@ import type { Actor, Marking, Where } from "../core/types";
 import { ConfigError, loadConfig } from "../modules/config";
 import type { Config } from "../modules/config";
 import { synthAnswer } from "../synth/answer";
+import { synthClaims } from "../synth/claims";
 import { synthClock } from "../synth/clock";
 import { synthClockFire, synthClockRun } from "../synth/clock-run";
 import { synthStanding } from "../synth/standing";
@@ -45,6 +46,7 @@ const USAGE = [
   "  bun run synth clock show|advance --config <dir>/config.yaml [--to ISO | --by 30m|1h|2d|1w]",
   "  bun run synth clock run --config <dir>/config.yaml --until ISO                         (tick: fire what is due, run each new case to its first gate)",
   "  bun run synth clock fire <loop> <trigger> --config <dir>/config.yaml                    (a manual trigger, at the clock's now)",
+  "  bun run synth claims --plant N --config <dir>/config.yaml                                (plant N claims that open plan-of-action items are fixed; their truth is kept apart, for synth answer)",
   "  bun run synth standing grant CASE-n --config <dir>/config.yaml --steps pivot,pivot --per-step N --total N --uses N [--until ISO] [--budget N]   (you accept the plan at its gate and grant a standing budget)",
   "  bun run synth standing use CASE-n --config <dir>/config.yaml [--budget N]                                (you accept the plan at its gate, drawing on its bound standing budget)",
   "  bun run synth standing revoke CASE-n <grant> --config <dir>/config.yaml --reason TEXT",
@@ -61,7 +63,7 @@ const USAGE = [
 
 class UsageError extends Error {}
 
-type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing";
+type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing" | "claims";
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | "word" | null; many?: string[]; more?: boolean }
 const SPECS: Record<Form, Spec> = {
@@ -76,6 +78,7 @@ const SPECS: Record<Form, Spec> = {
   clock: { values: ["config", "at", "to", "by", "until"], flags: [], positional: "word", more: true },
   standing: { values: ["config", "steps", "per-step", "total", "uses", "until", "budget", "reason"], flags: [], positional: "word", more: true },
   sign: { values: ["config", "persona", "option", "expiry", "note"], flags: [], positional: "case", many: ["condition"] },
+  claims: { values: ["config", "plant"], flags: [], positional: null },
 };
 const CASE_ID = /^CASE-[1-9][0-9]{0,8}$/;
 const WHOLE = /^(0|[1-9][0-9]*)$/;
@@ -139,6 +142,7 @@ function parseArgs(argv: string[]): Parsed {
   }
   if (spec.positional === "dir" && out.positional === null) throw new UsageError("build needs the folder to build in");
   if (spec.positional === "case" && out.positional === null) throw new UsageError(`${form} needs the case`);
+  if (form === "claims" && (out.one.plant === undefined || !WHOLE.test(out.one.plant))) throw new UsageError("claims needs --plant N (a whole number)");
   if (form === "sign" && out.one.persona === undefined) throw new UsageError("sign needs --persona ID (a persona of the setup's synthetic org)");
   if (form === "seed-tasks" && out.one.count !== undefined && !out.flags.has("triage")) throw new UsageError("--count is for seed-tasks --triage");
   if (form === "seed-tasks" && out.flags.has("triage") && out.one.only !== undefined) throw new UsageError("seed-tasks --triage takes no --only: it samples the queue");
@@ -364,6 +368,7 @@ async function main(argv: string[]): Promise<number> {
         : p.positional === "use" ? { sub: "use", case: rest[0]!, budget: num("budget") } : { sub: "revoke", case: rest[0]!, grant: rest[1]!, reason: p.one.reason! };
       return await synthStanding(ctx, cmd);
     }
+    if (p.form === "claims") return await synthClaims(ctx, { plant: Number(p.one.plant) });
     if (p.form === "clock" && p.positional === "run") return await synthClockRun(ctx, { until: p.one.until! });
     if (p.form === "clock" && p.positional === "fire") return await synthClockFire(ctx, { loop: p.rest![0]!, trigger: p.rest![1]! });
     if (p.form === "clock") {

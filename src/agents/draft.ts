@@ -156,13 +156,13 @@ export interface AssessmentFacts { verdict?: Verdict; entities?: Entity[]; windo
  * What a conformance report is built from in code: the compare card it copies, the report's variant, the card's items as items (each also
  * citing the card), and the coverage and method from the card's recorded inputs. No model writes any of it.
  */
-export interface ReportBasis { card: string; variant: string; items: CrItem[]; coverage: CrCoverage; method: string }
+export interface ReportBasis { card: string; variant: string; items: CrItem[]; coverage: CrCoverage; method: string; /** Slice 21: the card is a criterion's (its items carry their control and any waiver). */ criterion?: true }
 
 /** The variant a conformance report takes when the compare stage names none. */
 export const DEFAULT_VARIANT = "coverage";
 /** An item's key, as a part reads it: lower(entity) "|" cause. */
 export const itemKey = (i: Pick<CrItem, "entity" | "cause">): string => `${i.entity.trim().toLowerCase()}|${i.cause}`;
-const copyItem = (i: CrItem): CrItem => ({ ...i, interval: i.interval === null ? null : { ...i.interval }, amount: i.amount === null ? null : { ...i.amount }, cites: [...i.cites] });
+const copyItem = (i: CrItem): CrItem => ({ ...i, interval: i.interval === null ? null : { ...i.interval }, amount: i.amount === null ? null : { ...i.amount }, cites: [...i.cites], ...(i.waived === undefined ? {} : { waived: { ...i.waived } }) });
 const sameInterval = (a: CrItem["interval"], b: CrItem["interval"]): boolean => (a === null || b === null ? a === b : a.from === b.from && a.to === b.to);
 
 /**
@@ -187,6 +187,26 @@ export function reportBasis(card: { id: string; columns: readonly string[]; rows
   const checked = new Set(items.filter((i) => i.basis === "measured" && i.verdict !== "unknown").map((i) => i.entity));
   const kinds = [...new Set(inputs.rules.map((r) => r.rule))];
   return { card: card.id, variant, items, coverage: { checked: checked.size, in_scope: new Set(inputs.rules.map((r) => r.entity)).size }, method: `compare: ${kinds.join(", ")}` };
+}
+
+/** The variant a conformance report made from a criterion card takes: the controls tested. */
+export const CRITERION_VARIANT = "controls";
+/**
+ * The basis of a conformance report from a criterion card (slice 21): its rows as items, `measured`, each with its control and, for a waived deviation, the entry and its
+ * expiry (the verdict untouched); coverage counts controls (those with a measured item that is not unknown, of those the recorded controls file lists); the method names the rules
+ * the controls use. Each item cites the card. No model writes any of it.
+ */
+export function criterionBasis(card: { id: string; columns: readonly string[]; rows: readonly (readonly Json[])[] }, inputs: { controls: { controls: readonly { test: { rule: string } }[] } }): ReportBasis {
+  const base = reportBasis(card, { rules: [] }, CRITERION_VARIANT);
+  const at = (row: readonly Json[], c: string): Json => row[card.columns.indexOf(c)] ?? null;
+  const items = base.items.map((item, k): CrItem => {
+    const row = card.rows[k]!;
+    const control = at(row, "control"), entry = at(row, "waived_entry"), expiry = at(row, "waived_expiry");
+    return { ...item, ...(typeof control === "string" ? { control } : {}), ...(typeof entry === "string" && typeof expiry === "string" ? { waived: { entry, expiry } } : {}) };
+  });
+  const checked = new Set(items.filter((i) => i.basis === "measured" && i.verdict !== "unknown").map((i) => i.control));
+  const kinds = [...new Set(inputs.controls.controls.map((c) => c.test.rule))];
+  return { card: card.id, variant: CRITERION_VARIANT, items, coverage: { checked: checked.size, in_scope: inputs.controls.controls.length }, method: `criterion: ${kinds.join(", ")}`, criterion: true };
 }
 
 /**

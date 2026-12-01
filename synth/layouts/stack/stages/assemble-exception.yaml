@@ -1,0 +1,17 @@
+# Synthetic, the stack layout (slice 21): the exception review's assemble stage (the stack's copy of assemble-decision). Its product is a decision record of the variant
+# the decision gate names (risk): the analyst analyses each option and recommends one, citing the cards; code adds the variant, the package and the authority.
+kind: stage
+id: assemble-exception
+title: Assemble the decision record
+order: 4
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+product: decision-record
+tools: [list_cards, read_card, propose_options, propose_narrative, propose_assessment, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

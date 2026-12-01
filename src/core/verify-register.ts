@@ -80,6 +80,11 @@ export function requestProblems(caseDir: string, entries: readonly Entry[], i: n
   const before = fold(entries.slice(0, i));
   const draft = before.drafts.at(-1)?.hash ?? null;
   if (signed.payload.draft_hash !== draft || d.draft_hash !== draft) bad.push("the decision is not on the latest draft of this case");
+  // the subject is the one its case was handed: the item of a fan-out per controls, or the subject a register event fired it for (never a model's)
+  const handed = before.handoffs?.received?.item ?? before.trigger?.fired?.register?.subject;
+  if (handed !== undefined && p.op !== "close" && p.op !== "reject" && !same({ control: handed.control, entities: [...handed.entities].sort() }, { control: p.body.subject.control, entities: [...p.body.subject.entities].sort() })) {
+    bad.push("its subject is not the item its case was handed");
+  }
   // the clause the loop declared: the lock the run bound names it (a run with no loop bound has no lock to name it)
   const started = entries.slice(0, i).reverse().find((x) => x.type === "run.started");
   const lock = started === undefined ? undefined : loopsOfRuns(caseDir, entries).get(started.seq);
@@ -299,7 +304,10 @@ function boundChecks(caseDir: string, entries: readonly Entry[], store: readonly
       if (canonical(list.map((x) => x.id) as unknown as Json) !== canonical(p.entries as unknown as Json)) say("its entries are not the snapshot's ids");
       for (const x of list) {
         if (x.id !== entryId(x.register, x.key, x.n) || keyOf(x.body.subject) !== x.key) say(`snapshot entry ${x.id} is not its register, key and version`);
-        else if (!["grant", "renew", "open"].includes(x.op) || x.body.expiry === null || !(Date.parse(p.at) < Date.parse(x.body.expiry))) say(`snapshot entry ${x.id} is not active at the bind's instant ${p.at}`);
+        else if (x.register === "poam") {
+          // C6: a plan-of-action item past its due instant is overdue and stays in the snapshot (an open obligation); so does an item whose latest version is a refused closure
+          if (!((x.op === "open" && x.body.expiry !== null) || (x.op === "reject" && x.body.expiry === null))) say(`snapshot entry ${x.id} is not an open obligation at the bind's instant ${p.at}`);
+        } else if (!["grant", "renew"].includes(x.op) || x.body.expiry === null || !(Date.parse(p.at) < Date.parse(x.body.expiry))) say(`snapshot entry ${x.id} is not active at the bind's instant ${p.at}`);
       }
       if (out.problems.length === before && store !== null) {
         const at = store.find((x) => x.seq === p.head.seq);

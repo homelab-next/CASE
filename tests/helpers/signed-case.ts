@@ -128,6 +128,8 @@ export interface SigningOptions {
   synthetic?: boolean;
   /** The case was handed a subject: its received handoff's delivered blob names this control and these entities (slice 21). */
   subject?: { control: string; entities: string[] };
+  /** The case was handed an item by a fan-out per controls (slice 21, Task 4): its received handoff's `item` is this control and these entities. */
+  item?: { control: string; entities: string[] };
   /** A clock the test moves (slice 21): while `override` is an instant, every entry is stamped with it; null, the helper's own ticking clock. */
   clock?: { override: string | null };
 }
@@ -139,10 +141,10 @@ export function signing(opts: SigningOptions = {}): Signing {
   const wb = Workbench.open(join(dir, "wb"), { onError: () => {}, now: () => opts.clock?.override ?? tick(), ...(opts.synthetic === true ? { synthetic: true } : {}) });
   const made = { title: "t", asked: "a", why: "w", starting: [{ type: "address" as const, value: START }], window: WINDOW, objective: null, marking: "TLP:GREEN" as const };
   const delivered_text = canonical({ subject: opts.subject ?? null } as unknown as Json);
-  const s = opts.subject === undefined ? wb.createCase(made, human) : wb.createCase(made, human, {
+  const s = opts.subject === undefined && opts.item === undefined ? wb.createCase(made, human) : wb.createCase(made, human, {
     loop: "assess", handoff: {
       floor: "TLP:GREEN", delivered_text,
-      build: (delivered: BlobRef) => ({ id: "run-0/hand/0", edge: "spawn", sender: { case: "CASE-9", run: "run-0", stage: "publish" }, product_hash: sha256Hex(delivered_text), input_hash: "i".repeat(64), floor: "TLP:GREEN", requested: false, requested_by: null, delivered }),
+      build: (delivered: BlobRef) => ({ id: "run-0/hand/0", edge: "spawn", sender: { case: "CASE-9", run: "run-0", stage: "publish" }, product_hash: sha256Hex(delivered_text), input_hash: "i".repeat(64), floor: "TLP:GREEN", requested: false, requested_by: null, delivered, ...(opts.item === undefined ? {} : { item: opts.item }) }),
     },
   });
   const engines: Engine[] = [];

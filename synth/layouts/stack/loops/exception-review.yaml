@@ -1,0 +1,98 @@
+# Synthetic, the stack layout (slice 21): loop Exception review, the stack's copy of the generic risk-decision loop (that one stays as it is). Should the deviation of a control
+# be excepted (with an expiry), mitigated (a plan of action with a due date), transferred or avoided? An exception granted, renewed or revoked, or a plan-of-action item opened,
+# is written to its register ONLY at this gate, by code, from what the signers signed (option, conditions, expiry, the note as the reason) and the control and entities the case was
+# handed: never a model's text. Two things start a case: a request the control assessment makes (a deviating control no exception covers), and the expiry of an exception or the
+# due date of a plan-of-action item. An expiry opens a case and does nothing else. The case tests the controls again over its own window, so the analyst has cards to cite.
+kind: loop
+id: exception-review
+title: Exception review
+about: >-
+  Should the deviation of a control be excepted, mitigated, transferred or avoided, and for how long? Test the controls again over the window, draft a decision record of the options, and let the security manager or a leader decide at the gate. The decision writes the register entry.
+version: 1
+profile: controls
+entry: profile-controls
+case_type: risk-exception
+register_reads: [exceptions]
+triggers:
+  - id: lapsed
+    event: register.expiry
+    overlap: allow
+    objective: synth-objective
+stages:
+  - profile-controls
+  - id: research
+    title: Research
+    order: 2
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [run_step, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: criterion
+    on_fail: profile-controls
+  - id: criterion
+    title: Test the controls
+    order: 3
+    phase: processing
+    runs: script
+    role: criterion
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    criterion: { controls: stack-controls }
+    on_pass: assemble-exception
+    on_fail: null
+  - assemble-exception
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: decide
+    on_fail: assemble-exception
+  - id: decide
+    title: Decide
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [security-manager, leader], quorum: 1, sod: [not-author, not-requester] }
+    decision:
+      variant: risk
+      options:
+        - { id: accept, title: Accept the risk, conditions: none, expiry: required }
+        - { id: renew, title: Renew the exception, conditions: none, expiry: required }
+        - { id: revoke, title: Revoke the exception, conditions: none, expiry: none }
+        - { id: mitigate, title: Mitigate it, conditions: required, expiry: required }
+        - { id: transfer, title: Transfer it, conditions: allowed, expiry: none }
+        - { id: avoid, title: Avoid it, conditions: none, expiry: none }
+    on_pass: null
+    on_fail: assemble-exception
+registers:
+  - { id: grant-exception, register: exceptions, op: grant, on_option: accept, subject: inputs }
+  - { id: renew-exception, register: exceptions, op: renew, on_option: renew, subject: inputs }
+  - { id: revoke-exception, register: exceptions, op: revoke, on_option: revoke, subject: inputs }
+  - { id: open-poam, register: poam, op: open, on_option: mitigate, subject: inputs }
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

@@ -58,7 +58,10 @@ export async function synthClockRun(ctx: SynthContext, opts: { until: string }):
     const source = composeSources(ctx.setup.params.layout === "stack" ? alertItemSource(dir, taken) : null, registerExpirySource(() => wb.registerState()), registerClaimSource(() => wb.registerState(), () => readClaims(dir)));
     let now = clock.now;
     const waiting = new Set<string>();
+    const said = new Set<string>();
     for (;;) {
+      // a request a person's gate signed is entered in the register store before the events are asked: the store is what an expiry and a claim read (a mirror, never a write of its own)
+      for (const x of wb.reconcileRegisters().refused) if (!said.has(`${x.case}#${x.request}`)) { said.add(`${x.case}#${x.request}`); io.error(`register request ${x.request} of ${x.case} refused: ${x.reason}`); code = 1; }
       const at = nextInstant(refs, source, now, until, openDues(wb));
       if (at > now) { writeClock(dir, { ...clock, now: at }); now = at; }
       const r = await tickCases(wb, deps, (id) => host.engine(id), { now, since: clock.start, cap: config.loops.max_fired_per_tick, source, mode: "sim" });

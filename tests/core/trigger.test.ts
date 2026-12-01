@@ -82,10 +82,13 @@ test("triggerProblem: each refusal has its sentence", () => {
     [{ ...base, overlap: "queue" }, "trigger weekly-report: overlap is skip or allow"],
     [{ ...base, window: { last: "forever" } }, "trigger weekly-report: window.last is a span like 12h or 7d (1 minute to 400 days)"],
     [{ ...base, window: { last: "401d" } }, "trigger weekly-report: window.last is a span like 12h or 7d (1 minute to 400 days)"],
-    [{ id: "t", event: "alert.item", window: { last: "7d" } }, "trigger t: window is for a schedule"],
+    [{ id: "t", event: "alert.item", window: { last: "7d" } }, "trigger t: window is for a schedule or a manual trigger"],
     [{ ...base, marking: "TLP:PURPLE" }, "trigger weekly-report: marking is one of the TLP markings"],
     [{ ...base, link: { baseline: "first" } }, "trigger weekly-report: link.baseline is previous"],
     [{ ...base, question: "" }, "trigger weekly-report: question is a text of 1 to 2000 characters"],
   ];
   for (const [decl, why] of table) expect(triggerProblem(decl)).toBe(why);
+  // slice 21: a manual trigger may name a window (a control test over the last week); a bad span is refused as for a schedule
+  expect(triggerProblem({ id: "t", manual: true, window: { last: "7d" } })).toBeNull();
+  expect(triggerProblem({ id: "t", manual: true, window: { last: "forever" } })).toBe("trigger t: window.last is a span like 12h or 7d (1 minute to 400 days)");
 });

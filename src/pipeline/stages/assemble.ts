@@ -6,7 +6,8 @@ import type { Schema } from "../../core/schema";
 import type { CaseSession } from "../../core/session";
 import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
-import { buildProduct, forcedProposal, lackingOf, carriedCites, composeChange, DEFAULT_VARIANT, DraftWork, draftOf, reportBasis, termsOf } from "../../agents/draft";
+import { buildProduct, criterionBasis, forcedProposal, lackingOf, carriedCites, composeChange, DEFAULT_VARIANT, DraftWork, draftOf, reportBasis, termsOf } from "../../agents/draft";
+import { isCriterionInputs } from "../../core/criterion";
 import type { DecisionBasis, HandoffBasis, ReportBasis, TriageBasis } from "../../agents/draft";
 import type { CompareInputs } from "../../core/compare";
 import { envelopeProblem } from "../../core/envelope";
@@ -80,19 +81,24 @@ export function firstJudgmentOnly(schema: Schema, first: string): Schema {
  */
 function reportOf(env: StageEnv): ReportBasis | string {
   const { session, deps } = env;
+  // the latest card a report is copied from: a compare card, or (slice 21) a criterion card, whichever the case made last and has not discarded
   const card = Object.values(session.state.cards)
-    .filter((c) => c.derived?.by === "compare" && c.place !== "discarded")
+    .filter((c) => (c.derived?.by === "compare" || c.derived?.by === "criterion") && c.place !== "discarded")
     .sort((a, b) => b.created_seq - a.created_seq)[0];
   if (card === undefined) return "there is no compare card to report on: a conformance report is made from one";
-  let inputs: CompareInputs;
+  let inputs: unknown;
   try {
-    inputs = JSON.parse(session.blobs.text(card.derived!.inputs.blob)) as CompareInputs;
+    inputs = JSON.parse(session.blobs.text(card.derived!.inputs.blob));
   } catch {
-    return `the inputs of compare card ${card.id} cannot be read`;
+    return `the inputs of ${card.derived!.by} card ${card.id} cannot be read`;
   }
-  if (!Array.isArray(inputs.rules)) return `the inputs of compare card ${card.id} hold no rules`;
+  if (card.derived!.by === "criterion") {
+    if (!isCriterionInputs(inputs)) return `the inputs of criterion card ${card.id} are not criterion inputs`;
+    return criterionBasis(card, inputs);
+  }
+  if (!Array.isArray((inputs as CompareInputs).rules)) return `the inputs of compare card ${card.id} hold no rules`;
   const variant = deps.pipeline.stages.find((x) => x.role === "compare")?.compare?.variant ?? DEFAULT_VARIANT;
-  return reportBasis(card, inputs, variant);
+  return reportBasis(card, inputs as CompareInputs, variant);
 }
 
 /**
@@ -180,6 +186,12 @@ function statesLines(env: StageEnv, report: ReportBasis | null, decision: Decisi
       ...decision.options.map((o) => `- ${o.id} ("${o.title}"): conditions ${o.conditions}, expiry ${o.expiry}`),
       "With propose_options analyse every option, in this order with its id and title, citing the cards each rests on, recommend one, and name any risks. You do not decide: the signers choose an option at the gate, with its conditions and expiry, and code records their decision.",
       "The statements the record cites are its package: code lists them with their hashes.",
+    ];
+  }
+  if (report !== null && report.criterion === true) {
+    return [
+      `This draft is a conformance report (${report.variant}). Code copies the items of criterion card ${report.card} into it: each control tested in code, measured, with its control and, for a deviation an active exception covers, the exception (the verdict stays deviate). You state no verdict and no item.`,
+      "Write the findings and the narrative from the card: explain what deviates and what is waived, and say what could not be measured.",
     ];
   }
   if (report !== null) {

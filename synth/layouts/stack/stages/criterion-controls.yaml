@@ -1,0 +1,17 @@
+# Synthetic, the stack layout (slice 21): the control assessment's criterion stage (loops #28 and #27). Code tests each control of the stack's controls file over the
+# accepted steps' stored results and a deviation an active exception of the bound register snapshot covers is marked waived, its verdict untouched. No model states a verdict.
+kind: stage
+id: criterion-controls
+title: Test the controls
+order: 3
+phase: processing
+runs: script
+role: criterion
+gate: null
+reviews: false
+tools: []
+schema: null
+model: null
+criterion: { controls: stack-controls }
+on_pass: assemble-controls
+on_fail: null

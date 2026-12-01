@@ -128,7 +128,8 @@ export function triggerProblem(decl: unknown): string | null {
   if (decl.overlap !== undefined && !isOneOf(decl.overlap, OVERLAPS)) return `${at}: overlap is skip or allow`;
   if (decl.question !== undefined && !(isStr(decl.question) && decl.question.length >= 1 && decl.question.length <= TRIGGER_QUESTION_MAX)) return `${at}: question is a text of 1 to ${TRIGGER_QUESTION_MAX} characters`;
   if (decl.window !== undefined) {
-    if (kinds[0] !== "schedule") return `${at}: window is for a schedule`;
+    // slice 21: a manual trigger may name a window too (a control test over the last week); an event carries its own
+    if (kinds[0] !== "schedule" && kinds[0] !== "manual") return `${at}: window is for a schedule or a manual trigger`;
     const w = decl.window;
     if (!isObj(w) || Object.keys(w).join() !== "last" || !isStr(w.last) || spanMs(w.last) === null) return `${at}: window.last is a span like 12h or 7d (1 minute to ${SCHEDULE_SPAN_MAX_DAYS} days)`;
   }

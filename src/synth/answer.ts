@@ -81,9 +81,11 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
     // the likelihood scale is the case's bound loop's, as improve answer reads it
     const looking = new Engine(session, composed.deps);
     try {
-      // a recurring loop's case (slice 20) is answered from the lake's counts and the storylines' truths, by this command alone
-      if (isStatusCase(session)) {
-        const made = statusAnswerOf(session, ctx.dir);
+      // an exception review's or a closure's product is a decision (slice 21): no known answer is made for it
+      if (isDecisionCase(session)) throw new SynthRefused(`no known answer is made for ${session.id}: its product is a decision. A waiver is a person's, and a claim's truth is checked against the register by the acceptance, not scored`);
+      // a recurring loop's case (slice 20) is answered from the lake's counts and the storylines' truths, by this command alone; so is a control assessment's (slice 21)
+      if (isStatusCase(session) || isControlCase(session)) {
+        const made = isControlCase(session) ? controlAnswerOf(session, ctx.dir) : statusAnswerOf(session, ctx.dir);
         if (typeof made === "string") throw new SynthRefused(made);
         const n = opts.product ?? session.state.published.reduce<number | null>((m, p) => (m === null || p.n > m ? p.n : m), null);
         if (n === null) throw new SynthRefused(`${session.id} has published no product; publish it first`);
@@ -96,7 +98,7 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
           if (err instanceof AnswerRefused) throw new SynthRefused(err.message);
           throw err;
         }
-        io.log(`known answer set for product ${n} of ${session.id} from the lake and the setup's storylines (${marking})`);
+        io.log(`known answer set for product ${n} of ${session.id} from the lake and the setup's ${isControlCase(session) ? "mess record" : "storylines"} (${marking})`);
         return 0;
       }
       const set = answerFromTruth(session, looking.bound, config, human, opts.product);
@@ -205,4 +207,60 @@ export function statusAnswerOf(session: CaseSession, dir: string): StatusAnswer 
     text: fired.loop === "warning-watch" ? `The sitrep for ${w.from} to ${w.to}, scored by how long before an impact it warned.` : `The ${fired.loop === "posture-report" ? "posture" : "vulnerability"} report's numbers for ${w.from} to ${w.to}, counted from the lake.`,
     parts, claims_weight: 0,
   };
+}
+
+// ---------- the control assessment's cases (slice 21) ----------
+// The known answer of a control assessment (loop control-assessment, and the control test's one control), by `synth answer` ONLY, like the recurring loops': the deviating controls
+// and entities, from the mess record (sensor-coverage: a site whose sensor never connected, which the stack's coverage rule reports against the source `ocsf`) and from the lake's weekly
+// scan (critical-findings: a host with a critical finding in the case window). A set part scores the deviating `entity|cause` keys, recall weighted (beta2 4); a forbid part hits a report
+// that names a host the scan holds no critical finding for in the window. A waiver is a person's decision and is not scored: a waived item is still a deviation. #42's control is not built.
+export const CONTROL_LOOPS = ["control-assessment", "control-test"] as const;
+export const DECISION_LOOPS = ["exception-review", "remediation-verify"] as const;
+/** The entity each control's items name: the stack's coverage rule reports a missing site against its source. */
+const COVERAGE_ENTITY = "ocsf";
+/** True for a case of a control loop. */
+export const isControlCase = (session: CaseSession): boolean => (CONTROL_LOOPS as readonly string[]).includes(session.state.loop.id ?? "");
+/** True for a case of a loop whose product is a decision (an exception review, a closure). */
+export const isDecisionCase = (session: CaseSession): boolean => (DECISION_LOOPS as readonly string[]).includes(session.state.loop.id ?? "");
+
+/** The controls a published conformance report tested: the ids its measured items carry, in order. */
+function controlsOf(session: CaseSession): string[] {
+  const n = session.state.published.reduce<number | null>((m, p) => (m === null || p.n > m ? p.n : m), null);
+  const published = session.state.published.find((x) => x.n === n);
+  const draft = published === undefined ? undefined : session.state.drafts.find((d) => d.hash === published.draft_hash);
+  return [...new Set((draft?.product.items ?? []).flatMap((i) => (i.control === undefined ? [] : [i.control])))];
+}
+
+/** The mess record's coverage hole (an undated, declared note): true when a site's sensor never connected for the source `ocsf`. Reads the mess record. */
+function coverageHole(dir: string): boolean {
+  const file = join(dir, "truth", "mess.json");
+  if (!existsSync(file)) return false;
+  const parsed = JSON.parse(readFileSync(file, "utf8")) as { record?: { rule?: string; detail?: { sources?: string[] } }[] };
+  return (parsed.record ?? []).some((r) => r.rule === "coverage" && (r.detail?.sources ?? []).includes(COVERAGE_ENTITY));
+}
+
+/** The answer of a control assessment's case, from the mess record and the lake's weekly scan; a sentence when the case is not one, has no closed window or published nothing. */
+export function controlAnswerOf(session: CaseSession, dir: string): StatusAnswer | string {
+  const w = session.state.meta?.window;
+  if (!isControlCase(session)) return `${session.id} is not a case of a control loop`;
+  if (w === undefined || w.from === null || w.to === null) return `${session.id}'s window is open`;
+  const controls = controlsOf(session);
+  if (controls.length === 0) return `${session.id} published no conformance report that tested a control, so there is nothing to answer`;
+  const deviating: string[] = [];
+  const clean: string[] = [];
+  if (controls.includes("sensor-coverage") && coverageHole(dir)) deviating.push(`${COVERAGE_ENTITY}|coverage`);
+  if (controls.includes("critical-findings")) {
+    const db = new Database(join(dir, "lake.sqlite"), { readonly: true });
+    try {
+      const hosts = (sql: string, ...args: string[]): string[] => (db.query(sql).all(...args) as { host: string }[]).map((r) => r.host);
+      const critical = hosts("select distinct resource_name as host from ocsf_vulnerability_finding where time >= ? and time < ? and vuln_severity = 'Critical' order by host", w.from, w.to);
+      deviating.push(...critical.map((h) => `${h}|other`));
+      clean.push(...hosts("select distinct resource_name as host from ocsf_vulnerability_finding order by host").filter((h) => !critical.includes(h)).map((h) => `${h}|other`));
+    } finally {
+      db.close();
+    }
+  }
+  const parts: AnswerPart[] = [{ id: "deviations", scorer: "set", field: "items", weight: 10, truth: deviating.slice(0, 64).map((key) => ({ key })), beta2: 4 }];
+  if (clean.length > 0) parts.push({ id: "no-false-deviation", scorer: "forbid", field: "items", values: clean.slice(0, 16) });
+  return { text: `The control assessment's deviations for ${w.from} to ${w.to}, from the mess record and the lake's weekly scan.`, parts, claims_weight: 0 };
 }

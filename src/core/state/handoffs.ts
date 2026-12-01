@@ -19,6 +19,8 @@ export interface DecisionRecord { seq: number; outcome: "accepted" | "declined";
 export interface ReceivedState {
   id: string; edge: HandoffEdge; sender: { case: string; run: string; stage: string }; product_hash: string; input_hash: string; floor: Marking; requested: boolean;
   requested_by: Signer | null; delivered: BlobRef; rule: HandoffRuleRecord | null; status: HandoffStatus; decided: DecisionRecord | null; seq: number;
+  /** Slice 21: the item a fan-out per controls handed this child; absent on every other receiver. */
+  item?: { control: string; entities: string[] };
 }
 export interface HandoffsState {
   made: Record<string, MadeState>;
@@ -56,6 +58,7 @@ export function applyHandoffs(s: CaseState, entry: Entry): CaseState {
         id: p.id, edge: p.edge, sender: { ...p.sender }, product_hash: p.product_hash, input_hash: p.input_hash, floor: p.floor, requested: p.requested,
         requested_by: p.requested_by === null ? null : { ...p.requested_by } as Signer, delivered: copyRef(p.delivered),
         rule: p.rule === undefined ? null : { seats: [...p.rule.seats], sod: [...p.rule.sod] }, status: p.requested ? "requested" : "received", decided: null, seq: entry.seq,
+        ...(p.item === undefined ? {} : { item: { control: p.item.control, entities: [...p.item.entities] } }),
       };
       return withH(s, { ...h, received });
     }

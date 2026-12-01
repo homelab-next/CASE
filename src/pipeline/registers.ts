@@ -16,10 +16,13 @@ import type { CaseSession } from "../core/session";
 export interface TextOf { text(hash: string): string }
 
 /**
- * The subject a case was handed: the `subject` its received handoff's delivered blob names ({ control, entities[] }), or, for a case a register event fired, the subject
+ * The subject a case was handed: the `item` of its received handoff (a fan-out per controls), else the `subject` its received handoff's delivered blob names ({ control, entities[] }), or, for a case a register event fired, the subject
  * its `trigger.fired.register` carries (the engine's, from the entry the event is about); null for a case with none or one that is not well formed.
  */
 export function subjectOf(state: Readonly<CaseState>, blobs: TextOf): RegisterSubject | null {
+  // the item a fan-out per controls handed this child (slice 21, C7): the sender's own, bound by verify to what the sender recorded
+  const item = state.handoffs?.received?.item;
+  if (item !== undefined) return isSubject(item) ? { control: item.control, entities: [...item.entities] } : null;
   const ref = state.handoffs?.received?.delivered;
   if (ref === undefined) {
     const fired = state.trigger?.fired?.register?.subject;

@@ -1,0 +1,17 @@
+# Synthetic, the stack layout (slice 21): the closure variant of the criterion stage (loop #17): the claimed item's control, tested again over a fresh window, in code.
+# `conform` means verified; `deviate` a false closure; `unknown` never closes.
+kind: stage
+id: criterion-closure
+title: Test the claimed fix again
+order: 3
+phase: processing
+runs: script
+role: criterion
+gate: null
+reviews: false
+tools: []
+schema: null
+model: null
+criterion: { controls: stack-controls, closure: true }
+on_pass: assemble-exception
+on_fail: null

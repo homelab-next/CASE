@@ -1,0 +1,83 @@
+# Synthetic, the stack layout (slice 21): loop Control assessment (#28). Each week the whole catalogue of declared controls is tested in code over the last seven days: no
+# model states a verdict. A deviation an active exception of the version of the registers this run was bound to covers is marked waived and stays a deviation. The analyst
+# explains only. The assessor signs the publish gate; a signed report asks the security manager, with a request for each deviating control that no exception covers (at most six
+# a week), for an exception review. A trigger starts the case and runs it to its FIRST gate (the plan gate); a person (a persona, in a synthetic setup) accepts the plan.
+# Nothing here passes a gate, writes a register entry, or signs.
+kind: loop
+id: control-assessment
+title: Control assessment
+about: >-
+  Which declared controls deviate this week, and which deviations does an exception already cover? Test the stack's controls in code over the accepted lookups, show a waived deviation as a deviation, and publish a conformance report at the assessor's gate. A deviating control with no exception is asked of the security manager.
+version: 1
+profile: controls
+entry: profile-controls
+case_type: control-assessment
+register_reads: [exceptions, poam]
+triggers:
+  - id: weekly
+    schedule: { oncalendar: "Tue *-*-* 06:00:00", coalesce: true }
+    question: "(control assessment) Which declared controls deviate this week, and which deviations does an exception cover?"
+    window: { last: 7d }
+    link: { baseline: previous }
+    marking: "TLP:GREEN"
+    objective: synth-objective
+stages:
+  - profile-controls
+  - id: research
+    title: Research
+    order: 2
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [run_step, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: criterion-controls
+    on_fail: profile-controls
+  - criterion-controls
+  - assemble-controls
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-controls
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [assessor], quorum: 1 }
+    on_pass: null
+    on_fail: assemble-controls
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
+handoffs:
+  - id: exception-request
+    edge: request
+    loop: exception-review
+    inputs: { question: case.question, window: case.window }
+    question: "(exception review) Should the deviation of control {value} on {target} be excepted, mitigated, transferred or avoided?"
+    on_product: { kind: conformance-report }
+    fan_out: { per: controls, cap: 6 }
+    signers: { seats: [security-manager], quorum: 1, sod: [not-requester] }
