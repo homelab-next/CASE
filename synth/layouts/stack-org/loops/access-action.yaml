@@ -1,0 +1,77 @@
+# Synthetic, the org layout (slice 22): the access review's receiver, the stack's action-request loop with its observables not required (a control, not a host or an account, is what an owner is asked about). The stack's:
+# Synthetic, the stack layout: the thin owner's queue of slice 19, loop action-request. One case for one thing an after-action asks an owner to change, made
+# by a request the owner's seat accepted. It frames, assembles an action request (prose and a plan a person carries out: the workbench changes nothing),
+# checks it and publishes it at the gate of a seat that can own the change. Later slices replace it with the owners' own loops.
+kind: loop
+id: access-action
+title: Access change request
+about: >-
+  What exactly is to be changed, by when, how is it undone and how does a person check it was done? Frame the question, write an action request from the
+  incident's cards, and publish it at the owner's gate. Nothing is changed by the workbench.
+version: 1
+profile: action-request
+entry: frame
+case_type: action-request
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-action-request
+    on_fail: null
+  - assemble-action-request
+  - id: checks
+    title: Checks
+    order: 3
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-action-request
+  - id: publish
+    title: Publish
+    order: 4
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [soc-analyst, threat-analyst, security-architect, security-manager], quorum: 1 }
+    on_pass: feedback
+    on_fail: assemble-action-request
+  - id: feedback
+    title: Feedback
+    order: 5
+    phase: feedback
+    runs: human
+    role: feedback
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: null
+    on_fail: null
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: false }
+  window: { type: window, required: true }
+  cards: { type: cards, required: false }
+outputs:
+  product: { from: product }
+  findings: { from: findings }

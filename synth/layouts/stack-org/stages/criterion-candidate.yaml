@@ -1,0 +1,17 @@
+# Synthetic, the org layout (slice 22): the capability loop's criterion stage. Code tests each candidate detection (a controls file of its own) over the accepted steps' stored results: each account a
+# candidate fires on is a deviate item, measured. No model states a verdict. The window is the case's: one run tests one window, so a run covers the span the person gives, once.
+kind: stage
+id: criterion-candidate
+title: Test the candidate detections
+order: 3
+phase: processing
+runs: script
+role: criterion
+gate: null
+reviews: false
+tools: []
+schema: null
+model: null
+criterion: { controls: capability-candidates }
+on_pass: assemble-controls
+on_fail: null

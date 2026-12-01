@@ -1,0 +1,51 @@
+# Synthetic, the org layout (slice 22): the role matrix, which entitlements each role holds, as a declared baseline. It equals PATH's ROLE_MATRIX (a test keeps them equal); each member is `role|entitlement`.
+# The access review's excess control compares what people hold with it. Modelled: the owner's stack has no role matrix; every role is invented.
+kind: baseline
+id: role-matrix
+title: Role matrix
+version: 1
+declared:
+  - kind: role-entitlement
+    members:
+      - "finance-analyst|mail"
+      - "finance-analyst|files:read"
+      - "finance-analyst|files:write"
+      - "finance-analyst|wiki"
+      - "finance-analyst|vpn"
+      - "finance-analyst|payroll:read"
+      - "engineer|mail"
+      - "engineer|files:read"
+      - "engineer|files:write"
+      - "engineer|wiki"
+      - "engineer|vpn"
+      - "engineer|repo:write"
+      - "engineer|ci:deploy"
+      - "sales-rep|mail"
+      - "sales-rep|files:read"
+      - "sales-rep|wiki"
+      - "sales-rep|vpn"
+      - "sales-rep|crm"
+      - "ops-technician|mail"
+      - "ops-technician|files:read"
+      - "ops-technician|wiki"
+      - "ops-technician|vpn"
+      - "ops-technician|ticketing"
+      - "ops-technician|ot:console"
+      - "support-agent|mail"
+      - "support-agent|files:read"
+      - "support-agent|wiki"
+      - "support-agent|vpn"
+      - "support-agent|ticketing"
+      - "support-agent|crm"
+      - "administrator|mail"
+      - "administrator|files:read"
+      - "administrator|files:write"
+      - "administrator|wiki"
+      - "administrator|vpn"
+      - "administrator|ticketing"
+      - "administrator|domain-admin"
+      - "administrator|backup-admin"
+      - "contractor|mail"
+      - "contractor|files:read"
+      - "contractor|wiki"
+      - "contractor|vpn"

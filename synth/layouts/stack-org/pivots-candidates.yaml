@@ -1,0 +1,27 @@
+kind: pivots
+# Synthetic, the org layout (slice 22): the two candidate detections the capability loop tests (loop capability-rnd), each a lookup over the authentication log that gives one row for each
+# account it would fire on over the window. They go from a source to a source like a profile pivot, are free, and answer in a few rows a control tests in code. A candidate is a
+# rule someone proposes to run; the test says what it fires on, never whether that is right: the person reads it against what is known. No lookup here knows what a case turned out to be.
+pivots:
+  - id: candidate_external_signin
+    title: "Accounts with an accepted sign-in from an address outside the company's range"
+    answers: "which accounts signed in successfully from an address that is not an internal 10.x address in the window"
+    from: source
+    to: source
+    source: ocsf
+    query: "select user_name, count(*) as signins, min(time) as first_seen, '0' as bucket from ocsf_authentication where time >= {window.from} and time < {window.to} and status = 'Success' and src_endpoint_ip not like '10.%' group by user_name order by user_name limit 500"
+    weight: 0
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }
+  - id: candidate_failure_burst
+    title: "Accounts with three or more failed sign-ins in the window"
+    answers: "which accounts failed to sign in three or more times in the window"
+    from: source
+    to: source
+    source: ocsf
+    query: "select user_name, count(*) as failures, min(time) as first_seen, '0' as bucket from ocsf_authentication where time >= {window.from} and time < {window.to} and status = 'Failure' group by user_name having count(*) >= 3 order by user_name limit 500"
+    weight: 0
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }

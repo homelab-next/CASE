@@ -1,0 +1,17 @@
+# Synthetic, the org layout (slice 22): the access review's criterion stage. Code tests each access control over the accepted steps' stored results, and a deviation an active exception of the bound
+# register snapshot covers is marked waived, its verdict untouched. The excess control compares with the role-matrix baseline. No model states a verdict.
+kind: stage
+id: criterion-access
+title: Test the access controls
+order: 3
+phase: processing
+runs: script
+role: criterion
+gate: null
+reviews: false
+tools: []
+schema: null
+model: null
+criterion: { controls: access-controls, baseline: role-matrix }
+on_pass: assemble-controls
+on_fail: null

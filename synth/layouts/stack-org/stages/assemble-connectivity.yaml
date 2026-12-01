@@ -1,0 +1,16 @@
+# Synthetic, the org layout (slice 22): the connectivity loop's assemble stage. Its product is an assessment: the analyst states where the fault lies with propose_facts (a category: firewall,
+# name-resolution, path, service, client or none) and the entities it concerns, and writes the findings, the narrative and what a person should do and how to check it was done. It proposes; a person signs the publish gate.
+kind: stage
+id: assemble-connectivity
+title: Assemble the connectivity assessment
+order: 4
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_facts, request_research, answer_challenge, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

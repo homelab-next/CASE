@@ -18,7 +18,9 @@ import type { Actor, Entry, Product } from "../core/types";
 import type { Workbench } from "../core/workbench";
 import type { EngineDeps } from "./engine";
 import { handoffId, makeHandoff } from "./handoffs";
-import { controlOwnersOf, fanItemsOf, inputsOf } from "./subloop";
+import { storedRows } from "../modules/reuse";
+import { REQUESTER } from "../core/org";
+import { controlOwnersOf, fanItemsOf, inputsOf, unitRouteOf } from "./subloop";
 import type { FanItem } from "./subloop";
 import { INPUT_SELECTORS } from "./manifests";
 import { loopCaseType } from "./memory";
@@ -100,7 +102,7 @@ const matches = (decl: HandoffDecl, product: Product): boolean => {
  * sender's `handoff.capped` once per fan-out that offered more than its cap and `handoff.made` for each item within it; a handoff that cannot be made (an
  * unusable receiver loop, a rule that cannot be used, inputs the receiver does not take) is reported refused and writes nothing, the publish standing.
  */
-export function fireHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org">, senderId: string): FireReport {
+export function fireHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org"> & Partial<Pick<EngineDeps, "registry">>, senderId: string): FireReport {
   const report: FireReport = { made: [], capped: [], refused: [] };
   const session: CaseSession = wb.session(senderId);
   const decls = declsOf(session.state, deps).filter((d) => d.on_product !== undefined);
@@ -120,7 +122,10 @@ export function fireHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "co
       if (!matches(decl, product)) continue;
       let items: { slot: number; item: FanItem | null }[] = [{ slot: 0, item: null }];
       if (decl.fan_out !== undefined) {
-        const f = fanItemsOf(product, decl.fan_out, controlOwnersOf(state, session.blobs));
+        // slice 22: a request to the owner (seats_from: owner) over controls goes to each entity's unit owner when the criterion's own lookups name the units
+        const route = decl.fan_out.per === "controls" && decl.signers?.seats_from === "owner" && deps.registry !== undefined && deps.org?.org !== undefined
+          ? unitRouteOf(state, session.blobs, (blob) => storedRows(session, deps.registry!, blob), (unit) => unitOwnerKind(deps.org!.org, unit)) : null;
+        const f = fanItemsOf(product, decl.fan_out, controlOwnersOf(state, session.blobs), route);
         items = f.items.map((item, slot) => ({ slot, item }));
         if (f.capped.length > 0 && !(state.handoffs?.capped ?? []).some((c) => c.handoff === decl.id && c.run === runId)) {
           session.commit(() => [{ type: "handoff.capped", actor: ENGINE, payload: { handoff: decl.id, run: runId, offered: f.offered, kept: items.length } }]);
@@ -141,6 +146,11 @@ export function fireHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "co
     }
   }
   return report;
+}
+
+/** The seat kind a unit's owner seat acts as: the seat `owner-<unit>` of the org, its first kind but requester; null when the org has no such seat. */
+export function unitOwnerKind(org: { seats: readonly { id: string; acts_as: readonly string[] }[] }, unit: string): string | null {
+  return org.seats.find((s) => s.id === `owner-${unit}`)?.acts_as.find((k) => k !== REQUESTER) ?? null;
 }
 
 interface One { decl: HandoffDecl; slot: number; item: FanItem | null; product: Product; draft: { hash: string; n: number }; run: string; stage: string; sender: string; publisher: Signer | null }
@@ -201,7 +211,7 @@ export function dueOf(state: Readonly<CaseState>): boolean {
  * For a host with no hub (the synth commands): fires the case's declared handoffs, then starts the run of each receiver code owes one, to its first gate
  * (passing none), and settles any decided request in its sender. Returns what it made and started.
  */
-export async function carryHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org">, engineOf: (id: string) => { start(actor: Actor): void; advance(): Promise<unknown> }, senderId: string): Promise<{ made: string[]; started: string[]; refused: string[] }> {
+export async function carryHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org"> & Partial<Pick<EngineDeps, "registry">>, engineOf: (id: string) => { start(actor: Actor): void; advance(): Promise<unknown> }, senderId: string): Promise<{ made: string[]; started: string[]; refused: string[] }> {
   const report = fireHandoffs(wb, deps, senderId);
   const started: string[] = [];
   for (const id of report.made) {

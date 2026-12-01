@@ -15,6 +15,7 @@ import { loadOrg } from "../modules/org";
 import { loadRegistry } from "../modules/registry-record";
 import { Secrets } from "../modules/secrets";
 import { SEEKERS } from "../modules/seeker";
+import { DIRECT_SEEKER, directSeeker } from "../modules/direct-seeker";
 import type { BlobStore } from "../core/blobs";
 import type { ResolveContext } from "../pipeline/components";
 import type { Profile } from "../agents/context";
@@ -149,7 +150,7 @@ function build(config: Config, wb: Workbench, opts: { refuse_hosts?: () => reado
   // the org the configuration names stops the command when it does not load: who may sign a gate is not guessed
   const org = loadOrg(registry, config);
   if (org !== null && "problem" in org) throw new ComposeError(org.problem);
-  const makeSeeker = Object.hasOwn(SEEKERS, config.seeker) ? SEEKERS[config.seeker] : undefined;
+  const makeSeeker = Object.hasOwn(SEEKERS, config.seeker) ? SEEKERS[config.seeker] : config.seeker === DIRECT_SEEKER ? (r: typeof registry) => directSeeker(r as never) : undefined;
   if (makeSeeker === undefined) throw new ComposeError(`the seeker "${config.seeker}" is not one this build has`);
   const secrets = new Secrets(process.env, config.secrets_file);
   const observables = new Observables(registry.types());

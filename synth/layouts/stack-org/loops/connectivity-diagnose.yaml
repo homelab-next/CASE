@@ -1,0 +1,108 @@
+# Synthetic, the org layout (slice 22): loop Connectivity diagnosis (#53). A ticket says someone cannot reach something: frame the question, plan free lookups (the account's and the host's tickets, the host's
+# unit and owner, the blocks and name lookups of the window), run them, state where the fault lies as a category (firewall, name-resolution, path, service, client or none) in an assessment, say what to do and how a
+# person checks it was done, check it and publish it at a SOC analyst's gate. A person starts it by hand (a manual trigger); the ticket's own text is untrusted data. Nothing here passes a gate or changes anything.
+kind: loop
+id: connectivity-diagnose
+title: Connectivity diagnosis
+about: >-
+  Someone cannot reach something. Which layer is at fault, if any, and what should be done about it? Frame the question, plan and run the free lookups, state the category in an assessment and publish it at a SOC analyst's gate.
+version: 1
+profile: connectivity
+entry: frame
+case_type: connectivity-issue
+triggers:
+  - id: ticket
+    manual: true
+    question: "(connectivity) A ticket says someone cannot reach something. Which layer is at fault, if any, and what should be done?"
+    window: { last: 2d }
+    marking: "TLP:AMBER"
+    objective: synth-objective
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: research
+    on_fail: null
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-connectivity
+    on_fail: plan
+  - assemble-connectivity
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-connectivity
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [soc-analyst], quorum: 1 }
+    on_pass: feedback
+    on_fail: assemble-connectivity
+  - id: feedback
+    title: Feedback
+    order: 7
+    phase: feedback
+    runs: human
+    role: feedback
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: null
+    on_fail: null
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: false }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

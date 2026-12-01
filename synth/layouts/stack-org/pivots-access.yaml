@@ -1,0 +1,52 @@
+kind: pivots
+# Synthetic, the org layout (slice 22): the lookups the access review's controls (and the candidate detection's) test in code. All are free (weight 0), go from a source to a source like a
+# profile pivot, and answer in a few rows a control tests: a lookup computes the access that deviates over the accepted entitlement and roster tables, as of the window's end, and
+# names the unit of each (the unit's owner is the one asked). The sources are MODELLED (no real HR, entitlement or ticket system is read): every person is invented and the
+# tables are AMBER. The excess lookup carries the role matrix (a test keeps it equal to the declared baseline role-matrix and to PATH's); a head's role is not in the lake, so a head
+# may hold a privileged grant (domain-admin, backup-admin) only with ticketing, which an administrator holds. A grant a helpdesk ticket asked for is not excluded here: the
+# helpdesk table needs its own windowed query, so the analyst finds that ticket with the free account lookup and the owner is asked.
+pivots:
+  - id: leavers_holding_access
+    title: "Entitlements held by people who left more than two days before the window's end"
+    answers: "which account and entitlement pairs does a person who has left (past a two-day grace) still hold at the window's end"
+    from: source
+    to: source
+    source: org-access
+    query: "select e.account || '|' || e.entitlement as pair, p.unit as unit, p.end_date as left_on, count(*) as grants, '0' as bucket from org_entitlements e join org_people p on p.account = e.account where p.status = 'left' and p.end_date < date({window.to}, '-2 days') and e.granted_at <= {window.to} group by pair, unit, left_on order by pair limit 500"
+    weight: 0
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }
+  - id: entitlements_against_role
+    title: "Entitlements a person holds, by role, with those the role matrix does not allow"
+    answers: "which account and entitlement pairs are outside what the person's role should hold, and which role and entitlement pairs are in the matrix"
+    from: source
+    to: source
+    source: org-access
+    query: "with m(role, ent) as (values ('finance-analyst', 'mail'), ('finance-analyst', 'files:read'), ('finance-analyst', 'files:write'), ('finance-analyst', 'wiki'), ('finance-analyst', 'vpn'), ('finance-analyst', 'payroll:read'), ('engineer', 'mail'), ('engineer', 'files:read'), ('engineer', 'files:write'), ('engineer', 'wiki'), ('engineer', 'vpn'), ('engineer', 'repo:write'), ('engineer', 'ci:deploy'), ('sales-rep', 'mail'), ('sales-rep', 'files:read'), ('sales-rep', 'wiki'), ('sales-rep', 'vpn'), ('sales-rep', 'crm'), ('ops-technician', 'mail'), ('ops-technician', 'files:read'), ('ops-technician', 'wiki'), ('ops-technician', 'vpn'), ('ops-technician', 'ticketing'), ('ops-technician', 'ot:console'), ('support-agent', 'mail'), ('support-agent', 'files:read'), ('support-agent', 'wiki'), ('support-agent', 'vpn'), ('support-agent', 'ticketing'), ('support-agent', 'crm'), ('administrator', 'mail'), ('administrator', 'files:read'), ('administrator', 'files:write'), ('administrator', 'wiki'), ('administrator', 'vpn'), ('administrator', 'ticketing'), ('administrator', 'domain-admin'), ('administrator', 'backup-admin'), ('contractor', 'mail'), ('contractor', 'files:read'), ('contractor', 'wiki'), ('contractor', 'vpn')), g as (select e.account as account, e.entitlement as entitlement, p.unit as unit, case when p.kind = 'contractor' then 'contractor' when p.title like 'Head of %' then 'head' else case replace(p.title, 'Team Lead, ', '') when 'Finance Analyst' then 'finance-analyst' when 'Software Engineer' then 'engineer' when 'Sales Representative' then 'sales-rep' when 'Operations Technician' then 'ops-technician' when 'Support Agent' then 'support-agent' when 'Systems Administrator' then 'administrator' else 'unknown' end end as role from org_entitlements e join org_people p on p.account = e.account where e.granted_at <= {window.to}), k as (select g.*, case when g.role = 'head' then (exists (select 1 from m m1 where m1.ent = g.entitlement) and (g.entitlement not in ('domain-admin', 'backup-admin') or exists (select 1 from org_entitlements t where t.account = g.account and t.entitlement = 'ticketing'))) else exists (select 1 from m where m.role = g.role and m.ent = g.entitlement) end as ok, case when g.role = 'head' then (select m2.role from m m2 where m2.ent = g.entitlement order by m2.role limit 1) else g.role end as shown from g) select pair, max(unit) as unit, sum(grants) as grants, '0' as bucket from (select case when ok then shown || '|' || entitlement else account || '|' || entitlement end as pair, case when ok then '' else unit end as unit, 1 as grants from k union all select role || '|' || ent as pair, '' as unit, 0 as grants from m) group by pair order by pair limit 500"
+    weight: 0
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }
+  - id: entitlements_without_person
+    title: "Entitlements held by an account that is not in the roster"
+    answers: "which account and entitlement pairs belong to an account the HR roster does not list"
+    from: source
+    to: source
+    source: org-access
+    query: "select e.account || '|' || e.entitlement as pair, '' as unit, count(*) as grants, '0' as bucket from org_entitlements e where e.granted_at <= {window.to} and not exists (select 1 from org_people p where p.account = e.account) group by pair order by pair limit 500"
+    weight: 0
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }
+  - id: idle_entitlements
+    title: "Entitlements not used for more than sixty days at the window's end"
+    answers: "which account and entitlement pairs have gone unused, and for how many days"
+    from: source
+    to: source
+    source: org-access
+    query: "select e.account || '|' || e.entitlement as pair, coalesce(p.unit, '') as unit, cast(julianday({window.to}) - julianday(e.last_used_at) + 0.999999 as integer) as idle_days, '0' as bucket from org_entitlements e left join org_people p on p.account = e.account where e.granted_at <= {window.to} and e.last_used_at < strftime('%Y-%m-%dT%H:%M:%SZ', {window.to}, '-60 days') order by pair limit 500"
+    weight: 0
+    needs_window: true
+    empty_means: proven-negative
+    yields: { bucket: source }

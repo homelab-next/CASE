@@ -30,10 +30,13 @@ export const SYNTH_RUN = "synth-run";
 const CASE_TYPES = ["authorization", "blocked-connection", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device", "web-attack"];
 /**
  * The case types a setup of each layout has, in the order the registry lists them (by id): a generic setup exactly today's eleven; a stack setup those,
- * alert-triage (the queue's, slice 18), incident, after-action and action-request (the hub's, slice 19), status-report and warning-watch (the recurring loops', slice 20), and control-assessment (the control loops', slice 21): eighteen.
+ * alert-triage (the queue's, slice 18), incident, after-action and action-request (the hub's, slice 19), status-report and warning-watch (the recurring loops', slice 20), and control-assessment (the control loops', slice 21): eighteen;
+ * an org setup (slice 22) those and the org loops' three: twenty-one.
  */
-const CASE_TYPES_OF: Record<"generic" | "stack", readonly string[]> = {
+export const CASE_TYPES_OF: Record<"generic" | "stack" | "org", readonly string[]> = {
   generic: CASE_TYPES, stack: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment"].sort(),
+  // slice 22: an org setup (stack with `org`) has the stack's eighteen and access-review (the access loop's), connectivity-issue (#53's) and capability-test (#46's): twenty-one
+  org: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment", "access-review", "connectivity-issue", "capability-test"].sort(),
 };
 /** The person a new setup runs as, and the synthetic org it names (slice 17): synth/root/orgs/acme.yaml. A setup built before keeps its configuration. */
 export const SYNTH_USER = "synth-person";
@@ -160,6 +163,13 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     if (!existsSync(own) || !statSync(own).isDirectory()) throw new SynthRefused(`${own}: there is no overlay folder for the layout ${layout}`);
     regularOnly(own, `the overlay of the layout ${layout}`);
     overlays.push(own);
+    // slice 22: an org setup copies the org overlay over the stack's, so a stack setup and the stack overlay are as they were
+    if (opts.params.org === true) {
+      const orgOverlay = join(resolve(opts.layouts ?? join(REPO, "synth", "layouts")), "stack-org");
+      if (!existsSync(orgOverlay) || !statSync(orgOverlay).isDirectory()) throw new SynthRefused(`${orgOverlay}: there is no overlay folder for the org layout`);
+      regularOnly(orgOverlay, "the overlay of the org layout");
+      overlays.push(orgOverlay);
+    }
   }
   const documents = resolve(opts.documents ?? join(REPO, "synth", DOCUMENTS));
   if (!existsSync(documents) || !statSync(documents).isDirectory()) throw new SynthRefused(`${documents}: there is no folder of review packages`);
@@ -239,7 +249,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(built.tasks.filter((t) => placed.has(t.storyline)), (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health, triage));
 
     const config = join(dir, "config.yaml");
-    writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", `user: ${SYNTH_USER}`, `org: ${SYNTH_ORG}`, ""].join("\n"));
+    writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", `user: ${SYNTH_USER}`, `org: ${SYNTH_ORG}`, ...(opts.params.org === true ? ["seeker: direct"] : []), ""].join("\n"));
     mkdirSync(join(dir, "data"));
     const setup: SynthSetup = {
       format: SETUP_FORMAT, params: built.params, pivot: PIVOT_VERSION, workbench: WORKBENCH_VERSION, digest: built.digest,
@@ -247,7 +257,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     };
     writeFileSync(join(dir, SETUP_FILE), `${canonical(setup as unknown as Json)}\n`);
 
-    check(dir, config, opts.model === "scripted", layout === "stack" ? "stack" : "generic");
+    check(dir, config, opts.model === "scripted", opts.params.org === true ? "org" : layout === "stack" ? "stack" : "generic");
     return { dir, config, setup, tables: built.tables, files: walk(root).length };
   } catch (err) {
     if (made) rmSync(dir, { recursive: true, force: true });
@@ -257,7 +267,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
 }
 
 /** The root loads clean, has its layout's case types (eleven; a stack setup's fifteen), and composes with no problem but, scripted, the ones that name the missing script. */
-function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack"): void {
+function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack" | "org"): void {
   const problems: string[] = [];
   const registry = loadRegistry([{ path: join(dir, "root"), trusted: true, credentials: [] }]);
   problems.push(...registry.problems.map((p) => `${p.path}: ${p.error}`));

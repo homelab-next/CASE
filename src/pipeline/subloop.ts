@@ -149,8 +149,37 @@ export function controlOwnersOf(state: Readonly<CaseState>, blobs: { text(hash: 
   return out;
 }
 
+/** Slice 22: where each deviating entity of a control lies, by unit (from a column the control's own lookup returned beside its key), and the owner seat kind of a unit. */
+export interface UnitRoute { units: ReadonlyMap<string, ReadonlyMap<string, string>>; owner(unit: string): string | null }
+
+/**
+ * Slice 22: the unit of each entity a control's own lookup returned, read from the latest criterion card's recorded inputs (never the live lake): for each control whose
+ * test names a key column, the stored rows of its pivot that also hold a `unit` column map the key's value to the unit. Null when the case has no such card or no lookup names
+ * units (every older loop), so a control then goes to its own owner as before. `owner` gives a unit's owner seat kind.
+ */
+export function unitRouteOf(state: Readonly<CaseState>, blobs: { text(hash: string): string }, rowsOf: (blob: string) => { columns: string[]; rows: Json[][] } | null, owner: (unit: string) => string | null): UnitRoute | null {
+  const card = Object.values(state.cards).filter((c) => c.place !== "discarded" && c.derived?.by === "criterion").sort((a, b) => b.created_seq - a.created_seq)[0];
+  if (card === undefined) return null;
+  let inputs: { controls?: { controls?: { id?: unknown; test?: { pivot?: unknown; key?: unknown } }[] }; results?: { pivot?: unknown; blob?: unknown }[] };
+  try { inputs = JSON.parse(blobs.text(card.derived!.inputs.blob)); } catch { return null; }
+  const units = new Map<string, Map<string, string>>();
+  for (const c of inputs.controls?.controls ?? []) {
+    const pivot = c.test?.pivot, key = c.test?.key;
+    if (typeof c.id !== "string" || typeof pivot !== "string" || typeof key !== "string") continue;
+    const result = (inputs.results ?? []).find((r) => r.pivot === pivot && typeof r.blob === "string");
+    const rows = result === undefined ? null : rowsOf(result.blob as string);
+    if (rows === null) continue;
+    const k = rows.columns.indexOf(key), u = rows.columns.indexOf("unit");
+    if (k < 0 || u < 0) continue;
+    const m = new Map<string, string>();
+    for (const row of rows.rows) if (typeof row[k] === "string" && typeof row[u] === "string" && row[u] !== "") m.set(row[k] as string, row[u] as string);
+    if (m.size > 0) units.set(c.id, m);
+  }
+  return units.size === 0 ? null : { units, owner };
+}
+
 /** The same over a product (a handoff fans out over the product the run published). */
-export function fanItemsOf(product: Product, fan: FanOutSpec, owners: ReadonlyMap<string, string> = new Map()): { items: FanItem[]; capped: FanItem[]; offered: number } {
+export function fanItemsOf(product: Product, fan: FanOutSpec, owners: ReadonlyMap<string, string> = new Map(), route: UnitRoute | null = null): { items: FanItem[]; capped: FanItem[]; offered: number } {
   const all: FanItem[] = [];
   const seen = new Set<string>();
   const add = (x: FanItem): void => {
@@ -173,8 +202,17 @@ export function fanItemsOf(product: Product, fan: FanOutSpec, owners: ReadonlyMa
       by.set(i.control, (by.get(i.control) ?? new Set<string>()).add(i.entity));
     }
     for (const control of [...by.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
-      const entities = [...by.get(control)!].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, 16);
-      add({ key: { control, entities }, observable: null, text: { value: control, action: "", target: entities.join(", "), owner: owners.get(control) ?? "" } });
+      const all = [...by.get(control)!].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      // slice 22: when the criterion's own lookups name each entity's unit, the control splits by unit and each part goes to that unit's owner; with no route (every older loop) it is one item
+      const units = route?.units.get(control) ?? null;
+      const groups = new Map<string, string[]>();
+      for (const e of all) { const u = units?.get(e) ?? ""; groups.set(u, [...(groups.get(u) ?? []), e]); }
+      for (const unit of [...groups.keys()].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a < b ? -1 : a > b ? 1 : 0))) {
+        const entities = groups.get(unit)!.slice(0, 16);
+        const unitOwner = unit === "" || route === null ? null : route.owner(unit);
+        const owner = unitOwner ?? owners.get(control) ?? "";
+        add({ key: { control, entities }, observable: null, text: { value: control, action: "", target: entities.join(", "), owner } });
+      }
     }
   } else {
     for (const c of product.to_change ?? []) {

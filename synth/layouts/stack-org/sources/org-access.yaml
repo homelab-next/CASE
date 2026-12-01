@@ -1,0 +1,44 @@
+# Synthetic, the org layout (slice 22): the access review's own source, one place for the two tables its controls compare. The entitlement export and the HR roster are PATH's modelled tables (sources entitlements and org-hr); a lookup
+# may read the tables of one source only, so a control that compares what a person holds with who the person is needs both in one. This source declares them again, as PATH does (a test keeps the columns equal), over the same lake file.
+# Modelled, like theirs: the owner's stack has no HR system and no entitlement register, every person is invented, and the tables name people, so the source is AMBER (provisional: the owner's open question Q3).
+kind: source
+id: org-access
+title: Access view (entitlements with the HR roster)
+connector: fakeathena
+location: ../../lake.sqlite
+marking: "TLP:AMBER"
+where: machine
+adhoc: false
+cost: { weight: 0, unit: USD }
+limits: { max_rows: 500, timeout_ms: 20000 }
+purpose: "The access each person holds beside who the person is: one row per account and entitlement, and one row per person with unit, title, kind and status. Modelled: the owner's stack has no entitlement register and no HR system; every person is invented. The access review tests its controls here. It names people, so the source is AMBER."
+answers:
+  - "which entitlements does a person who has left still hold"
+  - "which entitlements are outside what the person's role should hold"
+  - "which entitlements are held by an account the roster does not list, and which have gone unused"
+quality: "Modelled, not read from the owner's stack; the people are invented and the AMBER marking is provisional. A snapshot at the end of the period: an entitlement that was removed has no row, and the roster says who has left. The role matrix is not in the lake (a declared baseline of the case setup holds it); a head's role is not in the roster. A grant outside the matrix may have a helpdesk ticket asking for it, which this source cannot see."
+tables:
+  - name: org_entitlements
+    about: "One row per account and entitlement held at the end of the period; modelled on an access-management export."
+    time_column: null
+    columns:
+      - { name: "account", type: "account", meaning: "The account that holds the entitlement.", reveals: "Should be a person in org_people." }
+      - { name: "entitlement", meaning: "The access held: mail, files:read, files:write, wiki, vpn, crm, payroll:read, repo:write, ci:deploy, ticketing, ot:console, domain-admin or backup-admin.", reveals: "What the person can do." }
+      - { name: "granted_at", meaning: "When it was granted, in UTC.", reveals: "A grant inside the period may have a ticket." }
+      - { name: "granted_by", type: "account", meaning: "The account that granted it.", reveals: "Usually an administrator." }
+      - { name: "last_used_at", meaning: "When the entitlement was last used, in UTC.", reveals: "Over 90 days before the period's end is dormant." }
+  - name: org_people
+    about: "One row per person (not per service account); the org chart at the end of the period. Modelled on an HR system's person export."
+    time_column: null
+    columns:
+      - { name: "account", type: "account", meaning: "The person's account.", reveals: "The key to every other table of the stack." }
+      - { name: "name", meaning: "The person's name.", reveals: "Invented." }
+      - { name: "manager", type: "account", meaning: "The person's manager's account; empty for a unit head.", reveals: "Follow it up to the head; a chain is at most four people." }
+      - { name: "team", meaning: "The person's team, team-<unit>-<n>.", reveals: "Each unit has two teams." }
+      - { name: "unit", type: "unit", meaning: "The person's business unit: unit-a, unit-b or unit-c.", reveals: "Who owns the person's hosts and applications." }
+      - { name: "title", meaning: "The person's job title.", reveals: "A contractor's title says so." }
+      - { name: "site", meaning: "The person's site.", reveals: "Matches the site columns of the other tables." }
+      - { name: "kind", meaning: "employee or contractor.", reveals: "A contractor has an end_date after which their access should end." }
+      - { name: "status", meaning: "active, leave or left, at the end of the period.", reveals: "A left person should hold no access." }
+      - { name: "start_date", meaning: "The day the person started, YYYY-MM-DD.", reveals: "A start inside the period has a join event." }
+      - { name: "end_date", meaning: "The day the person's employment or contract ends, YYYY-MM-DD; empty for an employee with no end planned.", reveals: "A date in the past with status active is worth a look." }

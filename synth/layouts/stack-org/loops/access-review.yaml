@@ -1,0 +1,85 @@
+# Synthetic, the org layout (slice 22): loop Access review (#29). Each week, and when a leave takes effect in the HR table, the access controls are tested in code over the last seven days: no model states a verdict.
+# Four controls: a person who left holds an entitlement (after a two-day grace); a grant the role matrix does not allow; a grant held by an account the roster does not list; a grant unused for more than 90
+# days. A deviation an active exception of the version of the registers this run was bound to covers is marked waived and stays a deviation. The analyst explains only. The assessor signs the publish gate;
+# a signed report asks, for each deviating control and unit, the unit's owner (a seat of the org: owner-<unit>) to carry out or justify the change, with a request (at most twelve: four controls in three units).
+# The tables are MODELLED (an invented company's people; AMBER). A trigger starts the case and runs it to its FIRST gate (the plan gate); a person (a persona, in a synthetic setup) accepts the plan.
+# Nothing here passes a gate, writes a register entry, or signs.
+kind: loop
+id: access-review
+title: Access review
+about: >-
+  Who holds access they should not? Test the access controls in code over the accepted lookups (leavers who still hold access, grants outside the role matrix, grants of accounts not in the roster, grants unused for 90 days) and publish a conformance report at the assessor's gate. Each deviating control is asked of the owner of the unit it lies in.
+version: 1
+profile: controls
+entry: profile-access
+case_type: access-review
+register_reads: [exceptions, poam]
+triggers:
+  - id: weekly
+    schedule: { oncalendar: "Tue *-*-* 06:00:00", coalesce: true }
+    question: "(access review) Which people hold access they should not this week, and which deviations does an exception cover?"
+    window: { last: 7d }
+    link: { baseline: previous }
+    marking: "TLP:AMBER"
+    objective: synth-objective
+  - { id: leave, event: hr.leave, overlap: allow, objective: synth-objective }
+stages:
+  - profile-access
+  - id: research
+    title: Research
+    order: 2
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [run_step, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: criterion-access
+    on_fail: profile-access
+  - criterion-access
+  - assemble-controls
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-controls
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [assessor], quorum: 1 }
+    on_pass: null
+    on_fail: assemble-controls
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
+handoffs:
+  - id: access-action-request
+    edge: request
+    loop: access-action
+    inputs: { question: case.question, window: case.window }
+    question: "(access review) Carry out or justify the change for control {value}: {target}"
+    on_product: { kind: conformance-report }
+    fan_out: { per: controls, cap: 12 }
+    signers: { seats_from: owner, sod: [not-requester] }

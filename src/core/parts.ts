@@ -2,7 +2,7 @@
 // disposition against the whole task. Each reads one field of the
 // product from a closed list and is scored in code alone: pure, browser-safe, integers only, every ratio through roundDiv. No model sees a
 // part. The JSON shape is pivot's TruthPart. An answer without parts is scored by the slice 14 code, unchanged (src/core/score.ts).
-import { ENTITY_ROLES, VERDICTS, kindOf } from "./envelope";
+import { CATEGORIES, ENTITY_ROLES, VERDICTS, kindOf } from "./envelope";
 import { DISPOSITIONS, ROUTES } from "./triage";
 import type { Disposition } from "./triage";
 import type { CrItem, EntityRole, Interval } from "./envelope";
@@ -16,7 +16,7 @@ export type { Interval } from "./envelope";
 export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid", "cost"] as const;
 export const CASE_PART_SCORERS = [...PART_SCORERS, "lead"] as const;
 export type PartScorer = (typeof CASE_PART_SCORERS)[number];
-export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage", "disposition", "route"] as const;
+export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category"] as const;
 export const CASE_PART_FIELDS = [...PART_FIELDS, "metrics", "warned"] as const;
 export type PartField = (typeof CASE_PART_FIELDS)[number];
 /** Fields a later slice defines; none now (slice 18 defined disposition and route). */
@@ -36,18 +36,18 @@ const SCORE_MAX = 1000;
 /** Which scorers may read each field. */
 const FIELD_SCORERS: Record<PartField, readonly PartScorer[]> = {
   verdict: ["label", "forbid"], entities: ["set", "forbid"], window: ["interval"], items: ["set", "metric", "forbid"], coverage: ["metric"],
-  disposition: ["cost", "forbid"], route: ["label", "forbid"], metrics: ["metric"], warned: ["lead"],
+  disposition: ["cost", "forbid"], route: ["label", "forbid"], category: ["label", "forbid"], metrics: ["metric"], warned: ["lead"],
 };
 /** What each label field's truth, credit and forbid values are drawn from. */
-const LABELS: { verdict: readonly string[]; route: readonly string[]; disposition: readonly string[] } = { verdict: VERDICTS, route: ROUTES, disposition: DISPOSITIONS };
+const LABELS: { verdict: readonly string[]; route: readonly string[]; disposition: readonly string[]; category: readonly string[] } = { verdict: VERDICTS, route: ROUTES, disposition: DISPOSITIONS, category: CATEGORIES };
 
 export interface SetItem { key: string; interval?: Interval }
 export type AnswerPart =
-  | { id: string; scorer: "label"; field: "verdict" | "route"; weight: number; truth: string; credit?: Record<string, number> }
+  | { id: string; scorer: "label"; field: "verdict" | "route" | "category"; weight: number; truth: string; credit?: Record<string, number> }
   | { id: string; scorer: "set"; field: "entities" | "items"; weight: number; truth: SetItem[]; role?: EntityRole; beta2?: 1 | 2 | 4; iou_min?: number }
   | { id: string; scorer: "interval"; field: "window"; weight: number; truth: Interval; slack_ms?: number }
   | { id: string; scorer: "metric"; field: "items" | "coverage"; weight: number; truth: number; tolerance: number; select?: string }
-  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route"; values: string[]; role?: EntityRole }
+  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route" | "category"; values: string[]; role?: EntityRole }
   /** (slice 18) No weight: it multiplies the task. `costs` holds the cost, 0 to 1000, of each other disposition the product may state. */
   | { id: string; scorer: "cost"; field: "disposition"; truth: Disposition; costs: Record<string, number> }
   /** (slice 20) How long before the impact the warning was given: 0 when late or none, else 1000 * min(lead, full_ms) / full_ms. */
@@ -141,7 +141,7 @@ function partProblem(x: unknown, n: number): string | null {
   }
   switch (x.scorer) {
     case "label": {
-      const labels = LABELS[field as "verdict" | "route"];
+      const labels = LABELS[field as "verdict" | "route" | "category"];
       if (!isOneOf(x.truth, labels)) return `${name}'s truth is one of ${labels.join(", ")}`;
       if (Object.hasOwn(x, "credit")) {
         const c = x.credit;
@@ -183,7 +183,7 @@ function partProblem(x: unknown, n: number): string | null {
       if (!Array.isArray(x.values) || x.values.length === 0 || x.values.length > FORBID_MAX || !x.values.every(isKey)) {
         return `${name}'s values are 1 to ${FORBID_MAX} keys of at most ${KEY_MAX} characters`;
       }
-      if (field === "verdict" || field === "disposition" || field === "route") {
+      if (field === "verdict" || field === "disposition" || field === "route" || field === "category") {
         const labels = LABELS[field];
         if (!x.values.every((v) => isOneOf(v, labels))) return `${name}'s values are labels, of ${labels.join(", ")}`;
       }
@@ -261,6 +261,8 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
       return kind === "triage-note" && isOneOf(product.disposition, DISPOSITIONS) ? { kind: "label", value: product.disposition } : null;
     case "route":
       return kind === "triage-note" && isOneOf(product.route, ROUTES) ? { kind: "label", value: product.route } : null;
+    case "category":
+      return kind === "assessment" && isOneOf(product.category, CATEGORIES) ? { kind: "label", value: product.category } : null;
     case "warned": {
       if (kind !== "sitrep" || product.variant !== "warning" || typeof product.as_of !== "string") return null;
       const ms = Date.parse(product.as_of);

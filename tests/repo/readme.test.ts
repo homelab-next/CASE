@@ -239,8 +239,8 @@ test("the README names the org key, the single-signer policy, simulate_sign, the
 // ---------- slice 18 ----------
 const DOC = (name: string): string => readFileSync(join(REPO, "docs", name), "utf8");
 
-test("the README names slice 18's triage vocabulary: the note, its tool, the loop, the case type, the cost scorer, the forms and the queue view; and the pin is v0.8.3", () => {
-  for (const word of ["triage-note", "propose_disposition", "intake-triage", "alert-triage", "`cost` scorer", "synth triage", "synth queue", "synth seed-tasks --triage", "#/queue", "queue view", "pinned to the tag `v0.8.3`"]) {
+test("the README names slice 18's triage vocabulary: the note, its tool, the loop, the case type, the cost scorer, the forms and the queue view; and the pin is v0.9.0", () => {
+  for (const word of ["triage-note", "propose_disposition", "intake-triage", "alert-triage", "`cost` scorer", "synth triage", "synth queue", "synth seed-tasks --triage", "#/queue", "queue view", "pinned to the tag `v0.9.0`"]) {
     expect({ word, named: README.includes(word) }).toEqual({ word, named: true });
   }
   expect(README).not.toContain("pinned to the tag `v0.6.2`");

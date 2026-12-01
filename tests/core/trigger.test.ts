@@ -73,7 +73,7 @@ test("triggerProblem: each refusal has its sentence", () => {
     [{ id: "t", schedule: { oncalendar: "weekly" }, event: "alert.item" }, "trigger t names exactly one of schedule, event, inbox or manual"],
     [{ id: "t", inbox: "triage" }, "trigger t: CASE has no inbox lane"],
     [{ id: "t", manual: false }, "trigger t: manual is true"],
-    [{ id: "t", event: "alert.closed" }, "trigger t: event is one of alert.item, product.published, register.expiry, register.claim"],
+    [{ id: "t", event: "alert.closed" }, "trigger t: event is one of alert.item, product.published, register.expiry, register.claim, hr.leave"],
     [{ id: "t", schedule: { oncalendar: "monthly" } }, "trigger t: OnCalendar is hourly, daily, weekly, or [Dow,Dow ]*-*-* HH:MM[:SS]; not \"monthly\""],
     [{ id: "t", schedule: {} }, "trigger t: schedule names an oncalendar"],
     [{ id: "t", schedule: { oncalendar: "weekly", cron: "x" } }, "trigger t: schedule has an unknown key \"cron\""],

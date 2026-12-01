@@ -5,6 +5,7 @@ import type { EventDue, EventSource } from "../pipeline/triggers";
 import { claimsProblem } from "../pipeline/register-events";
 import type { Claim } from "../pipeline/register-events";
 import { queueTasks } from "./triage";
+import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -31,4 +32,33 @@ export function readClaims(dir: string): Claim[] {
   const why = claimsProblem(parsed);
   if (why !== null) throw new Error(`${file} is not usable: ${why}`);
   return (parsed as { claims: Claim[] }).claims.map((c) => ({ key: c.key, claimed_by: { ...c.claimed_by }, at: c.at }));
+}
+
+const DAY_MS = 86_400_000;
+/**
+ * The `hr.leave` event source of a synthetic org setup (slice 22): a leave the lake's public hr_events table records, offered at its effective time. It reads that table through the
+ * lake file and nothing else (no truth, no other table); an event says only whose leave it is and when it took effect, never what became of the account. A lake with no such table
+ * (or none at all) has no events. Rows recorded twice are one event.
+ */
+export function hrLeaveSource(dir: string): EventSource {
+  const lake = join(dir, "lake.sqlite");
+  return {
+    due(subject: string, afterExclusive: string, untilInclusive: string): EventDue[] {
+      if (subject !== "hr.leave" || !existsSync(lake)) return [];
+      let rows: { id: string; effective_at: string; account: string }[] = [];
+      let db: Database | null = null;
+      try {
+        db = new Database(lake, { readonly: true });
+        rows = db.query("select id, effective_at, account from hr_events where kind = 'leave' and effective_at > ?1 and effective_at <= ?2 group by id, effective_at, account order by effective_at, id").all(afterExclusive, untilInclusive) as typeof rows;
+      } catch {
+        rows = [];
+      } finally {
+        db?.close();
+      }
+      return rows.map((r): EventDue => ({
+        key: r.id, at: r.effective_at, title: `Leave recorded for ${r.account}`, question: `(access review) ${r.account}'s leave took effect: does the account still hold access?`,
+        observables: [{ type: "account", value: r.account }], window: { from: new Date(Date.parse(r.effective_at) - 7 * DAY_MS).toISOString(), to: r.effective_at },
+      }));
+    },
+  };
 }

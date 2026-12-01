@@ -711,3 +711,17 @@ test("a draft for an action request or after-action is of that kind, lacks its p
   expect(lackingOf(w)).not.toContain("action");
   expect(() => w.setFacts({ verdict: "benign" }, ["c1"])).toThrow("an action request");
 });
+
+// ---------- slice 22: propose_facts states a category ----------
+test("propose_facts may state a category with the facts; the closed list refuses any other; it is kept like the other facts", async () => {
+  f.ctx.draft = drafting();
+  const ok = await f.call("propose_facts", { why: "w", category: "firewall", cites: ["c1"] });
+  expect(ok.ok).toBe(true);
+  expect((f.ctx.draft.facts as { category?: string }).category).toBe("firewall");
+  const again = await f.call("propose_facts", { why: "w", verdict: "benign", cites: ["c1"] });
+  expect(again.ok).toBe(true);
+  expect((f.ctx.draft.facts as { category?: string }).category).toBe("firewall");
+  const bad = await f.call("propose_facts", { why: "w", category: "bogus", cites: ["c1"] });
+  expect(view(bad).error).toContain("invalid arguments");
+  expect((f.ctx.draft.facts as { category?: string }).category).toBe("firewall");
+});

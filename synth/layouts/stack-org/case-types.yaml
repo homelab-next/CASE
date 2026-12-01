@@ -1,0 +1,68 @@
+# The case types of an org setup (slice 22): the stack setup's eighteen, and access-review (the access loop's), connectivity-issue (#53's) and capability-test (#46's). Replaces the stack's file in an org setup only.
+kind: case-types
+id: synth-case-types
+title: Synthetic case types
+types:
+  - id: suspicious-signin
+    title: Suspicious sign-in
+    about: "Sign-ins that do not look like the account's own"
+  - id: suspicious-process
+    title: Suspicious process
+    about: "A process or a script that should not be running there"
+  - id: large-transfer
+    title: Large transfer
+    about: "An unusual amount of data leaving a host"
+  - id: unknown-device
+    title: Unknown device
+    about: "A device nobody recognises is on the network"
+  - id: cloud-activity
+    title: Cloud activity
+    about: "A cloud identity doing what it does not usually do"
+  - id: source-gap
+    title: Source gap
+    about: "A source that is incomplete, duplicated, late or partial over a window"
+  - id: authorization
+    title: Authorization
+    about: "Whether a system may operate, with what conditions and until when (a decision record)"
+  - id: risk-exception
+    title: Risk exception
+    about: "A risk the business asks to carry, to accept, mitigate, transfer or avoid (a decision record)"
+  - id: design-review
+    title: Design review
+    about: "Whether a system's design is sound enough to build (a decision record)"
+  - id: web-attack
+    title: Web attack
+    about: "Requests a WAF or web server saw that try to break an application"
+  - id: blocked-connection
+    title: Blocked connection
+    about: "A host trying to reach something the firewall stops"
+  - id: alert-triage
+    title: Alert triage
+    about: "One alert group from the queue: dispose of it and say where it goes"
+  - id: incident
+    title: Incident
+    about: "An escalated alert group the incident commander's seat took on: scope it, assess it, publish it"
+  - id: after-action
+    title: After-action
+    about: "What should change after an incident, and who owns each change"
+  - id: action-request
+    title: Action request
+    about: "One change an owner is asked to make, with how to undo it and how a person checks it"
+  - id: status-report
+    title: Status report
+    about: "A recurring report of numbers code computed, set beside the last one's (a status report)"
+  - id: warning-watch
+    title: Warning watch
+    about: "Whether the detection indicators of the last day warrant a warning (a sitrep)"
+  - id: control-assessment
+    title: Control assessment
+    about: "Whether declared controls hold over a window, tested in code, and whether a claimed fix is real (a conformance report)"
+  - id: access-review
+    title: Access review
+    about: "Who holds access they should not (leavers, excess, orphan, dormant), tested in code over the entitlements and the roster (a conformance report)"
+  - id: connectivity-issue
+    title: Connectivity issue
+    about: "Someone cannot reach something: which layer is at fault, if any, and what should be done (an assessment)"
+  - id: capability-test
+    title: Capability test
+    about: "Does a candidate detection fire on what it should and stay quiet on what it should not, tested in code (a conformance report)"

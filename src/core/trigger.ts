@@ -12,8 +12,8 @@ import type { RegisterName, RegisterSubject } from "./registerguards";
 import type { Signer } from "./org";
 
 export const TRIGGER_KINDS = ["schedule", "event", "inbox", "manual"] as const;
-/** The subjects an `event` trigger may name: a queue item has closed (`alert.item`), and, reserved with no source yet, a product was published. */
-export const EVENT_SUBJECTS = ["alert.item", "product.published", "register.expiry", "register.claim"] as const;
+/** The subjects an `event` trigger may name: a queue item has closed (`alert.item`), a register entry's expiry passed or a claim was made (slice 21), a leave took effect in the HR table (`hr.leave`, slice 22, a synthetic org setup's only source), and, reserved with no source yet, a product was published. */
+export const EVENT_SUBJECTS = ["alert.item", "product.published", "register.expiry", "register.claim", "hr.leave"] as const;
 /** Slice 21: why a register event fires: an entry's expiry (or due) instant passed unrenewed, or a claim that a POA&M item is fixed. */
 export const REGISTER_REASONS = ["expiry", "claim"] as const;
 /** The occurrence of a register event: it fires once for this name. */

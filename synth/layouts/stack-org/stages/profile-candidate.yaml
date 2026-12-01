@@ -1,0 +1,17 @@
+# Synthetic, the org layout (slice 22): the capability loop's first stage. Code proposes the plan, one step for each candidate detection's lookup, and the run waits at the plan gate for a person,
+# who accepts the steps to test (a batch) and gives the window. It runs no query and asks no model.
+kind: stage
+id: profile-candidate
+title: Profile the lookups the candidate detections read
+order: 1
+phase: direction
+runs: script
+role: profile
+gate: plan
+reviews: false
+tools: []
+schema: null
+model: null
+profile: { sources: [ocsf], pivots: [candidate_external_signin, candidate_failure_burst] }
+on_pass: research
+on_fail: null

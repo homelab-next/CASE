@@ -59,7 +59,7 @@ test("a metric part on metrics reads the status report's value of the metric it 
 
 test("the lists: PATH's own are as they were, CASE's add lead, metrics and warned", () => {
   expect([...PART_SCORERS]).toEqual(["label", "set", "interval", "metric", "forbid", "cost"]);
-  expect([...PART_FIELDS]).toEqual(["verdict", "entities", "window", "items", "coverage", "disposition", "route"]);
+  expect([...PART_FIELDS]).toEqual(["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category"]);
   expect([...CASE_PART_SCORERS]).toEqual([...PART_SCORERS, "lead"]);
   expect([...CASE_PART_FIELDS]).toEqual([...PART_FIELDS, "metrics", "warned"]);
 });

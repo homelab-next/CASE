@@ -1,0 +1,17 @@
+# Synthetic, the org layout (slice 22): the access review's first stage. Code proposes the plan, one step for each lookup the access controls need, and the run waits at the plan gate for a person,
+# who accepts the steps the controls need. It runs no query and asks no model. The lookups are free: they read the modelled entitlement and roster tables of an invented company.
+kind: stage
+id: profile-access
+title: Profile the sources the access controls read
+order: 1
+phase: direction
+runs: script
+role: profile
+gate: plan
+reviews: false
+tools: []
+schema: null
+model: null
+profile: { sources: [org-access], pivots: [leavers_holding_access, entitlements_against_role, entitlements_without_person, idle_entitlements] }
+on_pass: research
+on_fail: null

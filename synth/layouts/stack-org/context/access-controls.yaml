@@ -1,0 +1,30 @@
+# Synthetic, the org layout (slice 22): the controls the access review tests in code, over the stored results of the accepted lookups (pivots-access.yaml). Each has one compare rule as its test;
+# the model states no verdict. Each owner seat is a seat kind of the roles index; the unit's owner is chosen when a deviation is asked of its owner (the lookups name each pair's unit),
+# and the assessor is the fallback for an account no unit holds. leaver-holds-access: a person who left more than two days ago holds an entitlement (the sign-ins of a leaver are not tested
+# here: the source of them is the authentication log, a profile of its own). excess-access: a grant the role matrix does not allow. orphan-account: a grant held by an account the roster
+# does not list. dormant-access: a grant unused more than 90 days (the lookup lists those unused over 60, so the rule has rows to test).
+kind: controls
+id: access-controls
+title: Access controls
+version: 1
+controls:
+  - id: leaver-holds-access
+    title: A person who left holds no access after a two-day grace
+    owner_seat: assessor
+    severity: high
+    test: { rule: no-rows, pivot: leavers_holding_access, entity: org-access, key: pair }
+  - id: excess-access
+    title: Every grant is one the person's role allows
+    owner_seat: assessor
+    severity: high
+    test: { rule: baseline, pivot: entitlements_against_role, entity: org-access, key: pair, baseline: role-matrix, kind: role-entitlement }
+  - id: orphan-account
+    title: Every account that holds access is in the roster
+    owner_seat: assessor
+    severity: medium
+    test: { rule: no-rows, pivot: entitlements_without_person, entity: org-access, key: pair }
+  - id: dormant-access
+    title: No grant is unused for more than 90 days
+    owner_seat: assessor
+    severity: low
+    test: { rule: max, pivot: idle_entitlements, entity: org-access, key: pair, column: idle_days, agg: max, max: 90 }

@@ -17,6 +17,9 @@ export type ProductKind = (typeof PRODUCT_KINDS)[number];
 /** The investigation's answer, not a triage disposition. */
 export const VERDICTS = ["hostile", "benign", "undetermined"] as const;
 export type Verdict = (typeof VERDICTS)[number];
+/** Slice 22: where a connectivity fault lies, which an assessment may state as its `category` (PATH's CATEGORIES, in its order; a test keeps them equal). */
+export const CATEGORIES = ["firewall", "name-resolution", "path", "service", "client", "none"] as const;
+export type Category = (typeof CATEGORIES)[number];
 export const ENTITY_ROLES = ["actor", "affected", "infrastructure", "context"] as const;
 export type EntityRole = (typeof ENTITY_ROLES)[number];
 export const ITEM_VERDICTS = ["conform", "deviate", "unknown"] as const;
@@ -106,7 +109,7 @@ export interface DrGate {
   card(id: string): { live: boolean; statement: boolean; sha256: string } | null;
 }
 
-const ASSESSMENT_FIELDS = ["verdict", "entities", "window"] as const;
+const ASSESSMENT_FIELDS = ["verdict", "entities", "window", "category"] as const;
 const REPORT_FIELDS = ["items", "coverage", "method"] as const;
 /** A triage note's own fields (slice 18); `entities` it shares with an assessment. */
 const TN_FIELDS = ["disposition", "route", "route_seats", "alerts", "cause", "duplicate_of"] as const;
@@ -462,6 +465,7 @@ export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: P
   if (kind === "assessment") {
     for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key)) return `an assessment may not hold "${key}": it is a conformance report's`;
     if (Object.hasOwn(x, "verdict") && !isOneOf(x.verdict, VERDICTS)) return `an assessment's verdict is one of ${VERDICTS.join(", ")}`;
+    if (Object.hasOwn(x, "category") && !isOneOf(x.category, CATEGORIES)) return `an assessment's category is one of ${CATEGORIES.join(", ")}`;
     if (Object.hasOwn(x, "entities")) {
       if (!Array.isArray(x.entities)) return "an assessment's entities are a list";
       if (x.entities.length > ENTITIES_MAX) return `an assessment holds at most ${ENTITIES_MAX} entities`;

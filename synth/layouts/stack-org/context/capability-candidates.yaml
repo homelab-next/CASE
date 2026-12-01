@@ -1,0 +1,18 @@
+# Synthetic, the org layout (slice 22): the candidate detections the capability loop (#46) tests, one control each, in a file of their own. A candidate is declared, never a model's: its test is a
+# controls-style rule over a lookup (pivots-candidates.yaml), so "does it fire" is measured in code. Each deviating item is an account the candidate would fire on in the window; whether
+# it should have is for the person to read against what is known (`bun run synth discriminate`, not code of this loop). The owner is the seat that would adopt the rule.
+kind: controls
+id: capability-candidates
+title: Candidate detections
+version: 1
+controls:
+  - id: candidate-external-signin
+    title: No accepted sign-in comes from outside the company's range
+    owner_seat: security-architect
+    severity: medium
+    test: { rule: no-rows, pivot: candidate_external_signin, entity: ocsf, key: user_name }
+  - id: candidate-failure-burst
+    title: No account fails three or more sign-ins
+    owner_seat: security-architect
+    severity: low
+    test: { rule: no-rows, pivot: candidate_failure_burst, entity: ocsf, key: user_name }

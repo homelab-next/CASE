@@ -6,11 +6,11 @@ import type { Schema } from "../../core/schema";
 import { composeStatement, likelihoodMatches } from "../draft";
 import type { ActionProposal, AfterActionProposal, DispositionProposal, DraftWork, OptionsProposal, TextSection, WarningProposal } from "../draft";
 import { EXPLANATION_MAX } from "../../core/status";
-import { SR_HORIZON_MAX_HOURS, SR_INDICATORS_MAX, SR_LEVELS, SR_VARIANTS } from "../../core/envelope";
+import { CATEGORIES, SR_HORIZON_MAX_HOURS, SR_INDICATORS_MAX, SR_LEVELS, SR_VARIANTS } from "../../core/envelope";
 import { AA_CHANGES_MAX, AA_CHANGE_TYPES, AA_VARIANTS, AR_AFFECTED_MAX, AR_CHANGES_MAX, AR_VARIANTS, CAUSES, DR_IMPACTS, DR_OPTIONS_MAX, DR_OPTIONS_MIN, DR_RISKS_MAX, ENTITIES_MAX, ENTITY_ROLES, VERDICTS } from "../../core/envelope";
 import { CAUSE_MAX, DISPOSITIONS, ROUTES } from "../../core/triage";
 import type { Disposition, Route } from "../../core/triage";
-import type { AaChange, ArChange, CrItem, DrRisk, Entity, EntityRole, FactWindow, Verdict } from "../../core/envelope";
+import type { AaChange, Category, ArChange, CrItem, DrRisk, Entity, EntityRole, FactWindow, Verdict } from "../../core/envelope";
 import { escapeRe } from "../../modules/sqlguard";
 import type { ToolContext, ToolDef, ToolResult } from "./index";
 import { idArg, MAX_TEXT, params, str, ToolError } from "./kit";
@@ -103,8 +103,9 @@ const ordered = (from: string, to: string): boolean => {
 async function proposeFacts(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
   const work = drafting(ctx);
   if (work.kind !== "assessment") throw new ToolError("this draft is a conformance report: state its items with propose_item, not facts");
-  const facts: { verdict?: Verdict; entities?: Entity[]; window?: FactWindow } = {};
+  const facts: { verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category } = {};
   if (typeof a.verdict === "string") facts.verdict = a.verdict as Verdict;
+  if (typeof a.category === "string") facts.category = a.category as Category;
   if (Array.isArray(a.entities)) {
     facts.entities = (a.entities as Record<string, Json>[]).map((e) => ({ role: str(e.role) as EntityRole, type: str(e.type), value: str(e.value), cites: strings(e.cites) }));
   }
@@ -427,7 +428,7 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
     name: "propose_facts",
     description: "State the assessment's facts: its verdict (hostile, benign or undetermined), the entities it names with each one's role (actor, affected, infrastructure or context), and the window the activity took place in. Each entity and the window cite the cards they rest on, and cites names the cards behind the facts as a whole. Give only the fields you set: each replaces what that field held, and the others are kept.",
     parameters: params({
-      verdict: { type: "string", enum: [...VERDICTS] }, entities: { type: "array", items: entity, minItems: 1, maxItems: ENTITIES_MAX },
+      verdict: { type: "string", enum: [...VERDICTS] }, category: { type: "string", enum: [...CATEGORIES], description: "where a connectivity fault lies; leave out for none" }, entities: { type: "array", items: entity, minItems: 1, maxItems: ENTITIES_MAX },
       window: { type: "object", additionalProperties: false, required: ["from", "to", "cites"], properties: { from: time, to: time, cites: citesOne } }, cites: citesOne,
     }, ["cites"]),
     call: proposeFacts, refused: refusedProposal,

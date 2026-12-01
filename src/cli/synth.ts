@@ -32,7 +32,7 @@ const USAGE = [
   "usage:",
   "  bun run synth build <dir> (--scripted | --base-url URL --model ID [--provider ID] [--where machine|network|hosted])",
   "                            [--seed N] [--start YYYY-MM-DD] [--days N] [--users N] [--hosts N] [--sites N] [--volume X] [--scale N] [--only id,id] [--port N]",
-  "                            [--layout generic|stack]",
+  "                            [--layout generic|stack] [--org [--variants N]]",
   "  bun run synth show        --config <dir>/config.yaml [--reveal]",
   "  bun run synth tasks       --config <dir>/config.yaml [--only story-N,story-N] [--marking M]",
   "  bun run synth answer CASE-N --config <dir>/config.yaml [--product N]",
@@ -59,6 +59,7 @@ const USAGE = [
   "triage (a stack setup's) makes a case for each of the first N queue items by time, never choosing by what is true of them; seed-tasks --triage seeds a",
   "stratified blind sample of 1 to 64 queue items for an improve run; queue lists the triage cases and, with --score, the class-balanced score of the answered ones.",
   "--layout stack builds pivot's stack-shaped company (an archive, alerts, OCSF, a WAF, a honeypot); generic, the default, today's.",
+  "--org (stack only) adds the org: three units, their people, HR events, helpdesk tickets and entitlements (modelled, invented people, TLP:AMBER) and the org loops; --variants 2 to 4 places each storyline that many times.",
 ].join("\n");
 
 class UsageError extends Error {}
@@ -67,7 +68,7 @@ type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | "word" | null; many?: string[]; more?: boolean }
 const SPECS: Record<Form, Spec> = {
-  build: { values: ["base-url", "model", "provider", "where", ...INTS, "start", "volume", "only", "port", "layout"], flags: ["scripted"], positional: "dir" },
+  build: { values: ["base-url", "model", "provider", "where", ...INTS, "start", "volume", "only", "port", "layout", "variants"], flags: ["scripted", "org"], positional: "dir" },
   show: { values: ["config"], flags: ["reveal"], positional: null },
   tasks: { values: ["config", "only", "marking"], flags: [], positional: null },
   answer: { values: ["config", "product"], flags: [], positional: "case" },
@@ -190,6 +191,12 @@ function buildOptions(p: Parsed): BuildOptions {
     if (!(LAYOUTS as readonly string[]).includes(p.one.layout)) throw new UsageError(`--layout is ${LAYOUTS.join(" or ")}, not ${p.one.layout}`);
     // generic is the key's absence, as pivot records it
     if (p.one.layout === "stack") params.layout = "stack";
+  }
+  if (p.one.variants !== undefined && !p.flags.has("org")) throw new UsageError("--variants is for --org");
+  if (p.flags.has("org")) params.org = true;
+  if (p.one.variants !== undefined) {
+    if (!/^[2-4]$/.test(p.one.variants)) throw new UsageError(`--variants wants a whole number from 2 to 4, not ${p.one.variants}`);
+    params.variants = Number(p.one.variants) as 2 | 3 | 4;
   }
   let port: number | undefined;
   if (p.one.port !== undefined) {

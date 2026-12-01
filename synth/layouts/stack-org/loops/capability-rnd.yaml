@@ -1,0 +1,72 @@
+# Synthetic, the org layout (slice 22): loop Capability research (#46). Does a candidate detection fire where it should, and stay quiet where it should not? A person starts it by hand with a window; code proposes the plan,
+# one step for each candidate's lookup, and the run waits at the plan gate for a person, who accepts a batch (the steps to test, and so which candidates). The candidates are declared (a controls file of their own), never a
+# model's: each is tested in code over the accepted results, and each account it fires on is a deviate item in a conformance report (at most 64 items; a batch of at most 16 variants' anchors is what a person reads it against).
+# The analyst explains only. A person (a threat analyst or a security architect) signs the publish gate, which is the adopt-or-reject step: adopting a candidate is a decision outside this loop. Which variants it fired on is
+# for `bun run synth discriminate`, by the person: no code of this loop reads what a case turned out to be.
+kind: loop
+id: capability-rnd
+title: Capability research
+about: >-
+  Does a candidate detection fire where it should and stay quiet where it should not? Test each declared candidate in code over the accepted lookups and publish a conformance report of what it fires on at a person's gate.
+version: 1
+profile: controls
+entry: profile-candidate
+case_type: capability-test
+triggers:
+  - id: asked
+    manual: true
+    question: "(capability research) What do the candidate detections fire on over the window?"
+    window: { last: 30d }
+    marking: "TLP:GREEN"
+    objective: synth-objective
+stages:
+  - profile-candidate
+  - id: research
+    title: Research
+    order: 2
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [run_step, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: criterion-candidate
+    on_fail: profile-candidate
+  - criterion-candidate
+  - assemble-controls
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-controls
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [threat-analyst, security-architect], quorum: 1 }
+    on_pass: null
+    on_fail: assemble-controls
+inputs:
+  question: { type: question, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
