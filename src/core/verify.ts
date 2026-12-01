@@ -2547,11 +2547,10 @@ export function verifyScope(caseDir: string): ScopeReport {
     } else if (e.type === "query.issued" && required) {
       if (p.purpose !== "estimate") {
         lookups += 1;
-        const value = isObj(p.bound) && typeof p.bound.value === "string" ? p.bound.value : isObj(p.bound) && typeof p.bound.value === "number" ? String(p.bound.value) : null;
         const w = isObj(p.window) ? p.window : {};
         if (scope === null) problems.push(`entry ${e.seq}: a lookup was issued before a scope was signed`);
         else {
-          const why = scopeRefusal(scope, { source: String(p.source), window: { from: typeof w.from === "string" ? w.from : null, to: typeof w.to === "string" ? w.to : null }, value, made });
+          const why = scopeRefusal(scope, { source: String(p.source), window: { from: typeof w.from === "string" ? w.from : null, to: typeof w.to === "string" ? w.to : null }, bound: p.bound, made });
           if (why !== null) problems.push(`entry ${e.seq}: lookup ${String(p.query)} is outside the signed scope: ${why}`);
         }
       }

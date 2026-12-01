@@ -54,8 +54,7 @@ function scopeOf(view: LedgerView): ScopeFacts | null {
         if (scope === null) before += 1;
         else {
           const w = isObj(p.window) ? p.window : {};
-          const b = isObj(p.bound) ? p.bound.value : null;
-          const why = scopeRefusal(scope, { source: String(p.source), window: { from: instant(w.from), to: instant(w.to) }, value: typeof b === "string" || typeof b === "number" ? String(b) : null, made });
+          const why = scopeRefusal(scope, { source: String(p.source), window: { from: instant(w.from), to: instant(w.to) }, bound: p.bound, made });
           if (why !== null) { if (why.startsWith(CAP_SENTENCE)) over += 1; else outside += 1; }
         }
       }

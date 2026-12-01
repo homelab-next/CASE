@@ -25,7 +25,7 @@ export function scopeRequired(session: Pick<CaseSession, "state" | "blobs">): bo
 export const scopeHashOf = (record: ScopeRecord): string => sha256Hex(canonical(record as unknown as Json));
 
 /** The sentence that refuses this lookup for a case whose loop requires a scope, or null (also for a case whose loop requires none). */
-export function runnerScopeRefusal(session: Pick<CaseSession, "state" | "blobs">, ask: { source: string; window: { from: string | null; to: string | null }; value: string | null }): string | null {
+export function runnerScopeRefusal(session: Pick<CaseSession, "state" | "blobs">, ask: { source: string; window: { from: string | null; to: string | null }; bound: unknown }): string | null {
   if (!scopeRequired(session)) return null;
   const state = session.state as Readonly<CaseState>;
   const signed = state.plan.scope;

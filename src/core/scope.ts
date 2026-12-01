@@ -43,11 +43,32 @@ export function scopeProblem(x: unknown): string | null {
 export const isScopeRecord = (x: unknown): x is ScopeRecord => scopeProblem(x) === null;
 
 /** What a lookup asks, as the runner knows it before sending and as the ledger records it after (`query.issued`): the source, the window as asked, the bound value, and how many lookups the case has made before this one. */
-export interface ScopeAsk { source: string; window: { from: string | null; to: string | null }; value: string | null; made: number }
+export interface ScopeAsk { source: string; window: { from: string | null; to: string | null }; bound: unknown; made: number }
+
+/** Which entity list a bound name draws from: an account name, a host name, or `value` (a pivot's one value: either). Any other name is not one the guard can place, so it is refused. */
+const KIND_OF: Readonly<Record<string, "account" | "host" | "either">> = { account: "account", user: "account", username: "account", host: "host", hostname: "host", value: "either" };
+
+/** The sentence that refuses a bound mapping in a scope-required case, or null: every key names an account or host, every value is a listed one of that kind, and at least one value is bound (a scope has no aggregate-only flag). */
+export function boundRefusal(scope: ScopeRecord, bound: unknown): string | null {
+  if (!isObj(bound)) return "the bound values of a lookup must be a mapping of name to value";
+  let entities = 0;
+  for (const [name, v] of Object.entries(bound)) {
+    const kind = Object.hasOwn(KIND_OF, name) ? KIND_OF[name]! : null;
+    if (kind === null) return `the bound name {${name}} is not an account or a host the scope of this inquiry can check; name it account, user, username, host, hostname or value`;
+    if (v === null || v === "") continue;
+    if (typeof v !== "string" && typeof v !== "number") return `the value for {${name}} is not a text or a number the scope of this inquiry can check`;
+    const t = String(v);
+    const ok = (kind !== "host" && scope.accounts.includes(t)) || (kind !== "account" && scope.hosts.includes(t));
+    if (!ok) return `the ${kind === "either" ? "account or host" : kind} asked about ({${name}}) is not in the scope of this inquiry`;
+    entities += 1;
+  }
+  if (entities === 0) return "this lookup binds no account or host, and the scope of this inquiry does not allow aggregate-only queries";
+  return null;
+}
 
 /**
  * The sentence that refuses a lookup outside the scope, or null. The one rule the runner applies and verify applies again, so replay equals live. The guard sees the source, the
- * window asked, the bound value and the count; it cannot read entities out of free query text, so a bound value, when there is one, must be a listed account or host, and the
+ * window asked, the bound value and the count; it cannot read entities out of free query text, so every bound value must be a listed account or host of the kind its name says, and one at least must be bound, and the
  * source must be listed. A lookup past `query_cap` is refused.
  */
 export function scopeRefusal(scope: ScopeRecord, ask: ScopeAsk): string | null {
@@ -56,7 +77,8 @@ export function scopeRefusal(scope: ScopeRecord, ask: ScopeAsk): string | null {
   const to = ask.window.to === null ? NaN : Date.parse(ask.window.to);
   if (!Number.isFinite(from) || !Number.isFinite(to)) return "the scope of this inquiry needs a window with both ends set";
   if (from < Date.parse(scope.window.from) || to > Date.parse(scope.window.to)) return `the window asked is not inside the scope's window (${scope.window.from} to ${scope.window.to})`;
-  if (ask.value !== null && ask.value !== "" && !scope.accounts.includes(ask.value) && !scope.hosts.includes(ask.value)) return "the account or host asked about is not in the scope of this inquiry";
+  const unbound = boundRefusal(scope, ask.bound);
+  if (unbound !== null) return unbound;
   if (ask.made >= scope.query_cap) return `the scope of this inquiry allows ${scope.query_cap} lookups; ${ask.made} are made`;
   return null;
 }

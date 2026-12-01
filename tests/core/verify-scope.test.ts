@@ -103,3 +103,25 @@ test("forgery: a record that is not exactly the shape (every key, type, cap, the
     expect(problems(dir)).toMatch(/a scope/);
   }
 });
+
+test("forgery: a lookup that binds an unlisted account under a name other than value (the Codex input), an unknown name, the wrong kind, or no entity at all, every hash recomputed, fails", () => {
+  const honest = make([accepted(), issued(1)]);
+  const lies: [string, unknown, string][] = [
+    ["account key", { account: "k.lee" }, "not in the scope"],
+    ["beside a listed value", { value: "j.ruiz", account: "k.lee" }, "not in the scope"],
+    ["unknown name", { value: "j.ruiz", n: "x" }, "{n}"],
+    ["wrong kind", { host: "j.ruiz" }, "not in the scope"],
+    ["no entity", {}, "aggregate-only"],
+    ["not a mapping", "j.ruiz", "must be a mapping"],
+  ];
+  for (const [what, bound, why] of lies) {
+    const dir = copyOf(honest);
+    rewrite(dir, (es: Entry[]) => [...es, { ...es.at(-1)!, ...issued(2, { bound }) } as unknown as Entry]);
+    expect(verifyCase(dir).ok, what).toBe(true);
+    expect(problems(dir), what).toContain(why);
+    expect(scopeLines(verifyScope(dir))[0], what).toContain("scope: BROKEN");
+  }
+  const fine = copyOf(honest);
+  rewrite(fine, (es: Entry[]) => [...es, { ...es.at(-1)!, ...issued(2, { bound: { account: "j.ruiz", host: "ws-14" } }) } as unknown as Entry]);
+  expect(verifyScope(fine).ok).toBe(true);
+});

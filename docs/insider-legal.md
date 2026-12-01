@@ -32,7 +32,7 @@ The labels `insider`, `privileged-legal` and `exercise` (and the TLP markings) a
 A loop with `scope: required` (the insider inquiry) needs a scope record signed with its plan gate. The record lists accounts, hosts, sources, a window (at most 90 days) and a query cap (at most 200). Limits per list are 32.
 
 - Before the scope is signed, no lake query runs in that case. The runner refuses, and the reason names the missing scope.
-- After it, the runner refuses any query whose source is not listed, whose window is outside the scope window, whose entity values are not listed, or that goes past the cap.
+- After it, the runner refuses any query whose source is not listed, whose window is outside the scope window, whose entity values are not listed, or that goes past the cap. Every bound value is an entity value: each name is `account`, `user`, `username`, `host`, `hostname` or `value` (an account or a host), each value must be a listed account or host of that kind, and any other name is refused. A lookup that binds no account or host is refused, because a scope has no aggregate-only flag. Proposals, re-runs and every agent or playbook lookup go through the same check, and `verify` applies it again to every recorded lookup. The guard cannot read an entity out of free query text, so a literal written into the text rather than bound is outside what it can check.
 - A value the case binds (an account or host) must itself be a listed account or host.
 - `verify` rescans every request in the case against the signed record.
 

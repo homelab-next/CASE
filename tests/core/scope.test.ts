@@ -59,19 +59,19 @@ test("the window is two instants, ends after it starts and spans at most 90 days
   for (const bad of [{ from: "2026-10-01" }, { from: "x", to: "y" }, { from: null, to: null }, null, { from: "2026-10-01T00:00:00.000Z", to: "2026-10-02T00:00:00.000Z", extra: 1 }]) expect(scopeProblem(withKey("window", bad)), JSON.stringify(bad)).toContain("window");
 });
 
-const ask = (over: Partial<Parameters<typeof scopeRefusal>[1]> = {}): Parameters<typeof scopeRefusal>[1] => ({ source: "badge", window: { from: "2026-10-05T00:00:00.000Z", to: "2026-10-06T00:00:00.000Z" }, value: "j.ruiz", made: 0, ...over });
+const ask = (over: Partial<Parameters<typeof scopeRefusal>[1]> = {}): Parameters<typeof scopeRefusal>[1] => ({ source: "badge", window: { from: "2026-10-05T00:00:00.000Z", to: "2026-10-06T00:00:00.000Z" }, bound: { value: "j.ruiz" }, made: 0, ...over });
 
 test("the one rule: a lookup inside the scope passes; outside its source, window, account or host, or past the cap, it is refused", () => {
   expect(scopeRefusal(GOOD, ask())).toBeNull();
-  expect(scopeRefusal(GOOD, ask({ value: "ws-14" }))).toBeNull();
-  expect(scopeRefusal(GOOD, ask({ value: null }))).toBeNull();
+  expect(scopeRefusal(GOOD, ask({ bound: { value: "ws-14" } }))).toBeNull();
+  expect(scopeRefusal(GOOD, ask({ bound: { value: null } }))).toContain("aggregate-only");
   expect(scopeRefusal(GOOD, ask({ source: "payments" }))).toContain("does not list the source payments");
   // the window edges are inside; a millisecond either side is not; open ends are refused
   expect(scopeRefusal(GOOD, ask({ window: { from: GOOD.window.from, to: GOOD.window.to } }))).toBeNull();
   expect(scopeRefusal(GOOD, ask({ window: { from: "2026-09-30T23:59:59.999Z", to: "2026-10-02T00:00:00.000Z" } }))).toContain("not inside the scope's window");
   expect(scopeRefusal(GOOD, ask({ window: { from: "2026-10-02T00:00:00.000Z", to: "2026-10-31T00:00:00.001Z" } }))).toContain("not inside the scope's window");
   expect(scopeRefusal(GOOD, ask({ window: { from: null, to: "2026-10-02T00:00:00.000Z" } }))).toContain("both ends");
-  expect(scopeRefusal(GOOD, ask({ value: "k.lee" }))).toContain("not in the scope");
+  expect(scopeRefusal(GOOD, ask({ bound: { value: "k.lee" } }))).toContain("not in the scope");
   expect(scopeRefusal(GOOD, ask({ made: 9 }))).toBeNull();
   expect(scopeRefusal(GOOD, ask({ made: 10 }))).toContain("allows 10 lookups");
   expect(NO_SCOPE).toContain("requires a signed scope");

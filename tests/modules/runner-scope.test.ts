@@ -16,6 +16,8 @@ import type { ScopeRecord } from "../../src/core/scope";
 import { ConnectorPool } from "../../src/modules/connectors";
 import { Observables } from "../../src/modules/observables";
 import { loadRegistry } from "../../src/modules/registry-record";
+import { runProposal } from "../../src/modules/proposals";
+import { revalidateCard } from "../../src/modules/revalidate";
 import { runQuery } from "../../src/modules/runner";
 import type { RunQueryInput } from "../../src/modules/runner";
 import { Secrets } from "../../src/modules/secrets";
@@ -25,7 +27,7 @@ const human: Actor = { kind: "human", id: "analyst" };
 const engine: Actor = { kind: "system", id: "engine" };
 const win = { from: "2026-10-01T00:00:00.000Z", to: "2026-10-31T00:00:00.000Z" };
 const observables = new Observables([{ id: "address", title: "Address", pattern: "^(?:\\d{1,3}\\.){3}\\d{1,3}$" }]);
-const SCOPE: ScopeRecord = { accounts: ["j.ruiz"], hosts: ["ws-14"], sources: ["badge"], window: { from: "2026-10-05T00:00:00.000Z", to: "2026-10-20T00:00:00.000Z" }, query_cap: 3 };
+const SCOPE: ScopeRecord = { accounts: ["j.ruiz"], hosts: ["ws-14"], sources: ["badge", "costly"], window: { from: "2026-10-05T00:00:00.000Z", to: "2026-10-20T00:00:00.000Z" }, query_cap: 3 };
 
 let dir: string;
 let wb: Workbench;
@@ -40,6 +42,7 @@ beforeEach(() => {
   mkdirSync(join(root, "sources", "data"), { recursive: true });
   writeFileSync(join(root, "sources", "data", "t.csv"), "who\nperson-a\n");
   writeFileSync(join(root, "sources", "badge.yaml"), source("badge"));
+  writeFileSync(join(root, "sources", "costly.yaml"), source("costly").replace("where: machine", "where: machine\nadhoc: true\ncost: { weight: 5, unit: lookups }"));
   writeFileSync(join(root, "sources", "other.yaml"), source("other"));
   const registry = loadRegistry([{ path: root, trusted: true, credentials: [] }]);
   expect(registry.problems.map((p) => p.error)).toEqual([]);
@@ -109,4 +112,65 @@ test("a new plan voids the scope until the next acceptance signs one", async () 
 test("a case whose loop requires no scope asks what it likes, as before", async () => {
   const s = newCase(false);
   expect((await ask(s, { source: "other", bound: { value: "anyone" } })).status).toBe("done");
+});
+
+// ---- review finding (Codex, critical): EVERY bound value of a lookup is checked, not only `value` ----
+const NARROW: ScopeRecord = { ...SCOPE, accounts: ["m.ito"] };
+const resign = (s: CaseSession, scope: ScopeRecord): void => {
+  s.commit((_st, ids) => [{ type: "plan.proposed", payload: { plan: PLAN(ids.next("plan")) }, actor: engine }]);
+  sign(s, scope);
+};
+
+test("Codex input: bound { account: k.lee } with no value, scope [j.ruiz], is refused and writes nothing", async () => {
+  const s = newCase(true);
+  sign(s);
+  expect(await refusal(s, { text: "select who from t where who = {account}", bound: { account: "k.lee" } })).toContain("not in the scope");
+  expect((await ask(s, { text: "select who from t where who = {account}", bound: { account: "j.ruiz" } })).status).toBe("done");
+});
+
+test("every bound key is checked: a listed value beside an unlisted one, a name that is no account or host, the wrong kind, and no entity at all are refused", async () => {
+  const s = newCase(true);
+  sign(s);
+  expect(await refusal(s, { bound: { value: "j.ruiz", account: "k.lee" } })).toContain("not in the scope");
+  expect(await refusal(s, { bound: { value: "j.ruiz", other: "x" } })).toContain("{other}");
+  expect(await refusal(s, { bound: { host: "j.ruiz" } })).toContain("not in the scope");
+  expect(await refusal(s, { bound: { account: "ws-14" } })).toContain("not in the scope");
+  expect(await refusal(s, { bound: {} })).toContain("aggregate-only");
+  expect(await refusal(s, { bound: { value: null } })).toContain("aggregate-only");
+  expect((await ask(s, { bound: { account: "j.ruiz", host: "ws-14" } })).status).toBe("done");
+});
+
+test("a case with no scope is unchanged: any bound names, or none, run", async () => {
+  const s = newCase(false);
+  expect((await ask(s, { bound: { account: "anyone", n: 3 } })).status).toBe("done");
+  expect((await ask(s, { bound: {} })).status).toBe("done");
+});
+
+test("a costly proposal made inside one scope is refused when run under a scope that no longer lists its stored account", async () => {
+  const s = newCase(true);
+  sign(s);
+  const agent: Actor = { kind: "agent", id: "a1", stage: "gather", profile: "p", model: "m", effort: null, where: "machine" };
+  const r = await ask(s, { source: "costly", actor: agent, bound: { account: "j.ruiz" } });
+  expect(r).toMatchObject({ status: "needs_budget" });
+  const id = (r as { proposal: string }).proposal;
+  resign(s, NARROW);
+  const before = s.state.seq;
+  const run = await runProposal(s, deps, { proposal: id, budget: 100, actor: human });
+  expect(run.status).toBe("refused");
+  expect((run as { reasons: string[] }).reasons.join(" ")).toContain("not in the scope");
+  expect(s.state.seq).toBe(before);
+});
+
+test("a re-run of a stored lookup (revalidate) is held to the scope in force, bound values and all", async () => {
+  const s = newCase(true);
+  sign(s);
+  const r = await ask(s, { bound: { account: "j.ruiz" }, text: "select who from t where who = {account}" });
+  expect(r.status).toBe("done");
+  const card = Object.keys(s.state.cards)[0]!;
+  resign(s, NARROW);
+  const before = s.entries().filter((e) => e.type === "query.issued").length;
+  const v = await revalidateCard(s, deps, { card, actor: human, why: "again" });
+  expect(v).toMatchObject({ outcome: "could_not_run" });
+  expect(JSON.stringify(v)).toContain("not in the scope");
+  expect(s.entries().filter((e) => e.type === "query.issued")).toHaveLength(before);
 });
