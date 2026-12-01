@@ -678,6 +678,10 @@ projected over 2 GB is refused before a file is made; take fewer days, hosts, pe
 
 A stack setup built with `--org` (and `--variants N` for more placements of each storyline) adds an invented org: three business units with owner seats, modelled people, HR events, helpdesk tickets and entitlements (TLP:AMBER, invented people only, built only with `--org`), the access-review, connectivity and capability loops, and three scoring commands, `synth answer`, `synth route-score` and `synth discriminate`. What it holds, its markings and its limits are in [docs/org-data.md](docs/org-data.md).
 
+## Insider and legal
+
+Slice 23 adds insider inquiries, a deconfliction check and a breach assessment on an invented 72-hour clock, built with `synth build --org --insider`. Seats for counsel, privacy officer, HR partner and a white cell are personas in synthetic setups only. Compartment and TLP labels are recorded and verified but never enforced; the future access layer will do that. The details, limits and the first month are in [docs/insider-legal.md](docs/insider-legal.md).
+
 ## NICE work roles
 
 The workbench reads the NICE Workforce Framework v2.2.0 (NIST SP 800-181 Rev. 1) from `reference/nice/`. A work role, as the workbench

@@ -4,7 +4,7 @@ Slice 23 records **compartment labels** on the things an insider inquiry, a lega
 propagated and recomputed by `verify`. **Nothing in this workbench refuses a read, hides a case or checks who is asking because of a label.** Who may see what is a future server-side
 layer's to decide, request by request, against the caller's identity and clearance, and to refuse with 401 or 403. This page is the contract that layer reads.
 
-`<repo>` is this repository, `<synth>` a synthetic setup's folder.
+`<repo>` is this repository, `<synth>` a synthetic setup's folder. The track as a whole is in [insider-legal.md](insider-legal.md).
 
 ## The labels
 

@@ -51,6 +51,6 @@ For a handoff decision, verify checks that the seat is one the request names, th
 ## Open items
 
 - ARs stay prose plus a verify plan.
-- Links reveal that a case exists until the future access layer decides who may see a case (compartment labels are recorded now, see [compartments.md](compartments.md), but nothing hides a case because of one).
+- Links reveal that a case exists: nothing hides a case yet. Compartment and TLP labels are recorded (see [compartments.md](compartments.md)); the future access layer hides a case by the caller's clearance, answering 401 or 403.
 - Loops #27 and #28 are built in slice 21 (see [registers.md](registers.md)); #42 is dropped.
 - The action-request receiver is a stand-in.

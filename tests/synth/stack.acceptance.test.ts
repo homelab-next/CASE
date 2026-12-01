@@ -250,9 +250,9 @@ afterAll(() => {
 });
 
 test("a TINY stack setup records its layout and this workbench's version, and synth tasks makes a case for each storyline and the health week", () => {
-  expect(WORKBENCH_VERSION).toBe("0.25.0");
+  expect(WORKBENCH_VERSION).toBe("0.26.0");
   const setup = JSON.parse(readFileSync(join(built.dir, "synth.json"), "utf8")) as { params: SynthParams; pivot: string; workbench: string };
-  expect({ layout: setup.params.layout, pivot: setup.pivot, workbench: setup.workbench }).toEqual({ layout: "stack", pivot: "0.10.0", workbench: "0.25.0" });
+  expect({ layout: setup.params.layout, pivot: setup.pivot, workbench: setup.workbench }).toEqual({ layout: "stack", pivot: "0.10.0", workbench: "0.26.0" });
   expect(tasksCode).toBe(0);
   expect(built.setup.storylines.map((s) => s.id).sort()).toEqual(STORYLINES);
   const made = readIndex(config).cases.filter((c) => c.made_by === "tasks");

@@ -47,6 +47,10 @@ The org configurations of a stack-org setup may name the `direct` seeker.
 
 A connectivity case's known answer is a part with the `label` scorer over `category`. The field is part of the CASE part set and of the assessment product, which `verify` checks.
 
+## The org product schema admits `category` (0.26.0)
+
+An org setup's product schema now admits the `category` property (the connectivity assessment's category, with the same enum). The first release left it out, so an org root's product carrying one failed the schema check. The change was made at build (`src/synth/build.ts`), so the root of every org setup built before 0.26.0 is the older one.
+
 ## Variants
 
 `--variants N` (2 to 4, only with `--org`) places each storyline N times. Variant 1 is the same placement as without the flag. The truth of variant k is in `truth/<id>.v<k>.json`, and the variants' neutral keys (`v-001` and so on) are in `variants.json`, which only the scoring commands read.
