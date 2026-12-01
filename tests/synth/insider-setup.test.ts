@@ -33,10 +33,10 @@ function cli(args: string[]): { code: number | null; out: string; err: string } 
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
 }
 
-test("an insider setup has its own case-type list: the org's twenty-one and four more, by id", () => {
-  const want = [...CASE_TYPES_OF.org, "breach-assessment", "deconfliction", "insider-inquiry", "legal-review"].sort();
+test("an insider setup has its own case-type list: the org's twenty-one and six more, by id", () => {
+  const want = [...CASE_TYPES_OF.org, "breach-assessment", "deconfliction", "file-activity", "insider-inquiry", "legal-review", "remote-session"].sort();
   expect((CASE_TYPES_OF as Record<string, readonly string[]>).insider).toEqual(want);
-  expect(want).toHaveLength(25);
+  expect(want).toHaveLength(27);
   expect(CASE_TYPES_OF.org).toHaveLength(21);
 });
 

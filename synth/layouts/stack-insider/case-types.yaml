@@ -1,4 +1,4 @@
-# The case types of an insider setup (slice 23): an org setup's twenty-one and the insider and legal loops' four (insider-inquiry, deconfliction, legal-review, breach-assessment). Replaces the org file in an insider setup only.
+# The case types of an insider setup (slice 23): an org setup's twenty-one and the insider and legal loops' four (insider-inquiry, deconfliction, legal-review, breach-assessment) and the two the insider storylines' tasks are of (file-activity, remote-session). Replaces the org file in an insider setup only.
 # The org's:
 # The case types of an org setup (slice 22): the stack setup's eighteen, and access-review (the access loop's), connectivity-issue (#53's) and capability-test (#46's). Replaces the stack's file in an org setup only.
 kind: case-types
@@ -80,3 +80,9 @@ types:
   - id: breach-assessment
     title: Breach assessment
     about: "Whether a data exposure is notified, with counts code computed and a decision record signed by the people who decide"
+  - id: file-activity
+    title: File activity
+    about: "A person's copies, moves and uploads of files, and whether they are part of their work"
+  - id: remote-session
+    title: Remote session
+    about: "Activity in a remote session on a host: whose it is, and whether it is part of planned work"
