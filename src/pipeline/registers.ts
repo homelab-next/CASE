@@ -4,6 +4,8 @@
 import { canonical, parseJson } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import type { Decision } from "../core/org";
+import { closureEvidenceOf } from "../core/criterion";
+import type { ClosureEvidence } from "../core/criterion";
 import { bodyOf, isSubject, keyOf, REGISTER_LIMITS, versionOf } from "../core/register";
 import type { RegisterDecl, RegisterName, RegisterSubject, RequestedPayload, Snapshot } from "../core/register";
 import type { CaseState, SignOffState } from "../core/state";
@@ -31,6 +33,22 @@ export function subjectOf(state: Readonly<CaseState>, blobs: TextOf): RegisterSu
   return isSubject(subject) ? { control: subject.control, entities: [...subject.entities] } : null;
 }
 
+/**
+ * The closure evidence a case holds: the latest criterion card of the closure kind (its inputs name the claims) that is not discarded, and what it says of each claim.
+ * Null when the case holds none. The card is the stage's own, which verify recomputes from its recorded inputs.
+ */
+export function closureEvidence(state: Readonly<CaseState>, blobs: TextOf): ClosureEvidence | null {
+  const cards = Object.values(state.cards).filter((c) => c.place !== "discarded" && c.derived?.by === "criterion").sort((a, b) => b.created_seq - a.created_seq);
+  for (const c of cards) {
+    let text: string | null = null;
+    try { text = blobs.text(c.derived!.inputs.blob); } catch { text = null; }
+    const made = closureEvidenceOf(c, text);
+    if (made !== null) return made;
+  }
+  return null;
+}
+const ATTEST = /^close:(.+)$/;
+
 export interface RegisterRequestInput {
   decls: readonly RegisterDecl[] | undefined;
   decision: Decision;
@@ -46,6 +64,45 @@ export interface RegisterRequestInput {
 export class RegisterRefusal extends Error {}
 
 /**
+ * The requests a closure clause (`subject: claims`) makes from the case's closure evidence. A `measured` close is made for each claimed item the criterion measured
+ * `conform`; a `reject` for each other (with the deviation's cites): unknown never closes. An `attested` close is made for the items the decision's conditions name as
+ * `close:<key>`, whatever the evidence says (a person may overrule; verify prints it). Throws RegisterRefusal, with the sentence, when the case holds no evidence or an
+ * attestation names what no claim holds.
+ */
+function claimRequests(decl: RegisterDecl, i: RegisterRequestInput, notes: readonly string[], seats: readonly string[], simulated: boolean): EntryInput[] {
+  const evidence = closureEvidence(i.state, i.blobs);
+  if (evidence === null) throw new RegisterRefusal(`${decl.id}: this case holds no closure evidence (a criterion card over the items it claimed), so the gate cannot be passed on ${decl.on_option}`);
+  let picked: ClosureEvidence["claims"];
+  if (decl.basis === "attested") {
+    const named: string[] = [];
+    for (const c of i.decision.conditions) {
+      const m = ATTEST.exec(c);
+      if (m === null) throw new RegisterRefusal(`${decl.id}: each condition of an attested closure names an item as close:<key>; "${c.slice(0, 80)}" does not`);
+      if (named.includes(m[1]!)) throw new RegisterRefusal(`${decl.id}: the closure names ${m[1]} twice`);
+      if (!evidence.claims.some((x) => x.key === m[1])) throw new RegisterRefusal(`${decl.id}: ${m[1]} is not an item this case claimed`);
+      named.push(m[1]!);
+    }
+    if (named.length === 0) throw new RegisterRefusal(`${decl.id}: an attested closure names at least one item as close:<key> in the decision's conditions`);
+    picked = evidence.claims.filter((x) => named.includes(x.key));
+  } else {
+    picked = evidence.claims.filter((x) => (evidence.verdicts[x.key]!.verdict === "conform") === (decl.op === "close"));
+  }
+  return picked.map((claim) => {
+    const subject = { control: claim.control, entities: claim.entities };
+    const made = bodyOf({
+      decision: i.decision, notes, decl, subject, owner: seats, at: i.at, basis: decl.basis!,
+      ...(decl.op === "reject" ? { cites: evidence.verdicts[claim.key]!.cites } : {}),
+    });
+    if ("problem" in made) throw new RegisterRefusal(`${decl.id}: ${made.problem}`);
+    const slot = evidence.claims.findIndex((x) => x.key === claim.key);
+    const payload: RequestedPayload = {
+      id: `${i.run}/${decl.id}/${slot}`, decl: decl.id, register: "poam", op: decl.op, option: decl.on_option, key: keyOf(made.subject), body: made, ...(simulated ? { simulated: true as const } : {}),
+    };
+    return { type: "register.requested", actor: i.actor, run: i.run, payload } as EntryInput;
+  });
+}
+
+/**
  * The `register.requested` entries a signed decision asks for: one for each clause of the loop whose option is the one the signers chose, none when the loop
  * declares none or they chose another option. Throws RegisterRefusal, with the sentence, when a clause fires and the decision cannot make a clean entry: no
  * subject, no note, an expiry out of bounds. The caller refuses the gate and writes nothing.
@@ -54,11 +111,15 @@ export function registerRequests(i: RegisterRequestInput): EntryInput[] {
   const out: EntryInput[] = [];
   const hit = (i.decls ?? []).filter((d) => d.on_option === i.decision.option);
   if (hit.length === 0) return out;
-  const subject = subjectOf(i.state, i.blobs);
+  const subject = hit.some((d) => d.subject === "inputs") ? subjectOf(i.state, i.blobs) : null;
   const seats = [...new Set(i.decision.signed_by.map((x) => x.seat))];
   const notes = i.decision.signed_by.map((x) => i.signoffs.find((s) => s.seq === x.seq)?.note ?? "");
   const simulated = i.actor.kind === "persona" || i.decision.signed_by.some((x) => x.simulated === true);
   hit.forEach((decl, slot) => {
+    if (decl.subject === "claims") {
+      out.push(...claimRequests(decl, i, notes, seats, simulated));
+      return;
+    }
     if (subject === null) throw new RegisterRefusal(`${decl.id}: this case was handed no control and entities to write a ${decl.register} entry about, so the gate cannot be passed on ${decl.on_option}`);
     const body = bodyOf({ decision: i.decision, notes, decl, subject, owner: seats, at: i.at });
     if ("problem" in body) throw new RegisterRefusal(`${decl.id}: ${body.problem}`);

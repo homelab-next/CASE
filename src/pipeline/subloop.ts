@@ -128,17 +128,29 @@ export const fill = (template: string, t: FanItem["text"]): string =>
  * `offered` is how many there were: nothing past the cap is started, and nothing is dropped unrecorded. With no draft, `delivered` (the product the case was handed,
  * when it was handed one) is what it fans out over.
  */
-export function fanItems(state: Readonly<CaseState>, spec: Pick<SubloopSpec, "fan_out">, delivered: Product | null = null): { items: FanItem[]; capped: FanItem[]; offered: number } {
+export function fanItems(state: Readonly<CaseState>, spec: Pick<SubloopSpec, "fan_out">, delivered: Product | null = null, blobs: { text(hash: string): string } | null = null): { items: FanItem[]; capped: FanItem[]; offered: number } {
   if (spec.fan_out === undefined) throw new Refused("this stage fans out over nothing");
   const draft = latestDraft(state as CaseState);
   // a case with no draft of its own yet (a hub, which scopes before it assembles) fans out over what it was handed: the sender's signed product
   const product = draft === null ? delivered : draft.product;
   if (product === null) throw new Refused("the parent has no draft to fan out over");
-  return fanItemsOf(product, spec.fan_out);
+  return fanItemsOf(product, spec.fan_out, blobs === null ? new Map() : controlOwnersOf(state, blobs));
+}
+
+/** The owner seat of each control, from the controls a criterion card of the case recorded in its inputs (the latest card that is not discarded); empty when it holds none. */
+export function controlOwnersOf(state: Readonly<CaseState>, blobs: { text(hash: string): string }): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  const card = Object.values(state.cards).filter((c) => c.place !== "discarded" && c.derived?.by === "criterion").sort((a, b) => b.created_seq - a.created_seq)[0];
+  if (card === undefined) return out;
+  try {
+    const inputs = JSON.parse(blobs.text(card.derived!.inputs.blob)) as { controls?: { controls?: { id?: unknown; owner_seat?: unknown }[] } };
+    for (const c of inputs.controls?.controls ?? []) if (typeof c.id === "string" && typeof c.owner_seat === "string") out.set(c.id, c.owner_seat);
+  } catch { /* a card whose inputs cannot be read names no owner */ }
+  return out;
 }
 
 /** The same over a product (a handoff fans out over the product the run published). */
-export function fanItemsOf(product: Product, fan: FanOutSpec): { items: FanItem[]; capped: FanItem[]; offered: number } {
+export function fanItemsOf(product: Product, fan: FanOutSpec, owners: ReadonlyMap<string, string> = new Map()): { items: FanItem[]; capped: FanItem[]; offered: number } {
   const all: FanItem[] = [];
   const seen = new Set<string>();
   const add = (x: FanItem): void => {
@@ -151,6 +163,18 @@ export function fanItemsOf(product: Product, fan: FanOutSpec): { items: FanItem[
     for (const e of product.entities ?? []) {
       if (fan.roles !== undefined && !fan.roles.includes(e.role)) continue;
       add({ key: { type: e.type, value: e.value }, observable: { type: e.type, value: e.value }, text: { value: e.value, action: "", target: e.value, owner: "" } });
+    }
+  } else if (fan.per === "controls") {
+    // slice 21: the deviating controls of a conformance report a criterion made: measured deviate items that carry a control and no waiver (an exception already covers a waived one),
+    // grouped in code by control, in control order, each with its entities (sorted, at most 16 and each of at most 200 characters) and the control's owner seat
+    const by = new Map<string, Set<string>>();
+    for (const i of product.items ?? []) {
+      if (i.verdict !== "deviate" || i.basis !== "measured" || typeof i.control !== "string" || i.waived !== undefined || i.entity === "" || i.entity.length > 200) continue;
+      by.set(i.control, (by.get(i.control) ?? new Set<string>()).add(i.entity));
+    }
+    for (const control of [...by.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+      const entities = [...by.get(control)!].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, 16);
+      add({ key: { control, entities }, observable: null, text: { value: control, action: "", target: entities.join(", "), owner: owners.get(control) ?? "" } });
     }
   } else {
     for (const c of product.to_change ?? []) {

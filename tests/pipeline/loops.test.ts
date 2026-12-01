@@ -770,3 +770,22 @@ test("an inline stage may name its gate's signers and options; a decision gate n
   expect(problemsOf(loops, "unsigned")).toContain("only a plan or publish gate names signers");
   for (const s of loops.current("investigation")!.pipeline.stages) for (const k of ["signers", "decision"]) expect(Object.hasOwn(s, k)).toBe(false);
 });
+
+// ---- slice 21: a registers clause on claims needs a closure criterion stage and the poam register read
+
+test("a registers clause on claims needs a criterion stage with closure: true, and register_reads naming poam", () => {
+  const options = [
+    { id: "accept-verification", title: "Accept", conditions: "none", expiry: "none" },
+    { id: "defer", title: "Defer", conditions: "none", expiry: "none" },
+  ];
+  const decide = inline("decide", { order: 3, runs: "human", role: "publish", gate: "publish", tools: null, schema: null, model: null,
+    signers: { seats: ["security-architect"], sod: ["not-author"] }, decision: { variant: "design", options } });
+  const review = inline("assemble", { order: 2, role: "assemble", reviews: true, schema: "assemble-output", product: "decision-record", on_pass: "decide" });
+  const clause = { id: "close-it", register: "poam", op: "close", on_option: "accept-verification", subject: "claims", basis: "measured" };
+  writeLoop("closer", mini({ id: "closer", title: "Closer", stages: [inline("frame", { on_pass: "assemble" }), review, decide], registers: [clause] }));
+  writeLoop("inputs-closer", mini({ id: "inputs-closer", title: "Inputs closer", stages: [inline("frame", { on_pass: "assemble" }), review, decide], registers: [{ ...clause, subject: "inputs", basis: undefined }] }));
+  const { loops } = catalog();
+  expect(problemsOf(loops, "closer")).toContain("a registers clause on claims needs a criterion stage with closure: true");
+  expect(problemsOf(loops, "closer")).toContain("a registers clause on claims needs register_reads naming poam");
+  expect(problemsOf(loops, "inputs-closer")).toContain("close and reject are written on a closure's claims");
+});

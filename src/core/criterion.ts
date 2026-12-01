@@ -2,11 +2,12 @@
 // stored results of the accepted profile steps, and a deviation waived (never hidden) by an active exception of the register snapshot a run was bound to. No model states
 // a verdict: every item is `measured`, from the same rules compare runs, and carries its `control`. A waiver is a mark on an item whose verdict stays `deviate`; it is
 // never given to a conform, an unknown or a `stated` item. verify runs the same code over the same recorded inputs.
-import { compareRows, compareRulesProblem } from "./compare";
+import { CITES_JOIN, compareRows, compareRulesProblem } from "./compare";
 import type { BaselineInput, CompareResult, CompareRule, RowsOf } from "./compare";
 import { isInstant } from "./clock";
 import type { CrCoverage, CrItem } from "./envelope";
 import { ID_PATTERN } from "./org";
+import { isRegisterKey, isSubject, keyOf } from "./register";
 import type { Snapshot } from "./register";
 import { isObj, isStr } from "./state/guards";
 import { isCount } from "./state/shapes";
@@ -92,7 +93,16 @@ export function waiverOf(snapshot: Snapshot | null, control: string, entity: str
 /** What the criterion read, recorded in one blob the card names: the controls (by hash), the baseline, the register snapshot the run was bound to, the window and each result. */
 export interface CriterionInputs {
   format: 1; controls: ControlsInput; baseline: BaselineInput | null; register: { version: string; snapshot: Snapshot } | null; window: { from: string; to: string }; results: CompareResult[];
+  /** Only in a closure case (slice 21): the claimed POA&M items to re-test. Absent in every criterion made before. */
+  claims?: ClaimInput[];
 }
+export const CLAIMS_MAX = 16;
+/** One claimed POA&M item a closure case re-tests: its key, the entry of the bound snapshot that holds it, and the control and entities that entry is about. */
+export interface ClaimInput { key: string; entry: string; control: string; entities: string[] }
+const CLAIM_KEYS = "control,entities,entry,key";
+const isClaim = (c: unknown): c is ClaimInput =>
+  isObj(c) && Object.keys(c).sort().join() === CLAIM_KEYS && isStr(c.key) && isRegisterKey(c.key) && isStr(c.entry) && /^poam\/[^/]+\/[1-9]\d*$/.test(c.entry) && c.entry.split("/")[1] === c.key
+  && isSubject({ control: c.control, entities: c.entities }) && keyOf({ control: c.control as string, entities: c.entities as string[] }) === c.key;
 const isControl = (c: unknown): boolean => isObj(c) && Object.keys(c).sort().join() === CONTROL_KEYS.slice().sort().join() && controlsProblem({ controls: [c] }, null) === null;
 const isResult = (r: unknown): boolean =>
   isObj(r) && ["card", "step", "pivot", "blob"].every((k) => isStr(r[k]) && r[k] !== "") && (r.partial === undefined || isStr(r.partial)) && (r.limit === undefined || (isCount(r.limit) && r.limit >= 1))
@@ -101,7 +111,8 @@ const isBaseline = (b: unknown): boolean =>
   isObj(b) && Object.keys(b).sort().join() === "declared,hash,id" && isStr(b.id) && isStr(b.hash) && HASH.test(b.hash) && baselineProblem({ declared: b.declared }) === null;
 
 export function isCriterionInputs(x: unknown): x is CriterionInputs {
-  if (!isObj(x) || Object.keys(x).sort().join() !== "baseline,controls,format,register,results,window" || x.format !== 1) return false;
+  if (!isObj(x) || Object.keys(x).sort().join() !== (x.claims === undefined ? "baseline,controls,format,register,results,window" : "baseline,claims,controls,format,register,results,window") || x.format !== 1) return false;
+  if (x.claims !== undefined && !(Array.isArray(x.claims) && x.claims.length <= CLAIMS_MAX && x.claims.every(isClaim) && new Set(x.claims.map((c) => (c as ClaimInput).key)).size === x.claims.length)) return false;
   const c = x.controls, w = x.window, r = x.register;
   if (!isObj(c) || Object.keys(c).sort().join() !== "controls,hash,id" || !isStr(c.id) || !isStr(c.hash) || !HASH.test(c.hash) || !Array.isArray(c.controls) || c.controls.length > CONTROLS_MAX || !c.controls.every(isControl)) return false;
   if (!isObj(w) || Object.keys(w).sort().join() !== "from,to" || !isInstant(w.from) || !isInstant(w.to)) return false;
@@ -117,6 +128,7 @@ const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  * is those with a measured item that is not unknown. Throws what compareRows throws for a rule or window it cannot read.
  */
 export function criterionRows(inputs: CriterionInputs, rowsOf: RowsOf): { items: CriterionItem[]; coverage: CrCoverage; waived: number } {
+  if (inputs.claims !== undefined) return closureRows(inputs, rowsOf);
   const items: CriterionItem[] = [];
   let checked = 0;
   for (const control of inputs.controls.controls) {
@@ -129,4 +141,54 @@ export function criterionRows(inputs: CriterionInputs, rowsOf: RowsOf): { items:
   }
   items.sort((a, b) => lt(a.control, b.control) || lt(a.entity, b.entity) || lt(a.cause, b.cause) || lt(a.check, b.check) || lt(a.observed, b.observed));
   return { items, coverage: { checked, in_scope: inputs.controls.controls.length }, waived: items.filter((i) => i.waived !== undefined).length };
+}
+
+/**
+ * The closure variant (slice 21, #17): for each claimed POA&M item, its control's test re-run over the case's own window, in code. `deviate` when an item of that test is
+ * about one of the claim's entities (or the rule's own entity, which a merged or rule-wide item carries): a false closure. `unknown` when nothing deviates but a result
+ * could not be read whole, or the control is not tested: never a closure. `conform` only when the test measured and the claim's entities do not deviate. One item per
+ * claim, `measured`, its entity `poam/<key>`; a closure is never waived and no model states a verdict.
+ */
+export function closureRows(inputs: CriterionInputs, rowsOf: RowsOf): { items: CriterionItem[]; coverage: CrCoverage; waived: number } {
+  const items: CriterionItem[] = [];
+  for (const claim of inputs.claims ?? []) {
+    const entity = `poam/${claim.key}`;
+    const control = inputs.controls.controls.find((c) => c.id === claim.control);
+    const item = (over: Pick<CrItem, "observed" | "verdict" | "cites"> & Partial<Pick<CrItem, "cause" | "amount">>): CriterionItem => ({
+      entity, cause: over.cause ?? "other", check: `closure of ${claim.control}`, expected: `no deviation of ${claim.entities.join(", ")} by ${claim.control}`, observed: over.observed, verdict: over.verdict,
+      basis: "measured", interval: null, amount: over.amount ?? null, cites: over.cites, control: claim.control,
+    });
+    if (control === undefined) { items.push(item({ observed: `not measured: ${claim.control} is not among the controls tested`, verdict: "unknown", cites: [] })); continue; }
+    const made = compareRows({ format: 1, rules: [control.test], declared: [], window: inputs.window, results: inputs.results, ...(inputs.baseline === null ? {} : { baseline: inputs.baseline }) }, rowsOf);
+    const mine = made.items.filter((i) => i.verdict === "deviate" && (claim.entities.includes(i.entity) || i.entity === control.test.entity));
+    const cites = (xs: readonly CrItem[]): string[] => [...new Set(xs.flatMap((i) => i.cites))].sort(lt);
+    if (mine.length > 0) {
+      items.push(item({ observed: `still deviates: ${mine.map((i) => i.observed).slice(0, 3).join("; ")}${mine.length > 3 ? `; and ${mine.length - 3} more` : ""}`, verdict: "deviate", cause: mine[0]!.cause, amount: { value: mine.length, unit: "deviations" }, cites: cites(mine) }));
+      continue;
+    }
+    const unknown = made.items.filter((i) => i.verdict === "unknown");
+    if (unknown.length > 0 || made.items.length === 0) items.push(item({ observed: `not measured: ${unknown[0]?.observed ?? "no result"}`, verdict: "unknown", cites: cites(unknown) }));
+    else items.push(item({ observed: `${claim.entities.join(", ")} no longer deviates over ${inputs.window.from} to ${inputs.window.to}`, verdict: "conform", cites: cites(made.items) }));
+  }
+  items.sort((a, b) => lt(a.entity, b.entity));
+  return { items, coverage: { checked: items.filter((i) => i.verdict !== "unknown").length, in_scope: items.length }, waived: 0 };
+}
+
+/** What a closure criterion card says of each claim: its verdict and the cards that show it. A verdict the card does not hold well is `unknown`, which never closes. */
+export interface ClosureEvidence { card: string; claims: ClaimInput[]; verdicts: Record<string, { verdict: "conform" | "deviate" | "unknown"; cites: string[] }> }
+/** The closure evidence of a criterion card (its inputs blob's text given), or null when the card is not a closure's. Pure: the card's rows are what the stage wrote and verify recomputes. */
+export function closureEvidenceOf(card: { id: string; columns: readonly string[]; rows: readonly (readonly unknown[])[] }, inputsText: string | null): ClosureEvidence | null {
+  if (inputsText === null) return null;
+  let inputs: unknown;
+  try { inputs = JSON.parse(inputsText); } catch { return null; }
+  if (!isCriterionInputs(inputs) || inputs.claims === undefined) return null;
+  const e = card.columns.indexOf("entity"), v = card.columns.indexOf("verdict"), c = card.columns.indexOf("cites");
+  const out: ClosureEvidence = { card: card.id, claims: inputs.claims.map((x) => ({ ...x, entities: [...x.entities] })), verdicts: {} };
+  for (const claim of inputs.claims) {
+    const row = e < 0 ? undefined : card.rows.find((r) => r[e] === `poam/${claim.key}`);
+    const verdict = row === undefined || v < 0 ? "unknown" : row[v];
+    const cites = row === undefined || c < 0 || typeof row[c] !== "string" ? [] : (row[c] as string).split(CITES_JOIN).filter((x) => x !== "");
+    out.verdicts[claim.key] = { verdict: verdict === "conform" || verdict === "deviate" ? verdict : "unknown", cites };
+  }
+  return out;
 }

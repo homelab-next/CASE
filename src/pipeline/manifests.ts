@@ -44,8 +44,8 @@ export const INPUT_SELECTORS: Record<InputSelector, "question" | "observables" |
   "case.question": "question", "case.observables": "observables", "case.window": "window", "cards.kept": "cards", "findings.latest": "findings", "product.latest": "product",
 };
 export type ReturnSpec = { as: "cards" } | { as: "draft_section"; section: Section };
-/** What a fan-out makes children of: an assessment's or triage note's entities (optionally of some roles), or an after-action's `to_change` list. */
-export interface FanOutSpec { per: "entities" | "to_change"; roles?: string[]; cap: number; question?: string }
+/** What a fan-out makes children of: an assessment's or triage note's entities (optionally of some roles), an after-action's `to_change` list, or (slice 21) the deviating controls of a conformance report a criterion stage made. */
+export interface FanOutSpec { per: "entities" | "to_change" | "controls"; roles?: string[]; cap: number; question?: string }
 /**
  * A sub-loop stage's loop, inputs and returns. Slice 19: `edge: async` starts its children without waiting (one per item of `fan_out`, within its cap)
  * and passes; a later stage with `collect: <async stage id>` (no loop and no inputs of its own: `loop` is "" there) holds on all of them and returns their cards.
@@ -59,7 +59,7 @@ export interface ProfileSpec { sources: string[] | "all"; pivots?: string[] }
 /** What a compare stage compares (slice 16): its rules, whether the profiled sources' declared quality notes become items, and the report's variant. */
 export interface CompareSpec { rules: CompareRule[]; declared: boolean; variant?: string }
 /** What a criterion stage tests (slice 21): the controls file of the registry (and, when a control compares to one, the baseline file), both locked by hash at loop.bound. */
-export interface CriterionSpec { controls: string; baseline?: string }
+export interface CriterionSpec { controls: string; baseline?: string; /** The closure variant (slice 21, #17): re-tests the POA&M item a claim names, in a case a claim fired. */ closure?: true }
 /** The product kinds an assemble stage may say it makes; with none it makes an assessment. */
 export const STAGE_PRODUCTS = ["conformance-report", "decision-record", "triage-note", "action-request", "after-action", "status-report", "sitrep"] as const;
 /** A decision gate's record variant is one of the envelope's DR_VARIANTS (one list) and its options, fixed in the loop. */
@@ -152,7 +152,7 @@ const STAGE_SCHEMA: Schema = {
     fan_out: {
       type: "object", additionalProperties: false, required: ["per", "cap"],
       properties: {
-        per: { type: "string", enum: ["entities", "to_change"] }, roles: { type: "array", items: { type: "string", minLength: 1 } },
+        per: { type: "string", enum: ["entities", "to_change", "controls"] }, roles: { type: "array", items: { type: "string", minLength: 1 } },
         cap: { type: "integer", minimum: 1 }, question: { type: "string", minLength: 1 },
       },
     },
@@ -168,7 +168,7 @@ const STAGE_SCHEMA: Schema = {
       type: "object", additionalProperties: false, required: ["rules", "declared"],
       properties: { rules: { type: "array" }, declared: { type: "boolean" }, variant: { type: "string", minLength: 1, maxLength: 64 } },
     },
-    criterion: { type: "object", additionalProperties: false, required: ["controls"], properties: { controls: { type: "string", minLength: 1 }, baseline: { type: "string", minLength: 1 } } },
+    criterion: { type: "object", additionalProperties: false, required: ["controls"], properties: { controls: { type: "string", minLength: 1 }, baseline: { type: "string", minLength: 1 }, closure: { type: "boolean", enum: [true] } } },
     product: { type: "string", enum: [...STAGE_PRODUCTS] },
     // checked by routesOf, so each refusal has its sentence
     routes: {},
@@ -187,9 +187,9 @@ type Body = {
   sampling?: Sampling | null; max_output_tokens?: number | null; max_turns?: number | null; request_extra?: RequestExtra | null;
   fast_model?: { provider: string; model: string; effort?: string | null } | null;
   loop?: string; inputs?: Record<string, string>; returns?: Record<string, Record<string, Json>>;
-  edge?: "child" | "async"; collect?: string; fan_out?: { per: "entities" | "to_change"; roles?: string[]; cap: number; question?: string };
+  edge?: "child" | "async"; collect?: string; fan_out?: { per: "entities" | "to_change" | "controls"; roles?: string[]; cap: number; question?: string };
   probe?: { plan_gate?: string } | null;
-  profile?: { sources?: string[] | "all"; pivots?: string[] }; compare?: { rules?: unknown; declared?: boolean; variant?: string }; criterion?: { controls?: string; baseline?: string }; product?: (typeof STAGE_PRODUCTS)[number];
+  profile?: { sources?: string[] | "all"; pivots?: string[] }; compare?: { rules?: unknown; declared?: boolean; variant?: string }; criterion?: { controls?: string; baseline?: string; closure?: boolean }; product?: (typeof STAGE_PRODUCTS)[number];
   signers?: Record<string, Json>; decision?: Record<string, Json>; routes?: Json; variant?: string; metrics?: Json;
 };
 
@@ -435,7 +435,7 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
     const rules = (b.compare.rules as CompareRule[]).map((r) => ({ ...r }));
     stage.compare = { rules, declared: b.compare.declared!, ...(b.compare.variant === undefined ? {} : { variant: b.compare.variant }) };
   }
-  if (b.criterion !== undefined) stage.criterion = { controls: b.criterion.controls!, ...(b.criterion.baseline === undefined ? {} : { baseline: b.criterion.baseline }) };
+  if (b.criterion !== undefined) stage.criterion = { controls: b.criterion.controls!, ...(b.criterion.baseline === undefined ? {} : { baseline: b.criterion.baseline }), ...(b.criterion.closure === true ? { closure: true as const } : {}) };
   if (b.product !== undefined) stage.product = b.product;
   if (routes !== null) stage.routes = routes;
   if (b.product === "status-report") {

@@ -101,6 +101,8 @@ export const DESIGN = {
     { id: "reject", title: "Reject", conditions: "none" as const, expiry: "none" as const },
   ],
 };
+/** A decision gate's variant and options (a gate of a loop, as the signing rig builds its decision record). */
+export interface GateDef { variant: "authorization" | "design"; options: readonly { id: string; title: string; conditions: "none" | "required"; expiry: "none" | "required" }[] }
 export type Gates = { plan?: Partial<StageManifest>; publish?: Partial<StageManifest>; registers?: RegisterDecl[]; register_reads?: RegisterName[] };
 export const AO_GATE: Partial<StageManifest> = { signers: { seats: ["authorizing-official"], quorum: 1, sod: [] }, decision: AUTHORIZE };
 export const BOARD: Partial<StageManifest> = { signers: { seats: ["security-architect", "enterprise-architect"], quorum: 2, sod: ["not-author"] }, decision: DESIGN };
@@ -114,7 +116,7 @@ export interface Signing {
   rig(g: Gates, opts?: { org?: LoadedOrg | null; synthetic?: boolean; product?: (n: number) => Product; registers?: RegisterHost }): Rig;
   toPlanGate(r: Rig): Promise<void>;
   toPublishGate(r: Rig): Promise<void>;
-  record(n: number, gate: typeof AUTHORIZE | typeof DESIGN): Product;
+  record(n: number, gate: GateDef): Product;
   /** Closes everything and returns a copy of the case folder under `into` (named `name`). */
   finish(into: string, name: string, opts?: { all?: boolean }): string;
   close(): void;
@@ -151,7 +153,7 @@ export function signing(opts: SigningOptions = {}): Signing {
     ...base, summary: `s${n}`,
     key_findings: [{ id: "f1", statement: "it is internal", likelihood: "likely", confidence: "high", confidence_basis: "the record", cites: ["c1"], assumptions: [], reasoning: "matches" }],
   });
-  const record = (n: number, gate: typeof AUTHORIZE | typeof DESIGN): Product => ({
+  const record = (n: number, gate: GateDef): Product => ({
     ...assessment(n), kind: "decision-record", variant: gate.variant,
     options: gate.options.map((o) => ({ id: o.id, title: o.title, analysis: `why ${o.id}`, cites: ["c1"] })), recommendation: gate.options[0]!.id,
     package: [{ card: statement, sha256: sha256Hex(canonical(s.state.cards[statement]!.body as unknown as Json)) }], authority_ref: "the gate's seats",

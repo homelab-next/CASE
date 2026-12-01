@@ -168,7 +168,7 @@ async function asyncStage(env: StageEnv, spec: SubloopSpec): Promise<StageEnd> {
   let offered = 1;
   if (spec.fan_out !== undefined) {
     try {
-      const f = fanItems(session.state, spec, deliveredOf(session));
+      const f = fanItems(session.state, spec, deliveredOf(session), session.blobs);
       items = f.items;
       capped = f.capped.length;
       offered = f.offered;

@@ -15,7 +15,7 @@ export type RegisterOp = "grant" | "renew" | "revoke" | "open" | "close" | "reje
 /** R4: every count has a per-item cap and a total cap. */
 export const REGISTER_LIMITS = {
   entities: 16, entity_chars: 200, conditions: 8, condition_chars: 500, reason_chars: 2000, body_bytes: 4096, owners: 8,
-  versions_per_key: 32, entries_per_register: 2000, snapshot_entries: 200, snapshot_bytes: 262144, decls: 4,
+  versions_per_key: 32, entries_per_register: 2000, snapshot_entries: 200, snapshot_bytes: 262144, decls: 4, cites: 16, cite_chars: 200,
 } as const;
 const DAY = 86_400_000;
 
@@ -29,11 +29,16 @@ const isRegisterName = (x: unknown): x is RegisterName => isOneOf(x, REGISTERS);
 const opsOf = (r: RegisterName): readonly RegisterOp[] => REGISTER_TABLE[r].ops;
 
 // ---------- the loop's clause ----------
-export interface RegisterDecl { id: string; register: RegisterName; op: RegisterOp; on_option: string; subject: "inputs" }
-const DECL_KEYS = ["id", "register", "op", "on_option", "subject"];
+/**
+ * `subject: inputs` writes about the control and entities the case was handed; `subject: claims` (a POA&M `close` or `reject`) writes about each item a closure case
+ * claimed, with the `basis` of the write: `measured` (the criterion's own verdict decides which items) or `attested` (a person names the items in the decision's conditions).
+ */
+export interface RegisterDecl { id: string; register: RegisterName; op: RegisterOp; on_option: string; subject: "inputs" | "claims"; basis?: "measured" | "attested" }
+const DECL_KEYS = ["id", "register", "op", "on_option", "subject", "basis"];
+export const BASES = ["measured", "attested"] as const;
 
 /** Why a `registers:` clause cannot be used at a decision gate offering `options` (null: the stage has none), or null. */
-export function registerDeclProblem(decl: unknown, options: readonly { id: string; expiry: string }[] | null): string | null {
+export function registerDeclProblem(decl: unknown, options: readonly { id: string; expiry: string; conditions?: string }[] | null): string | null {
   if (!isObj(decl)) return "a registers clause is a mapping";
   const at = `registers clause ${isStr(decl.id) ? decl.id : "?"}`;
   const stray = Object.keys(decl).find((k) => !DECL_KEYS.includes(k));
@@ -41,7 +46,16 @@ export function registerDeclProblem(decl: unknown, options: readonly { id: strin
   if (!isStr(decl.id) || !ID_PATTERN.test(decl.id)) return `a registers clause's id matches ${ID_PATTERN.source}`;
   if (!isRegisterName(decl.register)) return `${at}: register is one of ${REGISTERS.join(", ")}`;
   if (!isOneOf(decl.op, opsOf(decl.register))) return `${at}: ${decl.register} takes the ops ${opsOf(decl.register).join(", ")}`;
-  if (decl.subject !== "inputs") return `${at}: subject is inputs (the control and entities a handoff or a trigger gave the case)`;
+  if (decl.subject !== "inputs" && decl.subject !== "claims") return `${at}: subject is inputs or claims (inputs: the control and entities a handoff or a trigger gave the case; claims: the items a closure case claimed)`;
+  if (decl.subject === "inputs") {
+    if (decl.register === "poam" && (decl.op === "close" || decl.op === "reject")) return `${at}: close and reject are written on a closure's claims (subject: claims), never on inputs`;
+    if (decl.basis !== undefined) return `${at}: basis is for a claims clause`;
+  } else {
+    if (decl.register !== "poam") return `${at}: claims are on the poam register`;
+    if (decl.op !== "close" && decl.op !== "reject") return `${at}: claims take close or reject`;
+    if (!isOneOf(decl.basis, BASES)) return `${at}: basis is measured or attested`;
+    if (decl.op === "reject" && decl.basis !== "measured") return `${at}: a reject is measured`;
+  }
   if (!isStr(decl.on_option) || decl.on_option === "") return `${at}: on_option names an option of the decision gate`;
   if (options === null) return `${at}: the loop's publish stage is not a decision gate, so it offers no option to write on`;
   const option = options.find((o) => o.id === decl.on_option);
@@ -49,6 +63,10 @@ export function registerDeclProblem(decl: unknown, options: readonly { id: strin
   const needs = REGISTER_TABLE[decl.register].expiry_ops.includes(decl.op);
   if (needs && option.expiry !== "required") return `${at}: ${decl.op} needs an option whose expiry is required`;
   if (!needs && option.expiry !== "none") return `${at}: ${decl.op} needs an option with no expiry`;
+  if (decl.subject === "claims" && option.conditions !== undefined) {
+    if (decl.basis === "attested" && option.conditions !== "required") return `${at}: an attested close needs an option that requires conditions (it names the items it closes there)`;
+    if (decl.basis === "measured" && option.conditions !== "none") return `${at}: a measured close needs an option with no conditions`;
+  }
   return null;
 }
 
@@ -56,11 +74,11 @@ export function registerDeclProblem(decl: unknown, options: readonly { id: strin
 export function registerDeclShapeProblem(decl: unknown): string | null {
   if (!isObj(decl)) return registerDeclProblem(decl, null);
   const fits = isRegisterName(decl.register) && isOneOf(decl.op, opsOf(decl.register)) && REGISTER_TABLE[decl.register].expiry_ops.includes(decl.op) ? "required" : "none";
-  return registerDeclProblem(decl, [{ id: String(decl.on_option), expiry: fits }]);
+  return registerDeclProblem(decl, [{ id: String(decl.on_option), expiry: fits, conditions: decl.basis === "attested" ? "required" : "none" }]);
 }
 
 /** Why a loop's list of clauses cannot be used (at most 4, each id once), or null. */
-export function registersProblem(decls: unknown, options: readonly { id: string; expiry: string }[] | null): string | null {
+export function registersProblem(decls: unknown, options: readonly { id: string; expiry: string; conditions?: string }[] | null): string | null {
   if (!Array.isArray(decls)) return "registers is a list of clauses";
   if (decls.length > REGISTER_LIMITS.decls) return `a loop declares at most ${REGISTER_LIMITS.decls} registers clauses`;
   const seen = new Set<string>();
@@ -86,12 +104,20 @@ export function isSubject(x: unknown): x is RegisterSubject {
 const SUBJECT_TEXT = `the subject is a control and 1 to ${REGISTER_LIMITS.entities} distinct entities of at most ${REGISTER_LIMITS.entity_chars} characters`;
 
 /** What a register entry records: the subject, the owner seats, the reason, the expiry (or due) instant, the conditions, and the instant of the decision. */
-export interface RegisterBody { subject: RegisterSubject; owner: string[]; reason: string; expiry: string | null; conditions: string[]; at: string }
+export interface RegisterBody {
+  subject: RegisterSubject; owner: string[]; reason: string; expiry: string | null; conditions: string[]; at: string;
+  /** Only on a POA&M `close` or `reject` (slice 21): measured by the criterion, or attested by a person. */
+  basis?: "measured" | "attested";
+  /** Only on a `reject`: the cards that show the deviation (at most 16 of at most 200 characters). */
+  cites?: string[];
+}
 const BODY_KEYS = "at,conditions,expiry,owner,reason,subject";
 const bytesOf = (x: unknown): number => new TextEncoder().encode(canonical(x as Json)).byteLength;
 
 export function isBody(x: unknown): x is RegisterBody {
-  if (!isObj(x) || Object.keys(x).sort().join() !== BODY_KEYS || !isSubject(x.subject) || !isInstant(x.at)) return false;
+  if (!isObj(x) || !onlyKeys(x, BODY_KEYS, ["basis", "cites"]) || !isSubject(x.subject) || !isInstant(x.at)) return false;
+  if (x.basis !== undefined && !isOneOf(x.basis, BASES)) return false;
+  if (x.cites !== undefined && !(Array.isArray(x.cites) && x.cites.length >= 1 && x.cites.length <= REGISTER_LIMITS.cites && x.cites.every((c) => isStr(c) && c.length >= 1 && c.length <= REGISTER_LIMITS.cite_chars) && new Set(x.cites).size === x.cites.length)) return false;
   const o = x.owner, c = x.conditions;
   if (!Array.isArray(o) || o.length < 1 || o.length > REGISTER_LIMITS.owners || !o.every((s) => isStr(s) && ID_PATTERN.test(s))) return false;
   if (!isStr(x.reason) || x.reason.trim() === "" || x.reason.length > REGISTER_LIMITS.reason_chars) return false;
@@ -120,6 +146,9 @@ export interface BodyInput {
   owner: readonly string[];
   /** The instant of the decision (its commit's time). */
   at: string;
+  /** A closure's: how the close is grounded, and, for a reject, the cards that show the deviation. */
+  basis?: "measured" | "attested";
+  cites?: readonly string[];
 }
 
 /**
@@ -137,9 +166,12 @@ export function bodyOf(i: BodyInput): RegisterBody | { problem: string } {
   if (i.decision.conditions.length > REGISTER_LIMITS.conditions) return { problem: `a decision holds at most ${REGISTER_LIMITS.conditions} conditions` };
   if (!i.decision.conditions.every((c) => c.length >= 1 && c.length <= REGISTER_LIMITS.condition_chars)) return { problem: `each condition is from 1 to ${REGISTER_LIMITS.condition_chars} characters` };
   if (i.owner.length < 1) return { problem: "a register entry names its owner: the seats that signed" };
+  if (i.cites !== undefined && new Set(i.cites).size > REGISTER_LIMITS.cites) return { problem: `a reject cites at most ${REGISTER_LIMITS.cites} cites` };
   const body: RegisterBody = {
     subject: { control: i.subject.control, entities: [...i.subject.entities].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) },
     owner: [...i.owner], reason, expiry: i.decision.expiry, conditions: [...i.decision.conditions], at: i.at,
+    ...(i.basis === undefined ? {} : { basis: i.basis }),
+    ...(i.cites === undefined || i.cites.length === 0 ? {} : { cites: [...new Set(i.cites)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) }),
   };
   if (!isBody(body)) return { problem: `a register entry is at most ${REGISTER_LIMITS.body_bytes} bytes` };
   return body;
@@ -156,11 +188,14 @@ const isKey = (x: unknown): x is string => isStr(x) && KEY.test(x);
 export const isRegisterKey = isKey;
 export const isCaseId = (x: unknown): x is string => isStr(x) && CASE_ID.test(x);
 const isHead = (x: unknown): boolean => isObj(x) && Object.keys(x).sort().join() === "hash,seq" && isCount(x.seq) && isStr(x.hash) && HASH.test(x.hash);
-const onlyKeys = (x: Record<string, unknown>, required: string, optional: readonly string[] = []): boolean => {
+function onlyKeys(x: Record<string, unknown>, required: string, optional: readonly string[] = []): boolean {
   const have = Object.keys(x);
   const need = required.split(",");
   return need.every((k) => have.includes(k)) && have.every((k) => need.includes(k) || optional.includes(k));
-};
+}
+/** A basis only on a close or reject of the poam register (a reject only `measured`), cites only on a reject. */
+const closureFieldsFit = (register: unknown, op: unknown, body: RegisterBody): boolean =>
+  (body.basis === undefined || (register === "poam" && (op === "close" || op === "reject") && (op === "close" || body.basis === "measured"))) && (body.cites === undefined || op === "reject");
 
 /** In the source case, in the publish commit that holds the person's gate.signed, gate.passed and decision.recorded: what the signed decision asks the register to hold. */
 export interface RequestedPayload { id: string; decl: string; register: RegisterName; op: RegisterOp; option: string; key: string; body: RegisterBody; simulated?: true }
@@ -175,12 +210,12 @@ export interface OpenedPayload { synthetic: boolean }
 
 export const isRequested = (x: unknown): x is RequestedPayload =>
   isObj(x) && onlyKeys(x, "id,decl,register,op,option,key,body", ["simulated"]) && isStr(x.id) && REQUEST_ID.test(x.id) && isStr(x.decl) && ID_PATTERN.test(x.decl)
-  && isRegisterName(x.register) && isOneOf(x.op, opsOf(x.register)) && isStr(x.option) && ID_PATTERN.test(x.option) && isKey(x.key) && isBody(x.body)
+  && isRegisterName(x.register) && isOneOf(x.op, opsOf(x.register)) && isStr(x.option) && ID_PATTERN.test(x.option) && isKey(x.key) && isBody(x.body) && closureFieldsFit(x.register, x.op, x.body)
   && (x.simulated === undefined || x.simulated === true);
 
 export const isEntered = (x: unknown): x is EnteredPayload => {
   if (!isObj(x) || !onlyKeys(x, "id,register,key,n,op,supersedes,body,source", ["simulated"])) return false;
-  if (!isRegisterName(x.register) || !isKey(x.key) || !isCount(x.n) || x.n < 1 || !isOneOf(x.op, opsOf(x.register)) || !isBody(x.body)) return false;
+  if (!isRegisterName(x.register) || !isKey(x.key) || !isCount(x.n) || x.n < 1 || !isOneOf(x.op, opsOf(x.register)) || !isBody(x.body) || !closureFieldsFit(x.register, x.op, x.body)) return false;
   if (x.id !== entryId(x.register, x.key, x.n) || x.supersedes !== (x.n === 1 ? null : x.n - 1)) return false;
   const s = x.source;
   if (!isObj(s) || !onlyKeys(s, "case,seq,hash,request") || !isStr(s.case) || !CASE_ID.test(s.case) || !isCount(s.seq) || s.seq < 1 || !isStr(s.hash) || !HASH.test(s.hash) || !isStr(s.request) || !REQUEST_ID.test(s.request)) return false;

@@ -8,7 +8,7 @@ import { canonical, parseJson } from "../../core/canonical";
 import { COMPARE_COLUMNS, itemRow } from "../../core/compare";
 import type { BaselineInput, CompareResult } from "../../core/compare";
 import { baselineProblem, controlsProblem, criterionRows } from "../../core/criterion";
-import type { ControlDecl, CriterionInputs } from "../../core/criterion";
+import type { ClaimInput, ControlDecl, CriterionInputs } from "../../core/criterion";
 import { sha256Hex } from "../../core/hash";
 import type { Snapshot } from "../../core/register";
 import type { Actor, Card, Marking } from "../../core/types";
@@ -57,11 +57,23 @@ export async function criterionRunner(env: StageEnv): Promise<StageEnd> {
     if (parsed === null || typeof parsed.value !== "object" || parsed.value === null) return { kind: "stalled", reason: `${title}: the register snapshot this run was bound to cannot be read` };
     register = { version: bound.version, snapshot: parsed.value as unknown as Snapshot };
   }
+  // the closure variant: the item a claim named, from the firing and the snapshot (never a model's or the live store's)
+  let claims: ClaimInput[] | undefined;
+  if (spec.closure === true) {
+    const f = state.trigger?.fired?.register;
+    if (f === undefined || f.reason !== "claim") return { kind: "stalled", reason: `${title}: this case was not fired by a claim, so it has no item to re-test` };
+    if (register === null) return { kind: "stalled", reason: `${title}: this loop reads no poam register, so the item the claim names cannot be read` };
+    const entry = register.snapshot.entries.find((e) => e.register === "poam" && e.key === f.key && e.op !== "close");
+    if (entry === undefined) return { kind: "stalled", reason: `${title}: ${f.key} is not an open item of the poam register this run was bound to` };
+    const same = entry.body.subject.control === f.subject.control && canonical([...entry.body.subject.entities].sort() as unknown as Json) === canonical([...f.subject.entities].sort() as unknown as Json);
+    if (!same) return { kind: "stalled", reason: `${title}: the item ${entry.id} is about another subject than the claim` };
+    claims = [{ key: f.key, entry: entry.id, control: entry.body.subject.control, entities: [...entry.body.subject.entities] }];
+  }
   const named = new Set(controls.flatMap((c) => (c.test.rule === "coverage" ? [c.test.pivot, c.test.expected_pivot] : [c.test.pivot])));
   const found = acceptedResults(session, deps, named);
   if (found === null) return { kind: "stalled", reason: `${title}: there is no accepted plan` };
   const results: CompareResult[] = found.results;
-  const inputs: CriterionInputs = { format: 1, controls: { id: file.id, hash: file.hash, controls }, baseline, register, window: { from, to }, results };
+  const inputs: CriterionInputs = { format: 1, controls: { id: file.id, hash: file.hash, controls }, baseline, register, window: { from, to }, results, ...(claims === undefined ? {} : { claims }) };
   const ref = session.blobs.put(canonical(inputs as unknown as Json));
   session.blobs.put(bytes);
   const recorded = JSON.parse(session.blobs.text(ref.blob)) as CriterionInputs;
@@ -77,7 +89,9 @@ export async function criterionRunner(env: StageEnv): Promise<StageEnd> {
     if (s.run.id !== state.run.id || s.run.status === "finished") return [];
     const card: Card = {
       id: ids.next("card"), title: CRITERION_CARD_TITLE,
-      body: `${count("deviate")} deviate (${made.waived} waived), ${count("unknown")} unknown, ${count("conform")} conform. ${made.coverage.checked} of ${made.coverage.in_scope} controls measured over ${from} to ${to}, from ${results.length} profile results; register ${register === null ? "not read" : `version ${register.version.slice(0, 12)}`}.`,
+      body: claims !== undefined
+        ? `${count("conform")} verified closed, ${count("deviate")} false closures, ${count("unknown")} unknown. Re-tested over ${from} to ${to}, from ${results.length} profile results; register version ${register!.version.slice(0, 12)}.`
+        : `${count("deviate")} deviate (${made.waived} waived), ${count("unknown")} unknown, ${count("conform")} conform. ${made.coverage.checked} of ${made.coverage.in_scope} controls measured over ${from} to ${to}, from ${results.length} profile results; register ${register === null ? "not read" : `version ${register.version.slice(0, 12)}`}.`,
       kind: "result", made_by: "system", query: null, columns: [...CRITERION_COLUMNS], column_types: CRITERION_COLUMNS.map(() => null),
       rows: made.items.map((i) => [...itemRow(i), i.control, i.waived?.entry ?? null, i.waived?.expiry ?? null]), row_count: made.items.length, coverage: null, empty: null, marking,
       source: null, step: null, subgoal: null, why: `the controls ${file.id} tested over the accepted steps of ${plan.current!.id}`, event_time: null, quality_notes: [],

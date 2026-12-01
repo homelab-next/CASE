@@ -12,7 +12,7 @@ import type { BlobRef, Marking } from "./types";
 export const HANDOFF_EDGES = ["spawn", "request", "notify", "escalate"] as const;
 export type HandoffEdge = (typeof HANDOFF_EDGES)[number];
 export const HANDOFF_LIMITS = { fan_out_max: 64, note_chars: DECISION_LIMITS.note_chars } as const;
-export const FAN_OUT_PER = ["entities", "to_change"] as const;
+export const FAN_OUT_PER = ["entities", "to_change", "controls"] as const;
 export type FanOutPer = (typeof FAN_OUT_PER)[number];
 /** The one separation-of-duties clause a handoff accepts: the requester is the signer of the sender's publish gate. */
 export const HANDOFF_SOD: readonly SodClause[] = ["not-requester"];

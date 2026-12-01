@@ -304,3 +304,43 @@ test("a handoff to an unknown loop, to itself, or in a cycle makes its loop unus
   expect(problems("a-loop")).toMatch(/cycle.*a-loop.*b-loop/);
   expect(problems("big")).toMatch(/cap 17.*max_fan_out/);
 });
+
+// ---- slice 21: a fan-out per controls
+
+const CONTROLS_FILE = JSON.stringify({
+  kind: "controls", id: "stack-controls", title: "Stack controls", version: 1,
+  controls: [{ id: "c-01", title: "No critical findings", owner_seat: "security-manager", severity: "high", test: { rule: "no-rows", pivot: "crit", entity: "findings", key: "host" } }],
+});
+const CRITERION = { id: "criterion", title: "Criterion", order: 2, phase: "processing", runs: "script", role: "criterion", gate: null, on_pass: null, on_fail: null, criterion: { controls: "stack-controls" } };
+const FAN_CONTROLS = (cap: number): Json => ({ id: "ctl", edge: "spawn", loop: "investigation", inputs: SELECT, on_product: { kind: "conformance-report" }, fan_out: { per: "controls", cap } }) as unknown as Json;
+const controlsReport = (n: number): Product => ({
+  ...BASE, kind: "conformance-report", coverage: { checked: n, in_scope: n }, method: "the controls tested in code",
+  items: Array.from({ length: n }, (_, i) => ({ entity: `host-${i}.example`, cause: "other", check: "no-rows on crit", expected: "no row", observed: "a row", verdict: "deviate", basis: "measured", interval: null, amount: null, cites: ["c1"], control: `c-0${i + 1}` })),
+}) as unknown as Product;
+
+test("a fan-out per controls needs a criterion stage in the loop that declares it", () => {
+  writeFileSync(join(sample.root, "controls.yaml"), CONTROLS_FILE);
+  writeLoop("sender", [FAN_CONTROLS(6)]);
+  writeLoop("with", [FAN_CONTROLS(6)], [{ ...FRAME, on_pass: "criterion" } as unknown as Json, CRITERION as unknown as Json]);
+  composed = compose(config, wb);
+  expect(composed.deps.loops!.current("sender")).toBeNull();
+  expect(composed.deps.loops!.problems("sender").join(" | ")).toMatch(/handoff "ctl": a fan-out per controls needs a criterion stage in this loop/);
+  expect(composed.deps.loops!.problems("with").filter((p) => /fan-out per controls/.test(p))).toEqual([]);
+});
+
+test("7 deviating controls with cap 6 start 6 spawns, in control order, and record handoff.capped with offered 7 and kept 6", () => {
+  writeFileSync(join(sample.root, "controls.yaml"), CONTROLS_FILE);
+  writeLoop("sender", [FAN_CONTROLS(6)], [{ ...FRAME, on_pass: "criterion" } as unknown as Json, CRITERION as unknown as Json]);
+  up();
+  const s = sender();
+  publish(s, controlsReport(7));
+  const r = fireHandoffs(wb, composed.deps, s.id);
+  expect(r.capped).toEqual(["ctl"]);
+  expect(r.made).toHaveLength(6);
+  expect(s.state.handoffs!.capped).toEqual([expect.objectContaining({ handoff: "ctl", offered: 7, kept: 6 })]);
+  expect(ofType(s, "handoff.made").map((e) => e.payload.slot)).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(new Set(ofType(s, "handoff.made").map((e) => e.payload.input_hash)).size).toBe(6);
+  expect(wb.listCases()).toHaveLength(7);
+  // a second call makes nothing more
+  expect(fireHandoffs(wb, composed.deps, s.id)).toEqual({ made: [], capped: [], refused: [] });
+});

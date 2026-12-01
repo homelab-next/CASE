@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { canonical } from "./canonical";
 import type { Json } from "./canonical";
 import { REGISTERS_CHAIN } from "./regstore";
+import { closureEvidenceOf } from "./criterion";
 import { entryId, expiryProblem, foldRegister, isBody, isRegisterBound, isRequested, keyOf, REGISTER_LIMITS, snapshotOf } from "./register";
 import type { RegisterName, RequestedPayload, SnapshotEntry } from "./register";
 import { sha256Hex } from "./hash";
@@ -87,7 +88,52 @@ export function requestProblems(caseDir: string, entries: readonly Entry[], i: n
     const decl = decls.find((x) => isObj(x) && x.id === p.decl);
     if (!isObj(decl) || decl.register !== p.register || decl.op !== p.op || decl.on_option !== p.option) bad.push(`the loop the run bound declares no registers clause ${p.decl} for ${p.register} ${p.op} on ${p.option}`);
   }
+  bad.push(...closureCheck(caseDir, entries, i, p, reason, Array.isArray(d.conditions) ? d.conditions.map(String) : []).bad);
   return bad;
+}
+
+/**
+ * A POA&M `close` or `reject` held to the closure evidence its own case holds (slice 21): the latest criterion card of the closure kind before the request, whose recorded
+ * inputs name the claims (verifyCriterion recomputes that card from the case's queries; this reads what it says). A measured close needs the verdict conform, a reject needs
+ * deviate or unknown and the evidence's cites, an attested close needs the signers' note and names its item as close:<key> in the decision's conditions. The item must be a claim
+ * of the case and an open item of the snapshot the run was bound to. `overruled` is set for an attested close (flagged by the caller, never a failure).
+ */
+function closureCheck(caseDir: string, entries: readonly Entry[], i: number, p: RequestedPayload, reason: string, conditions: readonly string[]): { bad: string[]; overruled: string | null } {
+  const none = { bad: [] as string[], overruled: null as string | null };
+  if (p.register !== "poam" || (p.op !== "close" && p.op !== "reject")) return none;
+  const bad: string[] = [];
+  if (p.body.basis === undefined) bad.push("a close or reject of the poam register carries its basis, measured or attested");
+  const before = fold(entries.slice(0, i));
+  const cards = Object.values(before.cards).filter((c) => c.place !== "discarded" && c.derived?.by === "criterion").sort((a, b) => b.created_seq - a.created_seq);
+  let evidence: ReturnType<typeof closureEvidenceOf> = null;
+  for (const c of cards) {
+    const bytes = blobOf(caseDir, c.derived!.inputs);
+    evidence = closureEvidenceOf(c, bytes === null ? null : new TextDecoder().decode(bytes));
+    if (evidence !== null) break;
+  }
+  if (evidence === null) return { bad: [...bad, "the case holds no closure evidence before this request"], overruled: null };
+  const claim = evidence.claims.find((c) => c.key === p.key);
+  if (claim === undefined) return { bad: [...bad, `it is about ${p.key}, which no claim of this case names`], overruled: null };
+  if (!same({ control: claim.control, entities: [...claim.entities].sort() }, { control: p.body.subject.control, entities: [...p.body.subject.entities].sort() })) bad.push("it is not about the subject of its claim");
+  const bound = entries.slice(0, i).findLast((x) => x.type === "register.bound");
+  const bytes = bound === undefined || !isObj(bound.payload) ? null : blobOf(caseDir, bound.payload.blob);
+  let held = false;
+  if (bytes !== null) { try { const snap = JSON.parse(new TextDecoder().decode(bytes)) as { entries?: { id?: unknown; register?: unknown; op?: unknown }[] }; held = (snap.entries ?? []).some((x) => x.id === claim.entry && x.register === "poam" && x.op !== "close"); } catch { held = false; } }
+  if (!held) bad.push("the claimed item is not an open item of the snapshot the run was bound to");
+  const verdict = evidence.verdicts[p.key]!;
+  const basis = p.body.basis;
+  if (basis === "measured" || basis === undefined) {
+    if (p.op === "close" && verdict.verdict !== "conform") bad.push(`a measured close needs the criterion's verdict conform; the evidence says ${verdict.verdict}`);
+    if (p.op === "reject") {
+      if (verdict.verdict === "conform") bad.push("a reject needs deviate or unknown; the evidence says conform");
+      if (!same([...(p.body.cites ?? [])].sort(), [...new Set(verdict.cites)].sort())) bad.push("its cites are not the evidence's");
+    }
+  } else if (basis === "attested") {
+    if (reason === "") bad.push("an attested closure needs the signers' note");
+    if (!conditions.includes(`close:${p.key}`)) bad.push("an attested closure names its item as close:<key> in the decision's conditions");
+    return { bad, overruled: `OVERRULED closure ${p.key}: attested by ${String((entries[i]!.actor as { id?: unknown }).id)}, evidence ${verdict.verdict}` };
+  }
+  return { bad, overruled: null };
 }
 
 function registerSkips(entries: readonly Entry[]): string[] {
@@ -141,6 +187,13 @@ export function verifyRegisterRequests(caseDir: string, storeDir: string | null,
       }
     }
     out.lines.push(`register ${id}: entered as ${entered.id}${mine === undefined ? ", not yet mirrored here" : ""}`);
+  }
+  // an attested closure is a person overruling the evidence: printed, never silent (and never a failure)
+  for (const { e, i } of requests) {
+    const p = e.payload as unknown;
+    if (!isRequested(p) || requestProblems(caseDir, entries, i).length > 0) continue;
+    const over = closureCheck(caseDir, entries, i, p, "x", []).overruled;
+    if (over !== null) out.lines.push(over);
   }
   boundChecks(caseDir, entries, store, out);
   for (const [id, m] of settled) if (!requests.some((x) => payloadId(x.e) === id)) { out.problems.push(`register ${id}: settled with no request in this case`); void m; }

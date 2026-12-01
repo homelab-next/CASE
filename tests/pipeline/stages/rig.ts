@@ -11,6 +11,7 @@ import type { CaseSession } from "../../../src/core/session";
 import { Workbench } from "../../../src/core/workbench";
 import type { ChildLink, ProbeMark } from "../../../src/core/workbench";
 import type { Actor, Entry, TimeWindow } from "../../../src/core/types";
+import type { FiredRegister } from "../../../src/core/trigger";
 import { loadProfile } from "../../../src/agents/context";
 import { Providers } from "../../../src/agents/providers";
 import { ScriptedProvider } from "../../../src/agents/providers/scripted";
@@ -119,7 +120,7 @@ const RESEARCH = ["g1", "g2", "g3"].map((g) => ({ actor: `researcher-${g}`, repl
  * A workbench in `dir` and a case over WINDOW, on the health pipeline. `notes` adds quality notes (with a kind) to a source as the registry
  * the stages read gives them. `probe`: the case is a probe child of an improve case not loaded here.
  */
-export function rig(rootDir: string, over: { pipeline?: Pipeline; notes?: Record<string, Json[]>; probe?: boolean } = {}): Rig {
+export function rig(rootDir: string, over: { pipeline?: Pipeline; notes?: Record<string, Json[]>; probe?: boolean; fired?: FiredRegister } = {}): Rig {
   const dir = mkdtempSync(join(tmpdir(), "profile-compare-wb-"));
   const base = loadRegistry([{ path: rootDir, trusted: true, credentials: [] }]);
   if (base.problems.length > 0) throw new Error(base.problems.map((p) => p.error).join("; "));
@@ -152,6 +153,17 @@ export function rig(rootDir: string, over: { pipeline?: Pipeline; notes?: Record
     const link: ChildLink = { parent: "CASE-99", run: "run-1", stage: "probe", attempt: 1, loop: "source-health", input_hash: H64, depth: 1, floor: "TLP:AMBER" };
     const probe: ProbeMark = { improve: "CASE-99", origin: "CASE-98", probe: "base/t1", candidate: "base", task: "t1", plan_gate: "accept", max_lookups: 20, max_tokens: 1_000_000 };
     s = wb.createCase(input, ENGINE, { loop: "source-health", link, probe });
+  } else if (over.fired !== undefined) {
+    // a case a register event fired (slice 21): its first commit holds trigger.fired with the register, as the engine writes it
+    const reg = over.fired;
+    const occurrence = `${reg.register}/${reg.key}/${reg.n}/${reg.reason}`;
+    s = wb.createCase(input, ENGINE, {
+      loop: "source-health",
+      trigger: {
+        ...(reg.claimed_by === undefined ? {} : { requested_by: reg.claimed_by }), floor: "TLP:AMBER", baseline_text: null,
+        build: (_baseline, at) => ({ id: `source-health/fires/${occurrence}`, loop: "source-health", trigger: "fires", kind: "event", occurrence, at, mode: "wall", oncalendar: null, previous: null, baseline: null, coalesced: 0, register: reg }),
+      },
+    });
   } else {
     s = wb.createCase(input, person);
   }

@@ -194,6 +194,10 @@ test("with a bound snapshot and no store, a claim is held to it: its key must be
   const ok = check(honest, { store: null });
   expect(ok).toMatchObject({ ok: true, not_checked: [] });
   expect(triggerLines(ok).join("\n")).toContain("matches the case's bound snapshot");
+  // a refused claim leaves the item open as a `reject` version: a second claim is held to it too
+  const again = copy(claim);
+  bind(again, [{ id: `poam/${KEY}/2`, register: "poam", key: KEY, n: 2, op: "reject", body: {} }]);
+  expect(check(again, { store: null })).toMatchObject({ ok: true, not_checked: [] });
   const lie = copy(claim);
   bind(lie, []);
   expect(problems(check(lie, { store: null }))).toMatch(/not an open item of the case's bound snapshot/);

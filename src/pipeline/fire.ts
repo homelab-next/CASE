@@ -18,7 +18,7 @@ import type { Actor, Entry, Product } from "../core/types";
 import type { Workbench } from "../core/workbench";
 import type { EngineDeps } from "./engine";
 import { handoffId, makeHandoff } from "./handoffs";
-import { fanItemsOf, inputsOf } from "./subloop";
+import { controlOwnersOf, fanItemsOf, inputsOf } from "./subloop";
 import type { FanItem } from "./subloop";
 import { INPUT_SELECTORS } from "./manifests";
 import { loopCaseType } from "./memory";
@@ -120,7 +120,7 @@ export function fireHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "co
       if (!matches(decl, product)) continue;
       let items: { slot: number; item: FanItem | null }[] = [{ slot: 0, item: null }];
       if (decl.fan_out !== undefined) {
-        const f = fanItemsOf(product, decl.fan_out);
+        const f = fanItemsOf(product, decl.fan_out, controlOwnersOf(state, session.blobs));
         items = f.items.map((item, slot) => ({ slot, item }));
         if (f.capped.length > 0 && !(state.handoffs?.capped ?? []).some((c) => c.handoff === decl.id && c.run === runId)) {
           session.commit(() => [{ type: "handoff.capped", actor: ENGINE, payload: { handoff: decl.id, run: runId, offered: f.offered, kept: items.length } }]);

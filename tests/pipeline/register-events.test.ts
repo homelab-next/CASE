@@ -236,3 +236,24 @@ test("a case a register event fired is about the subject the event carries: the 
   const plain = wb.createCase({ title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:GREEN" }, { kind: "human", id: "analyst" });
   expect(subjectOf(plain.state, plain.blobs)).toBeNull();
 });
+
+test("the source-side write stop: a stop after the fired case is made and before the source case records `reopens` is completed once by the next call, with no second case", () => {
+  clock = iso(T0);
+  const src = wb.createCase({ title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:GREEN" }, { kind: "human", id: "analyst" });
+  enter("exceptions", "grant", 1, T0, 14, src.id);
+  const commit = src.commit.bind(src);
+  let armed = true;
+  src.commit = ((fn: Parameters<typeof src.commit>[0], o?: Parameters<typeof src.commit>[1]) => { if (armed) { armed = false; throw new Error("the process stopped"); } return commit(fn, o); }) as typeof src.commit;
+  const r = tick(exp, expiry(), iso(T0 + 14 * DAY));
+  expect(r.made).toHaveLength(1);
+  const fired = r.made[0]!.case;
+  // the fired case stands; the source does not yet say it was reopened
+  expect(wb.session(fired).state.trigger!.fired!.register).toMatchObject({ source_case: src.id });
+  expect(src.state.trigger?.followed ?? []).toEqual([]);
+  expect(reconcileTriggers(wb)).toBe(1);
+  expect(src.state.trigger!.followed).toEqual([expect.objectContaining({ next: fired, edge: "reopens" })]);
+  expect(reconcileTriggers(wb)).toBe(0);
+  expect(tick(exp, expiry(), iso(T0 + 15 * DAY)).made).toEqual([]);
+  expect(wb.listCases().map((c) => c.id).sort()).toEqual([src.id, fired].sort());
+  expect(src.state.skipped).toEqual([]);
+});

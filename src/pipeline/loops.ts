@@ -520,6 +520,7 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
       const fan = st.subloop.fan_out;
       const most = caps.max_fan_out ?? DEFAULT_MAX_FAN_OUT;
       if (fan !== undefined && fan.cap > most) problems.push(`stage "${st.id}": the fan-out cap ${fan.cap} is over loops.max_fan_out, which is ${most}`);
+      if (fan?.per === "controls" && !stages.some((x) => x.role === "criterion")) problems.push(`stage "${st.id}": a fan-out per controls needs a criterion stage in this loop`);
       const child = st.subloop.loop;
       const c = slots.has(child) ? resolve(child) : null;
       if (c === null || c.manifest === null) { problems.push(`stage "${st.id}" runs loop "${child}", which is not a loop here`); continue; }
@@ -545,6 +546,7 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     const most = caps.max_fan_out ?? DEFAULT_MAX_FAN_OUT;
     for (const h of man.handoffs ?? []) {
       if (h.fan_out !== undefined && h.fan_out.cap > most) problems.push(`handoff "${h.id}": the fan-out cap ${h.fan_out.cap} is over loops.max_fan_out, which is ${most}`);
+      if (h.fan_out?.per === "controls" && !stages.some((x) => x.role === "criterion")) problems.push(`handoff "${h.id}": a fan-out per controls needs a criterion stage in this loop`);
       if (h.edge === "notify" && h.owner_seat === undefined) problems.push(`handoff "${h.id}": a notify names the seat it tells: owner_seat`);
       if (h.loop === undefined) continue;
       const c = slots.has(h.loop) ? resolve(h.loop) : null;
@@ -568,6 +570,11 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
       const options = stages.find((x) => x.gate === "publish")?.decision?.options ?? null;
       const bad = registersProblem(man.registers, options);
       if (bad !== null) problems.push(bad);
+      // a closure's writes are about the items a claim named: a criterion stage that re-tests them, reading the poam register, is what they stand on
+      if (man.registers.some((d) => d.subject === "claims")) {
+        if (!stages.some((x) => x.role === "criterion" && x.criterion?.closure === true)) problems.push("a registers clause on claims needs a criterion stage with closure: true");
+        if (!(man.register_reads ?? []).includes("poam")) problems.push("a registers clause on claims needs register_reads naming poam");
+      }
     }
 
     // the profile, then every component of every stage, each from its source

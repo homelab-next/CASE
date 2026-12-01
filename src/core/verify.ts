@@ -599,7 +599,7 @@ function firedRegister(me: { case: string; rows: FullRow[] }, row: FullRow, case
       const bytes = blobOf(join(casesDir, me.case), bound.payload.blob);
       const parsed = bytes === null ? null : parseJson(new TextDecoder().decode(bytes))?.value;
       const entries = isObj(parsed) && Array.isArray(parsed.entries) ? (parsed.entries as unknown[]) : [];
-      if (!entries.some((x) => isObj(x) && x.register === "poam" && x.key === reg.key && (x.op === "open"))) say("the key is not an open item of the case's bound snapshot");
+      if (!entries.some((x) => isObj(x) && x.register === "poam" && x.key === reg.key && (x.op === "open" || x.op === "reject"))) say("the key is not an open item of the case's bound snapshot");
       else via = "the case's bound snapshot";
     } else {
       notChecked.push(id);
@@ -2289,6 +2289,17 @@ function criterionCardProblem(caseDir: string, entries: readonly Entry[], at: En
     const snap = blobOf(caseDir, (bound.payload as { blob?: unknown }).blob);
     if (snap === null || new TextDecoder().decode(snap) !== canonical(inputs.register.snapshot as unknown as Json)) return "the register snapshot it records is not the one its run was bound to";
   }
+  // a closure: the claim is the item the case was fired for, an open item of the snapshot the run was bound to, about the subject the firing carries
+  const fired = before.trigger?.fired?.register;
+  if (inputs.claims !== undefined) {
+    if (fired === undefined || fired.reason !== "claim") return "it carries claims and this case was not fired by a claim";
+    if (inputs.claims.length !== 1 || inputs.claims[0]!.key !== fired.key) return "its claims are not the item this case was fired for";
+    const claim = inputs.claims[0]!;
+    const held = inputs.register?.snapshot.entries.find((x) => x.id === claim.entry);
+    if (held === undefined || held.register !== "poam" || held.key !== claim.key || held.op === "close") return "the claimed item is not an open item of the snapshot its run was bound to";
+    if (held.body.subject.control !== claim.control || canonical([...held.body.subject.entities].sort() as unknown as Json) !== canonical([...claim.entities].sort() as unknown as Json)) return "the claim is not about the subject of the item the snapshot holds";
+    if (canonical([...fired.subject.entities].sort() as unknown as Json) !== canonical([...claim.entities].sort() as unknown as Json) || fired.subject.control !== claim.control) return "the claim is not about the subject the firing carries";
+  } else if (fired !== undefined && fired.reason === "claim") return "this case was fired by a claim and its criterion card re-tests none";
   let made: ReturnType<typeof criterionRows>;
   try { made = criterionRows(inputs, (blob) => rows.get(blob) ?? null); } catch (err) { return `the criterion cannot run on its inputs: ${err instanceof Error ? err.message : String(err)}`; }
   const columns = [...COMPARE_COLUMNS, "control", "waived_entry", "waived_expiry"];
