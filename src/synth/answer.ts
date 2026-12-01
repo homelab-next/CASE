@@ -389,8 +389,13 @@ export function insiderTruthOf(wb: Workbench, session: CaseSession, config: Conf
       try { return storylineOfItem(dir, truthOfCase(at, config)); } catch (err) { if (!(err instanceof SynthRefused)) throw err; }
     }
     const parent = at.state.handoffs?.received?.sender.case;
-    if (parent === undefined) return null;
-    try { at = wb.session(parent); } catch (err) { if (err instanceof CaseNotFoundError) return null; throw err; }
+    if (parent === undefined) break;
+    try { at = wb.session(parent); } catch (err) { if (err instanceof CaseNotFoundError) break; throw err; }
+  }
+  // no queue item behind it (a case made by hand, or its inquiry's child): the storyline whose entities hold what the case, or the inquiry above it, starts from
+  for (const s of new Set([session, at])) {
+    const found = storylineByEntities(storylines(dir), s.state.meta?.starting ?? []);
+    if (typeof found !== "string") return found;
   }
   return null;
 }
@@ -447,4 +452,17 @@ export function insiderAnswerOf(wb: Workbench, session: CaseSession, config: Con
     `${session.id} is a decision case: no known answer is made for it, the match code made is checked against the truth`,
     `match verdict: ${d.verdict === null ? "the truth has none" : `${d.verdict.got ?? "none"} against ${d.verdict.want}: ${d.verdict.right ? "right" : "wrong"}`}`,
   ] };
+}
+
+const INSIDER_KINDS = new Set(["inquiry", "deconfliction", "notify"]);
+/**
+ * The storyline truth of an insider kind (a part states an inquiry, a deconfliction or a notify label) whose entities hold a value the case starts from, for a case with no queue item behind it (made by hand). A sentence when none does,
+ * or more than one: the case is then left to the person, who can answer it by hand.
+ */
+export function storylineByEntities(all: readonly GroundTruth[], starting: readonly { type: string; value: string }[]): GroundTruth | string {
+  const held = new Set(starting.map((o) => entityKey(o.type, o.value)));
+  const found = all.filter((t) => ((t.parts ?? []) as AnswerPart[]).some((p) => INSIDER_KINDS.has(p.field)) && t.entities.some((e) => held.has(entityKey(e.type, e.value))));
+  if (found.length === 0) return "no storyline of an insider kind holds what the case starts from";
+  if (found.length > 1) return "more than one storyline of an insider kind holds what the case starts from";
+  return found[0]!;
 }

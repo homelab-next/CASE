@@ -6,7 +6,8 @@ import { expect, test } from "bun:test";
 import { combineParts } from "../../src/core/parts";
 import type { AnswerPart } from "../../src/core/parts";
 import type { Product } from "../../src/core/types";
-import { breachCheck, deconflictionCheck, inquiryParts } from "../../src/synth/answer";
+import type { GroundTruth } from "pivot/synth/truth";
+import { breachCheck, deconflictionCheck, inquiryParts, storylineByEntities } from "../../src/synth/answer";
 
 const DEPARTING: AnswerPart[] = [
   { id: "verdict", scorer: "label", field: "verdict", weight: 15, truth: "hostile" },
@@ -88,4 +89,17 @@ test("the insider truths are read only by src/synth/answer.ts: no other module u
   expect(sources.find((s) => s.path === "src/synth/answer.ts")!.text).not.toMatch(/["']\.\/discipline["']/);
   // a planted module that applied a truth would be caught by the same test
   expect(READS_INSIDER_TRUTH.test(`import { insiderTruthOf } from "./answer";`)).toBe(true);
+});
+
+// ---------- a case made by hand, with no queue item behind it: the storyline whose entities it names ----------
+const story = (id: string, entities: { type: string; value: string }[], parts: unknown[]): GroundTruth => ({ format: 2, storyline: id, title: id, malicious: true, seed: 1, events: [], entities: entities.map((e) => ({ role: "x", ...e })), findings: [], summary: id, parts } as unknown as GroundTruth);
+const INSIDER_PART = { id: "inquiry", scorer: "label", field: "inquiry", weight: 20, truth: "violation" };
+
+test("a case with no queue item behind it takes the one storyline whose entities hold what it starts from and whose truth is an insider's (it has an inquiry, deconfliction or notify part); none or two are a sentence", () => {
+  const all = [story("a", [{ type: "account", value: "a.one" }, { type: "host", value: "ws-1" }], [INSIDER_PART]), story("b", [{ type: "account", value: "b.two" }], [INSIDER_PART]), story("noise", [{ type: "account", value: "a.one" }], [{ id: "verdict", scorer: "label", field: "verdict", weight: 1, truth: "benign" }])];
+  expect((storylineByEntities(all, [{ type: "account", value: "a.one" }]) as GroundTruth).storyline).toBe("a");
+  expect((storylineByEntities(all, [{ type: "host", value: "ws-1" }, { type: "address", value: "198.51.100.7" }]) as GroundTruth).storyline).toBe("a");
+  expect(storylineByEntities(all, [{ type: "account", value: "nobody" }])).toMatch(/no storyline/);
+  expect(storylineByEntities([...all, story("c", [{ type: "account", value: "a.one" }], [INSIDER_PART])], [{ type: "account", value: "a.one" }])).toMatch(/more than one/);
+  expect(storylineByEntities(all, [])).toMatch(/no storyline/);
 });
