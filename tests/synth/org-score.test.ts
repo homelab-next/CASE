@@ -12,7 +12,7 @@ import type { AnswerPart } from "../../src/core/parts";
 import type { Product } from "../../src/core/types";
 import { capabilityParts, discriminateOf, DISCRIMINATE_ITEMS_MAX } from "../../src/synth/discriminate";
 import { DISCRIMINATE_MAX } from "../../src/synth/org-map";
-import { EDGE_MAP, makeableKeys, pathEdgeOf, ROUTE_ITEMS_MAX, scoreRouting } from "../../src/synth/route-score";
+import { EDGE_MAP, makeableKeys, ownerSeatLabel, ownerUnitsOf, pathEdgeOf, ROUTE_ITEMS_MAX, scoreRouting } from "../../src/synth/route-score";
 import type { ActualCase } from "../../src/synth/route-score";
 
 const item = (n: number, over: Partial<RoutingItem> = {}): RoutingItem => ({ item: `Q-${String(n).padStart(4, "0")}`, unit: "unit-a", owner_team: "team-unit-a-1", route: "investigation", edges: expectedEdges("tp-escalate", "investigation", 3), ...over });
@@ -149,4 +149,20 @@ test("an org truth is read only by src/synth/org-truth.ts, and that reader is im
   for (const s of sources.filter((x) => /^src\/(pipeline|agents|server|core|web|modules)\//.test(x.path))) expect(READS_ORG.test(s.text.replace(/\/\/.*$/gm, "")), s.path).toBe(false);
   // a planted file that reads it is caught by the same test
   expect(READS_ORG.test(`import { readOrg } from "./org-truth";`)).toBe(true);
+});
+
+test("a ledger names the seat KIND a unit owner acts as (programme-manager), so route-score reads the unit through the org's owner seats (0.25.0), and leaves any other seat as it is", () => {
+  const org = { seats: [
+    { id: "soc-l2", acts_as: ["soc-analyst"] },
+    { id: "owner-unit-a", acts_as: ["programme-manager", "requester"] },
+    { id: "owner-unit-b", acts_as: ["portfolio-manager", "requester"] },
+    { id: "ir-lead", acts_as: ["incident-commander", "requester"] },
+  ] };
+  const owners = ownerUnitsOf(org);
+  expect([...owners]).toEqual([["programme-manager", "unit-a"], ["portfolio-manager", "unit-b"]]);
+  expect(ownerSeatLabel("portfolio-manager", owners)).toBe("owner-unit-b");
+  expect(ownerSeatLabel("incident-commander", owners)).toBe("incident-commander");
+  expect(ownerSeatLabel(null, owners)).toBeNull();
+  expect(pathEdgeOf({ edge: "request", loop: "access-action", seat: ownerSeatLabel("programme-manager", owners) })).toBe("request/unit-owner");
+  expect(makeableKeys([{ edge: "request", loop: "access-action", seats_from: "unit" }]).has("request/unit-owner")).toBe(true);
 });

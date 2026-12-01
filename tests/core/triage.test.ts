@@ -143,3 +143,14 @@ test("triage.ts is browser-safe: it imports nothing", () => {
   expect(text).not.toMatch(/\bimport\b[^;]*from\s*["'](?!\.)/);
   expect(text).not.toMatch(/(?<![.\w$])(Bun|process|Buffer)\b/);
 });
+
+test("a triage note may name the unit that owns the entity (0.25.0): any disposition may name it, as a short id", () => {
+  expect(envelopeProblem(hostile({ unit: "unit-a" }))).toBeNull();
+  expect(envelopeProblem(hostile())).toBeNull();
+  expect(envelopeProblem(hostile({ unit: 4 }))).toBe("a triage note's unit is an id of 1 to 32 lowercase letters, digits and hyphens");
+  expect(envelopeProblem(hostile({ unit: "Unit A" }))).toBe("a triage note's unit is an id of 1 to 32 lowercase letters, digits and hyphens");
+  expect(envelopeProblem(tn({ unit: "unit-a" }))).toBeNull();
+  for (const kind of [{ ...today }, { ...today, kind: "conformance-report", variant: "coverage", items: [], coverage: { checked: 0, in_scope: 1 }, method: "m" }]) {
+    expect(envelopeProblem({ ...kind, unit: "unit-a" } as unknown as Product)).toContain(`may not hold "unit"`);
+  }
+});

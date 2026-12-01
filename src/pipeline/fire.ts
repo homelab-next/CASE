@@ -94,6 +94,8 @@ const matches = (decl: HandoffDecl, product: Product): boolean => {
   if (on.variant !== undefined && product.variant !== on.variant) return false;
   if (decl.when?.disposition !== undefined && product.disposition !== decl.when.disposition) return false;
   if (decl.when?.route !== undefined && product.route !== decl.when.route) return false;
+  // 0.25.0: a request that goes to the unit a product names is made only when the product names one
+  if (decl.signers?.seats_from === "unit" && product.unit === undefined) return false;
   return true;
 };
 
@@ -179,7 +181,10 @@ function fireOne(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org
   let rule = null as ReturnType<typeof handoffRule>;
   if (decl.edge === "request" || decl.edge === "escalate") {
     const sigs = decl.signers!;
-    const seats = sigs.seats_from === "owner" ? [item?.text.owner ?? ""] : [...(sigs.seats ?? [])];
+    // 0.25.0: seats_from unit: the owner seat of the unit the product names (the analyst's statement; the publish gate's signer accepted it)
+    const unitSeat = sigs.seats_from === "unit" ? (o.product.unit === undefined || deps.org?.org === undefined ? null : unitOwnerKind(deps.org.org, o.product.unit)) : null;
+    if (sigs.seats_from === "unit" && unitSeat === null) throw new Refused(`handoff ${decl.id}: the org has no owner seat for the unit ${o.product.unit ?? "(none)"}`);
+    const seats = sigs.seats_from === "unit" ? [unitSeat!] : sigs.seats_from === "owner" ? [item?.text.owner ?? ""] : [...(sigs.seats ?? [])];
     if (seats.some((s) => s === "")) throw new Refused(`handoff ${decl.id}: an item with no owner has no seat to accept it`);
     rule = handoffRule({ seats, sod: (sigs.sod ?? []) as never, quorum: 1 }, deps.org?.org ?? null, o.sender, decl.id);
     if (rule === null || "problem" in rule) throw new Refused(rule === null ? `handoff ${decl.id}: no rule` : rule.problem);

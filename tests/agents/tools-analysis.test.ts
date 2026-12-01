@@ -645,7 +645,7 @@ test("propose_disposition's parameters are the closed vocabularies, and the tool
   const props = spec.parameters.properties!;
   expect(props.disposition!.enum).toEqual(["fp", "benign-tp", "tp-escalate", "duplicate", "needs-info"]);
   expect(props.route!.enum).toEqual(["close", "detection-engineering", "investigation", "incident-response", "insider-inquiry", "merge", "hold"]);
-  expect(Object.keys(props).sort()).toEqual(["cause", "disposition", "duplicate_of", "entities", "route", "why"]);
+  expect(Object.keys(props).sort()).toEqual(["cause", "disposition", "duplicate_of", "entities", "route", "unit", "why"]);
   const extra = await f.call("propose_disposition", dispose({ route_seats: ["soc-analyst"] }));
   expect(extra.ok).toBe(false);
   expect(view(extra).error).toContain("invalid arguments");
@@ -724,4 +724,17 @@ test("propose_facts may state a category with the facts; the closed list refuses
   const bad = await f.call("propose_facts", { why: "w", category: "bogus", cites: ["c1"] });
   expect(view(bad).error).toContain("invalid arguments");
   expect((f.ctx.draft.facts as { category?: string }).category).toBe("firewall");
+});
+
+test("propose_disposition takes the owning unit (0.25.0) with any disposition, and refuses one that is no id", async () => {
+  f.ctx.draft = triaging();
+  const entities = [{ role: "affected" as const, type: "host", value: "ws-0001", cites: ["c1"] }];
+  const ok = await f.call("propose_disposition", { why: "w", disposition: "tp-escalate", route: "investigation", entities, unit: "unit-c" });
+  expect(ok.ok).toBe(true);
+  expect(f.ctx.draft.disposition).toEqual({ disposition: "tp-escalate", route: "investigation", entities, unit: "unit-c" });
+  expect((await f.call("propose_disposition", dispose({ unit: "unit-c" }))).ok).toBe(true);
+  expect(f.ctx.draft.disposition).toMatchObject({ disposition: "fp", unit: "unit-c" });
+  const bad = await f.call("propose_disposition", { why: "w", disposition: "tp-escalate", route: "investigation", entities, unit: "Unit C" });
+  expect(bad.ok).toBe(false);
+  expect(f.ctx.draft.disposition).toMatchObject({ disposition: "fp", unit: "unit-c" });
 });

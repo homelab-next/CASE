@@ -156,6 +156,8 @@ export interface Product {
   /** A triage note's (slice 18, src/core/triage.ts): the analyst proposes a disposition and a route; code fills `route_seats` (the seat kinds the
    *  route reaches, from the stage) and `alerts` (the case's starting alerts). `entities` is shared with an assessment. */
   disposition?: Disposition; route?: Route; route_seats?: string[]; alerts?: string[]; cause?: TnCause; duplicate_of?: string;
+  /** The business unit that owns the note's entity (0.25.0): the analyst states it from the lake's org tables, whatever the disposition; a handoff may ask that unit's owner (`seats_from: unit`). */
+  unit?: string;
   /** An action request's (slice 19): prose plus a verify plan a person carries out; `changes` (the product's `change` is the change-from-earlier text). */
   changes?: ArChange[]; fix_by?: string; rollback?: string; verify_plan?: string; affected?: Entity[]; backtest?: string;
   /** An after-action's (slice 19): the scores are the Judge's, in code, never a field. */

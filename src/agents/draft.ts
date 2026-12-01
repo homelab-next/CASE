@@ -227,12 +227,13 @@ const copyProposal = (p: OptionsProposal): OptionsProposal => ({
  */
 export interface TriageBasis { alerts: readonly string[]; routes: Readonly<Record<string, readonly string[]>> }
 /** The analyst's proposal for a triage note (propose_disposition): the disposition and the route; never the alerts or the seats, which are code's. */
-export interface DispositionProposal { disposition: Disposition; route: Route; cause?: TnCause; entities?: Entity[]; duplicate_of?: string }
+export interface DispositionProposal { disposition: Disposition; route: Route; cause?: TnCause; entities?: Entity[]; duplicate_of?: string; unit?: string }
 const copyDisposition = (d: DispositionProposal): DispositionProposal => ({
   disposition: d.disposition, route: d.route,
   ...(d.cause === undefined ? {} : { cause: { text: d.cause.text, cites: [...d.cause.cites] } }),
   ...(d.entities === undefined ? {} : { entities: d.entities.map((e) => ({ ...e, cites: [...e.cites] })) }),
   ...(d.duplicate_of === undefined ? {} : { duplicate_of: d.duplicate_of }),
+  ...(d.unit === undefined ? {} : { unit: d.unit }),
 });
 
 /** What an action request or an after-action is drafted as (slice 19): the kind, and the seat kinds an after-action's owners may name (null: not checked). */
@@ -332,6 +333,7 @@ export class DraftWork {
       this.disposition = copyDisposition({
         disposition: previous.disposition, route: previous.route, ...(previous.cause === undefined ? {} : { cause: previous.cause }),
         ...(previous.entities === undefined ? {} : { entities: previous.entities }), ...(previous.duplicate_of === undefined ? {} : { duplicate_of: previous.duplicate_of }),
+        ...(previous.unit === undefined ? {} : { unit: previous.unit }),
       });
     }
     this.decision = decision === null ? null : { ...decision, options: decision.options.map((o) => ({ ...o })) };
@@ -439,6 +441,7 @@ export class DraftWork {
     const probe = {
       kind: "triage-note", variant: "alert", disposition: p.disposition, route: p.route, route_seats: [], alerts: basis.alerts,
       ...(p.cause === undefined ? {} : { cause: p.cause }), ...(p.entities === undefined ? {} : { entities: p.entities }), ...(p.duplicate_of === undefined ? {} : { duplicate_of: p.duplicate_of }),
+      ...(p.unit === undefined ? {} : { unit: p.unit }),
     } as unknown as Product;
     const why = envelopeProblem(probe, null, cards);
     if (why !== null) throw new ToolError(why);
@@ -631,6 +634,7 @@ export function buildProduct(work: DraftWork, facts: {
     if (tn.cause !== undefined) product.cause = { text: tn.cause.text, cites: [...tn.cause.cites] };
     if (tn.entities !== undefined) product.entities = tn.entities.map((e) => ({ ...e, cites: [...e.cites] }));
     if (tn.duplicate_of !== undefined) product.duplicate_of = tn.duplicate_of;
+    if (tn.unit !== undefined) product.unit = tn.unit;
   } else if (work.decision !== null && dr !== null) {
     // the package is every statement the record cites, in card order, with the hash of the card as recorded: what the signers rely on
     const pkg: PackageItem[] = cited.filter((c) => c.person !== undefined).sort((a, b) => cardNumber(a.id) - cardNumber(b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((c) => {

@@ -50,6 +50,10 @@ The checks that run on it are the investigation's own (schema, citations, markin
 not take, a missing cause or entity, a duplicate with no `duplicate_of`, and a cite that is not a live card are each refused with a sentence. A triage
 note takes its draft's marking, never lower than the case's.
 
+## The unit (0.25.0)
+
+A triage note may carry `unit`, the business unit that owns its host or account, stated by the analyst from the org lookups. It is optional, any disposition may carry it, and only an org setup's schema admits it. In an org setup an escalated note that names a unit asks that unit's owner seat to act (see [org-data.md](org-data.md)). Nothing is asked before a person signs the publish gate.
+
 ## The route is recorded, not handed off
 
 The analyst's disposition and route are a **proposal**. The publish gate of `intake-triage` is signed by a `soc-analyst` seat: in `acme`, `soc-l2` (the

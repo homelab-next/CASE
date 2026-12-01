@@ -344,3 +344,47 @@ test("7 deviating controls with cap 6 start 6 spawns, in control order, and reco
   // a second call makes nothing more
   expect(fireHandoffs(wb, composed.deps, s.id)).toEqual({ made: [], capped: [], refused: [] });
 });
+
+const triageNote = (over: Record<string, unknown> = {}): Product => ({
+  ...BASE, kind: "triage-note", variant: "alert", disposition: "tp-escalate", route: "investigation", route_seats: ["soc-analyst"], alerts: ["1700000000.000001"], entities: [ent("affected", "192.0.2.1")], ...over,
+}) as unknown as Product;
+const UNIT_OWNER = { id: "unit-owner", edge: "request", loop: "investigation", inputs: SELECT, on_product: { kind: "triage-note" }, when: { disposition: "tp-escalate" }, signers: { seats_from: "unit", sod: ["not-requester"] } } as unknown as Json;
+const unitOrg = (): void => {
+  const seat = (u: string, kind: string, role: string) => ({ id: `owner-${u}`, team: "grc", title: `Unit ${u} owner`, work_roles: [role], acts_as: [kind, "requester"], views: ["requester"] });
+  composed.deps.org = loaded({ ...ORG, persons: ORG2.persons, seats: [...(ORG.seats as object[]), seat("unit-a", "programme-manager", "OG-WRL-010"), seat("unit-b", "portfolio-manager", "OG-WRL-015")], personas: [...((ORG.personas ?? []) as object[]), { id: "persona-owner-unit-a", seat: "owner-unit-a" }] }, true);
+};
+
+test("a handoff that says seats_from: unit asks the owner seat of the unit the triage note names, and only then (0.25.0)", () => {
+  writeLoop("sender", [UNIT_OWNER]);
+  up();
+  unitOrg();
+  const s = sender();
+  publish(s, triageNote({ unit: "unit-b" }));
+  const run = s.state.run.id!;
+  expect(fireHandoffs(wb, composed.deps, s.id).made).toEqual([`${run}/unit-owner/0`]);
+  expect(s.state.handoffs!.made[`${run}/unit-owner/0`]!.rule).toEqual({ seats: ["portfolio-manager"], sod: ["not-requester"] });
+  expect(wb.session("CASE-2").state.handoffs!.received).toMatchObject({ edge: "request", status: "requested" });
+});
+
+test("seats_from: unit makes no handoff for a note that names no unit, and refuses a unit the org has no owner seat for", () => {
+  writeLoop("sender", [UNIT_OWNER]);
+  up();
+  unitOrg();
+  const a = sender();
+  publish(a, triageNote());
+  expect(fireHandoffs(wb, composed.deps, a.id)).toEqual({ made: [], capped: [], refused: [] });
+  expect(wb.listCases()).toHaveLength(1);
+  wb.close();
+  composed.close();
+  rmSync(join(dir, "wb"), { recursive: true, force: true });
+  wb = Workbench.open(config.data_dir, { onError: (e) => void errors.push(e), synthetic: true });
+  writeLoop("sender", [UNIT_OWNER]);
+  up();
+  unitOrg();
+  const b = sender();
+  publish(b, triageNote({ unit: "unit-z" }));
+  const r = fireHandoffs(wb, composed.deps, b.id);
+  expect(r.made).toEqual([]);
+  expect(r.refused[0]!.reason).toContain("no owner seat for the unit unit-z");
+  expect(wb.listCases()).toHaveLength(1);
+});

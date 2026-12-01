@@ -630,3 +630,22 @@ test("an after-action's product holds its objectives, what went well and its cha
   expect(envelopeProblem(p, null, hbCards)).toBeNull();
   expect(() => buildProduct(lookWork(), facts(HB_CARDS))).toThrow("the after-action has no objectives yet");
 });
+
+test("a triage note's unit (0.25.0) is the analyst's: it reaches the product, is carried to the next draft, whatever its disposition, and is refused when it is not an id", () => {
+  const w = triaging();
+  w.setFinding(f("a", ["c1"]), null);
+  w.setDisposition({ ...ESCALATE, unit: "unit-b" }, tnCards);
+  const p = buildProduct(w, facts(TN_CARDS));
+  expect(p.unit).toBe("unit-b");
+  expect(envelopeProblem(p, null, tnCards)).toBeNull();
+  const next = new DraftWork(p, null, [], null, null, TN_BASIS);
+  expect(next.disposition).toMatchObject({ unit: "unit-b" });
+  const closed = triaging();
+  closed.setDisposition({ ...FP, unit: "unit-b" }, tnCards);
+  expect(closed.disposition).toMatchObject({ unit: "unit-b" });
+  expect(() => triaging().setDisposition({ ...FP, unit: "Unit B" }, tnCards)).toThrow("a triage note's unit is an id");
+  const plain = triaging();
+  plain.setFinding(f("a", ["c1"]), null);
+  plain.setDisposition(ESCALATE, tnCards);
+  expect(Object.hasOwn(buildProduct(plain, facts(TN_CARDS)), "unit")).toBe(false);
+});

@@ -191,6 +191,7 @@ async function proposeDisposition(ctx: ToolContext, a: Record<string, Json>): Pr
   const proposal: DispositionProposal = {
     disposition: str(a.disposition) as Disposition, route: str(a.route) as Route,
     ...(cause === undefined ? {} : { cause }), ...(entities === undefined ? {} : { entities }), ...(typeof a.duplicate_of === "string" ? { duplicate_of: a.duplicate_of } : {}),
+    ...(typeof a.unit === "string" ? { unit: a.unit } : {}),
   };
   const cards = ctx.session.state.cards;
   work.setDisposition(proposal, { card: (id) => (Object.hasOwn(cards, id) ? { live: cards[id]!.place !== "discarded", statement: false, sha256: "" } : null) });
@@ -378,6 +379,7 @@ function dispositionParameters(): Schema {
     disposition: { type: "string", enum: [...DISPOSITIONS] }, route: { type: "string", enum: [...ROUTES] },
     cause: { type: "object", additionalProperties: false, required: ["text", "cites"], properties: { text: { type: "string", minLength: 1, maxLength: CAUSE_MAX, pattern: "\\S" }, cites: citesOne } },
     entities: { type: "array", items: entity, minItems: 1, maxItems: ENTITIES_MAX }, duplicate_of: idArg,
+    unit: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,31}$", description: "In a setup with business units: the unit that owns the host or account the alerts are about, as the org lookups show it (host_to_unit, account_to_person). Leave it out when no lookup names one." },
   }, ["disposition", "route"]);
 }
 

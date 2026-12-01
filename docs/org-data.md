@@ -63,7 +63,11 @@ Routing and edges are scored from the ledger's structure, not from a product's p
 
 ## The first small org month
 
-A month with 40 users, 2 variants and 28 days: 132 cases. The weekly access answers score 1000, 600, 643 and 1000. Routing accuracy is 0 of 84, because triage does not yet make unit-owner requests. That is a known gap and the baseline to improve. Discrimination F1 is 364.
+A month with 40 users, 2 variants and 28 days: 132 cases (134 since 0.25.0, which adds the two unit-owner requests below). The weekly access answers score 1000, 600, 643 and 1000. Six of the 84 queue items are triaged in the acceptance month. Routing accuracy was 0 of 84 with 0.24.0, because triage made no unit-owner requests: route right 6, unit right 9, edges 0 right. With 0.25.0 it is 6 of 84 (all six triaged items), route right 6, unit right 15, edges 2 right and none not expected; the other 78 items wait for a person. Discrimination F1 is 364.
+
+### Routing to the unit's owner (0.25.0)
+
+A triage note may carry `unit`, the business unit that owns the host or account the alerts are about, which the analyst reads from the org lookups (`host_to_unit`, `account_to_person`) and never from a truth file. The route is a proposal: nothing is routed until a person signs the publish gate. In an org setup `intake-triage` is version 4 (`synth/layouts/stack-org/loops/intake-triage.yaml`): a note that escalates and names a unit also makes a `request` to `access-action`, whose seat is that unit's owner seat (`signers: { seats_from: unit }`), accepted at the receiver's gate like any request. A note that names no unit, or a unit the org has no owner seat for, makes none (the second is reported refused, and the publish stands). `route-score` reads a case's unit from the published note, else from the owner seat of a request it made; the ledger names a seat by kind (`programme-manager`), so the sheet maps the kind back to the unit through the org's `owner-<unit>` seats. The org setup's product schema admits `unit`; every other setup keeps the stack's schema, and nothing else changes without `--org`.
 
 ## Limits
 

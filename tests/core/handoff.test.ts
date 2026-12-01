@@ -50,3 +50,10 @@ test("the six entries' shape guards", () => {
   expect(isCapped({ handoff: "h", run: "r", offered: 9, kept: 6 })).toBe(true);
   expect(isCapped({ handoff: "h", run: "r", offered: 3, kept: 6 })).toBe(false);
 });
+
+test("seats_from is owner (an item's owner) or unit (the unit the product names); anything else is refused", () => {
+  const unit = { id: "unit-owner", edge: "request", loop: "access-action", signers: { seats_from: "unit", sod: ["not-requester"] }, on_product: { kind: "triage-note" } };
+  expect(handoffProblem(unit, seats)).toBeNull();
+  expect(handoffProblem({ ...unit, signers: { seats_from: "unit", seats: ["soc-analyst"] } }, seats)).toBe("handoff unit-owner: signers names seats or seats_from, not both");
+  expect(handoffProblem({ ...unit, signers: { seats_from: "team" } }, seats)).toBe("handoff unit-owner: seats_from is owner or unit");
+});

@@ -32,6 +32,21 @@ export const EDGE_MAP: Readonly<Record<string, { edge: "request" | "spawn" | "ch
 export interface ActualEdge { edge: string; loop: string | null; seat: string | null }
 export interface ActualCase { case: string; route: string | null; unit: string | null; edges: ActualEdge[] }
 
+/** The unit each seat kind of a unit's owner stands for: the org's `owner-<unit>` seats, the first kind each acts as but requester. */
+export function ownerUnitsOf(org: { seats: readonly { id: string; acts_as: readonly string[] }[] }): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const seat of org.seats) {
+    const kind = seat.acts_as.find((k) => k !== "requester");
+    if (seat.id.startsWith("owner-") && kind !== undefined && !out.has(kind)) out.set(kind, seat.id.slice("owner-".length));
+  }
+  return out;
+}
+/** A seat kind a ledger names, as the seat PATH's table speaks of (`owner-<unit>`) when it is a unit owner's; any other seat as it was. */
+export function ownerSeatLabel(seat: string | null, owners: ReadonlyMap<string, string>): string | null {
+  const unit = seat === null ? undefined : owners.get(seat);
+  return unit === undefined ? seat : `owner-${unit}`;
+}
+
 const TABLE = Object.entries(EDGE_MAP);
 /** The abstract edge a made edge is: a unit owner's seat first, then an edge that names its loop, then one that names none; `other/<edge>/<loop>` when no row of the table is it. */
 export function pathEdgeOf(a: ActualEdge): string {
@@ -47,7 +62,7 @@ export function pathEdgeOf(a: ActualEdge): string {
 export function makeableKeys(declared: readonly { edge: string; loop: string | null; seats_from: string | null }[]): Set<string> {
   const out = new Set<string>();
   for (const [key, m] of TABLE) {
-    const found = declared.some((h) => h.edge === m.edge && (m.seat === "owner" ? h.seats_from === "owner" : m.loop === null || m.loop === undefined || h.loop === m.loop));
+    const found = declared.some((h) => h.edge === m.edge && (m.seat === "owner" ? h.seats_from === "owner" || h.seats_from === "unit" : m.loop === null || m.loop === undefined || h.loop === m.loop));
     if (found) out.add(key);
   }
   return out;
@@ -127,6 +142,7 @@ export async function synthRouteScore(ctx: SynthContext): Promise<number> {
   if (expected.length > ROUTE_ITEMS_MAX) throw new SynthRefused(`route-score reads at most ${ROUTE_ITEMS_MAX} items; this setup has ${expected.length}`);
   return withWorkbench(ctx, "route-score", async (wb, _host, deps) => {
     const scale = answerScale(deps);
+    const owners = deps.org?.org === undefined ? new Map<string, string>() : ownerUnitsOf(deps.org.org);
     const held = new Map<string, { a: ActualCase; seeded: boolean }>();
     for (const c of wb.listCases().sort((a, b) => Number(a.id.replace(/^\D+/, "")) - Number(b.id.replace(/^\D+/, "")))) {
       const session = wb.session(c.id);
@@ -139,11 +155,14 @@ export async function synthRouteScore(ctx: SynthContext): Promise<number> {
       if (prior !== undefined && (prior.a.route !== null ? true : made.row.route === null && (!prior.seeded || made.row.seeded))) continue;
       const handoffs = Object.values(session.state.handoffs?.made ?? {});
       const edges: ActualEdge[] = [
-        ...handoffs.map((m) => ({ edge: m.edge, loop: m.loop, seat: m.rule?.seats[0] ?? null })),
+        ...handoffs.map((m) => ({ edge: m.edge, loop: m.loop, seat: ownerSeatLabel(m.rule?.seats[0] ?? null, owners) })),
         ...Object.values(session.state.loop.children).map((k) => ({ edge: "child", loop: k.loop, seat: null })),
       ];
-      const owner = handoffs.map((m) => m.rule?.seats[0] ?? "").find((s) => s.startsWith("owner-"));
-      held.set(item, { a: { case: c.id, route: made.row.route, unit: owner === undefined ? null : owner.slice("owner-".length), edges }, seeded: made.row.seeded });
+      const owner = edges.map((e) => e.seat ?? "").find((s) => s.startsWith("owner-"));
+      // the unit is what the published note says (the analyst's statement from the org lookups), else the owner seat a request was made to
+      const last = session.state.published.at(-1);
+      const noted = last === undefined ? undefined : session.state.drafts.find((d) => d.hash === last.draft_hash)?.product.unit;
+      held.set(item, { a: { case: c.id, route: made.row.route, unit: noted ?? (owner === undefined ? null : owner.slice("owner-".length)), edges }, seeded: made.row.seeded });
     }
     const actual = new Map([...held].map(([k, v]) => [k, v.a] as const));
     const sheet = scoreRouting(expected, actual, makeableKeys(declaredEdges(dir)));

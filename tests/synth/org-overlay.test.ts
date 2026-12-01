@@ -220,3 +220,25 @@ test("a storyline's known answer selects a control by the control's own id, neve
   expect(withControlIds([part("mfa-gap"), part("stale-admin"), part("alerts-total"), part(undefined), part("mfa-gap", "set")])).toEqual([part("mfa-exempt-unticketed"), part("admin-unused"), part("alerts-total"), part(undefined), part("mfa-gap", "set")]);
   for (const id of ["mfa-gap", "stale-admin"]) expect(JSON.stringify(withControlIds([part(id)]))).not.toContain(id);
 });
+
+test("0.25.0: the org overlay's intake-triage is the stack's with one more handoff, a request to the owner of the unit the note names; the built root's product schema is the stack's with the note's unit (made at build, so no overlay file repeats the schema)", () => {
+  const stack = yaml(join(REPO, "synth", "layouts", "stack", "loops", "intake-triage.yaml"));
+  const org = yaml(join(OVERLAY, "loops", "intake-triage.yaml"));
+  expect(org.id).toBe("intake-triage");
+  expect(org.version).toBe(Number(stack.version) + 1);
+  const mine = org.handoffs as { id: string }[];
+  expect(mine.slice(0, 2)).toEqual(stack.handoffs as { id: string }[]);
+  expect(mine).toHaveLength(3);
+  expect(mine[2]).toMatchObject({ id: "tp-escalate-unit-owner", edge: "request", loop: "access-action", on_product: { kind: "triage-note" }, when: { disposition: "tp-escalate" }, signers: { seats_from: "unit", sod: ["not-requester"] } });
+  const { handoffs: _a, version: _b, ...restOrg } = org;
+  const { handoffs: _c, version: _d, ...restStack } = stack;
+  expect(restOrg).toEqual(restStack);
+  const sch = (p: string) => (yaml(p).schema as { properties: Record<string, unknown> });
+  const sOrg = sch(join(built.dir, "root", "context", "schemas", "product.yaml"));
+  const sStack = sch(join(REPO, "synth", "layouts", "stack", "context", "schemas", "product.yaml"));
+  expect(sOrg.properties.unit).toEqual({ type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,31}$" });
+  const { unit: _u, ...others } = sOrg.properties;
+  expect(others).toEqual(sStack.properties);
+  expect(registry.problems).toEqual([]);
+  expect(registry.get("loop", "intake-triage")!.body.version).toBe(Number(stack.version) + 1);
+});

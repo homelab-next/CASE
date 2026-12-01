@@ -4,6 +4,7 @@
 // answer`, and the two sheets are the person's: `synth route-score` (routing and edges) and `synth discriminate` (the candidates against the variants). The test reads the truth as the person's judge; no module of
 // src reads it but those commands. Every case verifies (strict), a second clock run to the same instant writes nothing, no case skipped an entry. Synthetic only; folders are temporary.
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readGroundTruth } from "pivot/synth/truth";
@@ -17,6 +18,7 @@ import { Workbench } from "../../src/core/workbench";
 import { loadConfig } from "../../src/modules/config";
 import { setupCheckOf } from "../../src/modules/org";
 import type { Config } from "../../src/modules/config";
+import { fireHandoffs } from "../../src/pipeline/fire";
 import { loadRegistry } from "../../src/modules/registry-record";
 import { partsOfTruth, synthAnswer, truthOfCase } from "../../src/synth/answer";
 import { buildSetup, SYNTH_RUN } from "../../src/synth/build";
@@ -85,12 +87,15 @@ const truthOfItem = (item: string): GroundTruth => readGroundTruth(readFileSync(
 function triageTurns(items: string[]): Turn[] {
   const registry = loadRegistry([{ path: join(built.dir, "root"), trusted: true, credentials: [] }]);
   const out: Turn[] = [];
+  const lake = new Database(join(built.dir, "lake.sqlite"), { readonly: true });
   for (const item of items) {
     const t = truthOfItem(item);
     const task = t.task;
     const when = [task.question];
     const entity = task.starting.find((o) => o.type !== "alert")!;
-    const routes = entity.type === "host" ? [["host_to_ci", "account"], ["host_to_changes", "change"]] : [["address_to_agent", "agent"]];
+    const routes = entity.type === "host" ? [["host_to_ci", "account"], ["host_to_changes", "change"], ["host_to_unit", "account"]] : [["address_to_agent", "agent"]];
+    // the analyst's own finding, from the lookup it ran (host_to_unit over the org's unit register, public in the lake): the unit that owns the host, never anything of the truth
+    const unit = entity.type === "host" ? (lake.query("select unit from org_unit_assets where host = ? order by app limit 1").get(entity.value) as { unit: string } | null)?.unit : undefined;
     const card = `{{card:${registry.pivot(routes[0]![0]!)!.title}: ${entity.value}}}`;
     const route = (t.parts!.find((p) => p.scorer === "label" && p.field === "route") as unknown as { truth: string }).truth;
     const disposition = (t.parts!.find((p) => p.scorer === "cost") as unknown as { truth: string }).truth;
@@ -98,7 +103,7 @@ function triageTurns(items: string[]): Turn[] {
     const findings = t.findings.map((f) => ({ tool: "propose_assessment", args: { why: "State what the alerts show.", claim: f.claim, likelihood: f.likelihood, confidence: f.confidence, confidence_basis: "The lookups and the alerts agree.", cites: [card], assumptions: [], reasoning: "Read from the lookups." } }));
     const part = t.parts!.find((p) => p.scorer === "set" && p.field === "entities") as { truth: { key: string }[] } | undefined;
     const ents = (part?.truth ?? []).slice(0, 32).map((k, i) => ({ role: i === 0 ? "affected" : "context", type: k.key.slice(0, k.key.indexOf(":")), value: k.key.slice(k.key.indexOf(":") + 1), cites: [card] }));
-    const dispose = { tool: "propose_disposition", args: { why: "Dispose of the group.", disposition, route, ...(disposition === "tp-escalate" ? { entities: ents.length > 0 ? ents : [{ role: "affected", type: entity.type, value: entity.value, cites: [card] }] } : { cause: { text: "Routine activity the lookups explain.", cites: [card] } }) } };
+    const dispose = { tool: "propose_disposition", args: { why: "Dispose of the group.", disposition, route, ...(unit !== undefined ? { unit } : {}), ...(disposition === "tp-escalate" ? { entities: ents.length > 0 ? ents : [{ role: "affected", type: entity.type, value: entity.value, cites: [card] }] } : { cause: { text: "Routine activity the lookups explain.", cites: [card] } }) } };
     out.push(
       { actor: "orchestrator", when, reply: content({ goals: [{ title: task.title, question: task.question, want: task.want }], window: { from: task.window.from, to: task.window.to }, limits: { allow_unconfirmed: true, max_weight: null }, notes: "Test run." }) },
       { actor: "planner", when, reply: content({ goal: task.title, subgoals: routes.map(([pivot, want]) => ({ title: registry.pivot(pivot!)!.title, question: `What does ${pivot} say of ${entity.value}?`, have: [{ type: entity.type, value: entity.value }], want, route: [pivot] })) }) },
@@ -109,6 +114,7 @@ function triageTurns(items: string[]): Turn[] {
       { actor: "publisher", when, reply: content({ title: `[synthetic] ${task.title}`, note: "Synthetic run." }) },
     );
   }
+  lake.close();
   return out;
 }
 
@@ -182,7 +188,7 @@ beforeAll(async () => {
   // the queue's first six items, triaged by the person's command and run by the person (the plan and the publish gates)
   const tcode = await synthTriage(ctxOf(), { count: 6, marking: "TLP:GREEN" });
   expect([tcode, errors.slice(-3), logs.slice(-3)]).toEqual([0, [], logs.slice(-3)]);
-  await withWorkbench(ctxOf(), "triage", async (wb, host) => {
+  await withWorkbench(ctxOf(), "triage", async (wb, host, deps) => {
     for (const c of wb.listCases()) {
       const s = wb.session(c.id).state;
       if (s.loop.id !== "intake-triage" || s.run.status !== "none") continue;
@@ -193,6 +199,8 @@ beforeAll(async () => {
       await e.advance();
       e.approve({ actor: human(), unload_after: false });
       await e.advance();
+      // the signed publish fires the loop's handoffs (the server's hub does it live); the receivers it makes are not run here
+      fireHandoffs(wb, deps, c.id);
     }
     return 0;
   });
@@ -334,6 +342,27 @@ test("route-score printed its sheet and wrote it: the six triaged items (every o
   expect(r.per_item.filter((p: { actual: { route: string | null } }) => p.actual.route !== null)).toHaveLength(items.length);
   expect(Array.isArray(r.unmakeable)).toBe(true);
   logs.push(`route-score: ${r.items - r.missed - r.unrouted} of ${r.items} items were routed; routing ${r.routing.right}/${r.routing.of}; route right ${r.route_right}; unit right ${r.unit_right}; edges tp ${r.edges.total.tp} fp ${r.edges.total.fp} fn ${r.edges.total.fn}; unmakeable ${r.unmakeable.join(" ")}`);
+});
+
+test("triage routes (0.25.0): each escalated item whose host has a unit asked that unit's owner seat (a request that waits, never accepted for it), and route-score counts the unit, the edge and the routing right", () => {
+  const r = sheets.route;
+  type Row = { actual: { route: string | null; unit: string | null; edges: string[] }; expected: { unit: string | null; edges: string[] }; route_right: boolean; unit_right: boolean };
+  const routed = (r.per_item as Row[]).filter((p) => p.actual.route !== null);
+  const owed = routed.filter((p) => p.expected.edges.includes("request/unit-owner"));
+  expect(owed.length).toBeGreaterThan(0);
+  for (const p of owed) {
+    expect(p.actual.edges).toContain("request/unit-owner");
+    expect(p.actual.unit).toBe(p.expected.unit);
+    expect(p.unit_right).toBe(true);
+  }
+  // a note names the unit that owns its host whatever its disposition, and the sheet reads it from the published note
+  for (const p of routed.filter((x) => x.expected.unit !== null)) expect(p.actual.unit).toBe(p.expected.unit);
+  expect(routed.some((p) => !p.expected.edges.includes("request/unit-owner") && p.expected.unit !== null)).toBe(true);
+  expect(r.routing.right).toBeGreaterThan(0);
+  expect(r.edges.total.tp).toBeGreaterThan(0);
+  const asks = cases().flatMap((c) => c.state.loop.id === "intake-triage" ? Object.values(c.state.handoffs?.made ?? {}).filter((m) => m.loop === "access-action") : []);
+  expect(asks.length).toBe(owed.length);
+  for (const m of asks) expect(cases().find((c) => c.id === m.receiver!.case)!.state.handoffs!.received!.status).toBe("requested");
 });
 
 test("discriminate printed its sheet and wrote it: a matrix over at least 8 variants a candidate can name, cost from the ledger, and the capability case's known answer scores the same report", async () => {

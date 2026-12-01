@@ -231,6 +231,13 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
         writeFileSync(join(root, f), stage ? pointStage(p, text, model) : loop ? pointLoop(p, text, model) : readFileSync(p));
       }
     }
+    // 0.25.0: an org setup's product schema admits the triage note's `unit`; the stack's schema, which every other setup keeps, is taken as it is and one property added
+    if (opts.params.org === true) {
+      const file = join(root, "context", "schemas", "product.yaml");
+      const text = readFileSync(file, "utf8");
+      if (!text.includes(NOTE_UNIT_AFTER)) throw new SynthRefused(`${file}: the stack's product schema has no duplicate_of to place the triage note's unit after`);
+      writeFileSync(file, text.replace(NOTE_UNIT_AFTER, `${NOTE_UNIT_AFTER} ${NOTE_UNIT}`));
+    }
     // the seed script, from public tasks alone (never a ground truth): the storylines' on the loop synth-seed, and pivot v0.4.0's
     // source-health tasks, which start from nothing, on the loop source-health
     const pivots = loadRegistry([{ path: root, trusted: true, credentials: [] }]);
@@ -265,6 +272,10 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     throw err instanceof SynthRefused ? err : new SynthRefused(`the setup was not built: ${(err as Error).message}`);
   }
 }
+
+/** Where the triage note's `unit` goes in the stack's product schema, and the property (0.25.0, org setups only). */
+const NOTE_UNIT_AFTER = '"duplicate_of": {"type": "string", "minLength": 1},';
+const NOTE_UNIT = '"unit": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},';
 
 /** The root loads clean, has its layout's case types (eleven; a stack setup's fifteen), and composes with no problem but, scripted, the ones that name the missing script. */
 function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack" | "org"): void {

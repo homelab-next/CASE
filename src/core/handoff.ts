@@ -60,7 +60,7 @@ export function handoffProblem(decl: unknown, seatKinds: ReadonlySet<string> | n
     const s = decl.signers;
     if (!isObj(s)) return `${at}: signers is a mapping`;
     const { seats_from, ...rest } = s;
-    if (seats_from !== undefined && seats_from !== "owner") return `${at}: seats_from is owner`;
+    if (seats_from !== undefined && seats_from !== "owner" && seats_from !== "unit") return `${at}: seats_from is owner or unit`;
     const bad = signersProblem(at, rest, seatKinds);
     if (bad !== null) return bad;
     if (seats_from === undefined && (!Array.isArray(rest.seats) || rest.seats.length === 0)) return `${at}: signers names the seats that decide`;

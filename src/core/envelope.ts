@@ -112,7 +112,7 @@ export interface DrGate {
 const ASSESSMENT_FIELDS = ["verdict", "entities", "window", "category"] as const;
 const REPORT_FIELDS = ["items", "coverage", "method"] as const;
 /** A triage note's own fields (slice 18); `entities` it shares with an assessment. */
-const TN_FIELDS = ["disposition", "route", "route_seats", "alerts", "cause", "duplicate_of"] as const;
+const TN_FIELDS = ["disposition", "route", "route_seats", "alerts", "cause", "duplicate_of", "unit"] as const;
 const AR_FIELDS = ["changes", "fix_by", "rollback", "verify_plan", "affected", "backtest"] as const;
 const AR_REQUIRED = ["changes", "fix_by", "rollback", "verify_plan", "affected"] as const;
 const AA_FIELDS = ["objectives", "went_well", "to_change"] as const;
@@ -121,6 +121,7 @@ const SR_FIELDS = ["as_of", "horizon", "state"] as const;
 const DR_FIELDS = ["options", "recommendation", "package", "authority_ref", "risk"] as const;
 const DR_REQUIRED = ["options", "recommendation", "package", "authority_ref"] as const;
 const SHA256 = /^[0-9a-f]{64}$/;
+const UNIT_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 const isCites = (x: unknown): x is string[] => Array.isArray(x) && x.length > 0 && x.every(isStr);
 
@@ -263,6 +264,9 @@ function triageNoteProblem(x: Record<string, unknown>, cards: Pick<DrGate, "card
   if (disposition === "duplicate") {
     if (!isStr(x.duplicate_of) || x.duplicate_of.trim() === "") return "a triage note for duplicate names the item it duplicates in duplicate_of";
   } else if (x.duplicate_of !== undefined) return "a triage note's duplicate_of is for a duplicate only";
+  if (x.unit !== undefined) {
+    if (!isStr(x.unit) || !UNIT_ID.test(x.unit)) return "a triage note's unit is an id of 1 to 32 lowercase letters, digits and hyphens";
+  }
   if (cards === null) return null;
   const live = (id: string): boolean => cards.card(id)?.live === true;
   if (isObj(cause)) for (const c of cause.cites as string[]) if (!live(c)) return `the cause cites ${c}, ${LIVE}`;
