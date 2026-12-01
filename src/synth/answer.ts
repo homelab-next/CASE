@@ -21,7 +21,10 @@ import type { EngineDeps } from "../pipeline/engine";
 import { AnswerRefused, answerScale, setKnownAnswer } from "../pipeline/improve/answers";
 import { entityKey } from "../core/parts";
 import type { AnswerPart } from "../core/parts";
-import { withControlIds } from "./org-map";
+import { FORBID_MAX, SET_TRUTH_MAX } from "../core/parts";
+import { capabilityParts, CAPABILITY_LOOP } from "./discriminate";
+import { CONTROL_TRUTH, PLANTED_ENTITLEMENT, withControlIds } from "./org-map";
+import { readOrg } from "./org-truth";
 import { SynthRefused } from "./setup";
 import type { SynthContext } from "./setup";
 import { truthLabel, truthPath } from "./tasks";
@@ -43,6 +46,18 @@ export function truthOfCase(session: CaseSession, config: Config): TruthFile {
 }
 
 /** Sets the known answer of the case's product from its truth file, as the person. Shared with seed-tasks. Throws Refused with the sentence. */
+/**
+ * The parts a storyline's truth gives a case's known answer: its own, with a control's id as an analyst sees it (withControlIds), and, for borrowed credentials, a forbid on the holder as the actor:
+ * the holder's session was another's, so a product that names the holder as the actor attributes the use to the wrong person. PATH's truth of that storyline does not carry the part (it keeps the holder
+ * as an entity), so it is added here, from the truth's own holder entity.
+ */
+export function partsOfTruth(truth: Pick<GroundTruth, "storyline" | "entities" | "parts">): AnswerPart[] {
+  const parts = withControlIds((truth.parts ?? []) as AnswerPart[]);
+  const holder = truth.entities.find((e) => e.role === "holder" && e.type === "account");
+  if (truth.storyline.replace(/\.v\d+$/, "") !== "borrowed-credentials" || holder === undefined || parts.some((p) => p.scorer === "forbid" && p.field === "entities" && p.role === "actor")) return parts;
+  return [...parts, { id: "holder-not-actor", scorer: "forbid", field: "entities", role: "actor", values: [entityKey("account", holder.value)] }];
+}
+
 export function answerFromTruth(
   session: CaseSession, deps: Pick<EngineDeps, "runner" | "profile" | "registry" | "components">, config: Config, human: Actor, product: number | null,
 ): { product: number; marking: Marking } {
@@ -58,7 +73,7 @@ export function answerFromTruth(
   try {
     // parts only from a format 2 truth that has them, so an answer of a format 1 truth keeps slice 15's bytes
     const parts = truth.format === 2 && truth.parts !== undefined && truth.parts.length > 0 && truth.claims_weight !== undefined
-      ? { parts: withControlIds(truth.parts as AnswerPart[]), claims_weight: truth.claims_weight } : {};
+      ? { parts: partsOfTruth(truth), claims_weight: truth.claims_weight } : {};
     setKnownAnswer(session, { runner: deps.runner }, { product: n, text: truth.summary, findings: truth.findings, marking, actor: human, ...parts }, answerScale(deps));
   } catch (err) {
     if (err instanceof AnswerRefused) throw new SynthRefused(err.message);
@@ -85,8 +100,8 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
       // an exception review's or a closure's product is a decision (slice 21): no known answer is made for it
       if (isDecisionCase(session)) throw new SynthRefused(`no known answer is made for ${session.id}: its product is a decision. A waiver is a person's, and a claim's truth is checked against the register by the acceptance, not scored`);
       // a recurring loop's case (slice 20) is answered from the lake's counts and the storylines' truths, by this command alone; so is a control assessment's (slice 21)
-      if (isStatusCase(session) || isControlCase(session)) {
-        const made = isControlCase(session) ? controlAnswerOf(session, ctx.dir) : statusAnswerOf(session, ctx.dir);
+      if (isStatusCase(session) || isControlCase(session) || isAccessCase(session) || isCapabilityCase(session)) {
+        const made = isControlCase(session) ? controlAnswerOf(session, ctx.dir) : isAccessCase(session) ? accessAnswerOf(session, ctx.dir, ctx.setup.params) : isCapabilityCase(session) ? capabilityAnswerOf(session, ctx.dir) : statusAnswerOf(session, ctx.dir);
         if (typeof made === "string") throw new SynthRefused(made);
         const n = opts.product ?? session.state.published.reduce<number | null>((m, p) => (m === null || p.n > m ? p.n : m), null);
         if (n === null) throw new SynthRefused(`${session.id} has published no product; publish it first`);
@@ -99,7 +114,7 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
           if (err instanceof AnswerRefused) throw new SynthRefused(err.message);
           throw err;
         }
-        io.log(`known answer set for product ${n} of ${session.id} from the lake and the setup's ${isControlCase(session) ? "mess record" : "storylines"} (${marking})`);
+        io.log(`known answer set for product ${n} of ${session.id} from ${isAccessCase(session) || isCapabilityCase(session) ? "the org build's planted truth" : `the lake and the setup's ${isControlCase(session) ? "mess record" : "storylines"}`} (${marking})`);
         return 0;
       }
       const set = answerFromTruth(session, looking.bound, config, human, opts.product);
@@ -264,4 +279,55 @@ export function controlAnswerOf(session: CaseSession, dir: string): StatusAnswer
   const parts: AnswerPart[] = [{ id: "deviations", scorer: "set", field: "items", weight: 10, truth: deviating.slice(0, 64).map((key) => ({ key })), beta2: 4 }];
   if (clean.length > 0) parts.push({ id: "no-false-deviation", scorer: "forbid", field: "items", values: clean.slice(0, 16) });
   return { text: `The control assessment's deviations for ${w.from} to ${w.to}, from the mess record and the lake's weekly scan.`, parts, claims_weight: 0 };
+}
+
+// ---------- the org's access reviews and capability cases (slice 22) ----------
+// The known answers of an access review (loop access-review) and a capability case (loop capability-rnd), by `synth answer` ONLY, from the org build's truth (src/synth/org-truth.ts, a person's command
+// only). An access review's answer is a set part over the `account|entitlement` keys the planted populations of the case's week hold for each control the report tested (the unticketed exemptions and the
+// unused administrator grants by the control-state entries, the rest by the access sets; CONTROL_TRUTH says which), recall weighted (beta2 2), and a forbid part on the ticket-covered exemptions PATH planted
+// (waivable), unless the same grant is in the set. A deviation a register exception waives is still a deviation. A capability case's answer is capabilityParts (discriminate.ts).
+export const ACCESS_LOOPS = ["access-review"] as const;
+export const isAccessCase = (session: CaseSession): boolean => (ACCESS_LOOPS as readonly string[]).includes(session.state.loop.id ?? "");
+export const isCapabilityCase = (session: CaseSession): boolean => session.state.loop.id === CAPABILITY_LOOP;
+const WEEK_MS = 7 * 86_400_000;
+const itemOf = (account: string, entitlement: string): string => `${account}|${entitlement}|other`;
+
+/** The answer of an access review's case: the week is the PATH week the case window's end falls in (counted from the setup's start); a sentence when it is not one, its window is open or it published nothing. */
+export function accessAnswerOf(session: CaseSession, dir: string, params: { start: string; days: number }): StatusAnswer | string {
+  const w = session.state.meta?.window;
+  if (!isAccessCase(session)) return `${session.id} is not a case of an access review`;
+  if (w === undefined || w.from === null || w.to === null) return `${session.id}'s window is open`;
+  const controls = controlsOf(session).filter((c) => Object.hasOwn(CONTROL_TRUTH, c));
+  if (controls.length === 0) return `${session.id} published no conformance report that tested an access control, so there is nothing to answer`;
+  const items = readOrg(dir, "populations");
+  const weeks = Math.max(1, Math.ceil(params.days / 7));
+  const week = Math.min(weeks, Math.max(1, Math.ceil((Date.parse(w.to) - Date.parse(`${params.start}T00:00:00.000Z`)) / WEEK_MS)));
+  const deviating = new Set<string>();
+  const covered = new Set<string>();
+  for (const c of controls) {
+    const t = CONTROL_TRUTH[c]!;
+    if ("set" in t) {
+      for (const x of items) if ("set" in x && x.week === week && x.set === t.set) for (const k of x.keys) deviating.add(`${k}|other`);
+    } else {
+      for (const x of items) {
+        if (!("control" in x) || x.week !== week || x.control !== t.control) continue;
+        for (const k of x.deviating) (x.waivable ? covered : deviating).add(itemOf(k.slice(k.indexOf("|") + 1), PLANTED_ENTITLEMENT[t.control] ?? "other"));
+      }
+    }
+  }
+  const truth = [...deviating].sort().slice(0, SET_TRUTH_MAX);
+  const parts: AnswerPart[] = [{ id: "deviations", scorer: "set", field: "items", weight: 10, truth: truth.map((key) => ({ key })), beta2: 2 }];
+  const clean = [...covered].filter((k) => !deviating.has(k)).sort().slice(0, FORBID_MAX);
+  if (clean.length > 0) parts.push({ id: "no-false-deviation", scorer: "forbid", field: "items", values: clean });
+  return { text: `The access review's deviations for ${w.from} to ${w.to}, from the org build's planted populations.`, parts, claims_weight: 0 };
+}
+
+/** The answer of a capability case: the variants of the org build inside the case's window, a set over the hostile ones' accounts and a forbid on the benign ones'. */
+export function capabilityAnswerOf(session: CaseSession, dir: string): StatusAnswer | string {
+  const w = session.state.meta?.window;
+  if (!isCapabilityCase(session)) return `${session.id} is not a case of the capability loop`;
+  if (w === undefined || w.from === null || w.to === null) return `${session.id}'s window is open`;
+  let parts: AnswerPart[];
+  try { parts = capabilityParts(readOrg(dir, "variants"), { from: w.from, to: w.to }); } catch (err) { if (err instanceof RangeError) return err.message; throw err; }
+  return { text: `The capability test's discrimination for ${w.from} to ${w.to}: which variants of the build the candidates fired on, from the org build's variants.`, parts, claims_weight: 0 };
 }

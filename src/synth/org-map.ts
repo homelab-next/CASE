@@ -35,3 +35,6 @@ export function withControlIds<P extends { scorer: string; select?: string }>(pa
   const caseId = new Map(Object.entries(CONTROL_TRUTH).flatMap(([id, t]) => ("control" in t ? [[t.control, id] as const] : [])));
   return parts.map((p) => (p.scorer === "metric" && p.select !== undefined && caseId.has(p.select) ? { ...p, select: caseId.get(p.select)! } : p));
 }
+
+/** The entitlement a planted control-state failure is about: PATH's populations name the control and the account only. */
+export const PLANTED_ENTITLEMENT: Readonly<Record<string, string>> = { "mfa-gap": "mfa-exempt", "stale-admin": "domain-admin" };

@@ -12,6 +12,8 @@ import { ConfigError, loadConfig } from "../modules/config";
 import type { Config } from "../modules/config";
 import { synthAnswer } from "../synth/answer";
 import { synthClaims } from "../synth/claims";
+import { synthDiscriminate } from "../synth/discriminate";
+import { synthRouteScore } from "../synth/route-score";
 import { synthClock } from "../synth/clock";
 import { synthClockFire, synthClockRun } from "../synth/clock-run";
 import { synthStanding } from "../synth/standing";
@@ -40,6 +42,8 @@ const USAGE = [
   "  bun run synth seed-tasks  --config <dir>/config.yaml --triage [--count N] [--marking M]",
   "  bun run synth triage      --config <dir>/config.yaml [--all | --count N] [--marking M]",
   "  bun run synth queue       --config <dir>/config.yaml [--score]",
+  "  bun run synth route-score --config <dir>/config.yaml                                    (an org setup's: the queue's routing and handoff edges against the build's truth)",
+  "  bun run synth discriminate --capability CASE-N --config <dir>/config.yaml               (an org setup's: a capability case's fired accounts against the variants' truth)",
   "  bun run synth reviews     --config <dir>/config.yaml [--marking M]",
   "  bun run synth sign CASE-N --config <dir>/config.yaml --persona ID [--option X] [--condition TEXT]... [--expiry ISO] [--note TEXT]",
   "  bun run synth clock start --config <dir>/config.yaml --at YYYY-MM-DD[THH:MM:SSZ]     (a fresh setup only)",
@@ -64,7 +68,7 @@ const USAGE = [
 
 class UsageError extends Error {}
 
-type Form = "build" | "show" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing" | "claims";
+type Form = "build" | "show" | "route-score" | "discriminate" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing" | "claims";
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | "word" | null; many?: string[]; more?: boolean }
 const SPECS: Record<Form, Spec> = {
@@ -75,6 +79,8 @@ const SPECS: Record<Form, Spec> = {
   "seed-tasks": { values: ["config", "only", "marking", "count"], flags: ["triage"], positional: null },
   triage: { values: ["config", "count", "marking"], flags: ["all"], positional: null },
   queue: { values: ["config"], flags: ["score"], positional: null },
+  "route-score": { values: ["config"], flags: [], positional: null },
+  discriminate: { values: ["config", "capability"], flags: [], positional: null },
   reviews: { values: ["config", "marking"], flags: [], positional: null },
   clock: { values: ["config", "at", "to", "by", "until"], flags: [], positional: "word", more: true },
   standing: { values: ["config", "steps", "per-step", "total", "uses", "until", "budget", "reason"], flags: [], positional: "word", more: true },
@@ -143,6 +149,7 @@ function parseArgs(argv: string[]): Parsed {
   }
   if (spec.positional === "dir" && out.positional === null) throw new UsageError("build needs the folder to build in");
   if (spec.positional === "case" && out.positional === null) throw new UsageError(`${form} needs the case`);
+  if (form === "discriminate" && (out.one.capability === undefined || !CASE_ID.test(out.one.capability))) throw new UsageError("discriminate needs --capability CASE-N (the capability case)");
   if (form === "claims" && (out.one.plant === undefined || !WHOLE.test(out.one.plant))) throw new UsageError("claims needs --plant N (a whole number)");
   if (form === "sign" && out.one.persona === undefined) throw new UsageError("sign needs --persona ID (a persona of the setup's synthetic org)");
   if (form === "seed-tasks" && out.one.count !== undefined && !out.flags.has("triage")) throw new UsageError("--count is for seed-tasks --triage");
@@ -389,6 +396,8 @@ async function main(argv: string[]): Promise<number> {
     }
     if (p.form === "triage") return await synthTriage(ctx, { count: p.flags.has("all") ? "all" : p.one.count === undefined ? null : Number(p.one.count), marking: markingOf(p.one.marking) });
     if (p.form === "queue") return await synthQueue(ctx, { score: p.flags.has("score") });
+    if (p.form === "route-score") return await synthRouteScore(ctx);
+    if (p.form === "discriminate") return await synthDiscriminate(ctx, { capability: p.one.capability! });
     if (p.form === "reviews") return await synthReviews(ctx, { marking: markingOf(p.one.marking) });
     if (p.form === "sign") {
       return await synthSign(ctx, {
