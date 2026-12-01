@@ -129,3 +129,10 @@ test("an org setup without --insider records no insider key and holds no insider
   expect(text).not.toContain("hr-partner");
   expect(orgOf).toBeDefined();
 });
+
+test("an insider setup's product schema admits the compartments a product carries (labels from the cards it cites): a list of at most four of the fixed three; an org setup's schema does not", () => {
+  const schemaOf = (dir: string): { schema: { properties: Record<string, unknown> } } => Bun.YAML.parse(readFileSync(join(dir, "root", "context", "schemas", "product.yaml"), "utf8")) as never;
+  expect(schemaOf(ins.dir).schema.properties.compartments).toEqual({ type: "array", maxItems: 4, uniqueItems: true, items: { type: "string", enum: ["insider", "privileged-legal", "exercise"] } });
+  const org = buildSetup(join(tmp, "o1"), { params: { ...TINY_PARAMS, layout: "stack" as const, org: true as const }, model: "scripted" }, null);
+  expect(Object.keys(schemaOf(org.dir).schema.properties)).not.toContain("compartments");
+});

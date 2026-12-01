@@ -44,7 +44,7 @@ beforeAll(() => {
   setup = JSON.parse(readFileSync(join(dir, "synth.json"), "utf8")) as SynthSetup;
   said.show = synth(["show", "--config", cfg]);
   said.tasks = synth(["tasks", "--config", cfg]);
-  // seeding an insider storyline needs a pivot over the person-level tables, which the insider loops bring (Task 4): until then its tasks are made, not seeded
+  // seeding the insider storylines is held in insider-seed.test.ts (the person-level lookups of the insider overlay, slice 23 task 4a)
   said.triage = synth(["triage", "--config", cfg, "--count", "6"]);
   said["seed-triage"] = synth(["seed-tasks", "--config", cfg, "--triage", "--count", "6"]);
   said.queue = synth(["queue", "--config", cfg]);

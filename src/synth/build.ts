@@ -1,5 +1,7 @@
 // Builds a self-contained synthetic setup: pivot's fake lake and root over it, the generic half of the sample, this repository's overlay,
 // a configuration of its own and synth.json. Nothing is written outside the folder it is given; a refusal part-way leaves nothing.
+import type { PublicTask } from "pivot/synth/truth";
+import { COMPARTMENTS } from "../core/compartments";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { buildSynth, SynthRefused as PivotRefused } from "pivot/synth/build";
@@ -143,6 +145,14 @@ export function ambientConfig(opts: { env?: Record<string, string | undefined>; 
   }
 }
 
+/**
+ * An insider setup's seed route for a task that starts from an account and would be seeded on the HR lookup (which answers only when the account has HR events in the window, so a seed on it can
+ * find nothing and stop at its plan): the account's file-activity summary, one aggregate row that always answers. Made from the task's public starting value and route alone, never a truth.
+ */
+export function insiderSeedRoute(t: PublicTask): PublicTask {
+  return t.starting[0]?.type === "account" && t.seed_route.length === 1 && t.seed_route[0] === "account_to_hr_events" ? { ...t, seed_route: ["account_file_summary"] } : t;
+}
+
 /** Builds a self-contained synthetic setup in `dir`; `ambient` null (a test's) checks no configuration's folders. Throws SynthRefused, leaving nothing behind, when the place or the parameters are refused or the root it made does not load clean. */
 export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | null = ambientConfig()): Built {
   const problem = placeProblem(dir, REPO, ambient);
@@ -245,7 +255,9 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       const file = join(root, "context", "schemas", "product.yaml");
       const text = readFileSync(file, "utf8");
       if (!text.includes(NOTE_UNIT_AFTER)) throw new SynthRefused(`${file}: the stack's product schema has no duplicate_of to place the triage note's unit after`);
-      writeFileSync(file, text.replace(NOTE_UNIT_AFTER, `${NOTE_UNIT_AFTER} ${NOTE_UNIT}`));
+      // slice 23: an insider setup's schema also admits the compartment labels a product carries from the cards it cites (src/core/compartments.ts)
+      const compartments = opts.params.insider === true ? ` ${PRODUCT_COMPARTMENTS}` : "";
+      writeFileSync(file, text.replace(NOTE_UNIT_AFTER, `${NOTE_UNIT_AFTER} ${NOTE_UNIT}${compartments}`));
     }
     // the seed script, from public tasks alone (never a ground truth): the storylines' on the loop synth-seed, and pivot v0.4.0's
     // source-health tasks, which start from nothing, on the loop source-health
@@ -262,7 +274,9 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     writeFileSync(join(root, "scripts", `${REVIEW_SCRIPT}.yaml`), reviewScript(packages, built.params));
     // a stack setup's queue (slice 18): the turns for each item are made from its public task alone, never its truth
     const triage = layout === "stack" ? queueTasks(dir) : [];
-    writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(built.tasks.filter((t) => placed.has(t.storyline)), (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health, triage));
+    // slice 23: in an insider setup an account's seed lookup is the person-level summary, which always answers (the HR lookup answers only for an account with HR events in the window)
+    const seeded = built.tasks.filter((t) => placed.has(t.storyline)).map((t) => (opts.params.insider === true ? insiderSeedRoute(t) : t));
+    writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(seeded, (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health, triage));
 
     const config = join(dir, "config.yaml");
     writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", `user: ${SYNTH_USER}`, `org: ${SYNTH_ORG}`, ...(opts.params.org === true ? ["seeker: direct"] : []), ""].join("\n"));
@@ -284,6 +298,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
 
 /** Where the triage note's `unit` goes in the stack's product schema, and the property (0.25.0, org setups only). */
 const NOTE_UNIT_AFTER = '"duplicate_of": {"type": "string", "minLength": 1},';
+const PRODUCT_COMPARTMENTS = `"compartments": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ${JSON.stringify([...COMPARTMENTS])}}},`;
 const NOTE_UNIT = '"unit": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},';
 
 /** The root loads clean, has its layout's case types (eleven; a stack setup's fifteen), and composes with no problem but, scripted, the ones that name the missing script. */
