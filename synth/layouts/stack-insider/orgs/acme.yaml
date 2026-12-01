@@ -1,0 +1,93 @@
+# Synthetic, the insider layout's copy of the org (slice 23): the org layout's file, and four seats for the insider and legal loops (counsel, privacy officer, HR partner, white cell) with one persona each. They sign only as personas, only in a synthetic setup, and every sign-off is recorded simulated; the person holds none of them. Every older seat and persona is as it was.
+# The org layout's:
+# Synthetic, the org layout's copy of the org (slice 22): the stack layout's file (slice 19), and the three business units with their teams, one owner seat each and a persona each. Every older seat is as it was.
+# The stack layout's:
+# Synthetic, the stack layout's copy of the org (slice 19): the root's org, tiered (slice 17), with one more persona, persona-ir, who plays the incident
+# response lead, so that a request to the incident commander's seat can be accepted by a seat other than the person who signed the triage note.
+# Synthetic: the fake company's security org, tiered (slice 17). A SOC of L1, L2, L3 and a shift lead; a CSIRT; CTI; GRC; architecture;
+# the executive; the business. The person of a new setup is synth-person, holding soc-l2, ir-lead and assessor; personas play the seats the
+# person does not hold, and sign only when the person makes them (`bun run synth sign`). Each seat acts only as the NICE seat kinds its work
+# roles justify (reference/nice/roles.yaml). The swarm variant, with the SOC as pods, is the test fixture tests/fixtures/orgs/acme-swarm.yaml.
+kind: org
+id: acme
+title: Acme (synthetic)
+about: A synthetic company's security org, tiered, for the synthetic setups only.
+version: 2
+synthetic: true
+units:
+  - { id: security, title: Security }
+  - { id: company, title: The company }
+  - { id: unit-a, title: Unit A }
+  - { id: unit-b, title: Unit B }
+  - { id: unit-c, title: Unit C }
+teams:
+  - { id: soc, unit: security, title: Security operations centre }
+  - { id: csirt, unit: security, title: Incident response team }
+  - { id: cti, unit: security, title: Threat intelligence }
+  - { id: grc, unit: security, title: "Governance, risk and compliance" }
+  - { id: arch, unit: security, title: Architecture }
+  - { id: exec, unit: company, title: Executive }
+  - { id: business, unit: company, title: The business }
+  - { id: team-unit-a-1, unit: unit-a, title: Unit A team 1 }
+  - { id: team-unit-a-2, unit: unit-a, title: Unit A team 2 }
+  - { id: team-unit-b-1, unit: unit-b, title: Unit B team 1 }
+  - { id: team-unit-b-2, unit: unit-b, title: Unit B team 2 }
+  - { id: team-unit-c-1, unit: unit-c, title: Unit C team 1 }
+  - { id: team-unit-c-2, unit: unit-c, title: Unit C team 2 }
+  - { id: legal, unit: company, title: Legal }
+  - { id: people, unit: company, title: People }
+  - { id: exercise-control, unit: security, title: Exercise control }
+seats:
+  - { id: soc-l1, team: soc, title: SOC analyst L1, work_roles: [PD-WRL-001], acts_as: [soc-analyst], views: [analyst] }
+  - { id: soc-l2, team: soc, title: SOC analyst L2, work_roles: [PD-WRL-001, PD-WRL-003], acts_as: [soc-analyst], views: [analyst] }
+  - { id: soc-l3, team: soc, title: SOC analyst L3, work_roles: [PD-WRL-001, PD-WRL-006], acts_as: [soc-analyst, threat-analyst], views: [analyst] }
+  - { id: shift-lead, team: soc, title: SOC shift lead, work_roles: [PD-WRL-001, OG-WRL-014], acts_as: [soc-analyst, security-manager], views: [analyst, leader] }
+  - { id: ir-lead, team: csirt, title: Incident response lead, work_roles: [PD-WRL-003], acts_as: [incident-commander], views: [analyst] }
+  - { id: forensics, team: csirt, title: Forensic examiner, work_roles: [PD-WRL-002], acts_as: [forensic-examiner], views: [analyst] }
+  - { id: cti-analyst, team: cti, title: Threat intelligence analyst, work_roles: [PD-WRL-006], acts_as: [threat-analyst], views: [analyst] }
+  - { id: assessor, team: grc, title: Control assessor, work_roles: [OG-WRL-012], acts_as: [assessor], views: [analyst] }
+  - { id: security-manager, team: grc, title: Security manager, work_roles: [OG-WRL-014], acts_as: [security-manager], views: [leader] }
+  - { id: ao, team: grc, title: Authorizing official, work_roles: [OG-WRL-013], acts_as: [authorizing-official], views: [leader] }
+  - { id: architect, team: arch, title: Security architect, work_roles: [DD-WRL-001], acts_as: [security-architect], views: [analyst] }
+  - { id: enterprise-architect, team: arch, title: Enterprise architect, work_roles: [DD-WRL-002], acts_as: [enterprise-architect], views: [analyst] }
+  - { id: ciso, team: exec, title: Chief information security officer, work_roles: [OG-WRL-007], acts_as: [leader], views: [leader] }
+  - { id: system-owner, team: business, title: System owner, work_roles: [], acts_as: [requester], views: [requester] }
+  - { id: owner-unit-a, team: team-unit-a-1, title: Unit A owner, work_roles: [OG-WRL-010], acts_as: [programme-manager, requester], views: [requester] }
+  - { id: owner-unit-b, team: team-unit-b-1, title: Unit B owner, work_roles: [OG-WRL-015], acts_as: [portfolio-manager, requester], views: [requester] }
+  - { id: owner-unit-c, team: team-unit-c-1, title: Unit C owner, work_roles: [OG-WRL-009], acts_as: [product-support-manager, requester], views: [requester] }
+  - { id: counsel, team: legal, title: Counsel, work_roles: [OG-WRL-006], acts_as: [counsel], views: [analyst] }
+  - { id: privacy-officer, team: legal, title: Privacy officer, work_roles: [OG-WRL-008], acts_as: [privacy-officer], views: [analyst] }
+  - { id: hr-partner, team: people, title: HR partner, work_roles: [], acts_as: [requester], views: [requester] }
+  - { id: white-cell, team: exercise-control, title: White cell (the exercise director's side), work_roles: [], acts_as: [requester], views: [requester] }
+persons:
+  - id: synth-person
+    holds:
+      - { seat: soc-l2 }
+      - { seat: ir-lead }
+      - { seat: assessor }
+personas:
+  - { id: persona-l1, seat: soc-l1 }
+  - { id: persona-l3, seat: soc-l3 }
+  - { id: persona-shift, seat: shift-lead }
+  - { id: persona-forensics, seat: forensics }
+  - { id: persona-ir, seat: ir-lead }
+  - { id: persona-cti, seat: cti-analyst }
+  - { id: persona-secmgr, seat: security-manager }
+  - { id: persona-ao, seat: ao }
+  - { id: persona-architect, seat: architect }
+  - { id: persona-ea, seat: enterprise-architect }
+  - { id: persona-ciso, seat: ciso }
+  - { id: persona-sysowner, seat: system-owner }
+  - { id: persona-assessor, seat: assessor }
+  - { id: persona-owner-unit-a, seat: owner-unit-a }
+  - { id: persona-owner-unit-b, seat: owner-unit-b }
+  - { id: persona-owner-unit-c, seat: owner-unit-c }
+  - { id: persona-counsel, seat: counsel }
+  - { id: persona-privacy, seat: privacy-officer }
+  - { id: persona-hr, seat: hr-partner }
+  - { id: persona-white-cell, seat: white-cell }
+gates:
+  # the review board: both architects sign a design review
+  - { id: review-board, loop: design-review, stage: decide, signers: { quorum: 2 } }
+  # tiered: an investigation's product is published by a SOC analyst, who may be its author
+  - { id: soc-publish, loop: investigation, stage: publish, signers: { seats: [soc-analyst] } }

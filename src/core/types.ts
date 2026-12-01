@@ -6,7 +6,7 @@ import type { EnteredPayload as RegisterEntered, OpenedPayload as RegisterOpened
 import type { FiredPayload, FollowedPayload, SkippedPayload } from "./trigger";
 import type { StartedPayload as DeadlineStarted, MetPayload as DeadlineMet, LapsedPayload as DeadlineLapsed } from "./deadline";
 import type { BoundPayload as StandingBound, DrewPayload as StandingDrew, GrantedPayload as StandingGranted, RevokedPayload as StandingRevoked, SettledPayload as StandingSettled } from "./standing";
-import type { AaChange, ArChange, Category, CrCoverage, CrItem, DrOption, DrRisk, Entity, FactWindow, PackageItem, SrState, StMetric, Verdict } from "./envelope";
+import type { AaChange, ArChange, Category, CrCoverage, CrItem, Deconfliction, DrOption, DrRisk, Entity, FactWindow, Inquiry, NotifyOutcome, PackageItem, SrState, StMetric, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
 import type { Disposition, Route, TnCause } from "./triage";
@@ -148,7 +148,7 @@ export interface Product {
    * a conformance report must carry `items`, `coverage` and `method`.
    */
   kind?: "conformance-report" | "decision-record" | "triage-note" | "action-request" | "after-action" | "status-report" | "sitrep"; variant?: string;
-  verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category;
+  verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome;
   items?: CrItem[]; coverage?: CrCoverage; method?: string;
   /** A decision record's (slice 17): the gate's options analysed, a recommendation among them, the statements it rests on and the seats that
    *  decide. Never the decision itself, its conditions, expiry or signers: code records those at the gate (`decision.recorded`). */

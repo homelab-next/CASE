@@ -20,6 +20,13 @@ export type Verdict = (typeof VERDICTS)[number];
 /** Slice 22: where a connectivity fault lies, which an assessment may state as its `category` (PATH's CATEGORIES, in its order; a test keeps them equal). */
 export const CATEGORIES = ["firewall", "name-resolution", "path", "service", "client", "none"] as const;
 export type Category = (typeof CATEGORIES)[number];
+/** Slice 23: what an insider inquiry concludes, what a deconfliction concludes, whether a data exposure is notified: an assessment may state each (PATH's lists, in its order; a test keeps them equal). */
+export const INQUIRIES = ["violation", "authorised", "compromised"] as const;
+export type Inquiry = (typeof INQUIRIES)[number];
+export const DECONFLICTIONS = ["exercise", "not-exercise", "partial"] as const;
+export type Deconfliction = (typeof DECONFLICTIONS)[number];
+export const NOTIFY_OUTCOMES = ["notify", "no-notify"] as const;
+export type NotifyOutcome = (typeof NOTIFY_OUTCOMES)[number];
 export const ENTITY_ROLES = ["actor", "affected", "infrastructure", "context"] as const;
 export type EntityRole = (typeof ENTITY_ROLES)[number];
 export const ITEM_VERDICTS = ["conform", "deviate", "unknown"] as const;
@@ -109,7 +116,7 @@ export interface DrGate {
   card(id: string): { live: boolean; statement: boolean; sha256: string } | null;
 }
 
-const ASSESSMENT_FIELDS = ["verdict", "entities", "window", "category"] as const;
+const ASSESSMENT_FIELDS = ["verdict", "entities", "window", "category", "inquiry", "deconfliction", "notify"] as const;
 const REPORT_FIELDS = ["items", "coverage", "method"] as const;
 /** A triage note's own fields (slice 18); `entities` it shares with an assessment. */
 const TN_FIELDS = ["disposition", "route", "route_seats", "alerts", "cause", "duplicate_of", "unit"] as const;
@@ -470,6 +477,9 @@ export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: P
     for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key)) return `an assessment may not hold "${key}": it is a conformance report's`;
     if (Object.hasOwn(x, "verdict") && !isOneOf(x.verdict, VERDICTS)) return `an assessment's verdict is one of ${VERDICTS.join(", ")}`;
     if (Object.hasOwn(x, "category") && !isOneOf(x.category, CATEGORIES)) return `an assessment's category is one of ${CATEGORIES.join(", ")}`;
+    if (Object.hasOwn(x, "inquiry") && !isOneOf(x.inquiry, INQUIRIES)) return `an assessment's inquiry is one of ${INQUIRIES.join(", ")}`;
+    if (Object.hasOwn(x, "deconfliction") && !isOneOf(x.deconfliction, DECONFLICTIONS)) return `an assessment's deconfliction is one of ${DECONFLICTIONS.join(", ")}`;
+    if (Object.hasOwn(x, "notify") && !isOneOf(x.notify, NOTIFY_OUTCOMES)) return `an assessment's notify is one of ${NOTIFY_OUTCOMES.join(", ")}`;
     if (Object.hasOwn(x, "entities")) {
       if (!Array.isArray(x.entities)) return "an assessment's entities are a list";
       if (x.entities.length > ENTITIES_MAX) return `an assessment holds at most ${ENTITIES_MAX} entities`;

@@ -39,9 +39,11 @@ function isSetup(x: unknown): x is SynthSetup {
   if (!isObj(x) || x.format !== SETUP_FORMAT || !isObj(x.params)) return false;
   // pivot v0.6.0: the stack layout is recorded as layout "stack"; the generic one by the key's absence, so a setup built before is unchanged
   if (Object.hasOwn(x.params, "layout") && x.params.layout !== "stack") return false;
-  // pivot v0.9.0: `org` is recorded only when true, and `variants` (2 to 4) only with it; any other value is not a setup of this format
+  // pivot v0.9.0 and v0.10.0: `org` is recorded only when true, and `variants` (2 to 4) only with it; any other value is not a setup of this format
   if (Object.hasOwn(x.params, "org") && (x.params.org !== true || x.params.layout !== "stack")) return false;
   if (Object.hasOwn(x.params, "variants") && (x.params.org !== true || ![2, 3, 4].includes(x.params.variants as number))) return false;
+  // pivot v0.10.0: `insider` is recorded only when true, and only with org
+  if (Object.hasOwn(x.params, "insider") && (x.params.insider !== true || x.params.org !== true)) return false;
   if (typeof x.pivot !== "string" || typeof x.workbench !== "string" || typeof x.digest !== "string") return false;
   if (!Array.isArray(x.storylines) || !x.storylines.every((s) => isObj(s) && typeof s.id === "string" && typeof s.case_type === "string")) return false;
   if (!Array.isArray(x.left_out)) return false;

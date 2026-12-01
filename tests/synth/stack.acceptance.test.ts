@@ -252,7 +252,7 @@ afterAll(() => {
 test("a TINY stack setup records its layout and this workbench's version, and synth tasks makes a case for each storyline and the health week", () => {
   expect(WORKBENCH_VERSION).toBe("0.25.0");
   const setup = JSON.parse(readFileSync(join(built.dir, "synth.json"), "utf8")) as { params: SynthParams; pivot: string; workbench: string };
-  expect({ layout: setup.params.layout, pivot: setup.pivot, workbench: setup.workbench }).toEqual({ layout: "stack", pivot: "0.9.0", workbench: "0.25.0" });
+  expect({ layout: setup.params.layout, pivot: setup.pivot, workbench: setup.workbench }).toEqual({ layout: "stack", pivot: "0.10.0", workbench: "0.25.0" });
   expect(tasksCode).toBe(0);
   expect(built.setup.storylines.map((s) => s.id).sort()).toEqual(STORYLINES);
   const made = readIndex(config).cases.filter((c) => c.made_by === "tasks");
@@ -296,7 +296,7 @@ test("the README and docs/synthetic-company.md describe the stack layout: the bu
   const readme = readFileSync(join(REPO, "README.md"), "utf8");
   const doc = readFileSync(join(REPO, "docs", "synthetic-company.md"), "utf8");
   expect(readme).toContain("bun run synth build <synth> --scripted --layout stack");
-  expect(readme).toContain("pinned to the tag `v0.9.0`");
+  expect(readme).toContain("pinned to the tag `v0.10.0`");
   for (const s of SOURCES) expect({ s, named: doc.includes(`\`${s}\``) }).toEqual({ s, named: true });
   for (const t of ["wazuh_events", "wazuh_alerts", "ocsf_authentication", "ocsf_network_activity", "ocsf_dns_activity", "ocsf_http_activity", "ocsf_file_activity",
     "ocsf_detection_finding", "ocsf_vulnerability_finding", "honeypot_events", "safeline_attack_events", "waf_requests", "wazuh_agents"]) {

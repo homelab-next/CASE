@@ -31,12 +31,14 @@ const CASE_TYPES = ["authorization", "blocked-connection", "cloud-activity", "de
 /**
  * The case types a setup of each layout has, in the order the registry lists them (by id): a generic setup exactly today's eleven; a stack setup those,
  * alert-triage (the queue's, slice 18), incident, after-action and action-request (the hub's, slice 19), status-report and warning-watch (the recurring loops', slice 20), and control-assessment (the control loops', slice 21): eighteen;
- * an org setup (slice 22) those and the org loops' three: twenty-one.
+ * an org setup (slice 22) those and the org loops' three: twenty-one; an insider setup (slice 23) those and the insider and legal loops' four: twenty-five.
  */
-export const CASE_TYPES_OF: Record<"generic" | "stack" | "org", readonly string[]> = {
+export const CASE_TYPES_OF: Record<"generic" | "stack" | "org" | "insider", readonly string[]> = {
   generic: CASE_TYPES, stack: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment"].sort(),
   // slice 22: an org setup (stack with `org`) has the stack's eighteen and access-review (the access loop's), connectivity-issue (#53's) and capability-test (#46's): twenty-one
   org: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment", "access-review", "connectivity-issue", "capability-test"].sort(),
+  // slice 23: an insider setup (org with `insider`) has the org's twenty-one and insider-inquiry, deconfliction, legal-review and breach-assessment: twenty-five
+  insider: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment", "access-review", "connectivity-issue", "capability-test", "insider-inquiry", "deconfliction", "legal-review", "breach-assessment"].sort(),
 };
 /** The person a new setup runs as, and the synthetic org it names (slice 17): synth/root/orgs/acme.yaml. A setup built before keeps its configuration. */
 export const SYNTH_USER = "synth-person";
@@ -169,6 +171,13 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       if (!existsSync(orgOverlay) || !statSync(orgOverlay).isDirectory()) throw new SynthRefused(`${orgOverlay}: there is no overlay folder for the org layout`);
       regularOnly(orgOverlay, "the overlay of the org layout");
       overlays.push(orgOverlay);
+      // slice 23: an insider setup copies the insider overlay over the org's, so an org setup and the org overlay are as they were
+      if (opts.params.insider === true) {
+        const insiderOverlay = join(resolve(opts.layouts ?? join(REPO, "synth", "layouts")), "stack-insider");
+        if (!existsSync(insiderOverlay) || !statSync(insiderOverlay).isDirectory()) throw new SynthRefused(`${insiderOverlay}: there is no overlay folder for the insider layout`);
+        regularOnly(insiderOverlay, "the overlay of the insider layout");
+        overlays.push(insiderOverlay);
+      }
     }
   }
   const documents = resolve(opts.documents ?? join(REPO, "synth", DOCUMENTS));
@@ -264,7 +273,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     };
     writeFileSync(join(dir, SETUP_FILE), `${canonical(setup as unknown as Json)}\n`);
 
-    check(dir, config, opts.model === "scripted", opts.params.org === true ? "org" : layout === "stack" ? "stack" : "generic");
+    check(dir, config, opts.model === "scripted", opts.params.insider === true ? "insider" : opts.params.org === true ? "org" : layout === "stack" ? "stack" : "generic");
     return { dir, config, setup, tables: built.tables, files: walk(root).length };
   } catch (err) {
     if (made) rmSync(dir, { recursive: true, force: true });
@@ -278,7 +287,7 @@ const NOTE_UNIT_AFTER = '"duplicate_of": {"type": "string", "minLength": 1},';
 const NOTE_UNIT = '"unit": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},';
 
 /** The root loads clean, has its layout's case types (eleven; a stack setup's fifteen), and composes with no problem but, scripted, the ones that name the missing script. */
-function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack" | "org"): void {
+function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack" | "org" | "insider"): void {
   const problems: string[] = [];
   const registry = loadRegistry([{ path: join(dir, "root"), trusted: true, credentials: [] }]);
   problems.push(...registry.problems.map((p) => `${p.path}: ${p.error}`));
