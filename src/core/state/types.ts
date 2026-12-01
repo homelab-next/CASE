@@ -1,4 +1,5 @@
 import type { Compartment } from "../compartments";
+import type { ScopeState } from "../scope";
 import type {
   Actor, BlobRef, Card, Cost, Marking, Challenge, CheckFinding, Coverage, Draft, ExpectedFinding, Finding, ModelChoice, NoteKind, Observable, Payloads,
   Place, Plan, ProposedFile, Proposal, Question, QueryPurpose, ReviewConflict, RunHold, ScoreRow, StageDef, StepOutcome, TimeWindow,
@@ -70,6 +71,8 @@ export interface PlanState {
   budgets: Record<string, number>;
   /** The price a person asked for, per step of the current plan (null: asked, and none could be given). Cleared by every plan.proposed. */
   estimates: Record<string, Cost | null>;
+  /** Slice 23: the scope the accepted plan was signed with, when its loop requires one; absent otherwise. A new plan clears it. */
+  scope?: ScopeState;
   /** `by` is "workbench" when the step was last started by code, not by a model. */
   steps: Record<string, { status: "pending" | "running" | StepOutcome; cards: string[]; note: string; by?: "workbench" }>;
 }

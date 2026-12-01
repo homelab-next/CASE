@@ -8,6 +8,7 @@ import type { CaseSession } from "../core/session";
 import type { ProposalState } from "../core/state";
 import type { Actor, Card, Coverage, Cost, EmptyMeans, EntryInput, ExtractedValue, QueryPurpose, TimeWindow } from "../core/types";
 import type { Bound, Connector, ConnectorPool, QueryOutcome, QueryRequest } from "./connectors";
+import { runnerScopeRefusal } from "./scope";
 import { pivotWeight } from "./manifests";
 import { extractObservables, observe } from "./observe";
 import type { ColumnNotes, PivotManifest, Registry, SourceManifest } from "./registry";
@@ -149,6 +150,9 @@ export async function runQuery(session: CaseSession, deps: RunnerDeps, input: Ru
   if (pivot !== null && pivot.needs_window && (window.from === null || window.to === null)) {
     return { status: "refused", reasons: [`pivot ${pivot.id} needs a window with both ends set`] };
   }
+  // slice 23: a case whose loop requires a scope asks nothing before its plan gate signed one, and nothing outside it after (what a case may query, never who may see it)
+  const outside = runnerScopeRefusal(session, { source: source.id, window: asked, value: bound.value === undefined || bound.value === null ? null : String(bound.value) });
+  if (outside !== null) return { status: "refused", reasons: [outside] };
   const link = { run: input.run ?? null, stage: input.stage ?? null, job: input.job ?? null };
   // Agents run free things only: a budget comes from a person (directly, or by accepting a proposal), never from an agent.
   const given = input.actor.kind === "agent" ? null : input.budget ?? null;

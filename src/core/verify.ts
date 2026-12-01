@@ -8,6 +8,8 @@ import { canonical, parseJson } from "./canonical";
 import { compartmentsProblem, isCompartments, lacking, unionCompartments } from "./compartments";
 import type { Compartment } from "./compartments";
 import { cardRefs } from "./state/cites";
+import { scopeProblem, scopeRefusal } from "./scope";
+import type { ScopeRecord } from "./scope";
 import { isFired, isFiredRegister, isFollowed, isSkipped, occurrences, registerOccurrence } from "./trigger";
 import { baseOf, foldRegister } from "./register";
 import { isClockBound, isInstant } from "./clock";
@@ -2473,4 +2475,71 @@ export function verifyCompartments(caseDir: string, casesDir: string | null = nu
 export function compartmentLines(r: CompartmentReport): string[] {
   if (r.ok && r.checked === 0) return [];
   return [r.ok ? `compartments: ok, ${r.checked} labelled ${r.checked === 1 ? "item" : "items"} recomputed` : `compartments: BROKEN: ${r.problems[0] ?? "it differs"}`];
+}
+
+// ---------- the scope of an inquiry (slice 23) ----------
+
+export interface ScopeReport { ok: boolean; /** True when the case's loop requires a scope or an acceptance carries one. */ checked: boolean; lookups: number; problems: string[] }
+
+/**
+ * For a case whose loop requires a scope (the lock a run bound says `scope: required`) or whose plan acceptance carries one: each carried record is a record of exactly the shape defined (key set,
+ * types, caps, a window of at most 90 days) and its recorded hash is the hash of what it says; each acceptance of a requiring loop carries one; and each lookup of the case (`query.issued`, but a
+ * price estimate) is, by the same rule the runner applied, after a signed scope, inside its sources, its window and its accounts and hosts, and within its cap. A re-plan clears the scope until
+ * the next acceptance signs one. A case whose loop requires none, and carries none, is not checked and prints nothing. What no ledger alone proves: that the people the loop names signed it
+ * (verifySeats reads the sign-off), and a rewrite that drops the loop's lock and every lookup's record with a consistent story.
+ */
+export function verifyScope(caseDir: string): ScopeReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let required = false;
+  let carried = false;
+  for (const e of entries) {
+    if (e.type === "loop.bound" && isObj(e.payload)) {
+      const bytes = blobOf(caseDir, e.payload.lock);
+      if (bytes !== null) try { if ((JSON.parse(new TextDecoder().decode(bytes)) as { scope?: unknown }).scope === "required") required = true; } catch { /* the chain check names an unreadable blob */ }
+    }
+    if (e.type === "plan.accepted" && isObj(e.payload) && (Object.hasOwn(e.payload, "scope") || Object.hasOwn(e.payload, "scope_hash"))) carried = true;
+  }
+  if (!required && !carried) return { ok: true, checked: false, lookups: 0, problems };
+  let scope: ScopeRecord | null = null;
+  let made = 0;
+  let lookups = 0;
+  for (const e of entries) {
+    if (!isObj(e.payload)) continue;
+    const p = e.payload as Record<string, unknown>;
+    if (e.type === "plan.proposed") scope = null;
+    else if (e.type === "plan.accepted") {
+      const signed = Object.hasOwn(p, "scope") || Object.hasOwn(p, "scope_hash");
+      if (!signed) {
+        scope = null;
+        if (required) problems.push(`entry ${e.seq}: the plan was accepted without the scope its loop requires`);
+      } else if (!required) {
+        problems.push(`entry ${e.seq}: the plan was accepted with a scope, but its loop requires none`);
+      } else {
+        const why = scopeProblem(p.scope);
+        if (why !== null) { problems.push(`entry ${e.seq}: ${why}`); scope = null; }
+        else if (typeof p.scope_hash !== "string" || p.scope_hash !== sha256Hex(canonical(p.scope as Json))) { problems.push(`entry ${e.seq}: the scope's recorded hash is not the hash of the scope it says`); scope = null; }
+        else scope = p.scope as unknown as ScopeRecord;
+      }
+    } else if (e.type === "query.issued" && required) {
+      if (p.purpose !== "estimate") {
+        lookups += 1;
+        const value = isObj(p.bound) && typeof p.bound.value === "string" ? p.bound.value : isObj(p.bound) && typeof p.bound.value === "number" ? String(p.bound.value) : null;
+        const w = isObj(p.window) ? p.window : {};
+        if (scope === null) problems.push(`entry ${e.seq}: a lookup was issued before a scope was signed`);
+        else {
+          const why = scopeRefusal(scope, { source: String(p.source), window: { from: typeof w.from === "string" ? w.from : null, to: typeof w.to === "string" ? w.to : null }, value, made });
+          if (why !== null) problems.push(`entry ${e.seq}: lookup ${String(p.query)} is outside the signed scope: ${why}`);
+        }
+      }
+      made += 1;
+    } else if (e.type === "query.issued") made += 1;
+  }
+  return { ok: problems.length === 0, checked: true, lookups, problems };
+}
+
+/** No line for a case with no scope; else `scope: ok, N lookups inside the signed scope` or `scope: BROKEN: <the first difference>`. */
+export function scopeLines(r: ScopeReport): string[] {
+  if (r.ok && !r.checked) return [];
+  return [r.ok ? `scope: ok, ${r.lookups} ${r.lookups === 1 ? "lookup" : "lookups"} inside the signed scope` : `scope: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }

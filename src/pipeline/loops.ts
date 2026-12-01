@@ -55,6 +55,8 @@ export interface LoopManifest {
   register_reads?: RegisterName[];
   /** Slice 23: the compartment labels every case made on this loop carries at least (a default; a case may carry more); written only when the manifest has the key. Labels only. */
   compartments?: Compartment[];
+  /** Slice 23: `required` when each case on this loop signs a scope record at its plan gate before any lookup runs; written only when the manifest has the key. */
+  scope?: "required";
 }
 export interface LoopLock {
   format: 1; loop: string; version: number; title: string; about: string; hash: string; legacy_hash: string | null;
@@ -68,6 +70,8 @@ export interface LoopLock {
   registers?: RegisterDecl[];
   /** The registers the manifest reads (slice 21), for verify to hold a run's bound snapshot to the store; written only when there are some. */
   register_reads?: RegisterName[];
+  /** Slice 23: the manifest's `scope: required`, for the runner and verify to know from the case's own blobs; written only when there is one. */
+  scope?: "required";
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
 export interface LoopCaps { max_depth: number; max_children: number;
@@ -139,6 +143,8 @@ const LOOP_SCHEMA: Schema = {
     register_reads: { type: "array", maxItems: 2, items: { type: "string", enum: [...REGISTERS] } },
     // slice 23: checked by compartmentsProblem as well (sorted, each once)
     compartments: { type: "array", minItems: 1, maxItems: MAX_COMPARTMENTS, items: { type: "string", enum: [...COMPARTMENTS] } },
+    // slice 23: the plan gate signs a scope record, and no lookup runs before it
+    scope: { type: "string", enum: ["required"] },
   },
 };
 
@@ -158,7 +164,7 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
   const b = m.body as unknown as {
     id: string; title: string; about?: string; version: number; profile: string; entry: string; stages: (string | Record<string, Json>)[];
     inputs?: Record<string, { type: LoopInput["type"]; required?: boolean }>; outputs?: Record<string, LoopOutput>; components?: Record<string, Record<string, Json>>;
-    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[]; compartments?: Compartment[];
+    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[]; compartments?: Compartment[]; scope?: "required";
   };
   if (b.compartments !== undefined) { const why = compartmentsProblem(b.compartments); if (why !== null) return `the loop's ${why}`; }
   const ids: string[] = [];
@@ -239,6 +245,7 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
     ...(registers.length === 0 ? {} : { registers }),
     ...((b.register_reads ?? []).length === 0 ? {} : { register_reads: [...b.register_reads!] }),
     ...(b.compartments === undefined ? {} : { compartments: [...b.compartments] }),
+    ...(b.scope === undefined ? {} : { scope: b.scope }),
   };
 }
 
@@ -649,6 +656,7 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
       ...(man.triggers === undefined ? {} : { triggers: man.triggers }),
       ...(man.registers === undefined ? {} : { registers: man.registers }),
       ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }),
+      ...(man.scope === undefined ? {} : { scope: man.scope }),
       ...(man.deadlines === undefined ? {} : { deadlines: man.deadlines, deadline_handoffs: (man.handoffs ?? []).flatMap((h) => (h.on_deadline === undefined ? [] : [{ id: h.id, deadline: h.on_deadline }])) }),
     };
     ctx.content.put(canonical(lock as unknown as Json));

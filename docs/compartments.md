@@ -51,3 +51,20 @@ does not say which name. The person edits the text and proposes again. This is a
 No hiding of a case's existence, no read refusal by TLP or compartment, no roster, no tenant. Those belong to the future access layer, which checks each request against the caller's identity and clearance and answers 401 or 403.
 A test (`tests/server/compartments-reads.test.ts`) fails if a server read route answers a labelled case differently from an unlabelled copy, or if a refusal in `<repo>/src/server` mentions a compartment.
 The exercise registry and the person-level tables are separated from blue-side loops by source lists, not by labels; a person with raw lake access can still read them until that layer exists.
+
+## The scope of an inquiry (what a case may query)
+
+Separate from the labels, and in its own commit so the owner can drop it: a loop may declare `scope: required`. The case's **plan gate** then signs a **scope record** with the plan, written on `plan.accepted`
+(`scope` and its sha256 `scope_hash`), by whoever signs that gate under the loop's rule:
+
+```yaml
+scope: { accounts: [j.ruiz], hosts: [ws-14], sources: [badge, file-audit], window: { from: "2026-10-01T00:00:00.000Z", to: "2026-10-31T00:00:00.000Z" }, query_cap: 40 }
+```
+
+Each list holds at most 32 values (each once), `sources` and one of `accounts`/`hosts` at least one, the window at most 90 days, `query_cap` 1 to 200. Until a record is signed **no lookup runs** in that case (the runner refuses, with
+a sentence that names the missing scope). After it the runner refuses a lookup whose source is not listed, whose window (as asked, both ends) is not inside the scope's, whose bound value (an account or a host) is not listed, or that is
+past `query_cap` (the first `query_cap` run, the next is refused); a refusal writes nothing. A new plan clears the record, so the next acceptance signs one again. What the guard sees: the source, the window asked, the bound value and the
+count; it cannot read entities out of free query text, so a bound value, when there is one, must itself be listed. `verify` rescans every `query.issued` of the case (but a price estimate) by the same rule (`scope: ok, N lookups inside the
+signed scope`), and recomputes the record's shape and hash. This governs what a CASE may ask of a source, never who may see a case: nothing here reads who is asking.
+
+A plan is a person's to accept (a persona accepts no plan gate), so the scope is signed by the person, and the sign-off of the plan gate is the loop's own rule (a plan gate is signed by one signer: a multi-signer plan gate is not built).

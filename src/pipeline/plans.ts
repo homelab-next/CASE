@@ -1,4 +1,7 @@
 import { Refused } from "../core/refused";
+import { scopeProblem } from "../core/scope";
+import type { ScopeRecord } from "../core/scope";
+import { scopeHashOf, scopeRequired } from "../modules/scope";
 import type { CaseSession } from "../core/session";
 import type { Actor, Cost, EntryInput, Plan, PlanStep, TimeWindow, Where } from "../core/types";
 import { mayGo } from "../agents/pack";
@@ -231,7 +234,7 @@ const link = (session: CaseSession): { run?: string } => (session.state.run.id =
  * sign-off is written in the acceptance's commit; at a gate with none, a seat or a note is refused and nothing changes from before.
  */
 export function acceptPlan(
-  session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean }, deps: GateDeps,
+  session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean; scope?: unknown }, deps: GateDeps,
   /** A person's own explorer plan (slice 19), proposed in the same commit: it names the plan and the plan.proposed that carries it, and is built again on each attempt. */
   explorer?: () => { plan: Plan; lead: EntryInput },
 ): void {
@@ -257,13 +260,15 @@ export function acceptPlan(
     const standing = input.use_standing === true ? drawOf(session, plan, steps, budgets, deps) : null;
     if (standing !== null) for (const [k, v] of Object.entries(standing.steps)) budgets[k] = v;
     const granted = input.standing === undefined ? null : grantOf(session, plan, steps, input.standing, deps);
+    // slice 23: a loop that requires a scope signs one with the plan (what the case may query); a loop that does not takes none
+    const scope = scopeOfAcceptance(session, input.scope);
     const sign = { ...(input.seat === undefined ? {} : { seat: input.seat }), ...(input.note === undefined ? {} : { note: input.note }) };
     // the rule from the run's bound stage and org, whatever the run's status: a paused gate keeps its rule
     const rule = gateRule(session, deps);
     if (rule === null) {
       if (signsAnything(sign)) throw new PlanRefused(NO_SEATS);
       try {
-        writeAcceptance(session, plan, steps, budgets, input.actor, undefined, lead, { granted, drew: standing });
+        writeAcceptance(session, plan, steps, budgets, input.actor, undefined, lead, { granted, drew: standing }, scope);
       } catch (err) {
         if (err instanceof StaleSign) continue;
         throw err;
@@ -275,7 +280,7 @@ export function acceptPlan(
     const checked = checkSignoff(session, orgAt(session, input.actor.id), input.actor, sign, at, rule);
     const signed: EntryInput = { type: "gate.signed", actor: input.actor, ...link(session), payload: signedPayload(checked, sign, { draft_hash: null, plan: plan.id }) };
     try {
-      writeAcceptance(session, plan, steps, budgets, input.actor, { signed, at, head: session.state.seq }, lead, { granted, drew: standing });
+      writeAcceptance(session, plan, steps, budgets, input.actor, { signed, at, head: session.state.seq }, lead, { granted, drew: standing }, scope);
       return;
     } catch (err) {
       if (err instanceof ClockBehindError || err instanceof StaleSign) continue;
@@ -333,6 +338,20 @@ function drawOf(session: CaseSession, plan: Plan, accepted: string[], typed: Rec
   return { grant: { ...bound.grant }, steps, uses_after: status.used + 1 };
 }
 
+/** The scope record this acceptance signs and its hash: required (and checked) for a loop that declared `scope: required`, refused for one that did not; null when neither. Throws PlanRefused. */
+function scopeOfAcceptance(session: CaseSession, given: unknown): { record: ScopeRecord; hash: string } | null {
+  const required = scopeRequired(session);
+  if (!required) {
+    if (given !== undefined) throw new PlanRefused("this loop takes no scope: leave it out");
+    return null;
+  }
+  if (given === undefined) throw new PlanRefused("this loop requires a scope at its plan gate: name the accounts, hosts and sources, the window and the most lookups it may make");
+  const problem = scopeProblem(given);
+  if (problem !== null) throw new PlanRefused(problem);
+  const record = structuredClone(given) as ScopeRecord;
+  return { record, hash: scopeHashOf(record) };
+}
+
 const SIGN_ATTEMPTS = 3;
 class StaleSign extends Error {}
 
@@ -344,6 +363,7 @@ class StaleSign extends Error {}
 function writeAcceptance(
   session: CaseSession, plan: Plan, steps: string[], budgets: Record<string, number>, actor: Actor, sign?: { signed: EntryInput; at: string; head: number }, lead?: EntryInput,
   standing: { granted: Omit<GrantedPayload, "plan_seq" | "id"> | null; drew: DrawPlan | null } = { granted: null, drew: null },
+  scope: { record: ScopeRecord; hash: string } | null = null,
 ): void {
   const ordered = plan.steps.map((s) => s.id).filter((s) => steps.includes(s));
   session.commit((state, ids) => {
@@ -353,7 +373,7 @@ function writeAcceptance(
       // the plan being accepted is the next one: nothing else was proposed, and the plan the person edited is still the one at the gate
       if (ids.next("plan") !== plan.id) throw new StaleSign();
     }
-    const out: EntryInput[] = [{ type: "plan.accepted", actor, ...link(session), payload: { plan: plan.id, steps: ordered, budgets } }];
+    const out: EntryInput[] = [{ type: "plan.accepted", actor, ...link(session), payload: { plan: plan.id, steps: ordered, budgets, ...(scope === null ? {} : { scope: scope.record, scope_hash: scope.hash }) } }];
     for (const g of plan.subgoals) {
       if (!g.steps.some((s) => steps.includes(s))) continue;
       if (session.state.lanes.some((l) => l.subgoal === g.id)) continue;

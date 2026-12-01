@@ -577,7 +577,7 @@ export class Engine {
    * A person accepts the proposed plan, whole or in part, with budgets for its costly steps; at a plan gate with a rule, signing it as `seat`
    * (slice 17). Throws PlanRefused or SignRefused; advances nothing.
    */
-  acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean }): void {
+  acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean; scope?: unknown }): void {
     acceptPlan(this.session, input, this.bound);
   }
 

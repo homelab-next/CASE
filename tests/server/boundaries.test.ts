@@ -759,10 +759,10 @@ test("a ground-truth file is read only by src/synth/tasks.ts, answer.ts, seed.ts
   expect(sources.some((s) => s.path === "src/synth/tasks.ts" && /\breadGroundTruth\b/.test(s.text) && s.text.includes("synth-truth"))).toBe(true);
 });
 
-test("src/modules/runner.ts is the file it was at 0.14.0, but for slice 17's refusal of a persona and slice 20's clamp of a window on a simulated clock", () => {
-  /* its hash, held as a literal: 0.14.0's file plus only slice 17, Task 2's lines that refuse a persona actor (a persona signs; it runs no query), and slice 20, Task 1's lines that clamp a window to the instant of the entry in a case bound to a simulated clock (state.clock is absent in every other case, which run the lines as before) */
+test("src/modules/runner.ts is the file it was at 0.14.0, but for slice 17's refusal of a persona, slice 20's clamp of a window on a simulated clock, and slice 23's labels on a result card and refusal of a lookup outside a signed scope", () => {
+  /* its hash, held as a literal: 0.14.0's file plus only slice 17, Task 2's lines that refuse a persona actor (a persona signs; it runs no query), and slice 20, Task 1's lines that clamp a window to the instant of the entry in a case bound to a simulated clock (state.clock is absent in every other case, which run the lines as before), and slice 23, Task 3's two lines: a result card carries its source's compartment labels (none for a source with none), and a case whose loop declares `scope: required` is refused a lookup before a scope is signed and outside it after (every other case runs the line as before) */
   const bytes = readFileSync(join(SRC, "modules", "runner.ts"));
-  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("3ad353a997ca820c2bb3064a521c0a1987acf08b378152926b9276b5f2c511dd");
+  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("c770123cf71340a5f427328ff760a59cd1a1373b98470b77adb15ed96694a6e5");
 });
 
 test("src/synth names no network API", () => {

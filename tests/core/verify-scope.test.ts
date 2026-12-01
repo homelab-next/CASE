@@ -1,0 +1,105 @@
+// Slice 23, Task 3 (step 4): verify rescans every lookup of a case whose loop requires a scope against the scope its plan gate signed, by the rule the runner applied: none before the signature, none outside
+// its sources, window, accounts and hosts, at most the cap; the record's shape and hash are recomputed. Every lie is a re-chained copy (every hash recomputed), so the chain is intact and only the scope
+// check can name it. A case with no scope prints nothing.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { BlobStore } from "../../src/core/blobs";
+import { canonical } from "../../src/core/canonical";
+import type { Json } from "../../src/core/canonical";
+import { sha256Hex } from "../../src/core/hash";
+import { Ledger } from "../../src/core/ledger";
+import type { ScopeRecord } from "../../src/core/scope";
+import type { Entry } from "../../src/core/types";
+import { scopeLines, verifyCase, verifyScope } from "../../src/core/verify";
+import { rewrite } from "../helpers/signed-case";
+import { scratchDir } from "../helpers/scratch";
+
+const SCOPE: ScopeRecord = { accounts: ["j.ruiz"], hosts: ["ws-14"], sources: ["badge"], window: { from: "2026-10-05T00:00:00.000Z", to: "2026-10-20T00:00:00.000Z" }, query_cap: 2 };
+const hashOf = (r: unknown): string => sha256Hex(canonical(r as Json));
+const issued = (n: number, over: Record<string, unknown> = {}) => ({ type: "query.issued", payload: { query: `q${n}`, source: "badge", bound: { value: "j.ruiz" }, window: { from: "2026-10-06T00:00:00.000Z", to: "2026-10-07T00:00:00.000Z" }, purpose: "lookup", ...over } });
+const accepted = (scope: unknown = SCOPE, hash: unknown = hashOf(scope)) => ({ type: "plan.accepted", payload: { plan: "p1", steps: ["s1"], budgets: {}, scope, scope_hash: hash } });
+
+let tmp: string;
+let n = 0;
+beforeAll(() => { tmp = scratchDir("verify-scope-"); });
+afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
+
+function make(entries: { type: string; payload: unknown }[], required = true): string {
+  n += 1;
+  const dir = join(tmp, `r${n}`, "CASE-1");
+  mkdirSync(dir, { recursive: true });
+  const blobs = new BlobStore(join(dir, "blobs"));
+  let tick = 0;
+  const ledger = Ledger.open(join(dir, "ledger.sqlite"), "CASE-1", { now: () => new Date(Date.UTC(2026, 9, 1, 0, 0, tick++)).toISOString() });
+  const lock = blobs.put(JSON.stringify({ loop: "inquiry", items: [], ...(required ? { scope: "required" } : {}) }), "application/json");
+  const sys = { kind: "system", id: "test" } as const;
+  ledger.append({ type: "case.created", payload: { id: "CASE-1", title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:AMBER" }, actor: sys } as never);
+  ledger.append({ type: "loop.bound", payload: { loop: "inquiry", version: 1, hash: "b".repeat(64), lock }, actor: sys } as never);
+  for (const e of entries) ledger.append({ ...e, actor: sys } as never);
+  ledger.close();
+  return dir;
+}
+const copyOf = (dir: string): string => { n += 1; const out = join(tmp, `c${n}`, "CASE-1"); mkdirSync(join(tmp, `c${n}`), { recursive: true }); cpSync(dir, out, { recursive: true }); return out; };
+const problems = (dir: string): string => verifyScope(dir).problems.join(" | ");
+
+test("an honest case verifies with one line, and the chain is intact; the cap is at the cap", () => {
+  const dir = make([accepted(), issued(1), issued(2, { bound: { value: "ws-14" } })]);
+  expect(verifyCase(dir).ok).toBe(true);
+  expect(verifyScope(dir)).toEqual({ ok: true, checked: true, lookups: 2, problems: [] });
+  expect(scopeLines(verifyScope(dir))).toEqual(["scope: ok, 2 lookups inside the signed scope"]);
+});
+
+test("a case whose loop requires none, and carries none, is not checked and prints nothing", () => {
+  const dir = make([issued(1, { source: "anything" })], false);
+  expect(verifyScope(dir)).toEqual({ ok: true, checked: false, lookups: 0, problems: [] });
+  expect(scopeLines(verifyScope(dir))).toEqual([]);
+});
+
+test("forgery: a lookup appended outside the scope (source, window, account) or past the cap, every hash recomputed, fails", () => {
+  const honest = make([accepted(), issued(1)]);
+  const lies: [string, Record<string, unknown>, string][] = [
+    ["source", { source: "payments" }, "does not list the source payments"],
+    ["window", { window: { from: "2026-10-04T00:00:00.000Z", to: "2026-10-07T00:00:00.000Z" } }, "not inside the scope's window"],
+    ["account", { bound: { value: "k.lee" } }, "not in the scope"],
+  ];
+  for (const [what, over, why] of lies) {
+    const dir = copyOf(honest);
+    rewrite(dir, (es: Entry[]) => [...es, { ...es.at(-1)!, ...issued(2, over) } as unknown as Entry]);
+    expect(verifyCase(dir).ok, what).toBe(true);
+    expect(problems(dir), what).toContain(why);
+    expect(scopeLines(verifyScope(dir))[0]).toContain("scope: BROKEN");
+  }
+  const over = copyOf(honest);
+  rewrite(over, (es: Entry[]) => [...es, { ...es.at(-1)!, ...issued(2) } as unknown as Entry, { ...es.at(-1)!, ...issued(3) } as unknown as Entry]);
+  expect(problems(over)).toContain("allows 2 lookups");
+});
+
+test("forgery: a lookup before the scope was signed, and a plan accepted without the scope its loop requires, fail", () => {
+  expect(problems(make([issued(1), accepted()]))).toContain("a lookup was issued before a scope was signed");
+  expect(problems(make([{ type: "plan.accepted", payload: { plan: "p1", steps: ["s1"], budgets: {} } }]))).toContain("accepted without the scope its loop requires");
+  const noScope = make([accepted(), { type: "plan.proposed", payload: { plan: { id: "p2" } } }, issued(1)]);
+  expect(problems(noScope)).toContain("before a scope was signed");
+});
+
+test("forgery: a record changed after its hash was recorded (re-chained), a hash that lies, and a loop that requires none carrying one, fail", () => {
+  const honest = make([accepted(), issued(1)]);
+  const widened = copyOf(honest);
+  rewrite(widened, (es: Entry[]) => es.map((e) => (e.type === "plan.accepted" ? ({ ...e, payload: { ...(e.payload as object), scope: { ...SCOPE, sources: ["badge", "payments"] } } } as unknown as Entry) : e)));
+  expect(verifyCase(widened).ok).toBe(true);
+  expect(problems(widened)).toContain("recorded hash is not the hash of the scope it says");
+  expect(problems(make([accepted(SCOPE, "0".repeat(64))]))).toContain("recorded hash");
+  expect(problems(make([accepted()], false))).toContain("requires none");
+});
+
+test("forgery: a record that is not exactly the shape (every key, type, cap, the window) is named, even with its hash recomputed", () => {
+  const bad: unknown[] = [
+    { ...SCOPE, tenant: "x" }, { ...SCOPE, query_cap: 201 }, { ...SCOPE, query_cap: 0 }, { ...SCOPE, accounts: Array.from({ length: 33 }, (_, i) => `a${i}`) }, { ...SCOPE, sources: [] },
+    { ...SCOPE, window: { from: "2026-10-01T00:00:00.000Z", to: "2027-01-30T00:00:00.000Z" } }, { ...SCOPE, hosts: "ws-14" }, "scope",
+  ];
+  for (const b of bad) {
+    const dir = make([accepted(b, hashOf(b)), issued(1)]);
+    expect(verifyScope(dir).ok, JSON.stringify(b).slice(0, 60)).toBe(false);
+    expect(problems(dir)).toMatch(/a scope/);
+  }
+});

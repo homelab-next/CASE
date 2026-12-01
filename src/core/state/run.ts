@@ -1,4 +1,6 @@
 import { EMPTY_MEANS, isMarking, GATES, JOB_KINDS, JOB_OUTCOMES, QUERY_PURPOSES, ROUTE_OUTCOMES, RUN_OUTCOMES, SECTIONS, STAGE_RUNS, STEP_OUTCOMES, VERIFY_OUTCOMES } from "../types";
+import { isScopeRecord } from "../scope";
+import type { ScopeRecord } from "../scope";
 import type { Cost, Entry, ModelChoice, Payloads, Plan, PlanStep, Proposal, RunHold, StageDef, SubGoal } from "../types";
 import { has, isBool, isNum, isObj, isOneOf, isStr, isStrList, isStrOrNull, malformed } from "./guards";
 import { isBlobRefShape, isCard, isCount, isCoverage, isObservable, isStageFinishedShape, isTimeWindow } from "./shapes";
@@ -76,8 +78,12 @@ function applyPlan(s: CaseState, entry: Entry): CaseState {
     case "plan.accepted": {
       const { plan, steps, budgets } = entry.payload;
       if (!isStr(plan) || !isStrList(steps) || !isObj(budgets) || !Object.values(budgets).every(isNum)) return malformed(s, entry);
+      const given = entry.payload as unknown as Record<string, unknown>;
+      const scoped = Object.hasOwn(given, "scope") || Object.hasOwn(given, "scope_hash");
+      if (scoped && (!isScopeRecord(given.scope) || !isStr(given.scope_hash))) return malformed(s, entry);
       if (p.current?.id !== plan) return s;
-      return { ...s, plan: { ...p, status: "accepted", accepted_steps: steps, budgets: budgets as Record<string, number> } };
+      const { scope: _before, ...rest } = p;
+      return { ...s, plan: { ...rest, status: "accepted", accepted_steps: steps, budgets: budgets as Record<string, number>, ...(scoped ? { scope: { record: structuredClone(given.scope as ScopeRecord), hash: given.scope_hash as string, seq: entry.seq } } : {}) } };
     }
     case "plan.denied": {
       if (!isStr(entry.payload.plan) || !isStr(entry.payload.reason)) return malformed(s, entry);

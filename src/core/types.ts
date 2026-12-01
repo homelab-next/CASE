@@ -7,6 +7,7 @@ import type { FiredPayload, FollowedPayload, SkippedPayload } from "./trigger";
 import type { StartedPayload as DeadlineStarted, MetPayload as DeadlineMet, LapsedPayload as DeadlineLapsed } from "./deadline";
 import type { BoundPayload as StandingBound, DrewPayload as StandingDrew, GrantedPayload as StandingGranted, RevokedPayload as StandingRevoked, SettledPayload as StandingSettled } from "./standing";
 import type { Compartment } from "./compartments";
+import type { ScopeRecord } from "./scope";
 import type { AaChange, ArChange, Category, CrCoverage, CrItem, Deconfliction, DrOption, DrRisk, Entity, FactWindow, Inquiry, NotifyOutcome, PackageItem, SrState, StMetric, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
@@ -264,7 +265,8 @@ export interface Payloads {
   "job.finished": { job: string; outcome: "done" | "failed" };
   // plans
   "plan.proposed": { plan: Plan };
-  "plan.accepted": { plan: string; steps: string[]; budgets: Record<string, number> };
+  /** `scope` and `scope_hash` (slice 23): the signed scope record of a loop that requires one, and its sha256 as the acceptance computed it; written only then. */
+  "plan.accepted": { plan: string; steps: string[]; budgets: Record<string, number>; scope?: ScopeRecord; scope_hash?: string };
   "plan.denied": { plan: string; reason: string };
   "plan.replan_requested": { plan: string; note: string };
   /** `by` is "workbench" when code ran the step at the start of its job, with no model choosing the lookup. */

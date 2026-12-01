@@ -100,6 +100,8 @@ defineCommand("accept_plan", {
     plan: str, steps: { type: "array", items: str }, budgets: { type: "object", additionalProperties: { type: "number" } },
     // slice 20: a standing budget granted with this acceptance (a person's, bounded), or drawn on at this one (a person's too)
     standing: obj({ steps: { type: "array", items: str }, per_step: { type: "number" }, total: { type: "number" }, uses: { type: "integer" }, until: str }, ["steps", "per_step", "total", "uses"]), use_standing: { type: "boolean" },
+    // slice 23: the scope record a loop that requires one signs with the plan (checked by acceptPlan: what a case may query)
+    scope: { type: "object" },
     ...SIGN_ARGS,
   }, ["plan"]),
   then: then("acceptPlan"),
@@ -117,6 +119,7 @@ defineCommand("accept_plan", {
       ...(a.budgets === undefined ? {} : { budgets: a.budgets as Record<string, number> }),
       ...(a.standing === undefined ? {} : { standing: { ...(a.standing as { steps: string[]; per_step: number; total: number; uses: number; until?: string }), until: (a.standing as { until?: string }).until ?? null } }),
       ...(a.use_standing === undefined ? {} : { use_standing: a.use_standing as boolean }),
+      ...(a.scope === undefined ? {} : { scope: a.scope }),
       ...(sign.seat === undefined ? {} : { seat: sign.seat }), ...(sign.note === undefined ? {} : { note: sign.note }),
     });
     // a draw is mirrored in its grant's ledger by code, at once when that case is here (idempotent; a stop between is completed by the next call)
