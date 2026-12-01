@@ -5,7 +5,7 @@ import { sha256Hex } from "../core/hash";
 import { redactSecrets } from "../core/redact";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
-import { BASIS_TEXT } from "../core/state";
+import { BASIS_TEXT, caseLabels } from "../core/state";
 import { MARKINGS, strictest } from "../core/types";
 import type { Actor, Card, Marking, Observable, PersonBasis } from "../core/types";
 import { aboutProblem, MAX_ABOUT_VALUES } from "../modules/about";
@@ -62,7 +62,7 @@ export function addStatement(session: CaseSession, deps: RunnerDeps, given: { ac
   let id = "";
   session.commit((_s, ids) => {
     id = ids.next("card");
-    const card = personCard(id, { title: statementTitle(input.statement), statement: input.statement, basis: input.basis, detail, about: input.about, answers: null, marking, compartments: session.state.meta?.compartments });
+    const card = personCard(id, { title: statementTitle(input.statement), statement: input.statement, basis: input.basis, detail, about: input.about, answers: null, marking, compartments: caseLabels(session.state) });
     return [{ type: "card.created", actor: input.actor, payload: { card } }];
   });
   return id;
@@ -141,7 +141,7 @@ export function addDocument(session: CaseSession, deps: RunnerDeps, given: { act
   session.commit((_s, next) => planned.map((p) => {
     const id = next.next("card");
     ids.push(id);
-    const card = personCard(id, { title: p.title, statement: p.statement, basis: "told", detail: p.detail, about: [], answers: null, marking: p.marking, compartments: session.state.meta?.compartments });
+    const card = personCard(id, { title: p.title, statement: p.statement, basis: "told", detail: p.detail, about: [], answers: null, marking: p.marking, compartments: caseLabels(session.state) });
     return { type: "card.created", actor: given.actor, payload: { card } };
   }));
   return ids;

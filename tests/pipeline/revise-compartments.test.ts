@@ -43,3 +43,20 @@ test("an edit that changes only the labels, by dropping them, is refused and say
   const made = revisionEntries(plain, pipeline, { product: product({ summary: "edited" }), reason: "r", actor: person });
   expect(Object.keys(made.draft.product)).not.toContain("compartments");
 });
+
+test("slice 23: an improve case's edit carries the labels of the tasks it was given (it read their products), though its own list holds none", () => {
+  const b = new EntryBuilder();
+  b.add("case.created", { id: "case-1", title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:AMBER" });
+  const p = product();
+  b.add("improve.requested", { target: "investigation", case_type: "unknown-device", tasks: 1, candidates: 1 }, { actor: person });
+  b.add("run.started", { run: "run-1", pipeline: "p", pipeline_hash: "h", stages });
+  const engine = { actor: { kind: "system", id: "engine" } as Actor, run: "run-1" };
+  b.add("improve.selected", { target: "investigation", version: 1, loop_hash: "a".repeat(64), lock: { blob: "b".repeat(64), bytes: 1 }, case_type: "unknown-device", scale: ["likely"], left_out: [] }, engine);
+  b.add("improve.task", { task: "T1", case: "CASE-9", origin: "c".repeat(64), head: { seq: 3, hash: "d".repeat(64) }, product: { n: 1, draft_hash: "e".repeat(64) }, answer: { seq: 2, hash: "f".repeat(64) }, marking: "TLP:AMBER", inputs: { blob: "1".repeat(64), bytes: 1 }, record: { blob: "2".repeat(64), bytes: 1 }, compartments: ["privileged-legal"] }, engine);
+  b.add("draft.revised", { draft: { n: 1, hash: sha256Hex(canonical(p as unknown as Json)), author: person, product: p, reason: "r" } });
+  const s = fold(b.entries);
+  expect(s.skipped).toEqual([]);
+  expect(s.meta!.compartments).toBeUndefined();
+  const built = revisionEntries(s, pipeline, { product: product({ summary: "edited" }), reason: "wording", actor: person });
+  expect(built.draft.product.compartments).toEqual(["privileged-legal"]);
+});

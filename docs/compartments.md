@@ -29,11 +29,13 @@ A list on any one item holds one to four ids, **sorted, each once** (a list that
 | a product | `compartments` in the envelope (no longer a reserved name) | the case's labels, the cited cards' and the previous draft's |
 | a child's link | `compartments` on `subloop.child` | the parent's labels and those of the cards the child is given |
 | a handoff | `compartments` on `handoff.made` and `handoff.received` | the sender case's labels and the product handed |
-| a lesson | `compartments` on `lesson.proposed` (part of its hash) | the labels of the case and product it was proposed from |
+| a lesson | `compartments` on `lesson.proposed` (part of its hash); shown by the Memory page, and in a case's Memory lens for a lesson it was given or proposed | the labels of the case and product it was proposed from |
+| a recorded loop output | `compartments` on the chain's `loop.output` (only when there are some) | the labels of the case that ran and of the value (a product's own, the union of the kept cards') |
+| an improve case's task | `compartments` on `improve.task` | the task case's labels and its product's |
 
 ## How a label travels
 
-An output carries **at least the union of its inputs' labels, never lowered in place**, exactly as a marking is (`strictest`). A person's edit of a product keeps every label the previous draft, the case
+An output carries **at least the union of its inputs' labels, never lowered in place**, exactly as a marking is (`strictest`). An improve case carries the labels of every task it was given (it reads their products and records): its products, notes, cards, lessons and handoffs carry them, and each probe child's link and own list do. A person's edit of a product keeps every label the previous draft, the case
 and the cited cards carried (an edit that only dropped one is refused). A case is made with at least its link's, its handoff's and each given card's labels (refused otherwise, nothing written).
 
 `verify` recomputes the union from the case's own ledger (with the parent's beside it, for a child) and fails: a list that is not a sorted set of known ids; a product below the case's labels or its cited cards';
@@ -67,4 +69,4 @@ past `query_cap` (the first `query_cap` run, the next is refused); a refusal wri
 count; it cannot read entities out of free query text, so a bound value, when there is one, must itself be listed. `verify` rescans every `query.issued` of the case (but a price estimate) by the same rule (`scope: ok, N lookups inside the
 signed scope`), and recomputes the record's shape and hash. This governs what a CASE may ask of a source, never who may see a case: nothing here reads who is asking.
 
-A plan is a person's to accept (a persona accepts no plan gate), so the scope is signed by the person, and the sign-off of the plan gate is the loop's own rule (a plan gate is signed by one signer: a multi-signer plan gate is not built).
+A plan is a person's to accept, so the person accepts it; the sign-offs of the plan gate are the loop's own rule. A plan gate may name more than one signer (an insider inquiry: counsel, HR partner and security manager, quorum 3): each sign-off carries `terms`, the hash of the accepted steps, their budgets and this scope's hash, so every signer signs the same scope, and personas (synthetic setups only) are recorded `simulated` and never accept the plan (docs/seats.md).

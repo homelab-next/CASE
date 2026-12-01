@@ -1,6 +1,6 @@
 import type { Json } from "../../core/canonical";
 import { isPlainObject } from "../../core/canonical";
-import { activeOverrules, latestDraft, loopOf, openMustAddress, openQuestions } from "../../core/state";
+import { activeOverrules, latestDraft, loopOf, openMustAddress, openQuestions, caseLabels } from "../../core/state";
 import type { Actor, Draft, Entry, EntryInput } from "../../core/types";
 import type { Schema } from "../../core/schema";
 import type { CaseSession } from "../../core/session";
@@ -363,7 +363,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   let product;
   try {
     product = buildProduct(work, {
-      objective, question: m.asked, case_marking: m.marking, case_compartments: m.compartments, cards: now.cards, source: (id) => deps.registry.source(id),
+      objective, question: m.asked, case_marking: m.marking, case_compartments: caseLabels(session.state), cards: now.cards, source: (id) => deps.registry.source(id),
       untrusted: (id) => { const src = deps.registry.source(id); return src === null || deps.registry.rootOf(src.dir)?.trusted !== true; },
       assumptions: output.assumptions ?? [], change: output.change_kind === undefined ? "" : composeChange(output.change_kind, output.change_detail ?? "", terms?.first_change ?? ""), written_at,
       ...(hashes === null ? {} : { cardHash: (id: string) => hashes.get(id) ?? null }),

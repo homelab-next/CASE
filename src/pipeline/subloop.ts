@@ -1,12 +1,12 @@
 // A sub-loop: what a parent case gives a child case of another loop, and what comes back. Pure: it reads states and writes nothing.
-import { unionCompartments, withCompartments } from "../core/compartments";
+import { labelsOfOutput, unionCompartments, withCompartments } from "../core/compartments";
 import type { Compartment } from "../core/compartments";
 import type { Json } from "../core/canonical";
 import { canonical } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
 import type { IdAllocator } from "../core/ids";
 import { Refused } from "../core/refused";
-import { CARD_REF, cardFields, cardRefs, latestDraft } from "../core/state";
+import { CARD_REF, cardFields, cardRefs, latestDraft, caseLabels } from "../core/state";
 import type { CaseState, SubloopState } from "../core/state";
 import { SECTIONS, strictest } from "../core/types";
 import type { Card, Entry, EntryInput, Finding, Marking, Product, Section } from "../core/types";
@@ -104,7 +104,7 @@ export function inputsOf(state: Readonly<CaseState>, spec: SubloopSpec, child: R
   const window = given("window");
   const marking = strictest(meta.marking, ...cards.map((c) => c.marking));
   // slice 23: the child carries at least the parent's labels and those of each card it is given
-  const labels = unionCompartments(meta.compartments, ...cards.map((c) => c.compartments));
+  const labels = unionCompartments(caseLabels(state), ...cards.map((c) => c.compartments));
   const made: NewCase = {
     title: `${meta.title} (from ${meta.id} · ${stageTitle})`,
     asked: typeof asked === "string" ? asked : meta.asked,
@@ -245,6 +245,11 @@ export function outputsOf(state: Readonly<CaseState>, outputs: Record<string, Lo
     }
   }
   return out;
+}
+
+/** The label fields of a recorded output (slice 23): the labels of the case that ran and of the value, only when there are some, so an unlabelled case's record is exactly what it was. */
+export function outputLabelFields(run: { compartments?: readonly Compartment[] }, value: Json): { compartments?: Compartment[] } {
+  return withCompartments(unionCompartments(run.compartments, labelsOfOutput(value)));
 }
 
 export const outputHash = (outputs: Record<string, Json>): string => sha256Hex(canonical(outputs));

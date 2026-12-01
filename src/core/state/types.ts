@@ -224,6 +224,8 @@ export interface KnownAnswerState {
 export interface TaskState {
   task: string; case: string; origin: string; head: { seq: number; hash: string }; product: { n: number; draft_hash: string }; answer: { seq: number; hash: string };
   marking: Marking; inputs: BlobRef; record: BlobRef;
+  /** Slice 23: the labels of the task case and its product; absent for a task with none. */
+  compartments?: Compartment[];
 }
 /** A candidate Propose made: staged (its lock and hash) or dropped with the reason. */
 export interface CandidateState { candidate: string; change: string; status: "staged" | "dropped"; loop_hash: string | null; lock: BlobRef | null; reason: string; seq: number }

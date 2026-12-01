@@ -6,6 +6,8 @@ import type { Json } from "../../core/canonical";
 import type { MemoryLock } from "../../core/lessons";
 import type { CaseState, TaskInputs, TaskRecord } from "../../core/state";
 import { strictest } from "../../core/types";
+import { unionCompartments, withCompartments } from "../../core/compartments";
+import type { Compartment } from "../../core/compartments";
 import type { Actor, EntryInput, Marking, Product } from "../../core/types";
 import { termsOf } from "../../agents/draft";
 import { tooStrict } from "../../agents/pack";
@@ -57,7 +59,7 @@ export function taskRecord(view: Pick<TaskView, "state">, product: number): Task
   };
 }
 
-interface Chosen { view: TaskView; product: number; draft_hash: string; marking: Marking; stricter: (than: Marking) => boolean; answer: { seq: number; hash: string } }
+interface Chosen { view: TaskView; product: number; draft_hash: string; marking: Marking; labels: Compartment[]; stricter: (than: Marking) => boolean; answer: { seq: number; hash: string } }
 
 /** The task a case would be: its newest answered product, marked as strictly as its case, that product and that answer; null when it is none. */
 function taskOf(view: TaskView): Chosen | null {
@@ -69,7 +71,7 @@ function taskOf(view: TaskView): Chosen | null {
   if (draft === undefined) return null;
   const marks = [s.meta.marking, draft.product.marking, a.marking];
   return {
-    view, product: a.product, draft_hash: a.draft_hash, marking: strictest(...marks), answer: { seq: a.seq, hash: a.hash },
+    view, product: a.product, draft_hash: a.draft_hash, marking: strictest(...marks), labels: unionCompartments(s.meta.compartments, draft.product.compartments), answer: { seq: a.seq, hash: a.hash },
     stricter: (than) => marks.some((m) => tooStrict(m, than)),
   };
 }
@@ -141,7 +143,7 @@ export const selectRunner: StageRunner = async (env: StageEnv): Promise<StageEnd
         type: "improve.task", actor: ENGINE, ...link,
         payload: {
           task: `T${i + 1}`, case: v.ref.case, origin: v.ref.origin, head: { seq: v.head.seq, hash: v.head.hash }, product: { n: t.product, draft_hash: t.draft_hash },
-          answer: { seq: t.answer.seq, hash: t.answer.hash }, marking: t.marking,
+          answer: { seq: t.answer.seq, hash: t.answer.hash }, marking: t.marking, ...withCompartments(t.labels),
           inputs: session.blobs.put(canonical(taskInputs(v.state) as unknown as Json)), record: session.blobs.put(canonical(taskRecord(v, t.product) as unknown as Json)),
         },
       });

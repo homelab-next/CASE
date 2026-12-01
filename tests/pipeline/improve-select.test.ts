@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { canonical } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
 import type { CaseSession } from "../../src/core/session";
-import { readTaskInputs, readTaskRecord } from "../../src/core/state";
+import type { Compartment } from "../../src/core/compartments";
+import { caseLabels, readTaskInputs, readTaskRecord } from "../../src/core/state";
 import type { Actor, Draft, ExpectedFinding, Marking, Product, StageDef } from "../../src/core/types";
 import { Workbench } from "../../src/core/workbench";
 import { foldLessons, lessonHash, readMemoryLock } from "../../src/core/lessons";
@@ -48,17 +49,17 @@ const draftOf = (n: number, product: Product): Draft => ({ n, hash: sha256Hex(ca
 const findings: ExpectedFinding[] = [{ claim: `${CANARY} the host beacons to the remote address each minute`, likelihood: "likely", confidence: "moderate" }];
 const secretless = { runner: { secrets: () => [] as string[] } } as unknown as Pick<EngineDeps, "runner">;
 
-interface TaskOpts { caseMarking?: Marking; productMarking?: Marking; answerMarking?: Marking | null; products?: number; answered?: number[]; type?: string }
+interface TaskOpts { labels?: Compartment[]; productLabels?: Compartment[]; caseMarking?: Marking; productMarking?: Marking; answerMarking?: Marking | null; products?: number; answered?: number[]; type?: string }
 /** A task case: product(s) published, a known answer on each of `answered` (the first by default) unless answerMarking is null. */
 function taskCase(o: TaskOpts = {}): CaseSession {
   const { caseMarking = "TLP:GREEN", productMarking = "TLP:GREEN", answerMarking = "TLP:GREEN", products = 1, answered = [1] } = o;
   const s = wb.createCase(
-    { title: "A beaconing host", asked: "Is 192.0.2.10 beaconing?", why: "alert", starting: [{ type: "ip", value: "192.0.2.10" }], window: { from: null, to: null }, objective: "Decide", marking: caseMarking },
+    { title: "A beaconing host", asked: "Is 192.0.2.10 beaconing?", why: "alert", starting: [{ type: "ip", value: "192.0.2.10" }], window: { from: null, to: null }, objective: "Decide", marking: caseMarking, ...(o.labels === undefined ? {} : { compartments: o.labels }) },
     human,
   );
   sessions.push(s);
   for (let n = 1; n <= products; n++) {
-    const draft = draftOf(n, productOf(productMarking, `Regular connections, draft ${n}.`));
+    const draft = draftOf(n, { ...productOf(productMarking, `Regular connections, draft ${n}.`), ...(o.productLabels === undefined ? {} : { compartments: o.productLabels }) } as Product);
     s.commit(() => [
       { type: "draft.revised", actor: assembler, payload: { draft } },
       { type: "product.published", actor: human, payload: { n, draft_hash: draft.hash, head_hash: "b".repeat(64), dir: `products/${n}`, bundle: blob("c") } },
@@ -149,6 +150,20 @@ test("Select takes the cases of the type with a known answer, newest first, up t
   expect(imp.state.improve.tasks.T1!.head).toEqual({ seq: d.state.seq, hash: d.entries().at(-1)!.hash });
   expect(imp.state.improve.selected).toMatchObject({ target: "investigation", version: 4, loop_hash: "e".repeat(64), case_type: "unknown-device", run: "run-1" });
   expect(out).toMatchObject({ target: "investigation", version: 4, loop_hash: "e".repeat(64) });
+});
+
+test("slice 23: improve.task records the labels of a task (its case's and its product's) and only when it has some, and the improve case's own labels are those of its tasks too", async () => {
+  const plain = taskCase();
+  const labelled = taskCase({ labels: ["insider"], productLabels: ["insider", "privileged-legal"] });
+  const imp = improveCase({ tasks: 2 });
+  outOf(await selectRunner(envOf(imp, { host: hostOf([labelled, plain].map((s) => viewOf(s))) })));
+  const payloads = imp.entries().filter((e) => e.type === "improve.task").map((e) => e.payload as unknown as { case: string; compartments?: string[] });
+  expect(payloads.find((p) => p.case === labelled.id)!.compartments).toEqual(["insider", "privileged-legal"]);
+  expect(Object.keys(payloads.find((p) => p.case === plain.id)!)).not.toContain("compartments");
+  expect(imp.state.improve.tasks.T1!.compartments).toEqual(["insider", "privileged-legal"]);
+  expect(Object.keys(imp.state.improve.tasks.T2!)).not.toContain("compartments");
+  expect(caseLabels(imp.state)).toEqual(["insider", "privileged-legal"]);
+  expect(caseLabels(plain.state)).toEqual([]);
 });
 
 test("a case with no known answer, of another type, an improve case and a probe child are not tasks", async () => {

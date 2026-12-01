@@ -41,3 +41,12 @@ export const lacking = (have: readonly Compartment[] | null | undefined, need: r
 
 /** `{ compartments }` for a non-empty list and `{}` for none, so an item with no label is written exactly as it was before the labels existed. */
 export const withCompartments = (list: readonly Compartment[]): { compartments?: Compartment[] } => (list.length === 0 ? {} : { compartments: [...list] });
+
+/**
+ * The labels a loop's output value carries (slice 23): a product's or an object's own `compartments`, or for a list (kept cards) the union of its elements' own. A list that is not a valid set of labels
+ * counts for none, so a forged value cannot make a record claim one.
+ */
+export function labelsOfOutput(value: unknown): Compartment[] {
+  const own = (x: unknown): Compartment[] => (typeof x === "object" && x !== null && !Array.isArray(x) && isCompartments((x as { compartments?: unknown }).compartments) ? [...(x as { compartments: Compartment[] }).compartments] : []);
+  return Array.isArray(value) ? unionCompartments(...value.map(own)) : own(value);
+}

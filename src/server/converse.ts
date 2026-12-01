@@ -3,7 +3,7 @@ import { withCompartments } from "../core/compartments";
 import { Refused } from "../core/refused";
 import type { Schema } from "../core/schema";
 import type { CaseSession } from "../core/session";
-import { cardRefs, latestDraft } from "../core/state";
+import { cardRefs, latestDraft, caseLabels } from "../core/state";
 import type { Actor, Card, Entry, ModelChoice, Section } from "../core/types";
 import type { AgentView, PartView } from "../core/wire";
 import { ContextError, casePart, packPart, partOf, stageParts } from "../agents/context";
@@ -261,7 +261,7 @@ defineCommand("keep_answer", {
     session.commit((_s, ids) => {
       const card: Card = {
         id: ids.next("card"), title: `Note: ${clip(got.asked, TITLE_CHARS)}`, body: clip(got.text, NOTE_BODY), kind: "note", made_by: "agent", query: null, columns: [], column_types: [],
-        rows: [], row_count: 0, coverage: null, empty: null, marking: got.request.payload.marking, ...withCompartments(session.state.meta?.compartments ?? []), source: null, step: null, subgoal: null, why: got.asked, event_time: null, quality_notes: [],
+        rows: [], row_count: 0, coverage: null, empty: null, marking: got.request.payload.marking, ...withCompartments(caseLabels(session.state)), source: null, step: null, subgoal: null, why: got.asked, event_time: null, quality_notes: [],
       };
       return [{ type: "card.created", actor: ctx.actor, cause: got.answered_seq, payload: { card } }];
     });

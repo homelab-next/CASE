@@ -21,7 +21,7 @@ import { tickCases } from "../pipeline/triggers";
 import type { TickReport } from "../pipeline/triggers";
 import type { ResolvedLoop } from "../pipeline/loops";
 import { loopCaseType } from "../pipeline/memory";
-import { notTheChild, readChild } from "../pipeline/subloop";
+import { notTheChild, outputLabelFields, readChild } from "../pipeline/subloop";
 import type { ChildCases, ChildRef } from "../pipeline/subloop";
 
 /** Who unloads a case after publishing: the person chose it at approve; the workbench does it. */
@@ -74,7 +74,7 @@ export class CaseHub {
         const text = canonical(value);
         inputs.push({
           type: "loop.output", actor: ENGINE,
-          payload: { loop: o.loop, output, case: o.case, run: o.run, head: o.head, outcome: o.outcome, marking: markingOf(value, o.marking), hash: sha256Hex(text), value: wb.chainBlobs.put(text) },
+          payload: { loop: o.loop, output, case: o.case, run: o.run, head: o.head, outcome: o.outcome, marking: markingOf(value, o.marking), hash: sha256Hex(text), value: wb.chainBlobs.put(text), ...outputLabelFields(o, value) },
         });
       }
       if (inputs.length > 0) wb.chain.appendMany(inputs);

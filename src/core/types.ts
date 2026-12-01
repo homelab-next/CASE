@@ -411,6 +411,8 @@ export interface Payloads {
   "loop.output": {
     loop: string; output: string; case: string; run: string; head: { seq: number; hash: string };
     outcome: "published" | "completed"; marking: Marking; hash: string; value: BlobRef;
+    /** Slice 23: the labels of the case that ran and of the value, written only when there are some (an unlabelled case's record is what it was). */
+    compartments?: Compartment[];
   };
   /** A person wrote a manifest into a root: where, what, its hash and the hash before, why, and the builder session it came from. */
   "manifest.written": {
@@ -467,6 +469,8 @@ export interface Payloads {
   "improve.task": {
     task: string; case: string; origin: string; head: { seq: number; hash: string }; product: { n: number; draft_hash: string }; answer: { seq: number; hash: string };
     marking: Marking; inputs: BlobRef; record: BlobRef;
+    /** Slice 23: the labels of the task case and its product, written only when there are some. */
+    compartments?: Compartment[];
   };
   /** Propose: a builder change staged as a candidate version (its lock and hash), or dropped with the reason. */
   "improve.candidate": { candidate: string; change: string; status: "staged" | "dropped"; loop_hash: string | null; lock: BlobRef | null; reason: string };

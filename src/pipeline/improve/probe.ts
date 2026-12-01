@@ -1,11 +1,12 @@
 // The Probe stage of an improve loop: every selected task run once under the base and once under each staged candidate, each as a probe child bound to
 // that version. What each child gave is recorded in the improve case from the child's state at a head; the improve case is replayed from that record,
 // never by running a child again.
+import { withCompartments } from "../../core/compartments";
 import type { Json } from "../../core/canonical";
 import { canonical } from "../../core/canonical";
 import { sha256Hex } from "../../core/hash";
 import type { CaseSession } from "../../core/session";
-import { BASE, depthOf, plannedProbes, probeOutputOf, readTaskInputs } from "../../core/state";
+import { BASE, caseLabels, depthOf, plannedProbes, probeOutputOf, readTaskInputs } from "../../core/state";
 import { has } from "../../core/state/guards";
 import type { CaseState, ProbeState, TaskInputs } from "../../core/state";
 import type { Actor, EntryInput } from "../../core/types";
@@ -44,7 +45,7 @@ export function probeLink(state: Readonly<CaseState>, stage: string, probe: { pr
   const target = state.improve.selected?.target ?? state.improve.request?.target ?? "";
   const input_hash = sha256Hex(canonical({ probe: probe.probe, loop_hash: probe.loop_hash, inputs } as unknown as Json));
   // the floor is the improve case's marking (with no case made yet, the task's inputs' marking)
-  return { parent: state.meta?.id ?? "", run: state.run.id ?? "", stage, attempt: 1, loop: target, input_hash, depth: depthOf(state) + 1, floor: state.meta?.marking ?? inputs.marking };
+  return { parent: state.meta?.id ?? "", run: state.run.id ?? "", stage, attempt: 1, loop: target, input_hash, depth: depthOf(state) + 1, floor: state.meta?.marking ?? inputs.marking, ...withCompartments(caseLabels(state)) };
 }
 
 /** How many times code has accepted this child's plan: counted from its ledger, so a restart does not start the count again. */
@@ -204,7 +205,7 @@ export const probeRunner: StageRunner = async (env): Promise<StageEnd> => {
       const marking = session.state.meta!.marking;
       const made: NewCase = {
         title: `${inputs.title} (probe ${p.probe} of ${session.id})`, asked: inputs.question, why: `probe ${p.probe} of ${session.id}, run ${run}`,
-        starting: inputs.starting.map((o) => ({ ...o })), window: { ...inputs.window }, objective: inputs.objective, marking,
+        starting: inputs.starting.map((o) => ({ ...o })), window: { ...inputs.window }, objective: inputs.objective, marking, ...withCompartments(link.compartments ?? []),
       };
       const mark: ProbeMark = {
         improve: session.id, origin: me.origin ?? "", probe: p.probe, candidate: p.candidate, task: p.task, plan_gate: "accept", max_lookups: budgets.lookups, max_tokens: budgets.tokens,

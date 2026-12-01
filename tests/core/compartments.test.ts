@@ -1,6 +1,7 @@
 // Slice 23, Task 3 (step 3): compartment labels. The list is PATH's; a list is a sorted set of one to four known ids (at and one over the cap); the fold keeps a good list on a case, a card, a
 // link and a handoff and skips an entry whose list is bad; a product's envelope defines it; a loop file may declare its default; a source's labels reach its cards; and a case and its labels are
 // written exactly as before when there are none. LABELS only: nothing here refuses a read.
+import { labelsOfOutput } from "../../src/core/compartments";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -116,3 +117,10 @@ test("a loop file may declare compartments, a sorted set of known ids; the manif
 });
 
 export type { Entry };
+
+// ---------- slice 23, task 4a (c): a recorded loop output carries the labels of its value ----------
+test("the labels of a loop output's value: a product's own, the union of a list of cards', none for anything else", () => {
+  expect(labelsOfOutput({ marking: "TLP:AMBER", compartments: ["insider", "privileged-legal"] })).toEqual(["insider", "privileged-legal"]);
+  expect(labelsOfOutput([{ id: "c1", compartments: ["privileged-legal"] }, { id: "c2" }, { id: "c3", compartments: ["exercise", "insider"] }])).toEqual(["exercise", "insider", "privileged-legal"]);
+  for (const none of [null, "text", 3, [], {}, { compartments: [] }, { compartments: ["nonsense"] }, { compartments: ["insider", "insider"] }, [{ compartments: "insider" }]]) expect(labelsOfOutput(none), JSON.stringify(none)).toEqual([]);
+});

@@ -89,6 +89,23 @@ test("GET /api/memory groups lessons by case type, proposals first, each with it
   expect(view.files).toEqual([]);
 });
 
+test("slice 23: the Memory page lists a lesson's labels (written only on a labelled lesson), and a case's Memory lens lists those of the lessons it was given", async () => {
+  const s = await open();
+  const labelled = shareDirect(s, { title: "A people lesson", text: "Ask the manager first.", triggers: [{ observable: "address" }], compartments: ["insider", "privileged-legal"] });
+  const plain = shareDirect(s, { title: "A plain lesson", text: "Read the lease table.", triggers: [{ observable: "address" }] });
+  const page = await getJson<MemoryView>(s, "/api/memory");
+  const rows = page.groups.flatMap((g) => g.lessons);
+  expect(rows.find((l) => l.id === labelled)!.compartments).toEqual(["insider", "privileged-legal"]);
+  expect(Object.keys(rows.find((l) => l.id === plain)!)).not.toContain("compartments");
+  const { id, question } = await heldOnType(s);
+  expect((await s.command(id, "answer_question", { question, answer: "yes" })).status).toBe(200);
+  await s.app.hub.idle();
+  const lens = await getJson<CaseMemoryView>(s, `/api/cases/${id}/memory`);
+  const given = lens.bound!.lessons;
+  expect(given.find((l) => l.id === labelled)!.compartments).toEqual(["insider", "privileged-legal"]);
+  expect(Object.keys(given.find((l) => l.id === plain)!)).not.toContain("compartments");
+});
+
 test("a lesson whose case type is not loaded now is in the last group", async () => {
   const s = await open();
   shareDirect(s);

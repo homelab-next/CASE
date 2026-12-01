@@ -227,6 +227,8 @@ export interface LockedLesson {
   from: LessonOrigin; accepted: { by: string; seq: number; ts: string }; supersedes: string | null;
   /** The stages of the loop it is offered to. */
   stages: string[];
+  /** Slice 23: the labels the lesson carries, written only on a labelled lesson (a lock with none is what it was). */
+  compartments?: Compartment[];
 }
 export interface LeftOut { lesson: string; why: "marking" | "trigger" | "cap" }
 export interface MemoryLock { format: 1; store: { origin: string | null; head: { seq: number; hash: string } }; case_type: string | null; facts: CaseFacts; lessons: LockedLesson[]; left_out: LeftOut[] }

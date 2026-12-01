@@ -495,6 +495,24 @@ test("onOutputs is called once for a published run and once for a completed one,
   expect(seen[1]!.head.seq).toBe(published.entries().at(-1)!.seq);
 });
 
+test("slice 23: onOutputs gives the labels of the case that ran (and only when it has any), so an unlabelled case's call is exactly what it was", async () => {
+  writeShortLoop();
+  const seen: { case: string; compartments?: string[] }[] = [];
+  const deps: EngineDeps = Object.assign(composed.deps, { onOutputs: (o: (typeof seen)[number]) => { seen.push(o); } });
+  const plain = newCase({ loop: "short" });
+  const ep = Engine.open(plain, deps, { runners: { frame: passFrame } });
+  ep.start(human);
+  await ep.advance();
+  const labelled = wb.createCase({ ...input, compartments: ["insider", "privileged-legal"] }, human, { loop: "short" });
+  sessions.push(labelled);
+  const el = Engine.open(labelled, deps, { runners: { frame: passFrame } });
+  el.start(human);
+  await el.advance();
+  expect(seen.map((o) => o.case)).toEqual([plain.id, labelled.id]);
+  expect(Object.keys(seen[0]!)).not.toContain("compartments");
+  expect(seen[1]!.compartments).toEqual(["insider", "privileged-legal"]);
+});
+
 test("a query in flight across a reload completes when no bound run holds the pool: a person's query in a case with no run, and a run from before slice 12 in progress", async () => {
   /** Runs a sql query with `runner`, reloading on the next turn of the event loop once the connector has begun it. */
   async function across(session: CaseSession, runner: EngineDeps["runner"], why: string): Promise<string> {

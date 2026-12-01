@@ -4,7 +4,7 @@ import type { Json } from "../core/canonical";
 import { canonical } from "../core/canonical";
 import type { CaseSession } from "../core/session";
 import type { CaseState, RunState } from "../core/state";
-import { CASE_TYPE_ID, gateChanges, latestDraft, loopOf, runQuestions, waitingOn } from "../core/state";
+import { CASE_TYPE_ID, gateChanges, latestDraft, loopOf, runQuestions, waitingOn, caseLabels } from "../core/state";
 import type { Actor, BlobRef, Draft, EntryInput, LessonOrigin, Marking, ModelChoice, Plan, Product, RunHold } from "../core/types";
 import type { LessonDraft, StoreState } from "../core/lessons";
 import type { CaseType } from "../modules/case-types";
@@ -24,6 +24,8 @@ import type { BlobStore } from "../core/blobs";
 import { firstUnpassedReview, nextStep } from "./next";
 import type { Step } from "./next";
 import type { StandingGrantInput } from "./plans";
+import { unionCompartments, withCompartments } from "../core/compartments";
+import type { Compartment } from "../core/compartments";
 import { acceptExplorerPlan, acceptPlan, denyPlan, proposeExplorerPlan, requestReplan, signPlanAsPersona, PROBE_ACTOR, spendPlanBudget } from "./plans";
 import type { PlanSigned } from "./plans";
 import { answerChallenge, reviseDraft } from "./revise";
@@ -68,7 +70,7 @@ export interface EngineDeps {
   onError?: (error: unknown) => void;
   anchor?: (a: { case: string; seq: number; hash: string; why: "published" | "closed" }) => void;
   /** Called once when a run ends published or completed, with the outputs its loop declares (outputsOf the case's state at its end). */
-  onOutputs?: (o: { case: string; loop: string; run: string; head: { seq: number; hash: string }; outcome: "published" | "completed"; marking: Marking; outputs: Record<string, Json> }) => void;
+  onOutputs?: (o: { case: string; loop: string; run: string; head: { seq: number; hash: string }; outcome: "published" | "completed"; marking: Marking; compartments?: Compartment[]; outputs: Record<string, Json> }) => void;
   /**
    * Keeps what this deps' runner uses (its connector pool) open until the returned release is called, even after a reload has replaced it.
    * Set by compose. A bound run holds it from the time it binds until it ends, so a query in flight across a reload completes.
@@ -979,7 +981,7 @@ export class Engine {
     // a probe child's output is its improve case's to read, of a version no one adopted: it never reaches the workbench chain
     if (d.onOutputs === undefined || marking === undefined || this.session.state.improve.probe_of !== null) return;
     try {
-      d.onOutputs({ case: this.session.id, loop, run, head: this.session.head(), outcome, marking, outputs: outputsOf(this.session.state, declared) });
+      d.onOutputs({ case: this.session.id, loop, run, head: this.session.head(), outcome, marking, ...withCompartments(caseLabels(this.session.state)), outputs: outputsOf(this.session.state, declared) });
     } catch (err) {
       (d.onError ?? logToStderr("outputs"))(err);
     }

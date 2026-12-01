@@ -1,7 +1,7 @@
 import { Refused } from "../core/refused";
 import { unionCompartments, withCompartments } from "../core/compartments";
 import type { CaseSession } from "../core/session";
-import { activeOverrules, holdsOverrule, latestDraft, overruleSays } from "../core/state";
+import { activeOverrules, holdsOverrule, latestDraft, overruleSays, caseLabels } from "../core/state";
 import type { CaseState, Overrule } from "../core/state";
 import { isObj, isOneOf, isStr, isStrList } from "../core/state/guards";
 import { CONFIDENCES, isMarking, strictest } from "../core/types";
@@ -85,7 +85,7 @@ export function revisionEntries(state: Readonly<CaseState>, pipeline: Pipeline, 
   const marking = strictest(product.marking, lowest);
   const lowered = marking !== product.marking;
   // slice 23: the labels never go down either: at least the previous draft's, the case's, each cited card's and the edit's own
-  const labels = unionCompartments(product.compartments, latest?.product.compartments, state.meta?.compartments, ...cited.map((id) => state.cards[id]!.compartments));
+  const labels = unionCompartments(product.compartments, latest?.product.compartments, caseLabels(state), ...cited.map((id) => state.cards[id]!.compartments));
   const raised = labels.length !== (product.compartments ?? []).length;
   const floor = lowered || raised ? { ...product, marking, ...withCompartments(labels) } : product;
   // what the person left unchanged keeps the cards it cited, so a lowered marking is still checked against them

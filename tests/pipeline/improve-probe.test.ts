@@ -10,6 +10,7 @@ import { canonical } from "../../src/core/canonical";
 import type { Json } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
 import type { CaseSession } from "../../src/core/session";
+import type { Compartment } from "../../src/core/compartments";
 import { fold, probeOutputOf, readProbeOutput } from "../../src/core/state";
 import type { TaskInputs } from "../../src/core/state";
 import type { Actor, Entry, EntryInput, Marking } from "../../src/core/types";
@@ -23,6 +24,7 @@ import type { ManifestFile } from "../../src/modules/loop-write";
 import { Engine } from "../../src/pipeline/engine";
 import type { EngineDeps, StageEnv, StageRunner } from "../../src/pipeline/engine";
 import type { ImproveHost, ProbeRef } from "../../src/pipeline/improve/host";
+import { caseLabels } from "../../src/core/state";
 import { driveProbe, NO_IMPROVE_HOST, PROBE_PLAN_ACCEPTS, probeBudgets, probeLink, probePassOvers } from "../../src/pipeline/improve/probe";
 import type { ResolvedLoop } from "../../src/pipeline/loops";
 import { frameRunner } from "../../src/pipeline/stages/frame";
@@ -132,6 +134,7 @@ const candidateDeps = () => ({ config, chain: wb.chain, content: wb.chainBlobs, 
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "improve-probe-"));
+  selectLabels = undefined;
   sample = sampleRoot(dir);
   writeFileSync(join(sample.root, "loops", "improve.yaml"), JSON.stringify(improveLoop(), null, 2));
   writeFileSync(join(sample.root, "context", "improve-test-profile.yaml"), JSON.stringify(IMPROVE_PROFILE, null, 2));
@@ -187,9 +190,12 @@ const selects = (n: number) => (env: StageEnv): void => commitIn(env, (s) => [
     payload: {
       task: `T${i + 1}`, case: `CASE-${90 + i}`, origin: "f".repeat(64), head: { seq: 9, hash: "9".repeat(64) }, product: { n: 1, draft_hash: "d".repeat(64) },
       answer: { seq: 8, hash: "8".repeat(64) }, marking: "TLP:GREEN", inputs: put(s, taskInputs(i + 1) as unknown as Json), record: put(s, { record: i + 1 }),
+      ...(selectLabels === undefined ? {} : { compartments: selectLabels }),
     },
   })),
 ]);
+/** The labels Select's record gives each task (slice 23); none unless a test sets them. */
+let selectLabels: Compartment[] | undefined;
 const PROCEDURE = "context/procedures/research.md";
 const candidateFiles = (): ManifestFile[] => {
   const text = readFileSync(join(sample.root, ...PROCEDURE.split("/")), "utf8");
@@ -275,6 +281,21 @@ test("probeBudgets divides the two budgets by the children and floors; a share b
   expect(probeBudgets({ ...cfg, probe_lookups: 240, probe_tokens: 3 }, 4)).toBe("the probe budget of 3 tokens does not cover 4 children");
   // the defaults, for one candidate and three tasks: eight children, every share whole
   expect(probeBudgets(cfg, 8)).toEqual({ lookups: 30, tokens: 300000 });
+});
+
+test("slice 23: a probe's link carries the labels of its improve case's tasks, so a probe child without them is refused and one that has them is made; with no label anywhere the link is what it was", async () => {
+  const plain = await parentAtProbe();
+  expect(Object.keys(probeLink(plain.state, "probe", { probe: "base/T1", loop_hash: "a".repeat(64) }, taskInputs(1)))).not.toContain("compartments");
+  selectLabels = ["insider", "privileged-legal"];
+  const s = await parentAtProbe();
+  expect(caseLabels(s.state)).toEqual(["insider", "privileged-legal"]);
+  const link = probeLink(s.state, "probe", { probe: "base/T1", loop_hash: live().pipeline.hash }, taskInputs(1));
+  expect(link.compartments).toEqual(["insider", "privileged-legal"]);
+  const mark: ProbeMark = { improve: s.id, origin: s.entries(0, 1)[0]!.hash, probe: "base/T1", candidate: "base", task: "T1", plan_gate: "accept", max_lookups: 20, max_tokens: 300000 };
+  expect(() => wb.createCase({ ...input, title: "Probe", objective: "sample-objective" }, ENGINE, { loop: TARGET, link, probe: mark, type: TYPE })).toThrow("carries at least its link's labels");
+  const made = wb.createCase({ ...input, title: "Probe", objective: "sample-objective", compartments: ["insider", "privileged-legal"] }, ENGINE, { loop: TARGET, link, probe: mark, type: TYPE });
+  sessions.push(made);
+  expect(made.state.meta!.compartments).toEqual(["insider", "privileged-legal"]);
 });
 
 test("probeLink is the same for the same probe and differs between two probes of one task", async () => {

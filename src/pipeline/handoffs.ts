@@ -11,7 +11,7 @@ import { sameSigner, signerId, signingSeat, sodVerdict } from "../core/org";
 import { isSubject } from "../core/registerguards";
 import type { EffectiveRule, Org, Signer, SodClause } from "../core/org";
 import { Refused } from "../core/refused";
-import { depthOf, signerOf } from "../core/state";
+import { depthOf, signerOf, caseLabels } from "../core/state";
 import type { CaseState } from "../core/state";
 import { strictest } from "../core/types";
 import type { Actor, BlobRef, Marking, Product } from "../core/types";
@@ -75,7 +75,7 @@ export function makeHandoff(i: MakeInput): MadeHandoff {
   if (meta === null) throw new HandoffRefused("the sender has not been made");
   // the receiver is marked at least as strictly as the sender's case and the product it is handed; nothing is lowered in place
   const floor = strictest(meta.marking, i.product.marking);
-  const labels = unionCompartments(meta.compartments, i.product.compartments);
+  const labels = unionCompartments(caseLabels(i.state), i.product.compartments);
   const rule = i.rule === null ? undefined : { seats: [...i.rule.seats], sod: [...i.rule.sod] as SodClause[] };
   const to = i.to === null ? null : { ...i.to };
   return {

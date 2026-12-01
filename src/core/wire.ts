@@ -2,6 +2,7 @@
  * What crosses between the server and the browser besides entries. Types and one constant, browser-safe: the server and src/web/ both import from here.
  */
 import type { Json } from "./canonical";
+import type { Compartment } from "./compartments";
 import type { LinkRecord } from "./handoff";
 import type { EffectiveRule, Signer, SodClause } from "./org";
 import type { QueueMatrix } from "./queue";
@@ -124,6 +125,8 @@ export interface LessonView {
   from: { words: string; case: string | null; kind: "case" | "person" | "seed"; model: boolean };
   proposed: { by: string; ts: string }; decided: { by: string; ts: string; reason: string | null } | null;
   history: { seq: number; ts: string; what: string; by: string }[];
+  /** Slice 23: the labels the lesson carries (those of the case it was proposed from); present only on a labelled lesson. */
+  compartments?: Compartment[];
 }
 export interface MemoryView {
   store: { origin: string | null; head: { seq: number; hash: string }; lessons: number; skipped: number };
@@ -136,9 +139,9 @@ export interface CaseMemoryView {
   /** Whether the case's loop reads shared memory, and the case's notebook. */
   reads: { shared: boolean; notes: boolean };
   /** What the run in progress (or the last run) was given, and why; null when no run bound memory. */
-  bound: null | { seq: number; store_head: number; lessons: { id: string; title: string; text: string; marking: Marking; matched: string[]; stages: string[]; from: string; still_shared: boolean }[]; left_out: { marking: number; trigger: number; cap: number } };
+  bound: null | { seq: number; store_head: number; lessons: { id: string; title: string; text: string; marking: Marking; matched: string[]; stages: string[]; from: string; still_shared: boolean; compartments?: Compartment[] }[]; left_out: { marking: number; trigger: number; cap: number } };
   /** Lessons proposed from this case. */
-  proposed: { id: string; title: string; status: LessonView["status"] }[];
+  proposed: { id: string; title: string; status: LessonView["status"]; compartments?: Compartment[] }[];
   /** TYPE_GAP when the person resumed the run without answering the question of the case's type and the case still has none; else null. */
   gap: string | null;
 }

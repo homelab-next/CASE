@@ -3,6 +3,8 @@
 // and its improve stays initialImprove().
 import { CONFIDENCES, isMarking, strictest } from "../types";
 import type { BlobRef, Entry, ExpectedFinding, Marking, Observable, Payloads, Product, ScoreRow, TimeWindow } from "../types";
+import { compartmentsProblem, unionCompartments } from "../compartments";
+import type { Compartment } from "../compartments";
 import { copyPart, partsProblem } from "../parts";
 import type { AnswerPart, PartScore } from "../parts";
 import { isProduct, latestDraft } from "./analysis";
@@ -87,7 +89,7 @@ const isSelected = (x: unknown): x is Payloads["improve.selected"] =>
   && Array.isArray(x.left_out) && x.left_out.every((l) => isObj(l) && isId(l.case) && isOneOf(l.why, LEFT_OUT));
 const isTask = (x: unknown): x is Payloads["improve.task"] =>
   isObj(x) && isId(x.task) && isId(x.case) && isStr(x.origin) && isHead(x.head) && isObj(x.product) && isPositive(x.product.n) && isId(x.product.draft_hash)
-  && isHead(x.answer) && isMarking(x.marking) && isBlobRefShape(x.inputs) && isBlobRefShape(x.record);
+  && isHead(x.answer) && isMarking(x.marking) && isBlobRefShape(x.inputs) && isBlobRefShape(x.record) && (!Object.hasOwn(x, "compartments") || compartmentsProblem(x.compartments) === null);
 /** Staged exactly when it names a lock and a hash; dropped, neither. */
 const isCandidate = (x: unknown): x is Payloads["improve.candidate"] =>
   isObj(x) && isId(x.candidate) && isId(x.change) && isOneOf(x.status, CANDIDATE_STATUSES) && isStr(x.reason)
@@ -205,7 +207,7 @@ function applyRunRecord(s: CaseState, entry: Entry): CaseState {
       if (thisRun(s) === null || p.task !== `T${i.task_order.length + 1}`) return recordSkip(s, entry, "an improve case's tasks are numbered in order after its run's selection");
       const t: TaskState = {
         task: p.task, case: p.case, origin: p.origin, head: copyHead(p.head), product: { n: p.product.n, draft_hash: p.product.draft_hash }, answer: copyHead(p.answer),
-        marking: p.marking, inputs: copyRef(p.inputs), record: copyRef(p.record),
+        marking: p.marking, inputs: copyRef(p.inputs), record: copyRef(p.record), ...(p.compartments === undefined ? {} : { compartments: [...p.compartments] }),
       };
       return withImprove(s, { tasks: { ...i.tasks, [p.task]: t }, task_order: [...i.task_order, p.task] });
     }
@@ -514,4 +516,12 @@ export function probeOutputOf(child: Readonly<CaseState>): ProbeOutput {
   const asked = texts.length === 0 ? { format: PROBE_OUTPUT_FORMAT } as const : { format: PROBE_OUTPUT_FORMAT_ASKED, asked: texts } as const;
   if (draft !== null && ended) return { outcome: "drafted", reason: "", draft_hash: draft.hash, product: draft.product, stats, ...asked };
   return { outcome: "incomplete", reason: incompleteReason(child), draft_hash: null, product: null, stats, ...asked };
+}
+
+/**
+ * The labels a case carries (slice 23): its own, and for an improve case those of every task it was given (it reads their products and records, so what it writes carries at least their
+ * labels, as a marking is the strictest of them). The case's own list when it has no tasks, so every other case is as it was.
+ */
+export function caseLabels(s: Readonly<CaseState>): Compartment[] {
+  return unionCompartments(s.meta?.compartments, ...s.improve.task_order.map((t) => s.improve.tasks[t]?.compartments));
 }

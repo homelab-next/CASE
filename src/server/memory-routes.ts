@@ -9,7 +9,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isPlainObject } from "../core/canonical";
 import { isTrigger, namesOfCase, readMemoryLock, triggerWords } from "../core/lessons";
-import { fold, runQuestions } from "../core/state";
+import { fold, runQuestions, caseLabels } from "../core/state";
 import type { LessonDraft, LessonState, MemoryLock } from "../core/lessons";
 import { checkMemoryFile, parseMemoryFileName } from "../core/memfile";
 import { MemoryRefused } from "../core/memstore";
@@ -106,6 +106,7 @@ function lessonView(d: MemoryRouteDeps, l: LessonState, bySeq: ReadonlyMap<numbe
     proposed: { by: l.proposed.by.id, ts: l.proposed.ts },
     decided: l.decided === null ? null : { by: l.decided.by, ts: l.decided.ts, reason: l.decided.reason === null ? null : d.shown(l.decided.reason) },
     history: historyOf(l, bySeq),
+    ...(l.compartments === undefined ? {} : { compartments: [...l.compartments] }),
   };
 }
 const shownTrigger = (d: MemoryRouteDeps) => (t: Trigger): Trigger =>
@@ -188,6 +189,7 @@ function caseMemoryView(d: MemoryRouteDeps, id: string, at: number | null = null
       lessons: (read?.lessons ?? []).filter((l) => !tooStrict(l.marking, marking)).map((l) => ({
         id: l.lesson, title: d.shown(l.title), text: d.shown(l.text), marking: l.marking, matched: l.matched.map(d.shown), stages: [...l.stages],
         from: d.shown(fromWords(l.from)), still_shared: Object.hasOwn(now.lessons, l.lesson) && now.lessons[l.lesson]!.status === "accepted" && now.lessons[l.lesson]!.hash === l.hash,
+        ...(l.compartments === undefined ? {} : { compartments: [...l.compartments] }),
       })),
       left_out: { marking: count("marking"), trigger: count("trigger"), cap: count("cap") },
     };
@@ -196,7 +198,7 @@ function caseMemoryView(d: MemoryRouteDeps, id: string, at: number | null = null
   const store = d.wb.memory.state;
   const proposed = store.order.map((x) => store.lessons[x]!)
     .filter((l) => l.from.kind === "case" && l.from.case === id && l.from.origin === origin)
-    .map((l) => ({ id: l.id, title: tooStrict(l.marking, marking) ? `a lesson marked ${l.marking}, stricter than this case` : d.shown(l.title), status: l.status }));
+    .map((l) => ({ id: l.id, title: tooStrict(l.marking, marking) ? `a lesson marked ${l.marking}, stricter than this case` : d.shown(l.title), status: l.status, ...(l.compartments === undefined ? {} : { compartments: [...l.compartments] }) }));
   return {
     type: m.type, type_title: m.type === null ? null : titleOf(m.type),
     proposed_type: m.proposed_type === null ? null : { type: m.proposed_type.type, title: titleOf(m.proposed_type.type) ?? m.proposed_type.type, why: d.shown(m.proposed_type.why) },
@@ -246,7 +248,7 @@ function caseOrigin(d: MemoryRouteDeps, id: string): { from: LessonOrigin; floor
     },
     floor: marks.length === 0 ? strictest(null) : strictest(...marks),
     // slice 23: the lesson carries the case's labels (and its product's), and names none of the case's people when the case is of people
-    labels: unionCompartments(st.meta?.compartments, latest === undefined ? undefined : st.drafts.find((x) => x.hash === latest.draft_hash)?.product.compartments),
+    labels: unionCompartments(caseLabels(st), latest === undefined ? undefined : st.drafts.find((x) => x.hash === latest.draft_hash)?.product.compartments),
     names: namesOfCase(st),
   };
 }

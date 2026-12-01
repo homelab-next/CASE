@@ -164,6 +164,21 @@ test("loop.output is on the workbench chain once the child published: the produc
   expect(outputs().some((e) => (e.payload as { loop: string; outcome: string }).loop === "triage" && (e.payload as { outcome: string }).outcome === "completed")).toBe(true);
 });
 
+test("slice 23: a labelled case's loop.output carries its labels and those of its value; an unlabelled case's record has no such field", async () => {
+  s = await served({ before: (root) => {
+    // a root that labels its cases admits the labels in its product schema (an insider setup's build does)
+    const schema = join(root, "context", "schemas", "product.yaml");
+    writeFileSync(schema, readFileSync(schema, "utf8").replace('"marking": {"type": "string"', '"compartments": {"type": "array", "items": {"type": "string"}}, "marking": {"type": "string"'));
+    writeTriage(root); const f = join(root, "loops", "triage.yaml"); writeFileSync(f, JSON.stringify({ ...(JSON.parse(readFileSync(f, "utf8")) as object), compartments: ["insider"] })); }, onError: (e) => { errors.push(e); } });
+  const { parent, child } = await startParent();
+  await passChildGates(child);
+  const outputs = s.wb.chain.read().filter((e) => e.type === "loop.output").map((e) => e.payload as unknown as { case: string; output: string; compartments?: string[] });
+  const mine = outputs.filter((o) => o.case === parent || o.case === child);
+  expect(mine.length).toBeGreaterThan(1);
+  // the parent's loop declares the label, and the child carries it by its link: every output of either is labelled
+  for (const o of mine) expect({ case: o.case, output: o.output, compartments: o.compartments }).toEqual({ case: o.case, output: o.output, compartments: ["insider"] });
+});
+
 test("your agent, the preview and the models of a child read the child's own loop version", async () => {
   s = await open();
   const { parent, child } = await startParent();

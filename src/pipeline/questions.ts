@@ -5,7 +5,7 @@ import { CARD_REF, FORM_EXCEPTIONS } from "../agents/draft";
 import { scrub } from "../agents/tools/kit";
 import type { IdAllocator } from "../core/ids";
 import type { CaseSession } from "../core/session";
-import { runQuestions } from "../core/state";
+import { runQuestions, caseLabels } from "../core/state";
 import type { CaseState, QuestionState } from "../core/state";
 import { MARKINGS, strictest } from "../core/types";
 import type { Actor, Entry, EntryInput, Marking, Observable, PersonBasis } from "../core/types";
@@ -63,7 +63,7 @@ export function preparedAnswer(session: CaseSession, deps: RunnerDeps, given: An
       const now = Object.hasOwn(s.questions, q.id) ? s.questions[q.id]! : null;
       if (now !== null && now.answer !== null) throw new PersonRefused(`${q.id} is already answered (card ${now.answer.card}); add a statement to correct it`);
       const id = ids.next("card");
-      const card = personCard(id, { title: answerTitle(q), statement: input.answer, basis: input.basis, detail, about, answers: q.id, marking, compartments: session.state.meta?.compartments });
+      const card = personCard(id, { title: answerTitle(q), statement: input.answer, basis: input.basis, detail, about, answers: q.id, marking, compartments: caseLabels(session.state) });
       return {
         card: id,
         entries: [

@@ -73,6 +73,7 @@ function locked(l: LessonState, decided: NonNullable<LessonState["decided"]>, ty
     triggers: l.triggers.map(copyTrigger),
     matched: l.triggers.length === 0 ? [`every ${type} case`] : l.triggers.map(triggerWords),
     from: copyOrigin(l.from), accepted: { by: decided.by, seq: decided.seq, ts: decided.ts }, supersedes: l.supersedes, stages,
+    ...(l.compartments === undefined ? {} : { compartments: [...l.compartments] }),
   };
 }
 
