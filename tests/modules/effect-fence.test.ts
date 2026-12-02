@@ -26,13 +26,31 @@ test("the effect rule's functions that take the table are called only by the wor
 });
 
 test("the world lake's module is imported only by the build and the execute stage's own writer", () => {
-  expect(offenders(ALL, /from "[^"]*effects-world"/, ["src/synth/build.ts", "src/modules/effects-world.ts", "src/modules/response/host.ts"])).toEqual([]);
+  expect(offenders(ALL, /from "[^"]*effects-world"/, ["src/synth/build.ts", "src/modules/effects-world.ts", "src/modules/response/host.ts", "src/synth/effects-answer.ts"])).toEqual([]);
 });
 
 test("no stage, tool, route, verify or discipline code imports the effect layer at all", () => {
   const blind = ALL.filter((x) => /^src\/(agents|pipeline|server|web)\//.test(x.file) || /^src\/core\/(verify|verify-)/.test(x.file) || /^src\/synth\/(discipline|discriminate)/.test(x.file));
   expect(blind.length).toBeGreaterThan(20);
   expect(offenders(blind, /effect-table|effects-world|world-paths|core\/effects"|\.\/effects"/, [])).toEqual([]);
+});
+
+test("the Judge is imported only by `synth answer` and the CLI; no stage, tool, route, verify, discipline or world code imports it, and it is the one reader of the table beside the world lake", () => {
+  expect(offenders(ALL, /from "[^"]*effects-answer"/, ["src/synth/answer.ts", "src/cli/synth.ts", "src/synth/effects-answer.ts"])).toEqual([]);
+  const blind = ALL.filter((x) => /^src\/(agents|pipeline|server|web)\//.test(x.file) || /^src\/core\//.test(x.file) || /^src\/synth\/(discipline|discriminate)/.test(x.file));
+  expect(offenders(blind, /from "[^"]*effects-answer"/, [])).toEqual([]);
+  const planted = [{ file: "src/pipeline/y.ts", text: 'import { effectLabel } from "../synth/effects-answer";' }, { file: "src/synth/discipline.ts", text: 'import { effectsCheck } from "./effects-answer";' }];
+  expect(offenders(planted, /from "[^"]*effects-answer"/, ["src/synth/answer.ts", "src/cli/synth.ts"])).toEqual(["src/pipeline/y.ts", "src/synth/discipline.ts"]);
+});
+
+test("the one connector is the simulator and the action module imports no network connector", () => {
+  const conn = ALL.filter((x) => /^src\/modules\/response\//.test(x.file) && /^\s*(export\s+)?const CONNECTORS\b/m.test(x.text));
+  expect(conn.map((x) => x.file)).toEqual(["src/modules/response/connector.ts"]);
+  expect(ALL.find((x) => x.file === "src/modules/response/connector.ts")!.text).toMatch(/CONNECTORS[^=]*=\s*\[\s*SIMULATOR\s*\]|CONNECTORS[^=]*=\s*\[[^\],]*\]/);
+  for (const f of ["src/pipeline/actions.ts", "src/pipeline/stages/execute.ts", "src/core/actions.ts", "src/core/actstore.ts", "src/modules/response/simulator.ts"]) {
+    const text = ALL.find((x) => x.file === f)?.text ?? "";
+    expect(text, f).not.toMatch(/from "node:(net|http|https|tls|dgram|dns)"|from "(undici|axios|ssh2|node-fetch)"|\bfetch\(|Bun\.(connect|listen|serve)|WebSocket/);
+  }
 });
 
 test("the scan itself catches a planted violation", () => {
@@ -42,7 +60,7 @@ test("the scan itself catches a planted violation", () => {
   expect(offenders(planted, /effects\.json|lake-base/, TABLE_READERS)).toEqual(["src/server/z.ts"]);
 });
 
-const WORLD_WRITERS = ["src/synth/build.ts", "src/modules/effects-world.ts", "src/modules/response/host.ts"];
+const WORLD_WRITERS = ["src/synth/build.ts", "src/modules/effects-world.ts", "src/modules/response/host.ts", "src/synth/effects-answer.ts"];
 test("the execute stage's writer (the action host) is the only other importer of the world lake's module, and the stage, its commands and the server reach it only through the host's interface", () => {
   expect(offenders(ALL, /from "[^"]*effects-world"/, WORLD_WRITERS)).toEqual([]);
   expect(ALL.find((x) => x.file === "src/modules/response/host.ts")?.text).toMatch(/effects-world/);

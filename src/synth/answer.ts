@@ -2,6 +2,8 @@
 // The truth is read from <data>/synth-truth/<case>/ground-truth.json and taken only when it was written for this case (its id and the hash of
 // its first entry). A format 2 truth's parts and claims_weight are set with it (slice 16); a format 1 truth (a slice 15 setup's) has none, and
 // its answer is written as slice 15 wrote it.
+import { changeAnswer, effectsCheck, verificationAnswer } from "./effects-answer";
+import { withWorkbench } from "./workbench";
 import { simOptions } from "./clock";
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -114,8 +116,8 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
       // an exception review's or a closure's product is a decision (slice 21): no known answer is made for it
       if (isDecisionCase(session)) throw new SynthRefused(`no known answer is made for ${session.id}: its product is a decision. A waiver is a person's, and a claim's truth is checked against the register by the acceptance, not scored`);
       // a recurring loop's case (slice 20) is answered from the lake's counts and the storylines' truths, by this command alone; so is a control assessment's (slice 21)
-      if (isInsiderCase(session) || isStatusCase(session) || isControlCase(session) || isAccessCase(session) || isCapabilityCase(session)) {
-        const made = isInsiderCase(session) ? insiderAnswerOf(wb, session, config, ctx.dir) : isControlCase(session) ? controlAnswerOf(session, ctx.dir) : isAccessCase(session) ? accessAnswerOf(session, ctx.dir, ctx.setup.params) : isCapabilityCase(session) ? capabilityAnswerOf(session, ctx.dir) : statusAnswerOf(session, ctx.dir);
+      if (isInsiderCase(session) || isStatusCase(session) || isControlCase(session) || isAccessCase(session) || isCapabilityCase(session) || isEffectCase(session)) {
+        const made = isEffectCase(session) ? effectAnswerOf(wb, session, ctx.dir) : isInsiderCase(session) ? insiderAnswerOf(wb, session, config, ctx.dir) : isControlCase(session) ? controlAnswerOf(session, ctx.dir) : isAccessCase(session) ? accessAnswerOf(session, ctx.dir, ctx.setup.params) : isCapabilityCase(session) ? capabilityAnswerOf(session, ctx.dir) : statusAnswerOf(session, ctx.dir);
         if (typeof made === "string") throw new SynthRefused(made);
         // a decision case (the breach assessment, the deconfliction check) is checked, not answered
         if ("lines" in made) { for (const l of made.lines) io.log(l); return 0; }
@@ -130,7 +132,7 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
           if (err instanceof AnswerRefused) throw new SynthRefused(err.message);
           throw err;
         }
-        io.log(`known answer set for product ${n} of ${session.id} from ${isInsiderCase(session) ? "the storyline's truth behind its queue item" : isAccessCase(session) || isCapabilityCase(session) ? "the org build's planted truth" : `the lake and the setup's ${isControlCase(session) ? "mess record" : "storylines"}`} (${marking})`);
+        io.log(`known answer set for product ${n} of ${session.id} from ${isInsiderCase(session) ? "the storyline's truth behind its queue item" : isEffectCase(session) ? "the recorded actions and the effect table" : isAccessCase(session) || isCapabilityCase(session) ? "the org build's planted truth" : `the lake and the setup's ${isControlCase(session) ? "mess record" : "storylines"}`} (${marking})`);
         return 0;
       }
       const set = answerFromTruth(session, looking.bound, config, human, opts.product);
@@ -481,4 +483,26 @@ export function storylineByEntities(all: readonly GroundTruth[], starting: reado
   if (found.length === 0) return "no storyline of an insider kind holds what the case starts from";
   if (found.length > 1) return "more than one storyline of an insider kind holds what the case starts from";
   return found[0]!;
+}
+
+// ---------- slice 25: the effects loops' cases ----------
+/** True for a case of the change loop (#50) or the effect-verify loop (#51). */
+export const isEffectCase = (session: CaseSession): boolean => session.state.loop.id === "change-request" || session.state.loop.id === "effect-verify";
+/** The known answer of an effects case, from the recorded actions of the action store and the effect table (the Judge's, src/synth/effects-answer.ts); a sentence when none can be made. */
+function effectAnswerOf(wb: Workbench, session: CaseSession, dir: string): StatusAnswer | string {
+  const entries = wb.actions.state.entries;
+  return session.state.loop.id === "effect-verify" ? verificationAnswer(dir, entries, session.state.trigger?.fired?.occurrence ?? "") : changeAnswer(dir, entries, session.id);
+}
+
+/** `synth effects check`: counts only; a failure names the first table that differs. Needs an effects setup. */
+export async function synthEffectsCheck(ctx: SynthContext): Promise<number> {
+  if (ctx.setup.params.effects !== true) throw new SynthRefused("this setup was not built with effects: there is no world lake to check");
+  let code = 0;
+  await withWorkbench(ctx, "effects check", async (wb) => {
+    const r = effectsCheck(ctx.dir, wb.actions.state.entries);
+    if (r.ok) ctx.io.log(`effects check: ${r.executed} executed action(s); the world lake equals a rebuild from the pristine lake and the action store`);
+    else { ctx.io.error(`effects check: ${r.problem}`); code = 1; }
+    return code;
+  });
+  return code;
 }

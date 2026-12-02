@@ -5,6 +5,9 @@ import type { EffectLabel } from "../core/envelope";
 import { effectState, TARGET_TYPE } from "../core/effects";
 import type { ActionRef, EffectBeat, EffectTable } from "../core/effects";
 import type { AnswerPart, SetItem } from "../core/parts";
+import type { ActionEntry } from "../core/actstore";
+import { loadEffectTable } from "../modules/effect-table";
+import { worldProblem } from "../modules/effects-world";
 
 export const EFFECT_LABELS: readonly EffectLabel[] = LABELS;
 /** The label's weight in a verification case's answer and the residual set's. */
@@ -57,4 +60,41 @@ export function changeParts(table: EffectTable, storyline: string, actions: read
   const false_ = [...new Set(actions.filter((a) => !named(a)).map(key))];
   if (false_.length > 0) parts.push({ id: "false-containment", scorer: "forbid", field: "entities", values: false_ });
   return parts;
+}
+
+/** What `synth answer` sets for an effects case: the parts and the weight of the claims (none). */
+export interface EffectAnswer { text: string; parts: AnswerPart[]; claims_weight: number }
+const OCCURRENCE = /^(A-\d{4})\/24h$/;
+const DAY_MS = 86_400_000;
+const refs = (entries: readonly ActionEntry[]): ActionRef[] => entries.map((e) => ({ id: e.id, kind: e.kind, target: e.target, at: e.at, seq: e.storeSeq }));
+
+/** The answer of a verification case, from the occurrence its trigger recorded (`<action id>/24h`), the recorded actions up to a day after that action, and the effect table; or a sentence. */
+export function verificationAnswer(dir: string, entries: readonly ActionEntry[], occurrence: string): EffectAnswer | string {
+  const m = OCCURRENCE.exec(occurrence);
+  if (m === null) return `${JSON.stringify(occurrence)} is not an occurrence of an effect check (<action id>/24h)`;
+  const action = entries.find((e) => e.id === m[1]);
+  if (action === undefined) return `the action store holds no ${m[1]}`;
+  const table = loadEffectTable(dir);
+  if (typeof table === "string") return table;
+  const storyline = storylineOfTarget(table, action.target);
+  if (storyline === null) return `${action.id}'s target is named by no beat of the effect table: nothing to verify`;
+  const asOf = new Date(Date.parse(action.at) + DAY_MS).toISOString();
+  return { text: `what the later lookups show of ${action.id}`, parts: verificationParts(table, storyline, refs(entries), asOf), claims_weight: 0 };
+}
+
+/** The answer of a change case: its own executed actions (by the case id in the store's sources) against the storyline their first target names; or a sentence. */
+export function changeAnswer(dir: string, entries: readonly ActionEntry[], caseId: string): EffectAnswer | string {
+  const mine = entries.filter((e) => e.source.case === caseId);
+  if (mine.length === 0) return `${caseId} executed no action: there is nothing to answer`;
+  const table = loadEffectTable(dir);
+  if (typeof table === "string") return table;
+  const storyline = storylineOfTarget(table, mine[0]!.target) ?? "";
+  const parts = changeParts(table, storyline, refs(mine));
+  return parts.length === 0 ? `${caseId}'s actions stop nothing and name nothing false: no part to score` : { text: `what the change did in ${caseId}`, parts, claims_weight: 0 };
+}
+
+/** `synth effects check`: the world lake against a rebuild from the pristine lake and the store (the effect-correctness recompute verify cannot do). Counts and a sentence only. */
+export function effectsCheck(dir: string, entries: readonly ActionEntry[]): { ok: boolean; executed: number; problem: string | null } {
+  const problem = worldProblem(dir, entries);
+  return { ok: problem === null, executed: entries.length, problem };
 }

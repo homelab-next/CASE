@@ -356,7 +356,7 @@ const NOTE_CATEGORY = `"category": {"type": "string", "enum": ${JSON.stringify([
 const NOTE_UNIT = '"unit": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},';
 
 /** The root loads clean, has its layout's case types (eleven; a stack setup's fifteen), and composes with no problem but, scripted, the ones that name the missing script. */
-function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack" | "org" | "insider" | "evidence"): void {
+function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack" | "effects" | "org" | "insider" | "evidence"): void {
   const problems: string[] = [];
   const registry = loadRegistry([{ path: join(dir, "root"), trusted: true, credentials: [] }]);
   problems.push(...registry.problems.map((p) => `${p.path}: ${p.error}`));

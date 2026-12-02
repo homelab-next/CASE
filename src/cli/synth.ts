@@ -10,7 +10,7 @@ import { MARKINGS, WHERES, isMarking } from "../core/types";
 import type { Actor, Marking, Where } from "../core/types";
 import { ConfigError, loadConfig } from "../modules/config";
 import type { Config } from "../modules/config";
-import { synthAnswer } from "../synth/answer";
+import { synthAnswer, synthEffectsCheck } from "../synth/answer";
 import { synthClaims } from "../synth/claims";
 import { synthDiscipline } from "../synth/discipline";
 import { synthDiscriminate } from "../synth/discriminate";
@@ -57,6 +57,7 @@ const USAGE = [
   "  bun run synth action request --case CASE-n --kind isolate_host|disable_account --target NAME --reason TEXT --config <dir>/config.yaml   (an --effects setup; you request an action, through the simulator)",
   "  bun run synth action approve --case CASE-n --id A-NNNN --seat SEAT [--as-persona ID] --config <dir>/config.yaml                    (a seat's approval; --as-persona makes a persona of the seat approve, recorded simulated)",
   "  bun run synth action execute --case CASE-n --id A-NNNN --config <dir>/config.yaml                                                (you execute a fully approved action; the simulator answers accepted or refused)",
+  "  bun run synth effects check --config <dir>/config.yaml                                   (an --effects setup; recomputes the world lake from the pristine lake and the action store; counts only)",
   "  bun run synth claims --plant N --config <dir>/config.yaml                                (plant N claims that open plan-of-action items are fixed; their truth is kept apart, for synth answer)",
   "  bun run synth standing grant CASE-n --config <dir>/config.yaml --steps pivot,pivot --per-step N --total N --uses N [--until ISO] [--budget N]   (you accept the plan at its gate and grant a standing budget)",
   "  bun run synth standing use CASE-n --config <dir>/config.yaml [--budget N]                                (you accept the plan at its gate, drawing on its bound standing budget)",
@@ -75,7 +76,7 @@ const USAGE = [
 
 class UsageError extends Error {}
 
-type Form = "build" | "show" | "route-score" | "discriminate" | "discipline" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing" | "claims" | "action";
+type Form = "build" | "show" | "route-score" | "discriminate" | "discipline" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing" | "claims" | "action" | "effects";
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | "word" | null; many?: string[]; more?: boolean }
 const SPECS: Record<Form, Spec> = {
@@ -94,6 +95,7 @@ const SPECS: Record<Form, Spec> = {
   standing: { values: ["config", "steps", "per-step", "total", "uses", "until", "budget", "reason"], flags: [], positional: "word", more: true },
   sign: { values: ["config", "persona", "option", "expiry", "note"], flags: [], positional: "case", many: ["condition"] },
   claims: { values: ["config", "plant"], flags: [], positional: null },
+  effects: { values: ["config"], flags: [], positional: "word" },
   action: { values: ["config", "case", "id", "kind", "target", "reason", "seat", "as-persona"], flags: [], positional: "word" },
 };
 const CASE_ID = /^CASE-[1-9][0-9]{0,8}$/;
@@ -168,6 +170,7 @@ function parseArgs(argv: string[]): Parsed {
   if (spec.positional === "dir" && out.positional === null) throw new UsageError("build needs the folder to build in");
   if (spec.positional === "case" && out.positional === null) throw new UsageError(`${form} needs the case`);
   if (form === "discriminate" && (out.one.capability === undefined || !CASE_ID.test(out.one.capability))) throw new UsageError("discriminate needs --capability CASE-N (the capability case)");
+  if (form === "effects" && out.positional !== "check") throw new UsageError("effects needs check");
   if (form === "claims" && (out.one.plant === undefined || !WHOLE.test(out.one.plant))) throw new UsageError("claims needs --plant N (a whole number)");
   if (form === "sign" && out.one.persona === undefined) throw new UsageError("sign needs --persona ID (a persona of the setup's synthetic org)");
   if (form === "seed-tasks" && out.one.count !== undefined && !out.flags.has("triage")) throw new UsageError("--count is for seed-tasks --triage");
@@ -421,6 +424,7 @@ async function main(argv: string[]): Promise<number> {
         : p.positional === "approve" ? { sub: "approve", case: o.case!, id: o.id!, seat: o.seat!, as_persona: o["as-persona"] ?? null } : { sub: "execute", case: o.case!, id: o.id! };
       return await synthAction(ctx, cmd);
     }
+    if (p.form === "effects") return await synthEffectsCheck(ctx);
     if (p.form === "claims") return await synthClaims(ctx, { plant: Number(p.one.plant) });
     if (p.form === "clock" && p.positional === "run") return await synthClockRun(ctx, { until: p.one.until! });
     if (p.form === "clock" && p.positional === "fire") return await synthClockFire(ctx, { loop: p.rest![0]!, trigger: p.rest![1]! });
