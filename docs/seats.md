@@ -106,6 +106,8 @@ function, over the case's own ledger and the bound org:
   the case.
 - `not-same-team`: no team of a seat the signer holds now is a team the requester or an author held at the time of their entry.
 
+The approvals of an action (slice 25) follow the same clauses, read from the execute stage's `signers.sod` and the org's rule; there the requester is the person who requested that action. A persona is judged by its id and by `played_by`; see [effects.md](effects.md).
+
 `not-system-owner` is reserved and refused: the systems register that would say who owns a system is deferred (see [registers.md](registers.md)). Closure is a separation of duties too: `not-requester` with the claimant as the requester.
 
 **Single signer by policy.** The org's `single_signer_sod` (`policy: { single_signer_sod: true }`) lets the one person of an org sign a gate whose clauses they fail. It is

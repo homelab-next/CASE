@@ -5,10 +5,10 @@
 // instant is not before the request or an approval; it comes after no freeze; its target is spelled exactly and inside the scope signed before the request. It reads no store and no truth.
 import { isActionEntryType, targetSpellingProblem, TARGET_TYPE } from "./actions";
 import { fullPayloadProblem, signHashOf } from "./actions-hash";
-import { eachSeatProblem, executeRule, qualifies, signerKey, SMALL_ORG_ID } from "./org";
-import type { EffectiveRule, Org, Signer } from "./org";
+import { eachSeatProblem, executeRule, qualifies, signerId, signerKey, SMALL_ORG_ID, sodVerdict } from "./org";
+import type { EffectiveRule, Org, Signer, SodContext } from "./org";
 import type { ScopeRecord } from "./scope";
-import { fold } from "./state";
+import { fold, sodContextOf } from "./state";
 import { isObj, isStr } from "./state/guards";
 import type { Entry } from "./types";
 import { blobOf, loopsOfRuns } from "./verify";
@@ -50,6 +50,32 @@ function scopeBefore(entries: readonly Entry[], seq: number): ScopeRecord | null
 const signerOf = (e: Entry): Signer => (e.actor.kind === "persona" ? { persona: (e.actor as { id: string }).id } : { person: (e.actor as { id: string }).id });
 const seatOf = (e: Entry): string => (e.payload as unknown as { seat: string }).seat;
 const idOf = (e: Entry): unknown => (e.payload as { id?: unknown }).id;
+
+/** Look-alike letters (Cyrillic and Greek) read as the Latin letter they imitate, for comparing who is who. */
+const LOOK_ALIKE: Readonly<Record<string, string>> = { "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u03bf": "o", "\u03b1": "a", "\u03b5": "e", "\u03b9": "i", "\u03ba": "k", "\u03bd": "v", "\u03c1": "p", "\u03c4": "t", "\u03c5": "u", "\u03c7": "x" };
+/** An id as a person would read it: width and compatibility forms folded, lower case, no spaces or invisible characters, look-alike letters as the Latin letter. Only for asking whether two spellings are one signer. */
+export const canonicalId = (id: string): string => [...id.normalize("NFKC").toLowerCase()].filter((ch) => !/[\s\p{Cf}\p{Cc}]/u.test(ch)).map((ch) => LOOK_ALIKE[ch] ?? ch).join("");
+
+/**
+ * The separation of duties the execute rule declares (`sod`: not-requester, not-author, not-same-team, as every gate's), for one approval of `id` by `signer` at `at`, from the entries before `beforeSeq`; a sentence or null.
+ * The requester is whoever wrote `action.requested` for `id`; the authors are the case's (sodContextOf, the plan gate's signers among them). A persona is judged as itself and as the person who made it act (`played_by`);
+ * a signer whose id reads as the requester's or an author's (case, padding, width, a look-alike letter) is that one. No clause, no check.
+ */
+export function actionSodProblem(org: Org, rule: EffectiveRule, entries: readonly Entry[], id: string, signer: Signer, playedBy: string | null, at: string, beforeSeq: number): string | null {
+  if (rule.sod.length === 0) return null;
+  const req = entries.find((x) => x.type === "action.requested" && x.seq < beforeSeq && isObj(x.payload) && x.payload.id === id && (x.actor.kind === "human"));
+  if (req === undefined) return null;
+  const base = sodContextOf(entries, beforeSeq);
+  const variants: { who: Signer; via: string }[] = [{ who: signer, via: "" }, ...(playedBy === null ? [] : [{ who: { person: playedBy } as Signer, via: ` (${signerId(signer)} is played by ${playedBy})` }])];
+  for (const v of variants) {
+    const mine = canonicalId(signerId(v.who));
+    const as = (s: Signer): Signer => (canonicalId(signerId(s)) === mine ? v.who : s);
+    const ctx: SodContext = { requester: as({ person: (req.actor as { id: string }).id }), requested_at: req.ts, authors: base.authors.map((a) => ({ signer: as(a.signer), at: a.at })) };
+    const verdict = sodVerdict(org, rule, v.who, at, ctx);
+    if ("problem" in verdict) return `${verdict.problem.replace(/^separation of duties: /, `separation of duties: ${id}'s `)}${v.via}`;
+  }
+  return null;
+}
 
 export interface ProofContext {
   entries: readonly Entry[];
@@ -97,6 +123,8 @@ export function signProblems(ctx: ProofContext, e: Entry): ProofProblem[] {
   if (got.org.id !== SMALL_ORG_ID) { const q = qualifies(got.org, got.rule, who, p.seat, e.ts); if (q !== null) bad(q); }
   // the signers of one request, one from each seat kind, none twice (each_seat), as of this approval
   const mine = ctx.signed.filter((x) => x.seq <= e.seq && idOf(x) === p.id).map((x) => ({ signer: signerOf(x), seat: seatOf(x) }));
+  const sod = actionSodProblem(got.org, got.rule, ctx.entries, p.id, who, isStr((e.payload as { played_by?: unknown }).played_by) ? (e.payload as unknown as { played_by: string }).played_by : null, e.ts, e.seq);
+  if (sod !== null) bad(sod);
   const each = eachSeatProblem(got.org, got.rule, mine);
   if (each !== null) bad(each);
   if (new Set(mine.map((m) => signerKey(m.signer))).size !== mine.length) bad("one signer approved two seats of one action");

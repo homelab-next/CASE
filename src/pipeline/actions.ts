@@ -2,7 +2,7 @@
 // a synthetic setup, recorded simulated), and a person EXECUTES it: the simulator answers accepted or refused, the case records `action.executed`, and the action is entered in the setup's action store, which re-makes the world lake.
 // No code path signs, approves, executes or retries for anyone: every function here is called by a person's command (the server's, or the CLI's). The connector, the store and the world are the HOST's (src/modules/response/host.ts,
 // handed in by compose); this file imports none of them, so nothing here can read the effect table or the pristine lake.
-import { executionProblems, proofContext, storedExecutionProblem } from "../core/action-proof";
+import { actionSodProblem, executionProblems, proofContext, storedExecutionProblem } from "../core/action-proof";
 import { frozenRefusal } from "../core/evidence";
 import { ACTION_LIMITS, EXECUTE_CONNECTOR, isEffectAction, nextRequestId, targetSpellingProblem, TARGET_TYPE } from "../core/actions";
 import { fullPayloadProblem, requestHashOf, signHashOf } from "../core/actions-hash";
@@ -161,6 +161,8 @@ export function approveAction(session: CaseSession, host: ActionHost | null, dep
   const sim = signing(session, actor, seat, at, input.played_by);
   const problem = org.id === SMALL_ORG_ID ? null : qualifies(org, rule, me, seat, at);
   if (problem !== null) return fail(problem);
+  const sodWhy = actionSodProblem(org, rule, session.entries(0), id, me, sim.played_by ?? null, at, session.head().seq + 1);
+  if (sodWhy !== null) return fail(sodWhy);
   const each = eachSeatProblem(org, rule, [...signs.map((x) => ({ signer: x.signer, seat: x.seat })), { signer: me, seat }]);
   if (each !== null) return fail(each);
   const payload = { id, seat, request_hash: req.request_hash, ...sim };

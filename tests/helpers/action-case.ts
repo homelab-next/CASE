@@ -42,7 +42,7 @@ export const ACT_ORG: Body = {
 export const REAL_ACT_ORG: Body = { ...ACT_ORG, id: "action-real", synthetic: false, personas: [] };
 
 export interface ActionCase { dir: string; session: CaseSession; ledger: Ledger; store: ActionStore; storeDir: string; host: ActionHost; deps: ActionDeps; calls: { enter: number }; done: () => void; tick: () => string }
-export interface ActionCaseOptions { org?: Body; stage?: string; clock?: boolean; store?: ActionStore; storeDir?: string; syntheticStore?: boolean; name?: string; seats?: string[]; scoped?: boolean }
+export interface ActionCaseOptions { /** separation-of-duties clauses the execute stage declares: in the stage's manifest the run's lock keeps and in the pipeline the live commands read; `lockSod` only in the lock (the live commands then read none). */ sod?: string[]; lockSod?: string[]; org?: Body; stage?: string; clock?: boolean; store?: ActionStore; storeDir?: string; syntheticStore?: boolean; name?: string; seats?: string[]; scoped?: boolean }
 
 const exclusives = new WeakMap<ActionStore, ActionHost["exclusive"]>();
 /** The fake host: the store is real, the connector's answer is the simulator's rule (held equal to the simulator by a test); no lake and no world are made. */
@@ -75,7 +75,10 @@ export function actionCase(tmp: string, name: string, o: ActionCaseOptions = {})
   const human = (id: string) => ({ kind: "human", id }) as const;
   ledger.append({ type: "case.created", payload: { id: CASE_ID, title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:AMBER" }, actor: human("analyst") });
   if (o.clock !== false) ledger.append({ type: "clock.bound", payload: { mode: "sim", start: START }, actor: SYS } as EntryInput);
-  const manifest = blobs.put(o.stage ?? STAGE_BODY, "text/yaml");
+  const lockSod = o.lockSod ?? o.sod ?? [];
+  const seatList = o.seats ?? ["incident-commander", "system-administrator"];
+  const manifestText = o.stage ?? (lockSod.length === 0 ? STAGE_BODY : `${stageBody(`  seats: [${seatList.join(", ")}]\n  quorum: ${seatList.length}\n  each_seat: true\n`)}  sod: [${lockSod.join(", ")}]\n`);
+  const manifest = blobs.put(manifestText, "text/yaml");
   const lock = blobs.put(JSON.stringify({ loop: "act-loop", ...(o.scoped === true ? { scope: "required" } : {}), items: [{ kind: "stage", id: "act", hash: manifest.blob }] }), "application/json");
   const orgFile = loaded(o.org ?? ACT_ORG);
   const orgBlob = blobs.put(orgFile.bytes, "application/json");
@@ -89,7 +92,7 @@ export function actionCase(tmp: string, name: string, o: ActionCaseOptions = {})
   const store = o.store ?? ActionStore.open(storeDir, { synthetic: o.syntheticStore !== false });
   const calls = { enter: 0 };
   const seats = o.seats ?? ["incident-commander", "system-administrator"];
-  const deps = { pipeline: { id: "act-loop", stages: [{ id: "act", title: "Act", role: "execute", signers: { seats, quorum: seats.length, sod: [], each_seat: true } }] }, config: { loops: { default: "act-loop" } } } as unknown as ActionDeps;
+  const deps = { pipeline: { id: "act-loop", stages: [{ id: "act", title: "Act", role: "execute", signers: { seats, quorum: seats.length, sod: o.sod ?? [], each_seat: true } }] }, config: { loops: { default: "act-loop" } } } as unknown as ActionDeps;
   return { dir, session, ledger, store, storeDir, host: fakeHost(store, {}, calls), deps, calls, tick, done: () => { store.close(); ledger.close(); } };
 }
 export { sha256Hex };
