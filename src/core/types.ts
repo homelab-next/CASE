@@ -538,6 +538,9 @@ export interface Payloads {
   "exhibit.verified": { exhibit: string; copy: number; computed_hash: string; match: boolean; card: string; rows: number };
   /** One seat's sign-off of transfer number `n` of an exhibit's copy, from one seat to another: complete when the giver and the receiver, two different signers, have signed it. */
   "exhibit.transferred": { exhibit: string; copy: number; n: number; from: string; to: string; terms: string; seat: string; simulated?: true; played_by?: string };
+  // the legal hold (slice 24, src/core/hold.ts): each is one seat's sign-off, the authorizer's and counsel's; a hold stands when both have signed it
+  "hold.placed": { hold: number; scope: "case" | "exhibit"; ids: string[]; reason_code: string; seat: string; simulated?: true; played_by?: string };
+  "hold.released": { hold: number; seat: string; simulated?: true; played_by?: string };
 }
 /**
  * A candidate's row of a score sheet's summary: its score, how many of its outputs drafted, and how many tasks it was probed on. In a run of more
@@ -746,6 +749,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "register.requested": true, "register.settled": true, "register.bound": true, "register.opened": true, "register.entered": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
   "evidence.frozen": true, "exhibit.registered": true, "exhibit.verified": true, "exhibit.transferred": true,
+  "hold.placed": true, "hold.released": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);
 export const isEntryType = (x: unknown): x is EntryType => typeof x === "string" && ENTRY_TYPE_SET.has(x);

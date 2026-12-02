@@ -11,6 +11,7 @@ import { ConfigError, loadConfig, rootsOf } from "../modules/config";
 import { loadOrg } from "../modules/org";
 import { loadRegistry } from "../modules/registry-record";
 import { setupOf, SynthRefused } from "../synth/setup";
+import { heldCaseRefusal } from "../pipeline/hold";
 
 export interface CasesIO {
   log(line: string): void;
@@ -131,6 +132,12 @@ export async function cases(argv: string[], io: CasesIO): Promise<number> {
       const typed = (await io.readLine(`Type ${id} to delete its file: `)).trim();
       if (typed !== id) {
         io.error(`nothing was deleted: ${typed === "" ? "no id was typed" : `${typed} is not ${id}`}`);
+        return 1;
+      }
+      // slice 24: a case under a legal hold is not deleted (the operation, by the hold's state; reading it is untouched)
+      const held = heldCaseRefusal(config.data_dir, id);
+      if (held !== null) {
+        io.error(`nothing was deleted: ${held}`);
         return 1;
       }
       await store.delete(found.file, typed, config.user, new Date().toISOString());

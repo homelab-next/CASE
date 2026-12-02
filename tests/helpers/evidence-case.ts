@@ -36,14 +36,16 @@ export const EV_ORG: Body = {
     { id: "examiner", team: "room", title: "Examiner", work_roles: ["IN-WRL-002"], acts_as: ["evidence-examiner"], views: ["analyst"] },
     { id: "second-examiner", team: "room", title: "Second examiner", work_roles: ["IN-WRL-002"], acts_as: ["evidence-examiner"], views: ["analyst"] },
     { id: "authorizer", team: "legal", title: "Authorizer", work_roles: [], acts_as: ["authorizer"], views: ["requester"] },
+    { id: "counsel", team: "legal", title: "Counsel", work_roles: ["OG-WRL-006"], acts_as: ["counsel"], views: ["analyst"] },
   ],
   persons: [
-    { id: "analyst", holds: [{ seat: "custodian" }, { seat: "second-examiner" }] },
+    { id: "analyst", holds: [{ seat: "custodian" }, { seat: "second-examiner" }, { seat: "counsel" }] },
     { id: "colleague", holds: [{ seat: "authorizer" }, { seat: "examiner" }] },
   ],
   personas: [
     { id: "persona-custodian", seat: "custodian" }, { id: "persona-examiner", seat: "examiner" },
     { id: "persona-second", seat: "second-examiner" }, { id: "persona-authorizer", seat: "authorizer" },
+    { id: "persona-counsel", seat: "counsel" },
   ],
 };
 /** The same org, real (not synthetic): its personas are refused. */
@@ -63,15 +65,23 @@ const regRow = (copy: number, hash: string): Json[] => ["EX-4100", ACQUIRED, "dd
 export const REGISTER_ROWS: Json[][] = [regRow(1, GOOD_HASH), regRow(2, "f".repeat(64))];
 
 const WIN = { from: "2026-10-01T00:00:00.000Z", to: "2026-10-04T00:00:00.000Z" };
+const LOOKS_TEXT: Record<string, string> = {
+  host_to_exhibits: "select exhibit_id from exhibits where host = $value",
+  exhibit_rows: "select ts from host_artifacts where host = $value",
+  account_to_badge_days: "select day from badge where who = $value",
+};
+/** The pivot file the case's lock names (a scope-required loop locks every catalogue pivot file's bytes into the case): the three pivots the lookups use, their texts as the lookups send them. */
+const PIVOT_MANIFEST = `kind: pivots\npivots:\n${["host_to_exhibits", "exhibit_rows", "account_to_badge_days"].map((id) => `  - id: ${id}\n    query: "${LOOKS_TEXT[id]}"\n`).join("")}`;
+const PIVOT_HASH = sha256Hex(PIVOT_MANIFEST);
 function issued(q: string, source: string, pivot: string, value: string, text: string): EntryInput {
-  return { type: "query.issued", actor: SYS, payload: { query: q, source, source_hash: "a".repeat(64), pivot, pivot_hash: "b".repeat(64), connector: "fakeathena", text, bound: { value }, window: WIN, why: "test", estimate: null, step: null, verifies: null, purpose: "result" } };
+  return { type: "query.issued", actor: SYS, payload: { query: q, source, source_hash: "a".repeat(64), pivot, pivot_hash: PIVOT_HASH, connector: "fakeathena", text, bound: { value }, window: WIN, why: "test", estimate: null, step: null, verifies: null, purpose: "result" } };
 }
 export interface Look { id: string; card: string; source: string; pivot: string; value: string; text: string; columns: string[]; rows: Json[][] }
 export const LOOKS: Look[] = [
   { id: "q1", card: "c1", source: "exhibit-register", pivot: "host_to_exhibits", value: HOST, text: "select exhibit_id from exhibits where host = $value", columns: REGISTER_COLUMNS, rows: REGISTER_ROWS },
   { id: "q2", card: "c2", source: "host-artifacts", pivot: "exhibit_rows", value: HOST, text: "select ts from host_artifacts where host = $value", columns: ARTIFACT_COLUMNS, rows: ARTIFACT_ROWS },
   // the second copy's rows, read on their own (a copy is verified from the rows its own card holds)
-  { id: "q4", card: "c4", source: "host-artifacts", pivot: "exhibit_rows", value: HOST, text: "select ts from host_artifacts where host = $value /* copy 2 */", columns: ARTIFACT_COLUMNS, rows: ARTIFACT_ROWS },
+  { id: "q4", card: "c4", source: "host-artifacts", pivot: "exhibit_rows", value: HOST, text: "select ts from host_artifacts where host = $value", columns: ARTIFACT_COLUMNS, rows: ARTIFACT_ROWS },
   { id: "q3", card: "c3", source: "badge", pivot: "account_to_badge_days", value: "svc-a", text: "select day from badge where who = $value", columns: ["day", "swipes"], rows: [["2026-10-02", 3]] },
 ];
 
@@ -89,7 +99,7 @@ export function evidenceCase(tmp: string, name: string, org: Body = EV_ORG, thro
   const tick = (): string => new Date(base + 1000 * t++).toISOString();
   const ledger = Ledger.open(join(dir, "ledger.sqlite"), CASE_ID, { now: tick });
   ledger.append({ type: "case.created", payload: { id: CASE_ID, title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:AMBER" }, actor: human("analyst") });
-  const lock = blobs.put(JSON.stringify({ loop: "matter", items: [], pivot_catalogue: [], scope: "required" }), "application/json");
+  const lock = blobs.put(JSON.stringify({ loop: "matter", items: [], pivot_catalogue: [blobs.put(PIVOT_MANIFEST, "text/yaml").blob], scope: "required" }), "application/json");
   const orgFile = loaded(org);
   const orgBlob = blobs.put(orgFile.bytes, "application/json");
   const at = tick();

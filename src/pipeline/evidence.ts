@@ -24,7 +24,7 @@ export class EvidenceRefused extends Refused {
     this.name = "EvidenceRefused";
   }
 }
-const refuse = (why: string): never => { throw new EvidenceRefused(why); };
+export const refuse = (why: string): never => { throw new EvidenceRefused(why); };
 
 const ARTIFACT_COLUMNS = ["ts", "host", "kind", "name", "location_class", "account", "detail"];
 const orgOf = (session: CaseSession, actor: Actor): Org => boundOrg(session) ?? smallOrg(actor.id);
@@ -33,7 +33,7 @@ const orgOf = (session: CaseSession, actor: Actor): Org => boundOrg(session) ?? 
  * Whether `actor` may sign as `seat` now: a person who holds the seat, or a persona of that seat in a synthetic org, made to act by a person (`played_by`). Throws EvidenceRefused naming the reason; returns the
  * payload fields that say a persona signed.
  */
-function signing(session: CaseSession, actor: Actor, seat: string, at: string, playedBy: string | undefined): { simulated?: true; played_by?: string } {
+export function signing(session: CaseSession, actor: Actor, seat: string, at: string, playedBy: string | undefined): { simulated?: true; played_by?: string } {
   const org = orgOf(session, actor);
   if (actor.kind === "human") {
     if (org.id !== SMALL_ORG_ID && !seatsHeld(org, { person: actor.id }, at).some((s) => s.id === seat)) refuse(`${actor.id} does not hold the seat ${seat} at ${at}`);
@@ -49,7 +49,7 @@ function signing(session: CaseSession, actor: Actor, seat: string, at: string, p
   }
   return refuse("only a person, or a persona in a synthetic setup, signs");
 }
-const isSigner = (actor: Actor): boolean => actor.kind === "human" || actor.kind === "persona";
+export const isSigner = (actor: Actor): boolean => actor.kind === "human" || actor.kind === "persona";
 const writes = (actor: Actor): boolean => actor.kind === "human" || actor.kind === "system";
 
 /** The full columns and rows of a finished query's stored result, read back as verify reads them (the connector's reader, then the rows hash the query recorded); null when they do not read back. */

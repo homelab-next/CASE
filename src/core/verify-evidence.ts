@@ -46,42 +46,13 @@ export function verifyEvidence(caseDir: string): EvidenceReport {
   for (const sk of state.skipped) if (evSeqs.has(sk.seq)) bad(entries.find((x) => x.seq === sk.seq)!, `the fold skipped this entry: ${sk.reason}`);
 
   // the org each entry was written under: the one its run bound (the latest run that had started), else the small org of the person
-  let orgs = new Map<number, Org>();
-  try { orgs = orgsOfRuns(caseDir, entries); } catch (err) { problems.push(`the org of a run cannot be read: ${(err as Error).message}`); }
-  const runStarts = entries.filter((e) => e.type === "run.started").map((e) => e.seq);
-  const orgOf = (e: Entry): Org | null => {
-    const at = runStarts.filter((s) => s < e.seq).pop();
-    if (at !== undefined) return orgs.get(at) ?? null;
-    return e.actor.kind === "human" ? smallOrg(e.actor.id) : null;
-  };
+  const { orgOf, problem: orgProblem } = orgOfEntry(caseDir, entries);
+  if (orgProblem !== null) problems.push(orgProblem);
 
   // every sign-off: who signed, in which seat, with which flag
   for (const e of evidence) {
     if (e.type !== "evidence.frozen" && e.type !== "exhibit.transferred") continue;
-    const p = e.payload as unknown as Record<string, unknown>;
-    if (!isStr(p.seat)) continue;
-    const org = orgOf(e);
-    const a = e.actor;
-    if (a.kind === "human") {
-      if (Object.hasOwn(p, "simulated")) bad(e, "a person's sign-off is not simulated");
-      if (org === null) { bad(e, "no org was bound to read the seat from"); continue; }
-      const signer: Signer = { person: a.id };
-      if (org.id !== SMALL_ORG_ID && !seatsHeld(org, signer, e.ts).some((s) => s.id === p.seat)) bad(e, `${a.id} does not hold the seat ${p.seat} at ${e.ts}`);
-    } else if (a.kind === "persona") {
-      if (org === null || org.synthetic !== true) { bad(e, `a persona signs only in a synthetic setup (${a.id}); this case's org is ${org === null ? "none" : "not synthetic"}`); continue; }
-      if (p.simulated !== true || !isStr(p.played_by)) bad(e, "a persona's sign-off is recorded simulated, with the person who made it act");
-      const persona = org.personas.find((x) => x.id === a.id);
-      if (persona === undefined) bad(e, `the persona ${a.id} is not in the org the run bound`);
-      else if (persona.seat !== p.seat || a.seat !== p.seat) bad(e, `the persona ${a.id} plays the seat ${persona.seat}, not ${String(p.seat)}`);
-    } else {
-      bad(e, `an actor of kind ${a.kind} signs nothing; only a person, or a persona in a synthetic setup, signs`);
-      continue;
-    }
-    if (e.type === "evidence.frozen" && org !== null && org.id !== SMALL_ORG_ID) {
-      const seat = org.seats.find((s) => s.id === p.seat);
-      const kind = FREEZE_KINDS[p.seat as string];
-      if (seat !== undefined && kind !== undefined && !seat.acts_as.includes(kind)) bad(e, `the seat ${String(p.seat)} does not act as ${kind}`);
-    }
+    for (const why of signOffProblems(e, orgOf(e))) bad(e, why);
   }
 
   // ---- the frozen set ----
@@ -185,6 +156,53 @@ export function verifyEvidence(caseDir: string): EvidenceReport {
   }
   for (const why of lineageProblems(state, { frozenCards })) problems.push(why);
   return { ok: problems.length === 0, checked: true, problems };
+}
+
+
+/**
+ * Why one signed entry (a freeze, a transfer or a hold sign-off) is not a sign-off the bound org allows: a person holds the seat they sign as at the entry's time; a persona signs only in a synthetic org, is
+ * recorded simulated with the person who made it act, is in the org and plays the seat it signs; no other actor signs; a freeze seat acts as the kind it must. [] for a sign-off that holds.
+ */
+export function signOffProblems(e: Entry, org: Org | null): string[] {
+  const p = e.payload as unknown as Record<string, unknown>;
+  if (!isStr(p.seat)) return [];
+  const out: string[] = [];
+  const a = e.actor;
+  if (a.kind === "human") {
+    if (Object.hasOwn(p, "simulated")) out.push("a person's sign-off is not simulated");
+    if (org === null) return [...out, "no org was bound to read the seat from"];
+    if (org.id !== SMALL_ORG_ID && !seatsHeld(org, { person: a.id }, e.ts).some((s) => s.id === p.seat)) out.push(`${a.id} does not hold the seat ${p.seat} at ${e.ts}`);
+  } else if (a.kind === "persona") {
+    if (org === null || org.synthetic !== true) return [`a persona signs only in a synthetic setup (${a.id}); this case's org is ${org === null ? "none" : "not synthetic"}`];
+    if (p.simulated !== true || !isStr(p.played_by)) out.push("a persona's sign-off is recorded simulated, with the person who made it act");
+    const persona = org.personas.find((x) => x.id === a.id);
+    if (persona === undefined) out.push(`the persona ${a.id} is not in the org the run bound`);
+    else if (persona.seat !== p.seat || a.seat !== p.seat) out.push(`the persona ${a.id} plays the seat ${persona.seat}, not ${String(p.seat)}`);
+  } else {
+    return [`an actor of kind ${a.kind} signs nothing; only a person, or a persona in a synthetic setup, signs`];
+  }
+  if (e.type === "evidence.frozen" && org !== null && org.id !== SMALL_ORG_ID) {
+    const seat = org.seats.find((s) => s.id === p.seat);
+    const kind = FREEZE_KINDS[p.seat as string];
+    if (seat !== undefined && kind !== undefined && !seat.acts_as.includes(kind)) out.push(`the seat ${String(p.seat)} does not act as ${kind}`);
+  }
+  return out;
+}
+
+/** The org an entry was written under: the one the latest run before it bound, else the small org of the person who wrote it. */
+export function orgOfEntry(caseDir: string, entries: readonly Entry[]): { orgOf: (e: Entry) => Org | null; problem: string | null } {
+  let orgs = new Map<number, Org>();
+  let problem: string | null = null;
+  try { orgs = orgsOfRuns(caseDir, entries); } catch (err) { problem = `the org of a run cannot be read: ${(err as Error).message}`; }
+  const runStarts = entries.filter((e) => e.type === "run.started").map((e) => e.seq);
+  return {
+    problem,
+    orgOf: (e) => {
+      const at = runStarts.filter((s) => s < e.seq).pop();
+      if (at !== undefined) return orgs.get(at) ?? null;
+      return e.actor.kind === "human" ? smallOrg(e.actor.id) : null;
+    },
+  };
 }
 
 /** No line for a case with no evidence; else `evidence: ok, ...` or `evidence: BROKEN: <the first difference>`. */

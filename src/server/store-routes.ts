@@ -11,6 +11,7 @@ import type { StoredCaseView, StoreView } from "../core/wire";
 import type { Config } from "../modules/config";
 import { saveOnComplete } from "../modules/config-write";
 import type { CaseHub } from "./hub";
+import { heldCaseRefusal } from "../pipeline/hold";
 
 export interface StoreRouteDeps {
   config: Config; wb: Workbench; hub: CaseHub; human: () => Extract<Actor, { kind: "human" }>;
@@ -100,6 +101,9 @@ export async function deleteRoute(d: StoreRouteDeps, body: unknown): Promise<Res
   if (file === null) return refused(400, "file must be a case file's name");
   if (typeof fields.id !== "string") return refused(400, "id must be text");
   const typed = fields.id;
+  // slice 24: a case under a legal hold is not deleted (the operation, by the hold's state; every read answers as it did)
+  const held = heldCaseRefusal(d.config.data_dir, typed);
+  if (held !== null) return refused(409, d.shown(held));
   return refusing(d, async () => {
     await d.hub.inStore(() => d.wb.store.delete(file, typed, d.human().id, new Date().toISOString()));
     return json(200, { ok: true });

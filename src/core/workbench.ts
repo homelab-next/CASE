@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { heldRefusal } from "./hold";
 import { BlobStore } from "./blobs";
 import { compartmentsProblem, lacking, unionCompartments } from "./compartments";
 import type { Compartment } from "./compartments";
@@ -265,6 +266,9 @@ function putInPlace(part: string, dest: string, replacing: boolean): void {
 
 /** Why the case may not be unloaded now; null when it may. Pure. */
 export function unloadProblem(state: Readonly<CaseState>): string | null {
+  // slice 24: a case under a legal hold is not unloaded (the operation, by the hold's state: never a read, never by who asks)
+  const held = heldRefusal(state);
+  if (held !== null) return held;
   if (state.run.status === "running") return "a run is running; pause or stop it first";
   const jobs = Object.values(state.jobs).filter((j) => j.status === "running").length;
   if (jobs > 0) return `${jobs} job(s) still running`;
