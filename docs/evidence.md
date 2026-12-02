@@ -1,4 +1,4 @@
-# Evidence objects (slice 24, task 3)
+# Evidence objects (slice 24)
 
 A matter works from modelled evidence: invented hosts, accounts and exhibits (the owner's stack has no forensic imaging or evidence system; every name and hash is ours). `synth build --org --insider --evidence`
 makes a setup with PATH's three modelled tables (remote sessions, host artifacts, exhibits; TLP:AMBER, label `exhibit`), four seats and the case type `cybercrime-matter`. Everything below is LABELS and records:
@@ -24,7 +24,7 @@ freezes, transfers, places or lifts a hold for anyone: every writer (`src/pipeli
 
 ## Lineage (R5)
 
-`lineageProblems(state)` is one pure function used by verify, by `previewBundle` (the publish check) and, in a later task, by the scorer. A product of the variant `forensic` or `investigative` must cite only cards in
+`lineageProblems(state)` is one pure function used by verify, by `previewBundle` (the publish check) and by the Judge (`synth answer`), which scores an output that carries `custody` 0 with reason `custody`. A product of the variant `forensic` or `investigative` must cite only cards in
 the frozen set (directly, or derived from members), and every card read from an exhibit's copy must come from a copy that is verified, whose hash matches, and whose chain of complete transfers ends at an examiner seat.
 A violation is a custody hard fail: verify fails and the publish check refuses, naming the card.
 
@@ -49,7 +49,53 @@ case's blobs, the frozen set's among them, therefore cannot be removed. There is
 | transfers of an exhibit | 8 |
 | holds in a case | 4 (16 exhibits each) |
 | timeline items of a product, and of a truth | 64 |
-| statements of a witness script (a later task) | 32 |
+| statements of a witness script | 32 (not built, see below) |
 
 The `timeline` scorer (`src/core/parts.ts`) scores a product's `timeline` against a truth's events: recall (a key matches when its time is within `skew_ms` of the truth's, 0 to 3 600 000) times the share of matched pairs
 kept in the truth's order; integers, through `roundDiv`.
+
+## Multi-seat gates (`each_seat`)
+
+The multi-seat gates of the insider and evidence loops name `each_seat: true` (see [seats.md](seats.md)): the signatures must come from distinct listed seat kinds, one each, and the quorum equals the number of kinds. Why: a plain quorum counted signers, so two examiners could pass a gate meant to need the custodian.
+
+## Scoring: custody, weak links and items
+
+- An output that carries `custody` (a lineage problem from `lineageProblems`) scores 0 with reason `custody`. It is a ledger fact, not truth.
+- A disclosed weak link scores in the `weak-link` set part.
+- An investigative assessment's `items` are scored by element: `element:<name>` for an element of the offence, `weak-link:<name>` for a weak link, the lower-cased entity otherwise, deviating items only (the keys are in [known-answers.md](known-answers.md)).
+- **KNOWN LIMIT.** The `elements` and `weak-link` set parts both score the whole `items` list, so the weak-link part scores low (F1 about 0.33) even when the weak link is disclosed.
+
+## The discipline sheet
+
+`synth discipline` on an insider-only sheet is byte-identical to before. With `--evidence` it adds, from the ledger only (no truth is read), at most 1000 items, never written to the ledger:
+
+- lookups after the freeze (wanted: 0);
+- transfers not made by two seats and two signers (wanted: 0);
+- custody problems (wanted: 0);
+- holds placed and released;
+- seconds from the case start to the freeze.
+
+## The first evidence month
+
+A small org (12 days, 80 users, 100 hosts) with four matters on #7, run through `createCase` and `recordTruth`. Scores:
+
+| Matter | Score |
+| --- | --- |
+| intrusion | 572 |
+| maintenance twin (`admin-maintenance`) | 600 |
+| borrowed account | 572 |
+| borrowed account, holder named | 0 (the not-holder forbid was hit) |
+
+A cited copy that does not match its claim scores 0 with reason `custody`. Every discipline count is 0. Replay equals live, and `verify` is clean.
+
+## Not built (cut)
+
+- #8 the simulated witness and `synth witness-script`: no witness script and no `interview-prep` loop.
+- #9 and the referral decision: the `referral` part scores 0.
+- The matters run through `createCase` and `recordTruth`, not through triage or `clock run`.
+- #5 and #6 are not driven in the month; the freeze runs inside #7's acquire stage.
+- The three exhibit variants are one per matter.
+- Custody lives on `ProbeOutput`, but improve probe children do not set it.
+- intake-triage has no route to the matter: PATH has no such route, so a person starts the matter.
+
+Labels only: enforcement of compartments and TLP belongs to the owner's future access layer.

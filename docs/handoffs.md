@@ -54,3 +54,7 @@ For a handoff decision, verify checks that the seat is one the request names, th
 - Links reveal that a case exists: nothing hides a case yet. Compartment and TLP labels are recorded (see [compartments.md](compartments.md)); the future access layer hides a case by the caller's clearance, answering 401 or 403.
 - Loops #27 and #28 are built in slice 21 (see [registers.md](registers.md)); #42 is dropped.
 - The action-request receiver is a stand-in.
+
+## Matter handoffs (slice 24)
+
+A cybercrime matter's loops (evidence intake, examination, investigation, legal package) hand work to one another like any other handoff. The links are records and the labels are recorded, not enforced (see [compartments.md](compartments.md)). Intake triage has no route to a matter: PATH has no such route, so a person starts the matter (see [evidence.md](evidence.md)).

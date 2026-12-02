@@ -692,6 +692,10 @@ A stack setup built with `--org` (and `--variants N` for more placements of each
 
 Slice 23 adds insider inquiries, a deconfliction check and a breach assessment on an invented 72-hour clock, built with `synth build --org --insider`. Seats for counsel, privacy officer, HR partner and a white cell are personas in synthetic setups only. Compartment and TLP labels are recorded and verified but never enforced; the future access layer will do that. The details, limits and the first month are in [docs/insider-legal.md](docs/insider-legal.md).
 
+## Evidence objects
+
+Slice 24 adds evidence objects to the cybercrime matter: a frozen evidence set, exhibits with custody transfers, a lineage check and a legal hold, built with `synth build --org --insider --evidence` on invented, modelled data. The custody check hard-fails a product that cites what its custody chain does not support. These are labels and records: nothing here refuses a read. The details, limits, what was not built and the first month are in [docs/evidence.md](docs/evidence.md).
+
 ## NICE work roles
 
 The workbench reads the NICE Workforce Framework v2.2.0 (NIST SP 800-181 Rev. 1) from `reference/nice/`. A work role, as the workbench

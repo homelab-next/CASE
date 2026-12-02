@@ -153,8 +153,16 @@ The synthetic company's `source-health` loop uses them; see [synthetic-company.m
   three hundred points), and a forbid is all or nothing (a true alert called `needs-info` costs 500, which a forbid cannot say). A cost part carries
   its matrix row (the cost of each wrong disposition, 0 to 1000) and scales the whole task: `score = roundDiv(base × (1000 − cost), 1000)`, where
   `base` is today's score over the claims and the weighted parts (1000 when nothing else counts). An answer with no `cost` part scores as it always did.
-- Later slices add the scorers left out here (ranking, timeline, calibration), the custody, scope and leakage hard fails, and decide
+- Later slices add the scorers left out here (ranking, calibration), the scope and leakage hard fails (the custody hard fail is below), and decide
   whether a penalty below zero is allowed.
+
+## Investigative items and custody (slice 24)
+
+On an investigative assessment (the variant `investigative`), `items` is scored by element: a set's key is `element:<name>` for an element of the offence, `weak-link:<name>` for a weak link, and the lower-cased entity for any other item. Only deviating items count.
+
+**KNOWN LIMIT.** The `elements` and `weak-link` set parts both score the whole `items` list, so the weak-link part scores low (F1 about 0.33) even when the weak link is disclosed.
+
+**Custody.** An output that carries `custody` (a lineage problem found by `lineageProblems`, see [evidence.md](evidence.md)) scores 0 with the reason `custody`. It is a ledger fact, not truth.
 
 ## Control and closure parts (slice 21)
 
