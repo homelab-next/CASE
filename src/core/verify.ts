@@ -1854,7 +1854,7 @@ export interface SeatsReport {
 
 const SEAT_START: ReadonlySet<string> = new Set(["loop.bound", "memory.bound", "register.bound", "org.bound"]);
 /** What a persona may write: its sign-off, the gate that sign-off passes and its decision, and the publication's entries in that commit. */
-const PERSONA_SIGNS: ReadonlySet<string> = new Set(["gate.signed", "gate.passed", "decision.recorded", "evidence.frozen", "exhibit.transferred", "hold.placed", "hold.released"]);
+const PERSONA_SIGNS: ReadonlySet<string> = new Set(["gate.signed", "gate.passed", "decision.recorded", "evidence.frozen", "exhibit.transferred", "hold.placed", "hold.released", "action.signed"]);
 const PERSONA_PUBLISHES: ReadonlySet<string> = new Set(["decision.recorded", "register.requested", "card.kept", "lane.created", "product.published"]);
 const actorText = (a: unknown): string => (isObj(a) && typeof a.kind === "string" ? `${a.kind}${typeof a.id === "string" ? ` ${a.id}` : ""}` : "an unreadable actor");
 const listText = (xs: readonly string[]): string => `[${xs.join(", ")}]`;

@@ -200,6 +200,9 @@ const TABLE: Record<EntryType, [string | ((p: Loose) => string), Say]> = {
   "exhibit.verified": ["exhibit verified", (p) => join(str(p.exhibit), typeof p.copy === "number" ? `copy ${p.copy}` : "", p.match === true ? "the hash matches" : "the hash differs")],
   "exhibit.transferred": ["exhibit transfer signed", (p) => join(str(p.exhibit), typeof p.copy === "number" ? `copy ${p.copy}` : "", `${str(p.from)} to ${str(p.to)}`, str(p.seat), p.simulated === true ? `simulated${str(p.played_by) === "" ? "" : `, played by ${str(p.played_by)}`}` : "")],
   "hold.placed": ["hold signed", (p) => join(typeof p.hold === "number" ? `hold ${p.hold}` : "", str(p.scope), str(p.reason_code), str(p.seat), p.simulated === true ? `simulated${str(p.played_by) === "" ? "" : `, played by ${str(p.played_by)}`}` : "")],
+  "action.requested": ["action requested", (p) => join(str(p.id), str(p.kind), str(p.target))],
+  "action.signed": ["action approved", (p) => join(str(p.id), str(p.seat), p.simulated === true ? `simulated${str(p.played_by) === "" ? "" : `, played by ${str(p.played_by)}`}` : "")],
+  "action.executed": ["action executed", (p) => join(str(p.id), str(p.result), str(p.reason))],
   "hold.released": ["hold release signed", (p) => join(typeof p.hold === "number" ? `hold ${p.hold}` : "", str(p.seat), p.simulated === true ? `simulated${str(p.played_by) === "" ? "" : `, played by ${str(p.played_by)}`}` : "")],
   "judge.scored": ["scored", (p) => (Array.isArray(p.summary) ? p.summary.map(loose).filter((r) => typeof r.score === "number").map((r) => `${str(r.candidate)} ${str(r.score)}`).join(", ") : "")],
 };

@@ -32,7 +32,7 @@ import type { MetricSpec } from "../core/status";
 /** The improve loop's seven roles, in the order its stages run. */
 export const IMPROVE_ROLES = ["select", "propose", "probe", "compose", "judge", "reflect", "adopt"] as const;
 export type ImproveRole = (typeof IMPROVE_ROLES)[number];
-export const ROLES = ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback", "subloop", "profile", "compare", "criterion", "match", "compute", "acquire", "intake", ...IMPROVE_ROLES] as const;
+export const ROLES = ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback", "subloop", "profile", "compare", "criterion", "match", "compute", "acquire", "intake", "execute", ...IMPROVE_ROLES] as const;
 export type Role = (typeof ROLES)[number];
 const isImproveRole = (role: string): role is ImproveRole => (IMPROVE_ROLES as readonly string[]).includes(role);
 /** The builder tools a stage of role propose may list. */
@@ -215,7 +215,7 @@ function improveRunsProblem(b: Body): string | null {
 }
 
 /** The code stages of a matter's custody (slice 24): the preservation and the intake of exhibits. */
-const EVIDENCE_ROLES: readonly string[] = ["acquire", "intake"];
+const EVIDENCE_ROLES: readonly string[] = ["acquire", "intake", "execute"];
 /** The sentence a profile stage without what it profiles gets. */
 const PROFILE_NEEDS = "a profile stage says what it profiles: profile: { sources: [source ids] or all }";
 const COMPARE_NEEDS = "a compare stage says what it compares: compare: { rules: [...], declared: true or false }";
@@ -239,7 +239,13 @@ function profileCompareProblem(b: Body): string | null {
   // code alone: no model reads what these stages read, and no tool or schema has anything to do
   if (b.runs !== "script" || b.model != null || b.fast_model != null || (b.tools ?? []).length > 0 || b.schema != null) return `a stage of role ${b.role} runs a script, with no model, tools or schema`;
   // slice 24: the stages of a matter's custody are code; the two-person sign-offs they wait for are entries of their own, not an engine gate
-  if (EVIDENCE_ROLES.includes(b.role)) return b.gate != null ? `a stage of role ${b.role} has no gate: the people it waits for sign entries of their own` : null;
+  if (EVIDENCE_ROLES.includes(b.role)) {
+    if (b.gate != null) return `a stage of role ${b.role} has no gate: the people it waits for sign entries of their own`;
+    // slice 25: the execute stage names the seats whose approvals it waits for: one signer from each (each_seat), at least two seat kinds
+    if (b.role === "execute" && (b.signers === undefined || b.signers.each_seat !== true)) return "an execute stage names the seats that approve an action, signers: { seats: [...], quorum: <their number>, each_seat: true }";
+    if (b.role !== "execute" && b.signers !== undefined) return `a stage of role ${b.role} names no signers`;
+    return null;
+  }
   if (b.role === "profile") {
     if (b.gate !== "plan") return "a profile stage has gate: plan";
     if (b.profile === undefined || b.profile.sources === undefined || b.profile.sources.length === 0) return PROFILE_NEEDS;
@@ -319,7 +325,7 @@ function gateOf(b: Body): { signers?: Signers; decision?: StageDecision } | stri
   const out: { signers?: Signers; decision?: StageDecision } = {};
   if (b.signers !== undefined) {
     if (b.gate === "adopt") return "the adopt gate takes no signers in this slice";
-    if (b.gate !== "plan" && b.gate !== "publish") return "only a plan or publish gate names signers";
+    if (b.gate !== "plan" && b.gate !== "publish" && !(b.role === "execute" && b.gate == null)) return "only a plan or publish gate names signers";
     const extra = unknownKey("signers", b.signers, ["seats", "quorum", "sod", "each_seat"]);
     if (extra !== null) return extra;
     const seats = b.signers.seats;

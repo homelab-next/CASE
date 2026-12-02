@@ -12,7 +12,7 @@ import type { ResponseContext } from "./connector";
 const ONLY = "a response action is taken only in a synthetic effects setup";
 
 /** The exact names of the lake's public inventory: hosts from assets.host; accounts from assets.owner and group_members.user. */
-function inventory(lake: string): { hosts: Set<string>; accounts: Set<string> } {
+export function inventory(lake: string): { hosts: Set<string>; accounts: Set<string> } {
   const db = new Database(lake, { readonly: true });
   try {
     const col = (sql: string): string[] => (db.query(sql).all() as { v: unknown }[]).map((r) => r.v).filter((v): v is string => typeof v === "string");

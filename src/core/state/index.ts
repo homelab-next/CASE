@@ -22,6 +22,8 @@ export { applyStanding } from "./standing";
 export { applyDeadline } from "./deadline";
 export { applyEvidence } from "./evidence";
 export { applyHold } from "./hold";
+export { applyActions, phaseOf, signsInSeatOrder } from "./actions";
+export type { ActionsState } from "./actions";
 export type { DeadlineState } from "./deadline";
 export type { StandingState } from "./standing";
 export type { HandoffsState, HandoffStatus, MadeState, ReceivedState } from "./handoffs";

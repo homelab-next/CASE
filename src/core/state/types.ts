@@ -11,6 +11,7 @@ import type { TriggerState } from "./trigger";
 import type { StandingState } from "./standing";
 import type { RegistersState } from "./register";
 import type { DeadlineState } from "./deadline";
+import type { ActionsState } from "./actions";
 import type { EvidenceState } from "./evidence";
 import type { HoldsState } from "./hold";
 
@@ -332,4 +333,6 @@ export interface CaseState {
   evidence?: EvidenceState;
   /** The legal holds this case has had (slice 24); absent until a hold entry is applied. */
   holds?: HoldsState;
+  /** The action requests this case made, signed and executed (slice 25); absent until an action entry is applied. */
+  actions?: ActionsState;
 }

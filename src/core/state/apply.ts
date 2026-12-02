@@ -7,6 +7,7 @@ import { applyClock } from "./clock";
 import { applyTrigger } from "./trigger";
 import { applyStanding } from "./standing";
 import { applyDeadline } from "./deadline";
+import { applyActions } from "./actions";
 import { applyEvidence } from "./evidence";
 import { applyHold } from "./hold";
 import { applyImprove, probeVeto } from "./improve";
@@ -70,7 +71,7 @@ export function applyCase(s: CaseState, entry: Entry): CaseState {
  * applyBuilder reads only its own four entries. applyImprove is last: it reads the published products, the drafts, the run and the builder's
  * changes as this entry left them. applyOrg (slice 17) reads only its own state and the entries that open, fill and close a gate's wait.
  */
-export const REDUCERS: readonly Reducer[] = [applyCase, applyOrg, applyArchive, applyLoops, applyHandoffs, applyRegisters, applyClock, applyTrigger, applyStanding, applyDeadline, applyEvidence, applyHold, applyMemory, applyCards, applyPerson, applyRun, applyAnalysis, applyPlaybooks, applyBuilder, applyImprove];
+export const REDUCERS: readonly Reducer[] = [applyCase, applyOrg, applyArchive, applyLoops, applyHandoffs, applyRegisters, applyClock, applyTrigger, applyStanding, applyDeadline, applyEvidence, applyHold, applyActions, applyMemory, applyCards, applyPerson, applyRun, applyAnalysis, applyPlaybooks, applyBuilder, applyImprove];
 
 /** Leaves everything as it was except seq, head_ts and the record of what was skipped. */
 function skip(state: CaseState, entry: Entry, reason: string): CaseState {

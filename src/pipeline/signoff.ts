@@ -2,7 +2,7 @@
 // the case's own ledger, the quorum and the decision. The pure rules are src/core/org.ts's, the same ones verify reads; this file reads the
 // session and writes nothing itself: the plan gate (plans.ts) and the publish gate (publish.ts) write the entries it checks.
 import { parseJson } from "../core/canonical";
-import { decisionOf, eachSeatProblem, latestSignOffs, quorumOf, REQUESTER, signerId, signingSeat, signoffProblem, smallOrg, SMALL_ORG_ID, sodVerdict, DECISION_LIMITS, effectiveRule } from "../core/org";
+import { decisionOf, eachSeatProblem, latestSignOffs, quorumOf, REQUESTER, signerId, signingSeat, signoffProblem, smallOrg, SMALL_ORG_ID, sodVerdict, DECISION_LIMITS, effectiveRule, executeRule } from "../core/org";
 import type { Decision, EffectiveRule, Org, SignOff, Signer, SodClause, SodFailure, StageGate } from "../core/org";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
@@ -41,7 +41,8 @@ function seatKinds(): ReadonlySet<string> {
 /** The rule a gated stage of `pipeline` follows under `org`, or the first reason one cannot be used: what `start` checks before writing. */
 export function rulesProblem(pipeline: Pipeline, org: Org | null, loop: string): string | null {
   for (const stage of pipeline.stages) {
-    const rule = effectiveRule(stage as StageGate, org, loop, stage.id);
+    // slice 25: an execute stage is no gate; its approvals follow the rule of its own signers
+    const rule = stage.role === "execute" ? executeRule(stage, org, loop, stage.id) : effectiveRule(stage as StageGate, org, loop, stage.id);
     if (rule === null) continue;
     if ("problem" in rule) return rule.problem;
     const bad = rule.seats.find((k) => k === REQUESTER || !seatKinds().has(k));

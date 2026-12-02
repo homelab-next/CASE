@@ -283,7 +283,9 @@ export interface Payloads {
     /** The inventory the pivot asks, when it asks one, and whether that inventory is complete (what an empty answer then means). */
     inventory?: { id: string; hash: string; complete: boolean };
     /** In a case on a simulated clock (slice 20): the window as asked, present only when the clamp changed it; `window` is the one used. */
-    clamped?: TimeWindow };
+    clamped?: TimeWindow;
+    /** In a setup that records effects (slice 25): the action store's head when the query was issued, so verify can say which world it saw; absent otherwise. */
+    world?: { head: { seq: number; hash: string } } };
   "query.result": { query: string; result: BlobRef; rows: number; rows_hash: string; coverage: Coverage; duration_ms: number; cost: Cost | null };
   "query.failed": { query: string; error: string };
   /** The end of a route the person asked for: what it reached, which pivots ran dry, what the answer rests on, and the cards its lookups made. The lookups themselves are the query entries that carry `job`. */
@@ -546,6 +548,10 @@ export interface Payloads {
   // the legal hold (slice 24, src/core/hold.ts): each is one seat's sign-off, the authorizer's and counsel's; a hold stands when both have signed it
   "hold.placed": { hold: number; scope: "case" | "exhibit"; ids: string[]; reason_code: string; seat: string; simulated?: true; played_by?: string };
   "hold.released": { hold: number; seat: string; simulated?: true; played_by?: string };
+  // actions (slice 25, src/core/actions.ts): a person's request, each seat's sign-off, and the one execution through the simulator (the store's mirror is `action.entered`, in the action store)
+  "action.requested": { id: string; kind: "isolate_host" | "disable_account"; target: string; reason: string; request_hash: string };
+  "action.signed": { id: string; seat: string; request_hash: string; simulated?: true; played_by?: string };
+  "action.executed": { id: string; request_hash: string; sign_hashes: string[]; connector: "simulator"; result: "accepted" | "refused"; reason: string | null; before: "reachable" | "isolated" | "enabled" | "disabled" | null; after: "reachable" | "isolated" | "enabled" | "disabled" | null; world: { head: { seq: number; hash: string } } };
 }
 /**
  * A candidate's row of a score sheet's summary: its score, how many of its outputs drafted, and how many tasks it was probed on. In a run of more
@@ -754,7 +760,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "register.requested": true, "register.settled": true, "register.bound": true, "register.opened": true, "register.entered": true, "action.opened": true, "action.entered": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
   "evidence.frozen": true, "exhibit.registered": true, "exhibit.verified": true, "exhibit.transferred": true,
-  "hold.placed": true, "hold.released": true,
+  "hold.placed": true, "hold.released": true, "action.requested": true, "action.signed": true, "action.executed": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);
 export const isEntryType = (x: unknown): x is EntryType => typeof x === "string" && ENTRY_TYPE_SET.has(x);

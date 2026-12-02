@@ -429,6 +429,19 @@ export function effectiveRule(stage: StageGate, org: Org | null, loop: string, s
 }
 
 /**
+ * The rule the approvals of an action follow (slice 25): the execute stage's declared signers (each_seat, one signer from each seat kind) strengthened by the org's rule for this loop and stage, as a gate's are.
+ * An execute stage is no gate (it signs nothing itself), so the rule is made as a publish gate's and read for its seats, quorum and each_seat only. A problem when the stage names none or is not each_seat.
+ */
+export function executeRule(stage: { signers?: Partial<Signers> }, org: Org | null, loop: string, stageId: string): EffectiveRule | Problem {
+  if (stage.signers === undefined) return { problem: `${loop}/${stageId}: an execute stage names the seats that approve an action` };
+  const r = effectiveRule({ gate: "publish", signers: stage.signers }, org, loop, stageId);
+  if (r === null) return { problem: `${loop}/${stageId}: an execute stage names the seats that approve an action` };
+  if ("problem" in r) return r;
+  if (r.each_seat !== true) return { problem: `${loop}/${stageId}: the approvals of an action are each_seat: one signer from each of its seats` };
+  return r;
+}
+
+/**
  * The rule a handoff's acceptance follows (slice 19): its declared signers strengthened by the org's rule for the stage key `handoff-<id>`, as a stage's
  * are. Null for a handoff that names none (a spawn, a notify); a problem when the rule cannot be used. Quorum is 1, and the only clause is not-requester.
  */
