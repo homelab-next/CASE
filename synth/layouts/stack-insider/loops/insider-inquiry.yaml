@@ -41,7 +41,7 @@ stages:
     tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
     schema: plan-output
     model: { provider: scripted, model: sample-run, effort: null }
-    signers: { seats: [counsel, hr-partner, security-manager], quorum: 3, sod: [not-author] }
+    signers: { seats: [counsel, hr-partner, security-manager], quorum: 3, sod: [not-author], each_seat: true }
     on_pass: research
     on_fail: null
   - id: research
@@ -82,7 +82,7 @@ stages:
     tools: []
     schema: publish-output
     model: { provider: scripted, model: sample-run, effort: null }
-    signers: { seats: [privacy-officer, leader], quorum: 2, sod: [not-author] }
+    signers: { seats: [privacy-officer, leader], quorum: 2, sod: [not-author], each_seat: true }
     on_pass: null
     on_fail: assemble-insider
 inputs:

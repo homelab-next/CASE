@@ -98,7 +98,7 @@ test("the breach loop is the insider overlay's: the plan gate is signed (it star
   expect(loop.stages.find((s) => s.role === "compute")).toMatchObject({ compute: { pivot: "account_touched_stores" } });
   expect(loop.stages.find((s) => s.id === "plan")!.signers).toEqual({ seats: ["incident-commander"], quorum: 1 });
   const gate = loop.stages.find((s) => s.id === "publish")!;
-  expect(gate.signers).toEqual({ seats: ["privacy-officer", "counsel"], quorum: 2, sod: ["not-author"] });
+  expect(gate.signers).toEqual({ seats: ["privacy-officer", "counsel"], quorum: 2, sod: ["not-author"], each_seat: true });
   expect(gate.decision!.variant).toBe("notify");
   expect(gate.decision!.options.map((o) => o.id)).toEqual(["notify", "no-notify"]);
   expect(loop.deadlines).toEqual([{ id: "synthetic-72h", starts: { signed: "plan" }, within: "72h", product: { kind: "decision-record", variant: "notify" }, on_lapse: "tell-privacy" }]);

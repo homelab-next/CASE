@@ -96,7 +96,7 @@ stages:
     tools: []
     schema: publish-output
     model: { provider: scripted, model: sample-run, effort: null }
-    signers: { seats: [privacy-officer, counsel], quorum: 2, sod: [not-author] }
+    signers: { seats: [privacy-officer, counsel], quorum: 2, sod: [not-author], each_seat: true }
     decision:
       variant: notify
       options:

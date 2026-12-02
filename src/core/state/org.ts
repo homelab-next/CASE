@@ -47,7 +47,7 @@ const isOption = (x: unknown): boolean =>
 export const isEffectiveRule = (x: unknown): x is EffectiveRule =>
   isObj(x) && isOneOf(x.gate, SIGN_GATES) && isStr(x.stage) && isStrList(x.seats) && Number.isSafeInteger(x.quorum) && (x.quorum as number) >= 1 && (x.quorum as number) <= 5
   && isClauses(x.sod) && (x.options === null || (Array.isArray(x.options) && x.options.every(isOption)))
-  && isObj(x.from) && isBool(x.from.stage) && isStrList(x.from.org);
+  && opt(x, "each_seat", isTrue) && isObj(x.from) && isBool(x.from.stage) && isStrList(x.from.org);
 
 const isSignedBy = (x: unknown): boolean =>
   isObj(x) && Number.isSafeInteger(x.seq) && isStr(x.seat) && isSigner(x.signer) && opt(x, "simulated", isTrue) && opt(x, "by_policy", isClauses);

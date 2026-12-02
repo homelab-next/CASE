@@ -40,7 +40,7 @@ stages:
     tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
     schema: plan-output
     model: { provider: scripted, model: sample-run, effort: null }
-    signers: { seats: [authorizer, counsel], quorum: 2, sod: [not-author] }
+    signers: { seats: [authorizer, counsel], quorum: 2, sod: [not-author], each_seat: true }
     on_pass: research
     on_fail: null
   - id: research
@@ -94,7 +94,7 @@ stages:
     tools: []
     schema: publish-output
     model: { provider: scripted, model: sample-run, effort: null }
-    signers: { seats: [evidence-examiner, custodian], quorum: 2, sod: [not-author] }
+    signers: { seats: [evidence-examiner, custodian], quorum: 2, sod: [not-author], each_seat: true }
     on_pass: null
     on_fail: assemble-forensic
 inputs:

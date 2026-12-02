@@ -77,8 +77,8 @@ test("an insider setup holds the insider inquiry and triage's version 5; the org
   expect(existsSync(join(root, "loops", "insider-inquiry.yaml"))).toBe(true);
   const loop = Bun.YAML.parse(readFileSync(join(root, "loops", "insider-inquiry.yaml"), "utf8")) as Record<string, unknown> & { stages: { id: string; signers?: unknown }[] };
   expect(loop).toMatchObject({ id: "insider-inquiry", scope: "required", compartments: ["insider"], case_type: "insider-inquiry" });
-  expect(loop.stages.find((s) => s.id === "plan")!.signers).toEqual({ seats: ["counsel", "hr-partner", "security-manager"], quorum: 3, sod: ["not-author"] });
-  expect(loop.stages.find((s) => s.id === "publish")!.signers).toEqual({ seats: ["privacy-officer", "leader"], quorum: 2, sod: ["not-author"] });
+  expect(loop.stages.find((s) => s.id === "plan")!.signers).toEqual({ seats: ["counsel", "hr-partner", "security-manager"], quorum: 3, sod: ["not-author"], each_seat: true });
+  expect(loop.stages.find((s) => s.id === "publish")!.signers).toEqual({ seats: ["privacy-officer", "leader"], quorum: 2, sod: ["not-author"], each_seat: true });
   const triage = Bun.YAML.parse(readFileSync(join(root, "loops", "intake-triage.yaml"), "utf8")) as { version: number; handoffs: { id: string; edge: string; loop: string; when: unknown }[] };
   expect(triage.version).toBe(5);
   expect(triage.handoffs.find((h) => h.id === "tp-escalate-insider")).toMatchObject({ edge: "spawn", loop: "insider-inquiry", when: { disposition: "tp-escalate", route: "insider-inquiry" } });
@@ -93,7 +93,7 @@ test("the case runs to its plan gate, which waits for three seats with the scope
   engine.start(me);
   await engine.advance();
   expect(s.state.run).toMatchObject({ status: "waiting", waiting: "plan" });
-  expect(ofType(s, "gate.waiting").at(-1)!.payload).toMatchObject({ gate: "plan", signers: { quorum: 3, seats: ["counsel", "hr-partner", "security-manager"], sod: ["not-author"] } });
+  expect(ofType(s, "gate.waiting").at(-1)!.payload).toMatchObject({ gate: "plan", signers: { quorum: 3, seats: ["counsel", "hr-partner", "security-manager"], sod: ["not-author"], each_seat: true } });
   expect(s.state.meta!.compartments).toEqual(["insider"]);
   expect(ofType(s, "query.issued")).toHaveLength(0);
   const before = s.state.seq;

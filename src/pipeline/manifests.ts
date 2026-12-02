@@ -320,7 +320,7 @@ function gateOf(b: Body): { signers?: Signers; decision?: StageDecision } | stri
   if (b.signers !== undefined) {
     if (b.gate === "adopt") return "the adopt gate takes no signers in this slice";
     if (b.gate !== "plan" && b.gate !== "publish") return "only a plan or publish gate names signers";
-    const extra = unknownKey("signers", b.signers, ["seats", "quorum", "sod"]);
+    const extra = unknownKey("signers", b.signers, ["seats", "quorum", "sod", "each_seat"]);
     if (extra !== null) return extra;
     const seats = b.signers.seats;
     if (!Array.isArray(seats) || seats.length === 0) return "signers: seats names at least one seat kind";
@@ -331,7 +331,7 @@ function gateOf(b: Body): { signers?: Signers; decision?: StageDecision } | stri
     const problem = signersProblem("signers", b.signers, null);
     if (problem !== null) return problem;
     const quorum = (b.signers.quorum as number | undefined) ?? 1;
-    out.signers = { seats: [...(seats as string[])], quorum, sod: [...((b.signers.sod ?? []) as Signers["sod"])] };
+    out.signers = { seats: [...(seats as string[])], quorum, sod: [...((b.signers.sod ?? []) as Signers["sod"])], ...(b.signers.each_seat === true ? { each_seat: true as const } : {}) };
   }
   if (b.decision !== undefined) {
     if (b.gate !== "publish") return "only a publish gate offers options";

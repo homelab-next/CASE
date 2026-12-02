@@ -26,7 +26,7 @@ export const OPTION_CONDITIONS = ["none", "allowed", "required"] as const;
 export const OPTION_EXPIRY = ["none", "required"] as const;
 
 // ---------- shapes ----------
-export interface Signers { seats: string[]; quorum: number; sod: SodClause[] }
+export interface Signers { seats: string[]; quorum: number; sod: SodClause[]; each_seat?: true }
 export interface DecisionOption { id: string; title: string; conditions: (typeof OPTION_CONDITIONS)[number]; expiry: (typeof OPTION_EXPIRY)[number] }
 export interface OrgSeat { id: string; team: string; title: string; work_roles: string[]; acts_as: string[]; views: View[] }
 export interface Org {
@@ -41,7 +41,7 @@ export interface Org {
 }
 export type Signer = { person: string } | { persona: string };
 export interface EffectiveRule {
-  gate: "plan" | "publish" | "handoff"; stage: string; seats: string[]; quorum: number; sod: SodClause[]; options: DecisionOption[] | null;
+  gate: "plan" | "publish" | "handoff"; stage: string; seats: string[]; quorum: number; sod: SodClause[]; options: DecisionOption[] | null; each_seat?: true;
   from: { stage: boolean; org: string[] };
 }
 /** Who requested the case and who authored it, from the case's own ledger (computed by the fold). The requester's team is judged at
@@ -85,7 +85,7 @@ const optList = (o: Record<string, unknown>, key: string): unknown[] | null => (
 /** Checks a `signers` mapping; `seatKinds` is given when the caller can check kinds (an org file), else only the shape is checked. */
 export function signersProblem(what: string, s: unknown, seatKinds: ReadonlySet<string> | null): string | null {
   if (!isPlainObject(s)) return `${what}: signers is a mapping of seats, quorum and sod`;
-  const extra = unknownKey(`${what}: signers`, s, ["seats", "quorum", "sod"]);
+  const extra = unknownKey(`${what}: signers`, s, ["seats", "quorum", "sod", "each_seat"]);
   if (extra) return extra;
   if (s.seats !== undefined) {
     if (!Array.isArray(s.seats) || !s.seats.every(isStr)) return `${what}: seats is a list of seat kinds`;
@@ -101,6 +101,7 @@ export function signersProblem(what: string, s: unknown, seatKinds: ReadonlySet<
   if (s.quorum !== undefined && !(Number.isInteger(s.quorum) && (s.quorum as number) >= 1 && (s.quorum as number) <= QUORUM_MAX)) {
     return `${what}: quorum is an integer from 1 to ${QUORUM_MAX}`;
   }
+  if (s.each_seat !== undefined && s.each_seat !== true) return `${what}: each_seat is true or absent`;
   if (s.sod !== undefined) {
     if (!Array.isArray(s.sod)) return `${what}: sod is a list of separation-of-duties clauses`;
     for (const c of s.sod) {
@@ -296,6 +297,7 @@ export function orgOf(body: unknown): Org {
           ...(s.seats !== undefined ? { seats: strs(s.seats) } : {}),
           ...(s.quorum !== undefined ? { quorum: s.quorum as number } : {}),
           ...(s.sod !== undefined ? { sod: strs(s.sod) as SodClause[] } : {}),
+          ...(s.each_seat === true ? { each_seat: true as const } : {}),
         },
       };
     }),
@@ -412,6 +414,9 @@ export function effectiveRule(stage: StageGate, org: Org | null, loop: string, s
   const orgQuorum = orgRule?.signers.quorum;
   if (orgQuorum !== undefined && orgQuorum < stageQuorum) return { problem: `org rule ${orgRule!.id} would lower the quorum of ${where} from ${stageQuorum} to ${orgQuorum}` };
   const quorum = Math.max(stageQuorum, orgQuorum ?? 1);
+  const eachSeat = stage.signers?.each_seat === true || orgRule?.signers.each_seat === true;
+  if (eachSeat && quorum !== seats.length) return { problem: `${where}: each_seat needs one signer from each of the ${seats.length} seats named; its quorum is ${quorum}, and it must be ${seats.length}` };
+  if (eachSeat && seats.length < 2) return { problem: `${where}: each_seat names at least two seat kinds` };
   const named = new Set<string>([...(stage.signers?.sod ?? []), ...(orgRule?.signers.sod ?? [])]);
   const sod = SOD_CLAUSES.filter((c) => named.has(c));
   let options: DecisionOption[] | null = null;
@@ -420,7 +425,7 @@ export function effectiveRule(stage: StageGate, org: Org | null, loop: string, s
     if (p) return { problem: p };
     options = stage.decision.options.map((o) => ({ id: o.id, title: o.title, conditions: o.conditions, expiry: o.expiry }));
   }
-  return { gate: stage.gate, stage: stageId, seats, quorum, sod, options, from: { stage: stage.signers !== undefined, org: orgRule ? [orgRule.id] : [] } };
+  return { gate: stage.gate, stage: stageId, seats, quorum, sod, options, ...(eachSeat ? { each_seat: true as const } : {}), from: { stage: stage.signers !== undefined, org: orgRule ? [orgRule.id] : [] } };
 }
 
 /**
@@ -433,6 +438,40 @@ export function handoffRule(signers: Partial<Signers> | undefined, org: Org | nu
   if (r === null || "problem" in r) return r;
   if (r.quorum !== 1) return { problem: `${loop}/handoff-${handoffId}: a handoff is accepted by one signer (quorum 1)` };
   return { ...r, gate: "handoff" };
+}
+
+// ---------- each_seat (slice 24, C9) ----------
+/** The rule's seat kinds a seat of the org can sign as: what it acts as that the rule names (a seat acting as every kind covers all of them). */
+function kindsFor(org: Org, rule: EffectiveRule, seatId: string): string[] {
+  const seat = org.seats.find((x) => x.id === seatId);
+  if (seat === undefined) return [];
+  return seat.acts_as.includes(ALL_SEATS) ? [...rule.seats] : rule.seats.filter((k) => seat.acts_as.includes(k));
+}
+/** Why the signers (the latest of each, with the seat each signs as) cannot sit at an each_seat gate: they must cover DISTINCT seat kinds the rule names, one each.
+ *  Null for a rule without each_seat, and while the signers so far still can. */
+export function eachSeatProblem(org: Org, rule: EffectiveRule, signoffs: readonly { signer: Signer; seat: string }[]): string | null {
+  if (rule.each_seat !== true) return null;
+  const latest = new Map<string, { signer: Signer; seat: string }>();
+  for (const s of signoffs) latest.set(signerKey(s.signer), s);
+  const people = [...latest.values()];
+  const options = people.map((p) => kindsFor(org, rule, p.seat));
+  const taken = new Map<string, number>();
+  const place = (i: number, seen: Set<string>): boolean => {
+    for (const k of options[i]!) {
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const holder = taken.get(k);
+      if (holder === undefined || place(holder, seen)) { taken.set(k, i); return true; }
+    }
+    return false;
+  };
+  for (let i = 0; i < people.length; i++) {
+    if (!place(i, new Set())) {
+      const p = people[i]!;
+      return `this gate needs one signer from each of its seats (${rule.seats.join(", ")}), each kind once; ${signerId(p.signer)} signs as ${p.seat}, and ${options[i]!.length === 0 ? "that seat covers none of them" : `every kind it covers (${options[i]!.join(", ")}) is already covered by another signer`}`;
+    }
+  }
+  return null;
 }
 
 // ---------- separation of duties ----------

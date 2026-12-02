@@ -33,7 +33,7 @@ import { foldLessons, lessonHash } from "./lessons";
 import type { LessonDraft } from "./lessons";
 import { MEMORY_CHAIN } from "./memstore";
 import { rescore } from "./score";
-import { decisionOf, effectiveRule, latestSignOffs, orgOf, orgProblem, qualifies, quorumOf, sameSigner, signerId, signoffProblem, smallOrg, sodVerdict } from "./org";
+import { decisionOf, eachSeatProblem, effectiveRule, latestSignOffs, orgOf, orgProblem, qualifies, quorumOf, sameSigner, signerId, signoffProblem, smallOrg, sodVerdict } from "./org";
 import { orgKinds } from "../reference/roles";
 import type { Decision, EffectiveRule, Org, SignOff, Signer, StageGate } from "./org";
 import { apply, fold, initial, latestDraft, probeOutputOf, seatsShapeProblem, signerOf, sodContextOf } from "./state";
@@ -2105,6 +2105,10 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
           wait.signoffs = [...wait.signoffs.filter((x) => !sameSigner(x.signer, signer)), mine];
           // as the command counts them (currentSignOffs): at a publish gate, the sign-offs on the draft it waits on
           const counting = (wait.gate === "publish" ? wait.signoffs.filter((x) => x.on === where.draft_hash) : wait.signoffs).map(({ on: _on, ...x }) => x as SignOff);
+          if (wait.rule.each_seat === true) {
+            const why = eachSeatProblem(o, wait.rule, counting.map((x) => ({ signer: x.signer, seat: x.seat })));
+            if (why !== null) throw new SeatBroken(e.seq, why);
+          }
           if (!wait.signed) { wait.signed = true; counts.gates += 1; }
           if (p.simulated === true) counts.simulated += 1;
           else { counts.real += 1; if (recorded.length > 0) counts.by_policy += 1; }

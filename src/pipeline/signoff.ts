@@ -2,7 +2,7 @@
 // the case's own ledger, the quorum and the decision. The pure rules are src/core/org.ts's, the same ones verify reads; this file reads the
 // session and writes nothing itself: the plan gate (plans.ts) and the publish gate (publish.ts) write the entries it checks.
 import { parseJson } from "../core/canonical";
-import { decisionOf, latestSignOffs, quorumOf, REQUESTER, signerId, signingSeat, signoffProblem, smallOrg, SMALL_ORG_ID, sodVerdict, DECISION_LIMITS, effectiveRule } from "../core/org";
+import { decisionOf, eachSeatProblem, latestSignOffs, quorumOf, REQUESTER, signerId, signingSeat, signoffProblem, smallOrg, SMALL_ORG_ID, sodVerdict, DECISION_LIMITS, effectiveRule } from "../core/org";
 import type { Decision, EffectiveRule, Org, SignOff, Signer, SodClause, SodFailure, StageGate } from "../core/org";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
@@ -196,6 +196,11 @@ export function checkSignoff(session: CaseSession, org: Org, actor: Actor, input
       ? `; another person signs, or ${org.id === SMALL_ORG_ID ? "an org file of one person" : "an org of one person"} sets policy single_signer_sod: true`
       : "";
     throw new SignRefused(`separation of duties: ${named}${hint}`);
+  }
+  if (rule.each_seat === true) {
+    const together = [...currentSignOffs(state, rule).map((x) => ({ signer: x.signer, seat: x.seat })), { signer, seat: seat.seat }];
+    const why = eachSeatProblem(org, rule, together);
+    if (why !== null) throw new SignRefused(why);
   }
   return { signer, seat: seat.seat, by_policy: verdict.by_policy, rule, at };
 }

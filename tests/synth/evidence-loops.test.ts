@@ -1,3 +1,4 @@
+// C9 moved the pinned digest (the slice 23 insider loops gained each_seat: true on their multi-seat gates: signers, not seats, were counted).
 // Slice 24, task 4 (step 2): the loops of a matter in an evidence setup. Pinned first (green before the loops existed): every loop and stage file of the stack, org and insider layouts, as one digest. Then: an evidence
 // setup holds loops #5 forensic-examination, #6 evidence-intake and #7 cybercrime-investigation (and the CASE-only raw-rows pivot exhibit_rows); an insider setup holds none of them. Each loads without a problem, with the
 // signers the rulings name, a required scope, the labels, and only sources that exist. Nothing here signs. Synthetic only; one small setup per kind under the scratch folder.
@@ -40,7 +41,7 @@ test("PIN: the loop and stage files of the stack, org and insider layouts are by
       for (const f of walk(dir)) { h.update(`${layout}/${sub}/${f.slice(dir.length + 1)}\0`); h.update(readFileSync(f)); h.update("\0"); }
     }
   }
-  expect(h.digest("hex")).toBe("9e52eaa3b65cecfe49c6de5800ce1446f1b357da8f80d72431f1e6adf8f55e6a");
+  expect(h.digest("hex")).toBe("3ccbc56d04fa8e528d539767d61b7504e7fe9dff9ab19c3a452a3750abe29bce");
 });
 
 test("an evidence setup holds the three loops and the raw-rows pivot; an insider setup holds none of them", () => {
@@ -70,9 +71,9 @@ test("each loop loads as it is meant to: a required scope, the labels, the autho
   expect(loop(ev, "cybercrime-investigation").compartments).toEqual(["exhibit", "privileged-legal"]);
   expect(loop(ev, "forensic-examination").compartments).toEqual(["exhibit"]);
   const stage = (id: string, s: string) => loop(ev, id).stages.find((x) => x.id === s) as Record<string, unknown>;
-  for (const id of ["forensic-examination", "evidence-intake", "cybercrime-investigation"]) expect(stage(id, "plan").signers).toEqual({ seats: ["authorizer", "counsel"], quorum: 2, sod: ["not-author"] });
-  expect(stage("cybercrime-investigation", "publish").signers).toEqual({ seats: ["security-manager", "leader"], quorum: 2, sod: ["not-author"] });
-  expect(stage("forensic-examination", "publish").signers).toEqual({ seats: ["evidence-examiner", "custodian"], quorum: 2, sod: ["not-author"] });
+  for (const id of ["forensic-examination", "evidence-intake", "cybercrime-investigation"]) expect(stage(id, "plan").signers).toEqual({ seats: ["authorizer", "counsel"], quorum: 2, sod: ["not-author"], each_seat: true });
+  expect(stage("cybercrime-investigation", "publish").signers).toEqual({ seats: ["security-manager", "leader"], quorum: 2, sod: ["not-author"], each_seat: true });
+  expect(stage("forensic-examination", "publish").signers).toEqual({ seats: ["evidence-examiner", "custodian"], quorum: 2, sod: ["not-author"], each_seat: true });
   expect(stage("evidence-intake", "intake")).toMatchObject({ runs: "script", role: "intake", model: null, tools: [] });
   expect(stage("cybercrime-investigation", "acquire")).toMatchObject({ runs: "script", role: "acquire", model: null, on_pass: "assemble-investigation" });
   expect(stage("evidence-intake", "publish")).toBeUndefined();
