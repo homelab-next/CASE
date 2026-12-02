@@ -162,7 +162,9 @@ test("a looping reasoning stream is cut early, with the repeated text and what w
   const s = sseStandin([{ chunks: looping("reasoning_content", 40000, [delta({ role: "assistant", content: "" })]), per_pull: 20 }]);
   const r = asError(await provider(s.url).turn(req()));
   expect(r.message).toStartWith("the model repeated itself in its reasoning: ");
-  expect(r.message).toContain("let me check that once more");
+  // the excerpt is some stretch of the looping phrase (where it starts depends on where the check fired)
+  const shown = /: "(.*)"$/.exec(r.message)![1]!;
+  expect(LOOP.repeat(3)).toContain(shown);
   expect(r.message.length).toBeLessThanOrEqual("the model repeated itself in its reasoning: ".length + 124);
   expect(r.cause).toBe("loop");
   expect(r.transient).toBeUndefined();
@@ -262,6 +264,66 @@ test("an error event or a broken chunk with no echo is still recorded as receive
   expect(dec.decode(b.raw!)).toContain("abc");
 });
 
+// These are synthetic excerpts captured by the overly eager reasoning guard. Keep them as literals so the regression test is self-contained.
+const STALL_SAMPLES = [
+  "repeated itself in its reasoning: 'detail: The prompt says 'Reply with one JSON object that matches this schema \u2014 not the schema itself.' I will output th'\"",
+  "repeated itself in its reasoning: 'ls': [ { 'title': 'Retrieve Alerts for ws-6385', 'question': 'What alerts are present on ws-6385, specif'\"",
+  "repeated itself in its reasoning: 'st context for ws-6385 to support assessment of alert q-20261002-0001.', 'subgoals': [ { 'title': 'Retrieve'\"",
+  "repeated itself in its reasoning: 'st context for ws-6385 to support assessment of alert q-20261002-0001.', 'subgoals': [ { 'title': 'Retrieve'\"",
+  "repeated itself in its reasoning: 'write.' This is for the draft content. Asking is fine. I will output now. One detail: `cards` in `ask_person`. 'ids of'\"",
+  "repeated itself in its reasoning: ''done', 'change_kind', 'change_detail', 'assumptions', 'note' ], 'properties': { 'done': {'\"",
+  "repeated itself in its reasoning: '`find_routes`. One detail: The prompt says 'Break each hypothesis into sub-goals...'. I will define the sub-goals in th'\"",
+  "repeated itself in its reasoning: 'ost` to `change`. The route was `host_to_changes`. This is valid. Okay, calling `list_playbooks`. Then JSON. One deta'\"",
+  "repeated itself in its reasoning: 'swered', 'found': [], 'note': 'Step s3 (host_to_tickets) on helpdesk for srv-db01 returned no rows, indicating no re'\"",
+  "repeated itself in its reasoning: 't q-20261004-0002 on ws-4499 to determine if it is malicious.', 'subgoals': [ { 'title': 'Retrieve alerts fo'\"",
+  "repeated itself in its reasoning: ''host_to_tickets', 'account_to_tickets' ] }, { 'title': 'Determine host organizational owner'\"",
+  "repeated itself in its reasoning: 're found for dmz-web01 (c4). The search covered the full source but returned no rows; this is not proof of absence.' } `'\"",
+  "repeated itself in its reasoning: 'on { 'goal': 'Investigate alert q-20261005-0003 on ws-3471 to determine if it is malicious.', 'subgoals': [ {'\"",
+  "repeated itself in its reasoning: 'opose_narrative (alternatives) Call 2: propose_narrative (assessment) Call 3: propose_assessment (finding) Wait, I shou'\"",
+  "repeated itself in its reasoning: 'ext**: `host` ws-6385 -> `account` (CI). Route: `host_to_ci`. 2. **Get Host Tickets**: `host` ws-6385 -> `ticket`. Route'\"",
+  "repeated itself in its reasoning: 'The JSON is valid. Correct. I will write the response. One detail: The `assumptions` mention c2. Correct. I will writ'\"",
+  "repeated itself in its reasoning: 'ails. *Wait*, I see the prompt says 'Turn 3 of 30'. This implies I have many turns. So getting data is fine. I will re'\"",
+  "repeated itself in its reasoning: 'Wait, I should also check if I can infer the *ZONEMAP record*? ZONEMAP again?) Okay. Requesting research. Then JSON.'\"",
+  "repeated itself in its reasoning: 'ore thing: I should check if `host` to `change` is offered. Let's go. One final check: The prompt says 'Break each hyp'\"",
+  "repeated itself in its reasoning: 'JSON. ```json { 'done': true, 'change_kind': 'first judgment', 'change_detail': 'that the alert group is a benig'\"",
+  "repeated itself in its reasoning: '```json { 'outcome': 'blocked', 'found': [ { 'type': 'account', 'value': 'f.dunby' } ], 'n'\"",
+  "repeated itself in its reasoning: '{ 'type': 'ip_address', 'value': '10.1.100.2' } ], 'note': 'Step s1 returned the host configuration'\"",
+  "repeated itself in its reasoning: 'ocked', 'found': [], 'note': 's1 returned c1 (dmz-web01 CMDB record) which lacks an explicit 'account' column. s2 is'\"",
+  "repeated itself in its reasoning: 'ile01', 'question': 'Were there any approved or open change records for srv-file01 that cover the group membership'\"",
+  "repeated itself in its reasoning: 'son { 'done': true, 'change_kind': 'first judgment', 'change_detail': 'that the alert group is a benign true posit'\"",
+  "repeated itself in its reasoning: 'w'. c1 has `owned_by: f.dunby`. It's a single value. I will output the JSON. One final check on the `note` content. 's'\"",
+  "repeated itself in its reasoning: 'I can't find it? 'Blocked' implies the investigation is blocked. Here, g2 is technically 'resolved' with a negative find'\"",
+  "repeated itself in its reasoning: 'rt group q-20261007-0002 is benign-tp and should go to detection-engineering', 'assumptions': [ 'The CMDB entry fo'\"",
+  "repeated itself in its reasoning: 'kind': 'first judgment', 'change_detail': 'We assess it is likely that the external SSH login to dmz-web01 is maliciou'\"",
+  "repeated itself in its reasoning: 'pt says 'Propose one finding at a time'. I have proposed a disposition. Is that the *only* thing? Yes. I will output th'\"",
+  "repeated itself in its reasoning: 'ws-2450 indicate malicious activity and recommend next steps.', 'subgoals': [ { 'title': 'Extract alert det'\"",
+  "repeated itself in its reasoning: '2450 to determine if process execution from temporary folders is malicious or legitimate.', 'subgoals': [ {'\"",
+  "repeated itself in its reasoning: 'e prompt says 'Run with run_step...'. If I don't, and it was expected... But the text is explicit. I'll output the JSON'\"",
+  "repeated itself in its reasoning: 'will use `['c3']`. Let's go. One detail: The user said 'Propose one finding at a time...'. I am proposing sections. T'\"",
+  "repeated itself in its reasoning: 'rue, 'change_kind': 'first judgment', 'change_detail': 'the alert group q-20261008-0001 on dmz-web01 is assessed as'\"",
+  "repeated itself in its reasoning: ''change_kind': 'first judgment', 'change_detail': 'that the activity was authorized remote administration by p.jaskby'\"",
+  "repeated itself in its reasoning: 'ssess alert group q-20261008-0003 on ws-1658', 'subgoals': [ { 'title': 'Identify suspicious process (playbo'\"",
+  "repeated itself in its reasoning: 'st judgment' `change_detail`: ... `assumptions`: ... `note`: ... One detail: The user said 'Propose one finding at a ti'\"",
+  "repeated itself in its reasoning: ': 'first judgment', 'change_detail': 'We assess it is very likely that the alert group q-20261008-0003 on ws-1658 repr'\"",
+  "repeated itself in its reasoning: '-20261008-0003 on ws-1658 is a benign true positive aligned with approved change request CHG0010017, and should be close'\"",
+];
+
+test("drafting and re-checking answer snippets in reasoning are not loops, while a sustained tail loop is", () => {
+  for (const sample of STALL_SAMPLES) {
+    expect(feedAll(new LoopGuard(DEFAULT_LOOP_GUARD, { short: true }), sample)).toBeNull();
+  }
+  // A thinking model may revisit a substantial answer passage while checking its JSON.
+  const draft = `The answer is being checked against the schema: ${"field, value, and evidence are present. ".repeat(12)}`.slice(0, 400);
+  expect(draft.length).toBe(400);
+  expect(feedAll(new LoopGuard(DEFAULT_LOOP_GUARD, { short: true }), draft.repeat(5))).toBeNull();
+
+  const loop = "A phrase repeated in a degenerate loop.".padEnd(60, "!");
+  expect(loop.length).toBe(60);
+  for (const short of [true, false]) {
+    expect(feedAll(new LoopGuard(DEFAULT_LOOP_GUARD, { short }), loop.repeat(35))).not.toBeNull();
+  }
+});
+
 // --- the detector itself
 
 const feedAll = (g: LoopGuard, text: string, step = 13): string | null => {
@@ -273,20 +335,20 @@ test("the defaults are a 400-character window seen 3 times, on", () => {
   expect(DEFAULT_LOOP_GUARD).toEqual({ enabled: true, window: 400, repeats: 3 });
 });
 
-test("a short unit is a loop in the reasoning only at 40 repeats spanning 4000 characters; varied text of any length is not", () => {
+test("a short unit is a loop in the reasoning only after a sustained tail run; varied text of any length is not", () => {
   // a window too long to fire, so the short-unit check is seen alone
   const alone = { enabled: true, window: 20000, repeats: 1 };
   const unit = `${LOOP}Then I look at the lease table again for it.`.padEnd(120, "!"); // 120 characters, no shorter period
   expect(unit.length).toBe(120);
-  expect(feedAll(new LoopGuard(alone, { short: true }), unit.repeat(39))).toBeNull();
-  expect(feedAll(new LoopGuard(alone, { short: true }), unit.repeat(45))).not.toBeNull();
-  // a 74-character unit needs 55 repeats to span 4000 characters
-  expect(feedAll(new LoopGuard(alone, { short: true }), LOOP.repeat(54))).toBeNull();
-  expect(feedAll(new LoopGuard(alone, { short: true }), LOOP.repeat(60))).not.toBeNull();
-  // a 20-character unit needs 200 repeats to span 4000 characters
+  expect(feedAll(new LoopGuard(alone, { short: true }), unit.repeat(29))).toBeNull();
+  expect(feedAll(new LoopGuard(alone, { short: true }), unit.repeat(35))).not.toBeNull();
+  // a 74-character unit is caught after 30 consecutive repeats
+  expect(feedAll(new LoopGuard(alone, { short: true }), LOOP.repeat(29))).toBeNull();
+  expect(feedAll(new LoopGuard(alone, { short: true }), LOOP.repeat(35))).not.toBeNull();
+  // a short-period unit also needs to cover the tail span
   const small = `${"a".repeat(19)}b`;
-  expect(feedAll(new LoopGuard(alone, { short: true }), small.repeat(199))).toBeNull();
-  expect(feedAll(new LoopGuard(alone, { short: true }), small.repeat(210))).not.toBeNull();
+  expect(feedAll(new LoopGuard(alone, { short: true }), small.repeat(60))).toBeNull();
+  expect(feedAll(new LoopGuard(alone, { short: true }), small.repeat(100))).not.toBeNull();
   // the reply is never read for short units
   expect(feedAll(new LoopGuard(alone, { short: false }), unit.repeat(300))).toBeNull();
   const honest = Array.from({ length: 3000 }, (_, i) => `Step ${i}: the count of rows for host-${i % 97} is ${(i * 7919) % 1000}.\n`).join("");
@@ -329,12 +391,12 @@ test("a streamed reply of 12 identical table rows is answered whole, not cut", a
   expect(await provider(s.url).turn(req())).toMatchObject({ kind: "answer", stop: "end", content: text });
 });
 
-test("a long passage seen again and again is a loop once its window has been seen K times before", () => {
+test("a long passage must repeat densely at the tail before reasoning is treated as a loop", () => {
   const passage = Array.from({ length: 12 }, (_, i) => `sentence ${i} says something new about the address; `).join("");
   expect(passage.length).toBeGreaterThan(400);
   const g = new LoopGuard({ enabled: true, window: 400, repeats: 3 }, { short: true });
   expect(feedAll(g, passage.repeat(3))).toBeNull();
-  const hit = feedAll(g, passage.repeat(3));
+  const hit = feedAll(g, passage.repeat(12));
   expect(hit).not.toBeNull();
   expect(hit!.length).toBeLessThanOrEqual(120);
 });
