@@ -11,6 +11,13 @@ version: 1
 profile: change-request
 entry: frame
 case_type: change
+triggers:
+  - id: start
+    manual: true
+    overlap: allow
+    question: "(change request) Which one host or account is to be changed, and how is the change checked?"
+    window: { last: 7d }
+    objective: synth-objective
 stages:
   - id: frame
     title: Frame

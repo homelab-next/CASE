@@ -11,12 +11,13 @@ import type { ResponseContext } from "./connector";
 
 const ONLY = "a response action is taken only in a synthetic effects setup";
 
-/** The exact names of the lake's public inventory: hosts from assets.host; accounts from assets.owner and group_members.user. */
+/** The exact names of the lake's public inventory: hosts from itsm_cmdb_ci.name (and assets.host); accounts from itsm_cmdb_ci.owned_by (and assets.owner, group_members.user). A table the lake lacks adds nothing. */
 export function inventory(lake: string): { hosts: Set<string>; accounts: Set<string> } {
   const db = new Database(lake, { readonly: true });
   try {
-    const col = (sql: string): string[] => (db.query(sql).all() as { v: unknown }[]).map((r) => r.v).filter((v): v is string => typeof v === "string");
-    return { hosts: new Set(col("SELECT host AS v FROM assets")), accounts: new Set([...col("SELECT owner AS v FROM assets"), ...col("SELECT user AS v FROM group_members")]) };
+    const have = new Set((db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name));
+    const col = (table: string, column: string): string[] => (have.has(table) ? (db.query(`SELECT "${column}" AS v FROM "${table}"`).all() as { v: unknown }[]).map((r) => r.v).filter((v): v is string => typeof v === "string") : []);
+    return { hosts: new Set([...col("assets", "host"), ...col("itsm_cmdb_ci", "name")]), accounts: new Set([...col("assets", "owner"), ...col("group_members", "user"), ...col("itsm_cmdb_ci", "owned_by")]) };
   } finally { db.close(); }
 }
 

@@ -14,9 +14,11 @@ export type ActionCommand =
 
 export async function synthAction(ctx: SynthContext, cmd: ActionCommand): Promise<number> {
   const { io, human } = ctx;
-  return withWorkbench(ctx, `action ${cmd.sub}`, async (wb, host, deps) => {
+  return withWorkbench(ctx, `action ${cmd.sub}`, async (wb, host) => {
     const session = wb.session(cmd.case);
     const engine = host.engine(cmd.case);
+    // the case's own loop (its execute stage and seats), not the default loop's
+    const deps = engine.bound;
     const actionHost = deps.actions ?? null;
     try {
       if (cmd.sub === "request") {
@@ -34,7 +36,9 @@ export async function synthAction(ctx: SynthContext, cmd: ActionCommand): Promis
       throw err;
     }
     if (actionHost !== null) completeExecutions(session, actionHost);
-    await engine.advance();
+    // the execute stage stalled (and so paused the run) while it waited for the person; the person who executed resumes it, and no one else does
+    if (cmd.sub === "execute" && session.state.run.status === "paused") await engine.resume(human);
+    else await engine.advance();
     return 0;
   });
 }
