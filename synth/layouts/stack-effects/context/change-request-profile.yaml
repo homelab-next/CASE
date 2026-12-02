@@ -1,0 +1,29 @@
+# Synthetic, the effects layout (slice 25): the change-request loop's profile. The analyst turns one change into a request: which one host or account, what exactly is to be done and how a person checks it. It proposes; the
+# incident commander and the system administrator approve, and a person carries the change out in the simulator.
+kind: profile
+id: change-request
+title: Change request
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: "(change request) Turn the one change you are asked for into a question: which one host or account, what exactly is to be done to it, and how is it checked."
+  assemble-action-request:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      (change request) Write the change request: its variant, the changes (one target, the action and why), how to roll it back, how a person verifies it was done and the entities it affects, citing the cards each
+      rests on. It is prose a person carries out; write no script. You propose; the people who own the change approve and carry it out.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: "(change request) Give the reviewed change request a title and a short note for its bundle."
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

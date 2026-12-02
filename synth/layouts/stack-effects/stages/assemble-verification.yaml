@@ -1,0 +1,16 @@
+# Synthetic, the effects layout (slice 25): loop #51's assemble stage. Its product is an assessment of variant verification: the `effect` the later lookups show (verified, partial, failed or side-effects) and, as items, the
+# entities it flags from what they show, each citing the lookups made after the action. It is written from what the lookups return and nothing else.
+kind: stage
+id: assemble-verification
+title: Assemble the verification
+order: 4
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_facts, request_research, answer_challenge, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

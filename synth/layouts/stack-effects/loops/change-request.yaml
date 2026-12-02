@@ -1,0 +1,90 @@
+# Synthetic, the effects layout (slice 25): loop #50 change-request. One change to a host or an account, in a simulator: frame, assemble a change request (an action request of variant contain: typed changes, prose, how a
+# person checks it), check it, then the EXECUTE stage, a human gate: it waits for the incident commander and the system administrator (one signer of each, each_seat) to approve and for a person to command the action
+# (`synth action request|approve|execute`). Nothing signs, approves or executes for anyone, and the connector is the simulator: no real system is touched. The signed product ends the case; the follow-up is the event
+# action.followup (loop #51), never code that waits.
+kind: loop
+id: change-request
+title: Change request
+about: >-
+  What exactly is to be changed, on which one host or account, and who approves it? Frame the question, write the change request, and let the people who own the change approve and carry it out in the simulator.
+version: 1
+profile: change-request
+entry: frame
+case_type: change
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-action-request
+    on_fail: null
+  - assemble-action-request
+  - id: checks
+    title: Checks
+    order: 3
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: execute
+    on_fail: assemble-action-request
+  - id: execute
+    title: Execute (a person's command)
+    order: 4
+    phase: dissemination
+    runs: script
+    role: execute
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    signers: { seats: [incident-commander, system-administrator], quorum: 2, each_seat: true }
+    on_pass: publish
+    on_fail: null
+  - id: publish
+    title: Publish
+    order: 5
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [network-operator, security-manager], quorum: 1 }
+    on_pass: feedback
+    on_fail: assemble-action-request
+  - id: feedback
+    title: Feedback
+    order: 6
+    phase: feedback
+    runs: human
+    role: feedback
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: null
+    on_fail: null
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+  cards: { type: cards, required: false }
+outputs:
+  product: { from: product }
+  findings: { from: findings }

@@ -1,0 +1,108 @@
+# Synthetic, the effects layout (slice 25): loop #51 effect-verify. A day after an action (the event action.followup, fired by the clock: no gate is passed by code) a case looks at the later simulated time and says what the
+# lookups show: its plan is signed by the SOC analyst and the incident commander (each_seat); it reads the same free pivots the incident used for the action's target; and it assembles a verification assessment whose
+# `effect` is one of verified, partial, failed or side-effects, naming the entities that still show activity as items. The windows are clamped to the clock's now, so only what has happened is read. Nothing here knows
+# what the action was meant to stop. The assessment is signed at the security manager's (or the incident commander's) gate.
+kind: loop
+id: effect-verify
+title: Effect verify
+about: >-
+  What do the lookups show after an action was carried out? Frame the question for the entity, plan the same free lookups, read them for the days since, write a verification assessment and publish it at a gate.
+version: 1
+profile: effect-verify
+entry: frame
+case_type: effect-check
+triggers:
+  - id: action-followup
+    event: action.followup
+    overlap: allow
+    objective: synth-objective
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [soc-analyst, incident-commander], quorum: 2, each_seat: true }
+    on_pass: research
+    on_fail: null
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-verification
+    on_fail: plan
+  - assemble-verification
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-verification
+  - id: publish
+    title: Publish
+    order: 6
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [security-manager, incident-commander], quorum: 1 }
+    on_pass: feedback
+    on_fail: assemble-verification
+  - id: feedback
+    title: Feedback
+    order: 7
+    phase: feedback
+    runs: human
+    role: feedback
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: null
+    on_fail: null
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

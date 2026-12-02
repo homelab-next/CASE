@@ -1,0 +1,66 @@
+# The case types of an effects setup (slice 25): the stack's, and change and effect-check. Replaces the stack's file in an effects setup only.
+# The case types of a stack setup (slice 18, 19, 20): the root's eleven, alert-triage (the queue's), incident, after-action and action-request (the hub's), and status-report and warning-watch (the recurring loops'), and control-assessment (the control loops'). Replaces the root's file in a stack setup only.
+kind: case-types
+id: synth-case-types
+title: Synthetic case types
+types:
+  - id: suspicious-signin
+    title: Suspicious sign-in
+    about: "Sign-ins that do not look like the account's own"
+  - id: suspicious-process
+    title: Suspicious process
+    about: "A process or a script that should not be running there"
+  - id: large-transfer
+    title: Large transfer
+    about: "An unusual amount of data leaving a host"
+  - id: unknown-device
+    title: Unknown device
+    about: "A device nobody recognises is on the network"
+  - id: cloud-activity
+    title: Cloud activity
+    about: "A cloud identity doing what it does not usually do"
+  - id: source-gap
+    title: Source gap
+    about: "A source that is incomplete, duplicated, late or partial over a window"
+  - id: authorization
+    title: Authorization
+    about: "Whether a system may operate, with what conditions and until when (a decision record)"
+  - id: risk-exception
+    title: Risk exception
+    about: "A risk the business asks to carry, to accept, mitigate, transfer or avoid (a decision record)"
+  - id: design-review
+    title: Design review
+    about: "Whether a system's design is sound enough to build (a decision record)"
+  - id: web-attack
+    title: Web attack
+    about: "Requests a WAF or web server saw that try to break an application"
+  - id: blocked-connection
+    title: Blocked connection
+    about: "A host trying to reach something the firewall stops"
+  - id: alert-triage
+    title: Alert triage
+    about: "One alert group from the queue: dispose of it and say where it goes"
+  - id: incident
+    title: Incident
+    about: "An escalated alert group the incident commander's seat took on: scope it, assess it, publish it"
+  - id: after-action
+    title: After-action
+    about: "What should change after an incident, and who owns each change"
+  - id: action-request
+    title: Action request
+    about: "One change an owner is asked to make, with how to undo it and how a person checks it"
+  - id: status-report
+    title: Status report
+    about: "A recurring report of numbers code computed, set beside the last one's (a status report)"
+  - id: warning-watch
+    title: Warning watch
+    about: "Whether the detection indicators of the last day warrant a warning (a sitrep)"
+  - id: control-assessment
+    title: Control assessment
+    about: "Whether declared controls hold over a window, tested in code, and whether a claimed fix is real (a conformance report)"
+  - id: change
+    title: Change
+    about: "A change to a system or an account a person approves and carries out in a simulator (an action request)"
+  - id: effect-check
+    title: Effect check
+    about: "What later lookups show of a change that was carried out (a verification assessment)"

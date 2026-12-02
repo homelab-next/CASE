@@ -1,0 +1,40 @@
+# Synthetic, the effects layout (slice 25): the effect-verify loop's profile. A day after an action the analyst looks again at the same entity with the same free lookups, over the days since, and says what the lookups show.
+# It states no view of what the action was meant to do. It proposes; a person signs.
+kind: profile
+id: effect-verify
+title: Effect verify
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: "(effect check) Turn the request into one question: what do the later lookups show for this entity, over the days since it was acted on."
+  plan:
+    agent: planner
+    persona: planner
+    goal: "(effect check) Choose the free lookups the entity was read with before, to be run again over the days since. A person accepts the plan."
+    skills: [ask-the-person]
+  research:
+    agent: researcher
+    persona: researcher
+    goal: "(effect check) Run the accepted steps, collect what each returns and say what was not found."
+    procedure: research-sop
+    skills: [ask-the-person]
+  assemble-verification:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      (effect check) Write the verification: the effect the later lookups show (verified, partial, failed or side-effects) and, as items, the entities you flag from what the lookups show, each citing the
+      lookups made after the action. State only what the lookups return, and say what you could not tell. You propose; a person signs.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: "(effect check) Give the reviewed verification a title and a short note for its bundle."
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.
