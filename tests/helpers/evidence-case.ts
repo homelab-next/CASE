@@ -128,6 +128,9 @@ export const frozenItems = () => LOOKS.map((l) => ({ card: l.card, query_hash: q
 export const PRODUCT = (cites: string[], variant = "forensic"): Product => ({
   objective: "o", question: "q", marking: "TLP:AMBER", summary: "s", gaps_and_limits: "", alternatives: "", assessment: "", sources: [], assumptions: [], change: "",
   key_findings: [{ id: "f1", statement: "x", likelihood: "likely", confidence: "moderate", confidence_basis: "b", cites, assumptions: [], reasoning: "r" }], variant,
+  // slice 24, task 4: the variants' own fields (a matter's product states a timeline, and a forensic one the exhibit it examined)
+  ...(variant !== "forensic" && variant !== "investigative" ? {} : { timeline: [{ key: "file-dropped", at: "2026-10-03T03:00:00.000Z" }] }),
+  ...(variant !== "forensic" && variant !== "investigative" ? {} : variant === "forensic" ? { exhibits: ["EX-4100"] } : { items: [{ entity: "svc-a", cause: "other", check: "access", expected: "authorised", observed: "a drop", verdict: "deviate", basis: "stated", interval: null, amount: null, cites: cites.length > 0 ? cites : ["c1"] }] }),
 });
 
 // ---------- an honest matter: a complete freeze, two verified exhibits, a complete transfer ----------

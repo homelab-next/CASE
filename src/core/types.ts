@@ -156,6 +156,8 @@ export interface Product {
   kind?: "conformance-report" | "decision-record" | "triage-note" | "action-request" | "after-action" | "status-report" | "sitrep"; variant?: string;
   verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome;
   items?: CrItem[]; coverage?: CrCoverage; method?: string;
+  /** A matter's (slice 24): a forensic or investigative assessment's timeline of `{key, at}`, a forensic one's exhibits cited, a referral decision's label. */
+  timeline?: { key: string; at: string }[]; exhibits?: string[]; referral?: "refer" | "hold" | "decline";
   /** A decision record's (slice 17): the gate's options analysed, a recommendation among them, the statements it rests on and the seats that
    *  decide. Never the decision itself, its conditions, expiry or signers: code records those at the gate (`decision.recorded`). */
   options?: DrOption[]; recommendation?: string; package?: PackageItem[]; authority_ref?: string; risk?: DrRisk[];

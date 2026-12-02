@@ -145,6 +145,12 @@ export function lineageProblems(state: CaseState, opts: LineageOptions = {}): st
         }
       }
     }
+    // the exhibits a forensic product names are exhibits the case registered, and at least one copy of each was verified and matches its claimed hash
+    for (const id of d.product.variant === "forensic" ? d.product.exhibits ?? [] : []) {
+      const copies = Object.values(ev?.exhibits ?? {}).filter((x) => x.exhibit === id);
+      if (copies.length === 0) out.push(`custody: ${where} names the exhibit ${id}, which the case never registered`);
+      else if (!copies.some((x) => x.verified !== null && x.verified.match)) out.push(`custody: ${where} names the exhibit ${id}, no copy of which was verified to match its claimed hash`);
+    }
     // a copy registered and never verified has no rows card of its own: a product that cites its register's rows rests on an exhibit nobody checked
     const cited = citesOfDraft(d).flatMap((c) => leaves(state, c));
     for (const x of Object.values(ev?.exhibits ?? {})) {

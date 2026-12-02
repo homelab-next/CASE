@@ -27,6 +27,13 @@ export type Inquiry = (typeof INQUIRIES)[number];
 /** Whether a matter is referred on (slice 24; PATH's own list, a test keeps them equal): the `referral` label field of a referral decision. */
 export const REFERRALS = ["refer", "hold", "decline"] as const;
 export type Referral = (typeof REFERRALS)[number];
+/** An assessment's variants of a matter (slice 24): a forensic examination of exhibits and an investigation of an offence. */
+export const AS_VARIANTS = ["forensic", "investigative"] as const;
+export type AsVariant = (typeof AS_VARIANTS)[number];
+/** At most 64 timeline items (PATH's own limit), 16 exhibits cited, 16 elements of the offence. */
+export const TIMELINE_ITEMS_MAX = 64;
+export const EXHIBITS_CITED_MAX = 16;
+export const ELEMENTS_MAX = 16;
 export const DECONFLICTIONS = ["exercise", "not-exercise", "partial"] as const;
 export type Deconfliction = (typeof DECONFLICTIONS)[number];
 export const NOTIFY_OUTCOMES = ["notify", "no-notify"] as const;
@@ -43,7 +50,7 @@ export type Cause = (typeof CAUSES)[number];
 /** Envelope names later slices define; refused now, so no old product is in their way. (`from` is in backquotes so the browser-safety scan does not read it as an import.) */
 export const RESERVED_ENVELOPE = ["version", "supersedes", "tenant", `from`, "to", "audience", "case_refs", "derived_from", "requirement_refs", "asks", "deadline_clock", "criterion", "signed_by"] as const;
 /** A decision record's variants (slice 17): an authorization (#30), a risk decision (#31), a design review (#43). */
-export const DR_VARIANTS = ["authorization", "risk", "design", "deconfliction", "notify"] as const;
+export const DR_VARIANTS = ["authorization", "risk", "design", "deconfliction", "notify", "referral"] as const;
 export type DrVariant = (typeof DR_VARIANTS)[number];
 export const DR_IMPACTS = ["low", "moderate", "high"] as const;
 export const DR_RISKS_MAX = 32;
@@ -122,6 +129,12 @@ export interface DrGate {
 
 const ASSESSMENT_FIELDS = ["verdict", "entities", "window", "category", "inquiry", "deconfliction", "notify"] as const;
 const REPORT_FIELDS = ["items", "coverage", "method"] as const;
+/** A matter's own fields (slice 24): a forensic or investigative assessment's timeline, a forensic one's exhibits, a referral decision's label. */
+const EVIDENCE_FIELDS = ["timeline", "exhibits"] as const;
+const REFERRAL_FIELDS = ["referral"] as const;
+const TIMELINE_KEY = /^[a-z0-9][a-z0-9._-]*$/;
+const TIMELINE_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+const EXHIBIT_ID = /^EX-[0-9]{4}$/;
 /** A triage note's own fields (slice 18); `entities` it shares with an assessment. */
 const TN_FIELDS = ["disposition", "route", "route_seats", "alerts", "cause", "duplicate_of", "unit"] as const;
 const AR_FIELDS = ["changes", "fix_by", "rollback", "verify_plan", "affected", "backtest"] as const;
@@ -295,6 +308,7 @@ function foreign(x: Record<string, unknown>, own: string, mine: readonly (readon
   const names: [string, readonly string[]][] = [
     ["an assessment's", ASSESSMENT_FIELDS], ["a conformance report's", REPORT_FIELDS], ["a decision record's", DR_FIELDS], ["a triage note's", TN_FIELDS],
     ["an action request's", AR_FIELDS], ["an after-action's", AA_FIELDS], ["a status report's", ST_FIELDS], ["a sitrep's", SR_FIELDS],
+    ["an evidence assessment's", EVIDENCE_FIELDS], ["a referral decision's", REFERRAL_FIELDS],
   ];
   const own_ = new Set(mine.flat());
   for (const [whose, keys] of names) for (const key of keys) if (!own_.has(key) && !skip.includes(key) && Object.hasOwn(x, key)) return `${own} may not hold "${key}": it is ${whose}`;
@@ -436,6 +450,39 @@ function sitrepProblem(x: Record<string, unknown>, cards: Pick<DrGate, "card"> |
   return null;
 }
 
+/** Why the fields of a forensic or investigative assessment are not exact, or null: its timeline, and its exhibits (forensic) or its elements (investigative). Entities are the assessment's own. */
+function matterProblem(x: Record<string, unknown>, variant: "forensic" | "investigative"): string | null {
+  const name = `a ${variant} assessment`;
+  if (!Object.hasOwn(x, "timeline")) return `${name} needs "timeline"`;
+  const t = x.timeline;
+  if (!Array.isArray(t)) return `${name}'s timeline is a list`;
+  if (t.length > TIMELINE_ITEMS_MAX) return `${name}'s timeline holds at most ${TIMELINE_ITEMS_MAX} items`;
+  const keys = new Set<string>();
+  for (const [i, it] of t.entries()) {
+    if (!isObj(it) || Object.keys(it).length !== 2 || !isStr(it.key) || !isStr(it.at)) return `timeline item ${i + 1} is exactly { key, at }`;
+    if (it.key.length > 200 || !TIMELINE_KEY.test(it.key)) return `timeline item ${i + 1}'s key is lower-case text of a-z, 0-9, dot, dash and underscore, at most 200 characters`;
+    if (!TIMELINE_AT.test(it.at) || !Number.isFinite(Date.parse(it.at))) return `timeline item ${i + 1}'s at is an ISO time ending in Z`;
+    if (keys.has(it.key)) return `timeline key ${it.key} appears twice`;
+    keys.add(it.key);
+  }
+  if (variant === "forensic") {
+    if (!Object.hasOwn(x, "exhibits")) return `${name} needs "exhibits"`;
+    const e = x.exhibits;
+    if (!Array.isArray(e) || e.length < 1) return `${name}'s exhibits are a list of at least one exhibit id`;
+    if (e.length > EXHIBITS_CITED_MAX) return `${name} cites at most ${EXHIBITS_CITED_MAX} exhibits`;
+    if (!e.every((v) => isStr(v) && EXHIBIT_ID.test(v))) return `${name}'s exhibits are ids of the form EX- and four digits`;
+    if (firstTwice(e as string[]) !== null) return `${name} cites an exhibit twice`;
+    return Object.hasOwn(x, "items") ? `${name} may not hold "items": it is an investigation's` : null;
+  }
+  if (Object.hasOwn(x, "exhibits")) return `${name} may not hold "exhibits": it is a forensic assessment's`;
+  if (!Object.hasOwn(x, "items")) return `${name} needs "items" (the elements of the offence)`;
+  const items = x.items;
+  if (!Array.isArray(items) || items.length < 1) return `${name}'s items are a list of at least one element`;
+  if (items.length > ELEMENTS_MAX) return `${name} holds at most ${ELEMENTS_MAX} elements (items)`;
+  for (const [i, it] of items.entries()) { const why = itemProblem(it, i); if (why !== null) return why; }
+  return null;
+}
+
 /**
  * Why a product's envelope is not one this slice defines, or null. Each kind has its own fields: a conformance report needs items, coverage
  * and method, a decision record its options, recommendation, package and authority, and an assessment holds none of them; none holds
@@ -465,22 +512,42 @@ export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: P
     for (const key of SR_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a sitrep's`;
     return null;
   };
-  if (kind === "triage-note") return ar("a triage note") ?? triageNoteProblem(x, cards ?? gate);
+  const ev = (name: string): string | null => {
+    for (const key of EVIDENCE_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is an evidence assessment's (variant forensic or investigative)`;
+    return null;
+  };
+  const ref = (name: string): string | null => {
+    for (const key of REFERRAL_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a referral decision's`;
+    return null;
+  };
+  if (kind === "triage-note") return ar("a triage note") ?? ev("a triage note") ?? ref("a triage note") ?? triageNoteProblem(x, cards ?? gate);
   if (kind === "decision-record") {
-    const a = ar("a decision record");
+    const a = ar("a decision record") ?? ev("a decision record");
     if (a !== null) return a;
+    if (x.variant === "referral") {
+      if (!Object.hasOwn(x, "referral")) return `a decision record of variant referral needs "referral"`;
+      if (!isOneOf(x.referral, REFERRALS)) return `a decision record's referral is one of ${REFERRALS.join(", ")}`;
+    } else { const r = ref("a decision record of another variant"); if (r !== null) return r; }
     for (const key of TN_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is a triage note's`;
     for (const key of ASSESSMENT_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is an assessment's`;
     for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key)) return `a decision record may not hold "${key}": it is a conformance report's`;
-    return decisionRecordProblem(x, gate);
+    const dr = decisionRecordProblem(x, gate);
+    if (dr === null && x.variant === "referral" && x.referral !== x.recommendation) return `a referral decision's recommendation is its referral, ${String(x.referral)}`;
+    return dr;
   }
   const name = kind === "assessment" ? "an assessment" : "a conformance report";
-  const a = ar(name);
+  const a = ar(name) ?? ref(name);
   if (a !== null) return a;
   for (const key of DR_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a decision record's`;
   for (const key of TN_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a triage note's`;
   if (kind === "assessment") {
-    for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key)) return `an assessment may not hold "${key}": it is a conformance report's`;
+    const as = x.variant === "forensic" || x.variant === "investigative" ? x.variant : null;
+    for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key) && !(as === "investigative" && key === "items")) return `an assessment may not hold "${key}": it is a conformance report's`;
+    if (as === null) { const e = ev("an assessment"); if (e !== null) return e; }
+    else {
+      const m = matterProblem(x, as);
+      if (m !== null) return m;
+    }
     if (Object.hasOwn(x, "verdict") && !isOneOf(x.verdict, VERDICTS)) return `an assessment's verdict is one of ${VERDICTS.join(", ")}`;
     if (Object.hasOwn(x, "category") && !isOneOf(x.category, CATEGORIES)) return `an assessment's category is one of ${CATEGORIES.join(", ")}`;
     if (Object.hasOwn(x, "inquiry") && !isOneOf(x.inquiry, INQUIRIES)) return `an assessment's inquiry is one of ${INQUIRIES.join(", ")}`;
