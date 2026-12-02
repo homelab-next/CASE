@@ -343,6 +343,8 @@ A `models/*.yaml` manifest of provider `local` names an OpenAI-compatible endpoi
 
 When a reply repeats itself (the repetition guard cuts it), the loop asks the same turn once more. With `none` in `efforts` the retry turns thinking off; without it the retry is a plain resample of the same request. Both attempts are in the ledger (the retry's `note` says why it was asked). A second repetition in the same turn ends the stage with "the model repeated itself twice".
 
+The planner's pack lists every pivot as `id: from -> to` (sorted by id, types only, no values) with the sentence that a sub-goal's `want` is the last hop's to-type and that a pivot's name is not its type. `want` is optional in a plan: left out, it is taken from the last hop; given, it must equal that hop's `to`. A refused route says what the offending pivot goes from and to and lists up to five routes the finder does offer.
+
 ## Custody
 
 - The chip. The brief at the top of a case shows a custody chip, for example "chain intact · 412 entries", or an amber warning naming the failing entry.

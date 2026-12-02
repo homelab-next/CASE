@@ -75,7 +75,25 @@ test("a route the seeker offers becomes numbered steps", () => {
 
 test("a route the seeker does not offer is an error naming it", () => {
   const r = buildPlan("", sub({ route: ["address_to_verdict", "asset_to_accounts"] }), deps(), frame, null);
-  expect(r).toEqual({ errors: [`sub-goal "Is it internal": the route address_to_verdict, asset_to_accounts is not one the route finder offers from address to account`] });
+  expect(r).toEqual({ errors: [`sub-goal "Is it internal": the route address_to_verdict, asset_to_accounts is not one the route finder offers from address to account: asset_to_accounts goes from asset to account, but address_to_verdict before it gives verdict, not asset. Routes offered from address to account: address_to_asset, asset_to_accounts; address_to_internal_peers, address_to_asset, asset_to_accounts; address_to_domains, domain_to_clients, address_to_asset, asset_to_accounts`] });
+});
+
+test("a plan whose sub-goal has no want takes it from the last hop", () => {
+  const { want: _w, ...bare } = out.subgoals[0]!;
+  const without = buildPlan("plan-1", { ...out, subgoals: [bare as PlanOutput["subgoals"][number]] }, deps(), frame, null);
+  const withIt = buildPlan("plan-1", { ...out, subgoals: [out.subgoals[0]!] }, deps(), frame, null);
+  expect("errors" in without).toBe(false);
+  expect(without).toEqual(withIt);
+});
+
+test("a want that is not the last hop's to-type is refused, saying what the last hop gives and which routes offer the wanted type", () => {
+  const r = buildPlan("", sub({ want: "asset" }), deps(), frame, null);
+  expect(r).toEqual({ errors: [`sub-goal "Is it internal": the route address_to_asset, asset_to_accounts is not one the route finder offers from address to asset: the last hop, asset_to_accounts, goes from asset to account, so the want must be account. Routes offered from address to asset: address_to_asset; address_to_internal_peers, address_to_asset; address_to_domains, domain_to_clients, address_to_asset; address_to_domains, domain_to_clients, address_to_internal_peers, address_to_asset; address_to_internal_peers, address_to_domains, domain_to_clients, address_to_asset`] });
+});
+
+test("a route that names a pivot nothing offers from a type held says what that pivot goes from and to", () => {
+  const r = buildPlan("", sub({ route: ["asset_to_accounts"] }), deps(), frame, null);
+  expect("errors" in r && r.errors[0]).toContain("asset_to_accounts goes from asset to account, which is not a type held (address)");
 });
 
 test("a starting value of the wrong type is an error", () => {

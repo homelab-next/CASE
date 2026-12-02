@@ -53,9 +53,21 @@ export function planSchema(schema: Schema, c: PlanChoices): Schema {
     if (c.playbooks.length === 0) delete props.playbook;
     else props.playbook = { ...playbook, enum: [...c.playbooks] };
   }
-  const required = item.required?.filter((r) => Object.hasOwn(props, r));
+  // want is optional: code derives it from the last hop; one that is given must still be that hop's to-type
+  const required = item.required?.filter((r) => r !== "want" && Object.hasOwn(props, r));
   const narrowed: Schema = { ...item, properties: props, ...(required === undefined ? {} : { required }) };
   return { ...schema, properties: { ...schema.properties, subgoals: { ...goals, items: narrowed } } };
+}
+
+/**
+ * What the planner is told of the routes: every pivot of the registry as `id: from -> to`, sorted by id, and what `want` is. Types only, no values.
+ */
+export function routeCatalogue(registry: Registry): string {
+  const lines = registry.pivots().map((p) => `${p.id}: ${p.from} -> ${p.to}`).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return [
+    "A sub-goal's want is the last hop's to-type (it may be left out), and a pivot's name is not its type.",
+    ...lines,
+  ].join("\n");
 }
 
 /** The re-ask's sentences for a planner's answer that names what does not exist: each wrong value, with the values allowed there. */
@@ -125,6 +137,7 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
     if (err instanceof ContextError) return { kind: "stalled", reason: `${titleOf(env)}: ${err.message}` };
     throw err;
   }
+  extras.push(packPart({ kind: "routes", id: "route-catalogue", title: "The pivots a route may use", text: routeCatalogue(deps.registry), fixed: false, entries, written_by: [], floor: null }));
   const research = researchWhere(env);
   const m = state.meta;
   let task = [

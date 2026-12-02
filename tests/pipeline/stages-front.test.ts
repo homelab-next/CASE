@@ -17,7 +17,7 @@ import type { EngineDeps, StageEnd, StageRunner } from "../../src/pipeline/engin
 import { loadPipeline } from "../../src/pipeline/manifests";
 import type { Role } from "../../src/pipeline/manifests";
 import { frameRunner } from "../../src/pipeline/stages/frame";
-import { planChoices, planSchema, planRunner } from "../../src/pipeline/stages/plan";
+import { planChoices, planSchema, planRunner, routeCatalogue } from "../../src/pipeline/stages/plan";
 import type { Schema } from "../../src/core/schema";
 import { researchRunner } from "../../src/pipeline/stages/research";
 import { buildPlan } from "../../src/pipeline/plans";
@@ -847,6 +847,21 @@ test("the planner's answer schema names only the registry's types, the playbooks
   expect(g.properties!.playbook!.enum).toEqual(["address-triage"]);
   // the manifest's schema is not changed
   expect(subgoalOf(base).properties!.want!.enum).toBeUndefined();
+  // want is optional in the planner's schema; the manifest's still lists it
+  expect(planSchema(base, choices).properties!.subgoals!.items!.required).not.toContain("want");
+  expect(base.properties!.subgoals!.items!.required).toContain("want");
+});
+
+test("the planner's pack lists every pivot as id: from -> to, sorted, with the sentence that want is the last hop's to-type", async () => {
+  const r = rig({});
+  const text = routeCatalogue(r.deps.registry);
+  const lines = text.split("\n").filter((l) => / -> /.test(l));
+  const expected = r.deps.registry.pivots().map((p) => `${p.id}: ${p.from} -> ${p.to}`).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  expect(lines).toEqual(expected);
+  expect(lines).toContain("address_to_asset: address -> asset");
+  expect(text).toContain("last hop's to-type");
+  expect(text).toContain("not its type");
+  expect(routeCatalogue(r.deps.registry)).toBe(text);
 });
 
 test("a playbook with a costly lookup is not one the planner may name, and with none left the answer schema has no playbook", () => {

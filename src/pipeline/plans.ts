@@ -35,7 +35,7 @@ import type { PivotManifest } from "../modules/manifests";
  */
 export interface PlanOutput {
   goal: string;
-  subgoals: { title: string; question: string; have: { type: string; value: string }[]; want: string; route: string[]; playbook?: string }[];
+  subgoals: { title: string; question: string; have: { type: string; value: string }[]; want?: string; route: string[]; playbook?: string }[];
 }
 
 export class PlanRefused extends Refused {
@@ -53,15 +53,31 @@ function shapeProblem(o: unknown): string | null {
   const bad = "the plan output is not in the required shape: ";
   if (!isPlainRecord(o) || !isText(o.goal) || !Array.isArray(o.subgoals) || o.subgoals.length === 0) return `${bad}it needs a goal and at least one sub-goal`;
   for (const g of o.subgoals) {
-    if (!isPlainRecord(g) || !isText(g.title) || !isText(g.question) || !isText(g.want) || !Array.isArray(g.have) || !Array.isArray(g.route)
+    if (!isPlainRecord(g) || !isText(g.title) || !isText(g.question) || (g.want !== undefined && !isText(g.want)) || !Array.isArray(g.have) || !Array.isArray(g.route)
       || !g.route.every(isText) || !g.have.every((h) => isPlainRecord(h) && isText(h.type) && isText(h.value))) {
-      return `${bad}each sub-goal needs a title, question, want, have list and a route of pivot ids`;
+      return `${bad}each sub-goal needs a title, question, have list and a route of pivot ids (want, if given, a type)`;
     }
     const byRoute = g.playbook === undefined && g.route.length > 0;
     const byPlaybook = isText(g.playbook) && g.route.length === 0;
     if (!byRoute && !byPlaybook) return `${bad}each sub-goal needs a route of pivot ids, or a playbook and an empty route`;
   }
   return null;
+}
+
+/** The most routes a refusal lists. */
+const MAX_OFFERED = 5;
+
+/** What is wrong with a route's chaining, said with what each pivot goes from and to; or that its hops chain and the finder still does not offer it. */
+function chainProblem(registry: Pick<EngineDeps["registry"], "pivot">, route: string[], held: string[]): string {
+  let at: { id: string; to: string } | null = null;
+  for (const id of route) {
+    const p = registry.pivot(id);
+    if (p === null) return `${id} is not a pivot`;
+    if (at === null && !held.includes(p.from)) return `${id} goes from ${p.from} to ${p.to}, which is not a type held (${held.join(", ")})`;
+    if (at !== null && p.from !== at.to) return `${id} goes from ${p.from} to ${p.to}, but ${at.id} before it gives ${at.to}, not ${p.from}`;
+    at = { id, to: p.to };
+  }
+  return "its hops chain, but the finder does not offer them within the limits";
 }
 
 /**
@@ -95,9 +111,22 @@ export function buildPlan(
       continue;
     }
     const types = [...new Set(sg.have.map((h) => h.type))];
-    const offered = deps.seeker.routes(types, sg.want, frame.limits).find((r) => r.hops.length === sg.route.length && r.hops.every((h, n) => h.pivot === sg.route[n]));
+    const last = deps.registry.pivot(sg.route[sg.route.length - 1]!);
+    const want = sg.want ?? last?.to;
+    if (want === undefined) {
+      errors.push(`${name}: the route ${sg.route.join(", ")} names a pivot that does not exist`);
+      continue;
+    }
+    const finder = deps.seeker.routes(types, want, frame.limits);
+    const listed = finder.slice(0, MAX_OFFERED).map((r) => r.hops.map((h) => h.pivot).join(", "));
+    const routes = `Routes offered from ${types.join(", ")} to ${want}: ${listed.length === 0 ? "none" : listed.join("; ")}`;
+    if (sg.want !== undefined && last !== null && last.to !== sg.want) {
+      errors.push(`${name}: the route ${sg.route.join(", ")} is not one the route finder offers from ${types.join(", ")} to ${sg.want}: the last hop, ${last.id}, goes from ${last.from} to ${last.to}, so the want must be ${last.to}. ${routes}`);
+      continue;
+    }
+    const offered = finder.find((r) => r.hops.length === sg.route.length && r.hops.every((h, n) => h.pivot === sg.route[n]));
     if (offered === undefined) {
-      errors.push(`${name}: the route ${sg.route.join(", ")} is not one the route finder offers from ${types.join(", ")} to ${sg.want}`);
+      errors.push(`${name}: the route ${sg.route.join(", ")} is not one the route finder offers from ${types.join(", ")} to ${want}: ${chainProblem(deps.registry, sg.route, types)}. ${routes}`);
       continue;
     }
     const goalId = `g${i + 1}`;
