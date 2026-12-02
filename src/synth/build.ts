@@ -164,6 +164,10 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
   // slice 24: evidence needs org (PATH's rule) and insider (the workbench's: the matter's counsel is the insider overlay's seat); refused before anything is made
   if (opts.params.evidence === true && opts.params.org !== true) throw new SynthRefused("evidence needs org: the modelled sessions, artifacts and exhibits belong to the org's people (org: true)");
   if (opts.params.evidence === true && opts.params.insider !== true) throw new SynthRefused("evidence needs insider: the matter's counsel is the insider overlay's seat (insider: true)");
+  // pivot v0.12.0: hardened is the stack layout's opt-in; refused with a sentence before anything is made
+  const hardened = (opts.params as Record<string, unknown>).hardened;
+  if (hardened !== undefined && typeof hardened !== "boolean") throw new SynthRefused(`hardened must be true or false, not ${JSON.stringify(hardened)}`);
+  if (hardened === true && opts.params.layout !== "stack") throw new SynthRefused('hardened needs the stack layout (layout: "stack"); only the stack storylines are hardened');
   const port = opts.port ?? SYNTH_PORT;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new SynthRefused(`the port must be a whole number from 1 to 65535, not ${port}`);
   const sample = resolve(opts.sample ?? join(REPO, "sample"));
