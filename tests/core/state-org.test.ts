@@ -39,10 +39,12 @@ beforeAll(async () => {
  * Re-pinned once (slice 17 final review 5): each gated run's gate.waiting names its kept stage manifest, so the entries' hashes the fold
  * records (heads, drafts' and products' links) are new. The fold itself reads nothing new. Recorded on 80062f5, before the fold had an `org`,
  * these were: investigation 6f93c1ba..., improve 4c9283f1..., health 900d95a7...; a ledger from before folds as it did (FIXTURE_83E2B1F).
+ * Re-pinned again (investigation b9ccb6e1..., improve e4280a5f... before): the planner's pack carries the route catalogue, so the recorded model.request
+ * hash and every hash after it moved; the fold reads nothing new (health is unchanged).
  */
 const PINNED: Record<"investigation" | "improve" | "health", string> = {
-  investigation: "b9ccb6e1834d9d040a52699561b2050d78f59b72216edcffde755a891683b665",
-  improve: "e4280a5fd9d5e567212635ba73b95888ffb9c75eced0a740c79130581e376448",
+  investigation: "64feb780fc1aeb71c1d3aecdfd38a09a82629571bdaa35fe4fa2417f957ef2c1",
+  improve: "efd0ebb1a86de83f361723e6738b0d225d1bebe62a3a86d58e1bfb81321b4c36",
   health: "0e3ffc8c80db20818bd4a2203e6e7e1a6733917f72778db1c8ba2869a52cc800",
 };
 
