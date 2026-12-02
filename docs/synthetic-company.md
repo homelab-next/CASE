@@ -202,6 +202,13 @@ stack sources its seed routes read rather than the generic ones. `synth seed-tas
 read a costly source (the archive or OCSF), so a seed's costly step is accepted with a budget of 1 USD, as you give one at the plan gate; a
 seeded lookup over a task's window costs a small part of it. The health week is seeded in its free steps only, as before.
 
+**The size of the seed script.** The registry reads a manifest file of at most 1 MiB, and the seed script holds the turns of every queue item (about 7 KB
+each, written out), so a setup with a large queue (a hardened one, or many users and days) would not load. The build writes the script plain when it
+fits the limit (every setup that loaded before, unchanged); else compact, a queue item's turns being one shared template (`templates`) and the
+item's values (`use`, `with`), which the loader expands to the very same turns (a hardened 40-user, 28-day, org setup: 2.7 MB plain, about 320 KB compact);
+and when even that is over, split over part files `synth-seed-2.yaml`, ... (`part_of: synth-seed`), each under 900,000 bytes and read together in order. The
+files may hold 16 MiB together; beyond that the build is refused, and the loader leaves the script out, with a sentence that names the size.
+
 **Three worked pivots** (the values are the synthetic company's):
 
 - *A WAF event to what got through.* `address_to_waf_events` (the WAF's attack events from an outside address in `203.0.113.0/24`: the

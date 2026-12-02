@@ -24,7 +24,7 @@ import { isProfilePivot, SOURCE_TYPE } from "../pipeline/plans";
 import { newRoot, pointLoop, pointStage } from "../../scripts/new-root";
 import { queueTasks } from "./triage";
 import { REVIEW_SCRIPT, REVIEWS, reviewScript } from "./review-script";
-import { SEED_SCRIPT, seedScript } from "./seed-script";
+import { seedScriptFiles } from "./seed-script";
 import { placeProblem, SETUP_FILE, SETUP_FORMAT, SYNTH_PORT, SynthRefused } from "./setup";
 import type { SynthSetup } from "./setup";
 
@@ -296,7 +296,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     const triage = layout === "stack" ? queueTasks(dir) : [];
     // slice 23: in an insider setup an account's seed lookup is the person-level summary, which always answers (the HR lookup answers only for an account with HR events in the window)
     const seeded = built.tasks.filter((t) => placed.has(t.storyline)).map((t) => (opts.params.insider === true ? insiderSeedRoute(t) : t));
-    writeFileSync(join(root, "scripts", `${SEED_SCRIPT}.yaml`), seedScript(seeded, (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health, triage));
+    for (const f of seedScriptFiles(seeded, (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health, triage)) writeFileSync(join(root, "scripts", f.name), f.text);
 
     const config = join(dir, "config.yaml");
     writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", `user: ${SYNTH_USER}`, `org: ${SYNTH_ORG}`, ...(opts.params.org === true ? ["seeker: direct"] : []), ""].join("\n"));

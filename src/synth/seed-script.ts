@@ -9,6 +9,9 @@ import { MATCH_CARD_TITLE } from "../pipeline/stages/match";
 import type { PublicTask } from "pivot/synth/truth";
 import { SECTIONS } from "../core/types";
 import { COMPARE_CARD_TITLE } from "../pipeline/stages/compare";
+import { expandTurns } from "../agents/providers/script-expand";
+import { SCRIPT_PARTS_MAX } from "../agents/providers";
+import { SynthRefused } from "./setup";
 
 export const SEED_SCRIPT = "synth-seed";
 export const SEED_FINDING = "The lookup the seeded plan named was run for the starting value; this product records what it returned and makes no judgment about it.";
@@ -230,6 +233,75 @@ export function seedScript(tasks: PublicTask[], pivotTitle: (id: string) => stri
     "",
   ];
   return lines.join("\n");
+}
+
+/**
+ * The registry reads a manifest file of at most 1 MiB. A script's files are held to this, with margin: a script whose plain text is over it is written
+ * compact (a queue item's turns from a shared template, only its values written), and when even that is over it, split into part files read together.
+ */
+export const SEED_FILE_MAX = 900_000;
+/** The registry's own limit: a plain script up to it loads, and is written as it always was (so a setup that fitted before is byte-identical). */
+const REGISTRY_FILE_MAX = 1_048_576;
+/** The most bytes the files of the seed script may hold together; beyond it the build is refused. */
+export const SEED_TOTAL_MAX = SCRIPT_PARTS_MAX;
+
+const VALUE = (name: string): string => `\u27e6${name}\u27e7`;
+
+/** The turns of a queue item whose entity is of `type`, written once with the values an item gives left as `\u27e6name\u27e7`; the reply contents' JSON is written as JSON. */
+function triageTemplate(type: string, pivotTitle: (id: string) => string | null): unknown[] {
+  const sentinel: PublicTask = {
+    storyline: "item", case_type: "alert-triage", title: VALUE("title"), question: VALUE("question"), want: VALUE("want"), seed_route: [],
+    starting: [{ type, value: VALUE("value") }], window: { from: VALUE("from") as never, to: VALUE("to") as never },
+  };
+  return triageTurns(sentinel, pivotTitle).map((t) => ("content" in t.reply && typeof t.reply.content === "string" ? { ...t, reply: { content: { $json: JSON.parse(t.reply.content) } } } : t));
+}
+
+/**
+ * The seed script as the files to write, each `{ name, text }` in the root's scripts folder. The plain script (seedScript) when it fits SEED_FILE_MAX, which
+ * every setup of the sizes made before is; else the same turns compact; else that split over part files `synth-seed-2.yaml`, ... (`part_of: synth-seed`). The
+ * compact turns are checked to expand to the plain ones. Refused (SynthRefused) beyond `total_max` bytes in all.
+ */
+export function seedScriptFiles(tasks: PublicTask[], pivotTitle: (id: string) => string | null, pivotTo: (id: string) => string | null, health: HealthSeed | null = null, triage: PublicTask[] = [], opts: { total_max?: number } = {}): { name: string; text: string }[] {
+  const total = opts.total_max ?? SEED_TOTAL_MAX;
+  const plain = seedScript(tasks, pivotTitle, pivotTo, health, triage);
+  const refuse = (bytes: number): never => { throw new SynthRefused(`the seed script is ${bytes} bytes, over the total of ${total}; take fewer days, hosts, users or less volume`); };
+  if (Buffer.byteLength(plain) <= REGISTRY_FILE_MAX) return [{ name: `${SEED_SCRIPT}.yaml`, text: plain }];
+  // compact: the queue items' turns from templates, one per entity type
+  const byStoryline = (a: PublicTask, b: PublicTask): number => (a.storyline < b.storyline ? -1 : a.storyline > b.storyline ? 1 : 0);
+  const healthy = health === null ? [] : [...health.tasks].sort(byStoryline);
+  const own = [...[...tasks].sort(byStoryline).flatMap((t) => taskTurns(t, pivotTitle, pivotTo)), ...healthy.flatMap((t) => healthTurns(t, health!))];
+  const types = [...new Set(triage.map((t) => t.starting.find((o) => o.type !== "alert")?.type ?? ""))].sort();
+  const templates = Object.fromEntries(types.map((ty) => [`triage-${ty}`, triageTemplate(ty, pivotTitle)]));
+  const entries: unknown[] = [...own, ...triage.map((t) => {
+    const e = t.starting.find((o) => o.type !== "alert")!;
+    return { use: `triage-${e.type}`, with: { title: t.title, question: t.question, want: t.want, from: t.window.from, to: t.window.to, value: e.value } };
+  })];
+  const expected = [...own, ...[...triage].flatMap((t) => triageTurns(t, pivotTitle))];
+  if (JSON.stringify(expandTurns(entries, templates)) !== JSON.stringify(expected)) throw new Error("the compact seed script does not expand to the plain one");
+  const lines = (id: string, part: boolean): string[] => [
+    "kind: script", `id: ${id}`, "title: Scripted seed runs of a synthetic setup's tasks",
+    ...(part ? [`part_of: ${SEED_SCRIPT}`] : healthy.length === 0 ? [] : [`context: ${HEALTH_CONTEXT}`]),
+    "# Synthetic. Written by `bun run synth build`, compact: a queue item's turns are a shared template (`templates`) and the values of the item (`use`, `with`).",
+    `templates: ${JSON.stringify(templates)}`, "turns:",
+  ];
+  const files: string[][] = [];
+  let size = Infinity;
+  for (const e of entries) {
+    const line = `  - ${JSON.stringify(e)}`;
+    const add = Buffer.byteLength(line) + 1;
+    if (size + add > SEED_FILE_MAX) {
+      const head = lines(files.length === 0 ? SEED_SCRIPT : `${SEED_SCRIPT}-${files.length + 1}`, files.length > 0);
+      files.push(head);
+      size = Buffer.byteLength(head.join("\n")) + 1;
+      if (size + add > SEED_FILE_MAX) throw new SynthRefused("one turn of the seed script does not fit in a file");
+    }
+    files.at(-1)!.push(line);
+    size += add;
+  }
+  const out = files.map((f, i) => ({ name: i === 0 ? `${SEED_SCRIPT}.yaml` : `${SEED_SCRIPT}-${i + 1}.yaml`, text: [...f, ""].join("\n") }));
+  const bytes = out.reduce((n, f) => n + Buffer.byteLength(f.text), 0);
+  if (bytes > total) refuse(bytes);
+  return out;
 }
 
 // ---------- slice 19: the turns of the incident hub, its scoped investigations, the after-action and the action requests ----------

@@ -3,6 +3,7 @@ import { canonical, isPlainObject } from "../../core/canonical";
 import type { Usage } from "../../core/state";
 import type { Where } from "../../core/types";
 import { ManifestError } from "../../modules/manifests";
+import { expandTurns } from "./script-expand";
 import type { LoadedManifest } from "../../modules/manifests";
 import type { ModelInfo, Provider, ToolCall, TurnRequest, TurnResult } from "./types";
 
@@ -126,8 +127,8 @@ function checkReply(reply: unknown, where: string): ScriptReply {
 
 /** Builds a script from a `kind: script` manifest. Throws ManifestError naming the bad turn. */
 export function toScript(manifest: LoadedManifest): Script {
-  const turns = manifest.body.turns;
-  if (!Array.isArray(turns)) throw new ManifestError("a script needs a turns list");
+  if (!Array.isArray(manifest.body.turns)) throw new ManifestError("a script needs a turns list");
+  const turns = expandTurns(manifest.body.turns, manifest.body.templates);
   const context = manifest.body.context;
   if (context !== undefined && !(typeof context === "number" && Number.isInteger(context) && context >= 1024)) throw new ManifestError("context must be a whole number of tokens, at least 1024");
   return {

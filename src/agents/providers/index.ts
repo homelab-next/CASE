@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import type { Json } from "../../core/canonical";
 import { isPlainObject } from "../../core/canonical";
 import { validate } from "../../core/schema";
@@ -16,6 +17,9 @@ import { ScriptedProvider, toScript } from "./scripted";
 import type { Script } from "./scripted";
 import type { Where } from "../../core/types";
 import type { Provider, Sampling } from "./types";
+
+/** The most bytes the part files of one script may hold together (each file is held to the registry's own limit of 1 MiB). */
+export const SCRIPT_PARTS_MAX = 16 * 1024 * 1024;
 
 export type { ChatMessage, ModelInfo, Provider, ToolCall, ToolSpec, TurnRequest, TurnResult } from "./types";
 
@@ -101,7 +105,7 @@ function buildLocal(m: LoadedManifest, registry: Registry, secrets: Secrets, own
 }
 
 /** Reads every model manifest and every script. Each problem leaves only its own manifest out. */
-export function loadProviders(registry: Registry, secrets: Secrets, opts: { refuse_hosts?: () => readonly string[] } = {}): { providers: Providers; problems: Problem[] } {
+export function loadProviders(registry: Registry, secrets: Secrets, opts: { refuse_hosts?: () => readonly string[]; script_parts_max?: number } = {}): { providers: Providers; problems: Problem[] } {
   const problems: Problem[] = [];
   const problem = (m: LoadedManifest, error: string): void => {
     problems.push({ root: m.root, path: m.path, error });
@@ -111,14 +115,33 @@ export function loadProviders(registry: Registry, secrets: Secrets, opts: { refu
   const trusted = (m: LoadedManifest): boolean => registry.rootOf(m.path)?.trusted === true;
 
   const scripts: Script[] = [];
+  const parts: { m: LoadedManifest; script: Script; of: string }[] = [];
   for (const m of registry.all("script")) {
     if (!trusted(m)) { problem(m, "a script is accepted only from a trusted root"); continue; }
     try {
-      scripts.push(toScript(m));
+      const script = toScript(m);
+      if (m.body.part_of === undefined) scripts.push(script);
+      else if (typeof m.body.part_of === "string" && m.body.part_of !== "") parts.push({ m, script, of: m.body.part_of });
+      else problem(m, `script "${m.id}": part_of must be the id of a script`);
     } catch (err) {
       problem(m, `script "${m.id}": ${err instanceof ManifestError ? err.message : (err as Error).message}`);
     }
   }
+  // A script too large for one file is kept in part files (`part_of`: the main script's id); a part's turns follow the main script's, parts in the order of
+  // their ids' numbers. Their files' sizes together are held to a total, and a script over it is left out whole.
+  const cap = opts.script_parts_max ?? SCRIPT_PARTS_MAX;
+  const partNo = (id: string): number => Number(/(\d+)$/.exec(id)?.[1] ?? 0);
+  const refused = new Set<string>();
+  for (const s of scripts) {
+    const mine = parts.filter((p) => p.of === s.id).sort((a, b) => partNo(a.m.id) - partNo(b.m.id) || (a.m.id < b.m.id ? -1 : 1));
+    if (mine.length === 0) continue;
+    const main = registry.all("script").find((m) => m.id === s.id && m.body.part_of === undefined)!;
+    const total = [main, ...mine.map((p) => p.m)].reduce((n, m) => n + statSync(m.path).size, 0);
+    if (total > cap) { problem(main, `script "${s.id}" is ${total} bytes in ${mine.length + 1} files, over the total of ${cap}; it is not loaded`); refused.add(s.id); continue; }
+    for (const p of mine) s.turns.push(...p.script.turns);
+  }
+  for (const p of parts) if (!scripts.some((s) => s.id === p.of)) problem(p.m, `script "${p.m.id}" is part of "${p.of}", which is not loaded`);
+  for (const id of refused) scripts.splice(scripts.findIndex((s) => s.id === id), 1);
 
   const list: Provider[] = [];
   const seen = new Set<string>();
