@@ -11,7 +11,11 @@ refused). The set is one blob `{format: 1, items: [{card, query_hash, rows_hash,
 signers, sign the same set; the freeze is complete when both have. **From the first sign-off the runner refuses every lookup of the case** (the reason names the set), and later stages read only the set's cards.
 One freeze a case.
 
+A freeze is **refused while any lookup of the case is still in flight**: a lookup that is running (`query.issued` without its result or failure) or a costly one waiting for a person's budget (an open `costly_query` proposal). The sentence names them and nothing is written. Verify judges the freeze against the lookups that had finished before the first sign-off (the ledger folded up to that entry, by sequence); a lookup whose `query.result` or `query.failed` comes after it is flagged on that entry (`a lookup finished after the freeze`), as a lookup issued after it already was.
+
 ## Exhibits and transfers (R4)
+
+Typed values are compared **exactly, never coerced**. The register's row for a copy is the one whose `exhibit_id` is the canonical string `EX-` and four digits and whose `copy_no` is the integer itself (a JSON `1.0` parses to the integer 1 and is that integer; the strings `"1"`, `"01"`, `"1.0"`, `" 1"`, and `ex-4100`, `EX-04100` or a padded id are aliases). A register row in an alias spelling is refused when an exhibit is registered (the sentence names the alias), stalls the intake stage naming the row, and is flagged by verify. Hosts, hashes, bytes and conditions are compared with `===` and the payload shape check; no code path uses `Number()`, `parseInt` or `String()` to match a register row.
 
 `exhibit.registered` (a copy of an exhibit, from the register's row the case read), `exhibit.verified` (PATH's `exhibitHash` over the host's artifact rows a card holds, computed in code; `match` says it equals the claimed
 hash; a copy that differs is `match: false` and may not be cited), `exhibit.transferred` (one seat's sign-off of transfer `n`: the giver's, then the receiver's, two different signers). A transfer goes from the holder

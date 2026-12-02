@@ -24,9 +24,23 @@ export const EXHIBIT_CONDITIONS = ["original", "re-imaged", "superseded"] as con
 
 export const PLAIN_TEXT = (x: unknown, max: number): x is string => isStr(x) && x !== "" && x.length <= max && x === x.trim();
 const PLAIN = PLAIN_TEXT;
-const EXHIBIT_ID = /^EX-[0-9]{4}$/;
+export const EXHIBIT_ID = /^EX-[0-9]{4}$/;
 const SEAT_ID = /^[a-z][a-z0-9-]{0,47}$/;
 const isCount = (x: unknown, lo: number, hi: number): x is number => Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi;
+
+/**
+ * The register's row for one copy of an exhibit, compared EXACTLY: the id is the canonical `EX-` and four digits, the copy number is the integer itself (a JSON 1.0 is the integer 1; the strings "1", "01", "1.0", " 1" are
+ * aliases and are not coerced). Either `row`, or `why`: the sentence for a row that names this exhibit in some other spelling, or "" when the register has no such row.
+ */
+export function registerRowOf<R extends Record<string, unknown>>(rows: readonly R[], exhibit: string, copy: number): { row: R } | { why: string } {
+  const row = rows.find((r) => r.exhibit_id === exhibit && r.copy_no === copy);
+  if (row !== undefined) return { row };
+  const alias = rows.find((r) => isStr(r.exhibit_id) && r.exhibit_id.trim().toUpperCase() === exhibit && r.exhibit_id !== exhibit);
+  if (alias !== undefined) return { why: `the register writes the exhibit as ${JSON.stringify(alias.exhibit_id)}, not the canonical ${exhibit}` };
+  const odd = rows.find((r) => r.exhibit_id === exhibit && !Number.isSafeInteger(r.copy_no) && String(r.copy_no).trim().replace(/^[+0]+/, "").replace(/\.0+$/, "") === String(copy));
+  if (odd !== undefined) return { why: `the register's copy_no for ${exhibit} is ${JSON.stringify(odd.copy_no)}, an alias: a copy number is the whole number ${copy} itself` };
+  return { why: "" };
+}
 
 // ---------- the frozen set's shapes (its hashes are src/core/evidence-set.ts's: this file is browser-safe and hashes nothing) ----------
 export interface QueryAsk { source: string; text: string; bound: Record<string, Json>; window: { from: string | null; to: string | null } }

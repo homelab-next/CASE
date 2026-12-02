@@ -231,3 +231,71 @@ test("previewBundle, the one door to a publication, refuses a draft whose custod
   expect("reasons" in plain ? plain.reasons.join(" ") : "").not.toContain("custody");
   done();
 });
+
+// ---------- review round: typed values are compared exactly; a freeze waits for every lookup in flight ----------
+const registerWith = (copyNo: Json, over: Record<string, Json> = {}): { s: CaseSession; done: () => void; card: string } => {
+  const x = session();
+  const l = x.s.commit((_st, ids) => {
+    const q = ids.next("query"), c = ids.next("card");
+    const columns = ["exhibit_id", "acquired_at", "method", "condition", "copy_no", "claimed_hash", "bytes", "row_count", "custodian_account"];
+    const rows = [[over.exhibit_id ?? "EX-4100", "2026-10-03T12:00:00.000Z", "dd-image", "original", copyNo, GOOD_HASH, 4096, 3, "svc-a"]];
+    return [
+      { type: "query.issued", actor: SYS, payload: { query: q, source: "exhibit-register", source_hash: "a".repeat(64), pivot: "host_to_exhibits", pivot_hash: "b".repeat(64), connector: "fakeathena", text: "select exhibit_id from exhibits where host = $value", bound: { value: "host-7" }, window: { from: "2026-10-01T00:00:00.000Z", to: "2026-10-04T00:00:00.000Z" }, why: "t", estimate: null, step: null, verifies: null, purpose: "result" } },
+      { type: "query.result", actor: SYS, payload: { query: q, result: x.s.blobs.put(JSON.stringify({ columns, rows }), "application/json"), rows: 1, rows_hash: sha256Hex("x"), coverage: { kind: "full" }, duration_ms: 1, cost: null } },
+      { type: "card.created", actor: SYS, payload: { card: card(c, { query: q, source: "exhibit-register", columns, rows, row_count: 1, title: "register" }) } },
+    ] as never;
+  });
+  void l;
+  const cid = Object.values(x.s.state.cards).find((c) => c.title === "register")!.id;
+  return { ...x, card: cid };
+};
+
+test("a copy number that is an alias is refused, never coerced: \"01\", \"1.0\", \" 1\", \"1\", 1.5, null", () => {
+  for (const alias of ["01", "1.0", " 1", "1", "0x1", "+1", 1.5, null, true] as Json[]) {
+    const x = registerWith(alias);
+    expect(refused(() => registerExhibit(x.s, { actor: human("analyst"), card: x.card, exhibit: "EX-4100", copy: 1 })), JSON.stringify(alias)).toMatch(/whole number|canonical|no row/);
+    expect(x.s.state.evidence?.exhibits ?? {}).toEqual({});
+    x.done();
+  }
+  // the integer 1 (a JSON 1.0 parses to it) is the one canonical form
+  const ok = registerWith(1.0);
+  expect(registerExhibit(ok.s, { actor: human("analyst"), card: ok.card, exhibit: "EX-4100", copy: 1 })).toMatchObject({ copy: 1 });
+  ok.done();
+});
+
+test("an exhibit id that is an alias is refused: ex-4100, EX-04100, a padded one", () => {
+  for (const id of ["ex-4100", "EX-04100", " EX-4100", "EX-4100 ", "EX-4100\n"]) {
+    const x = registerWith(1, { exhibit_id: id });
+    expect(refused(() => registerExhibit(x.s, { actor: human("analyst"), card: x.card, exhibit: "EX-4100", copy: 1 })), id).toMatch(/no row|exhibit/);
+    expect(refused(() => registerExhibit(x.s, { actor: human("analyst"), card: x.card, exhibit: id, copy: 1 })), id).toMatch(/no row|exhibit|EX-/);
+    x.done();
+  }
+});
+
+test("a freeze is refused while any lookup of the case is still running or waits for a budget, with a sentence, writing nothing", () => {
+  const issue = (x: { s: CaseSession }, _q: string): string => {
+    let id = "";
+    x.s.commit((_st, ids) => { const q = ids.next("query"); id = q; return [{ type: "query.issued", actor: SYS, payload: { query: q, source: "badge", source_hash: "a".repeat(64), pivot: "account_to_badge_days", pivot_hash: "b".repeat(64), connector: "fakeathena", text: "select day from badge where who = $value", bound: { value: "svc-a" }, window: { from: "2026-10-01T00:00:00.000Z", to: "2026-10-04T00:00:00.000Z" }, why: "t", estimate: null, step: null, verifies: null, purpose: "result" } }] as never; });
+    return id;
+  };
+  const a = session();
+  issue(a, "q9");
+  const before = a.s.entries().length;
+  expect(refused(() => frozen(a.s))).toMatch(/still running|in flight|has not finished/);
+  expect(a.s.entries().length).toBe(before);
+  expect(a.s.state.evidence?.frozen ?? null).toBeNull();
+  // the second signer cannot be the way past it either
+  a.done();
+  const b = session();
+  b.s.commit((_st, ids) => [{ type: "proposal.created", actor: SYS, payload: { proposal: { id: ids.next("proposal"), kind: "costly_query", title: "t", by: "a1", step: null, subgoal: null, source: "badge", pivot: null, pivot_hash: null, source_hash: "a".repeat(64), text: "select 1", bound: { value: "svc-a" }, window: { from: null, to: null }, estimate: { amount: 1, unit: "lookups" }, why: "w" } } }] as never);
+  const n = b.s.entries().length;
+  expect(refused(() => frozen(b.s))).toMatch(/waits for a budget|waiting|open/);
+  expect(b.s.entries().length).toBe(n);
+  b.done();
+  // a finished or failed lookup does not hold a freeze back
+  const c = session();
+  const qid = issue(c, "q9");
+  c.s.commit(() => [{ type: "query.failed", actor: SYS, payload: { query: qid, error: "x" } }] as never);
+  expect(frozen(c.s)).toMatchObject({ complete: false });
+  c.done();
+});

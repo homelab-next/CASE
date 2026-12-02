@@ -15,7 +15,8 @@ import { evidenceLines, verifyEvidence } from "../../src/core/verify-evidence";
 import type { Entry } from "../../src/core/types";
 import { BlobStore } from "../../src/core/blobs";
 import { card } from "../helpers/entries";
-import { evidenceCase, GOOD_HASH, human, matter, personaOf, publish, REAL_ORG, SYS } from "../helpers/evidence-case";
+import { evidenceCase, frozenItems, frozenPayload, GOOD_HASH, human, issued, LOOKS, matter, personaOf, publish, REAL_ORG, REGISTER_ROWS, SYS } from "../helpers/evidence-case";
+import { rowsHashOf } from "../../src/core/evidence-set";
 import { readEntries, rewrite } from "../helpers/signed-case";
 import { scratchDir } from "../helpers/scratch";
 
@@ -231,4 +232,43 @@ test("per-item and total caps: 17 exhibits and the ninth transfer are named; at 
   };
   expect(verifyEvidence(many(16)).problems.filter((p) => p.includes("at most 16"))).toEqual([]);
   expect(problems(many(17))).toContain("16");
+});
+
+// ---------- review round: typed values compared exactly; a freeze is judged against the lookups finished before it ----------
+test("forgery: a register row whose copy number is an alias (\"01\", \"1.0\", \" 1\") is not copy 1: verify flags the registration", () => {
+  for (const alias of ["01", "1.0", " 1"] as Json[]) {
+    const keep = REGISTER_ROWS[0]![4];
+    REGISTER_ROWS[0]![4] = alias;
+    let dir: string;
+    try { n += 1; const m = matter(tmp, `alias${n}`); m.done(); dir = m.dir; } finally { REGISTER_ROWS[0]![4] = keep!; }
+    expect(verifyCase(dir).ok, JSON.stringify(alias)).toBe(true);
+    expect(problems(dir), JSON.stringify(alias)).toMatch(/copy_no|holds no row/);
+  }
+});
+
+test("forgery: a lookup issued before the freeze that finishes after it is flagged on ITS entry, and the freeze that left it out is not the broken one", () => {
+  n += 1;
+  const b = evidenceCase(tmp, `flight${n}`, undefined, "plan");
+  const analyst = human("analyst"), colleague = human("colleague");
+  const late = LOOKS[3]!;
+  const issue = (l: typeof late): void => { b.ledger.append(issued(l.id, l.source, l.pivot, l.value, l.text)); };
+  const finish = (l: typeof late): void => {
+    b.ledger.append({ type: "query.result", actor: SYS, payload: { query: l.id, result: b.blobs.put(JSON.stringify({ columns: l.columns, rows: l.rows }), "application/json"), rows: l.rows.length, rows_hash: rowsHashOf(l.columns, l.rows), coverage: { kind: "full" }, duration_ms: 1, cost: null } } as never);
+    b.ledger.append({ type: "card.created", actor: SYS, payload: { card: card(l.card, { query: l.id, source: l.source, columns: l.columns, rows: l.rows, row_count: l.rows.length, title: `Card ${l.card}` }) } } as never);
+  };
+  for (const l of LOOKS.filter((x) => x !== late)) { issue(l); finish(l); }
+  issue(late);
+  const kept = frozenItems().filter((i) => i.card !== late.card);
+  const set2 = makeFrozenSet(kept);
+  const blob = b.blobs.put(canonical(set2 as unknown as Json), "application/json");
+  b.ledger.append({ type: "evidence.frozen", actor: analyst, payload: frozenPayload(set2, blob, "custodian") } as never);
+  b.ledger.append({ type: "evidence.frozen", actor: colleague, payload: frozenPayload(set2, blob, "authorizer") } as never);
+  finish(late);
+  b.done();
+  const r = verifyEvidence(b.dir);
+  const es = readEntries(b.dir);
+  const result = es.find((e) => e.type === "query.result" && (e.payload as { query: string }).query === late.id)!;
+  expect(r.ok).toBe(false);
+  expect(r.problems.join(" | ")).toContain(`entry ${result.seq}: a lookup finished after the freeze`);
+  expect(r.problems.join(" | ")).not.toContain("the set omits");
 });

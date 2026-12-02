@@ -2,7 +2,7 @@
 // own lookup holds (exhibit_rows; PATH's exhibitHash), all as the system, never as a person or a persona. Then it WAITS, signing nothing: each copy that verified to match is moved to an examiner seat by a two-person transfer (the
 // giver's and the receiver's sign-offs, src/pipeline/evidence.ts transferExhibit, a person's command). A copy whose computed hash differs is recorded `match: false` and is not waited for: it may not be cited.
 import type { Json } from "../../core/canonical";
-import { EXAMINER_SEATS } from "../../core/evidence";
+import { EXAMINER_SEATS, EXHIBIT_ID } from "../../core/evidence";
 import { exhibitKey } from "../../core/state/evidence";
 import type { Actor } from "../../core/types";
 import type { StageEnd, StageEnv } from "../engine";
@@ -20,7 +20,9 @@ export async function intakeRunner(env: StageEnv): Promise<StageEnd> {
   if (registers.length === 0) return { kind: "stalled", reason: `${stage.title}: no lookup of host_to_exhibits has a card: the register's rows are what an exhibit is registered from` };
   for (const card of registers) {
     for (const row of rowsOf(state.cards[card]!)) {
-      const exhibit = String(row.exhibit_id), copy = Number(row.copy_no);
+      // exact: the id is the canonical string and the copy number the integer itself (no String(), no Number() coercion); anything else is a row the stage names and stops at
+      if (!(typeof row.exhibit_id === "string" && EXHIBIT_ID.test(row.exhibit_id) && Number.isSafeInteger(row.copy_no))) return { kind: "stalled", reason: `${stage.title}: a register row names the exhibit ${JSON.stringify(row.exhibit_id)} copy ${JSON.stringify(row.copy_no)}, which is not a canonical id (EX- and four digits) with a whole copy number` };
+      const exhibit = row.exhibit_id, copy = row.copy_no as number;
       if (Object.hasOwn(session.state.evidence?.exhibits ?? {}, exhibitKey(exhibit, copy))) continue;
       try { registerExhibit(session, { actor: ENGINE, card, exhibit, copy }); } catch (e) { return { kind: "stalled", reason: `${stage.title}: ${exhibit} copy ${copy} cannot be registered: ${e instanceof Error ? e.message : String(e)}` }; }
     }

@@ -6,7 +6,7 @@ import { rowsOfBlob } from "pivot/connectors/rows";
 import type { SourceManifest } from "pivot/catalogue/manifests";
 import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
-import { EVIDENCE_LIMITS, FREEZE_KINDS, FREEZE_SEATS, evidencePayloadProblem, lineageProblems } from "../core/evidence";
+import { EVIDENCE_LIMITS, FREEZE_KINDS, FREEZE_SEATS, evidencePayloadProblem, lineageProblems, registerRowOf } from "../core/evidence";
 import type { FrozenQuery, FrozenSet } from "../core/evidence";
 import { expectedItems, frozenSetProblem, makeFrozenSet, rowsHashOf } from "../core/evidence-set";
 import { smallOrg, SMALL_ORG_ID, seatsHeld } from "../core/org";
@@ -102,6 +102,11 @@ export function freezeEvidence(session: CaseSession, input: FreezeInput): Freeze
   const cur = state.evidence?.frozen ?? null;
   let payload: EntryInput["payload"];
   if (cur === null) {
+    // a freeze waits for every lookup of the case: one still running, or one waiting for a person's budget, would finish into a case that asks nothing more
+    const flying = Object.values(state.queries).filter((q) => q.status === "running").map((q) => q.id);
+    const waiting = Object.values(state.proposals).filter((p) => p.kind === "costly_query" && p.status === "open").map((p) => p.id);
+    if (flying.length > 0) return refuse(`${flying.length === 1 ? "a lookup is" : "lookups are"} still running (${flying.slice(0, 5).join(", ")}): a freeze is signed when every lookup of the case has finished`);
+    if (waiting.length > 0) return refuse(`a costly lookup waits for a budget (${waiting.slice(0, 5).join(", ")}): a freeze is signed when no lookup of the case is waiting or running; run or reject it first`);
     const scope = state.plan.scope;
     if (scope === undefined || state.plan.status !== "accepted") return refuse("a frozen set reads only inside the scope its plan gate signed, and no plan is signed with one");
     const queries = frozenQueries(session);
@@ -145,8 +150,9 @@ export function registerExhibit(session: CaseSession, input: RegisterInput): { e
   if (!ids.has(exhibit) && ids.size >= EVIDENCE_LIMITS.exhibits) return refuse(`a case holds at most ${EVIDENCE_LIMITS.exhibits} exhibits`);
   const back = c.query === null ? null : rowsOfQuery(session, c.query);
   const rows = asObjects(back?.columns ?? c.columns, back?.rows ?? c.rows);
-  const row = rows.find((r) => r.exhibit_id === exhibit && Number(r.copy_no) === copy);
-  if (row === undefined) return refuse(`the register's card ${card} has no row for ${exhibit} copy ${copy}`);
+  const found = registerRowOf(rows, exhibit, copy);
+  if (!("row" in found)) return refuse(`the register's card ${card} has no row for ${exhibit} copy ${copy}${found.why === "" ? "" : `: ${found.why}`}`);
+  const row = found.row;
   const q = c.query === null ? undefined : state.queries[c.query];
   const host = q?.value;
   if (typeof host !== "string" || host === "") return refuse(`the register's card ${card} was not read for one host (its lookup is bound to no host)`);

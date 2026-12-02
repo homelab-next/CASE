@@ -73,7 +73,7 @@ const LOOKS_TEXT: Record<string, string> = {
 /** The pivot file the case's lock names (a scope-required loop locks every catalogue pivot file's bytes into the case): the three pivots the lookups use, their texts as the lookups send them. */
 const PIVOT_MANIFEST = `kind: pivots\npivots:\n${["host_to_exhibits", "exhibit_rows", "account_to_badge_days"].map((id) => `  - id: ${id}\n    query: "${LOOKS_TEXT[id]}"\n`).join("")}`;
 const PIVOT_HASH = sha256Hex(PIVOT_MANIFEST);
-function issued(q: string, source: string, pivot: string, value: string, text: string): EntryInput {
+export function issued(q: string, source: string, pivot: string, value: string, text: string): EntryInput {
   return { type: "query.issued", actor: SYS, payload: { query: q, source, source_hash: "a".repeat(64), pivot, pivot_hash: PIVOT_HASH, connector: "fakeathena", text, bound: { value }, window: WIN, why: "test", estimate: null, step: null, verifies: null, purpose: "result" } };
 }
 export interface Look { id: string; card: string; source: string; pivot: string; value: string; text: string; columns: string[]; rows: Json[][] }

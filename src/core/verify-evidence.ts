@@ -5,7 +5,7 @@
 import { exhibitHash } from "pivot/synth/evidence/exhibit";
 import { join } from "node:path";
 import type { Json } from "./canonical";
-import { FREEZE_KINDS, evidencePayloadProblem, isEvidenceType, lineageProblems } from "./evidence";
+import { FREEZE_KINDS, evidencePayloadProblem, isEvidenceType, lineageProblems, registerRowOf } from "./evidence";
 import type { FrozenQuery, FrozenSet } from "./evidence";
 import { expectedItems, frozenSetProblem, rowsHashOf } from "./evidence-set";
 import { SMALL_ORG_ID, seatsHeld } from "./org";
@@ -72,7 +72,9 @@ export function verifyEvidence(caseDir: string): EvidenceReport {
       if (set.set_hash !== fp.set_hash) bad(first, "the freeze records a set hash other than the set's own");
       if (set.items.length !== fp.count) bad(first, `the freeze says ${fp.count} cards and the set holds ${set.items.length}`);
       // the cards of the case's own lookups, as they stood when the freeze was first signed
-      const queries: FrozenQuery[] = Object.values(state.queries).filter((q) => q.issued_seq < first.seq).map((q) => {
+      // judged against the lookups that had FINISHED before it: the ledger as it stood at the entry before the first sign-off
+      const before = fold(entries.filter((x) => x.seq < first.seq));
+      const queries: FrozenQuery[] = Object.values(before.queries).map((q) => {
         const issued = entries.find((x) => x.seq === q.issued_seq);
         const pl = (issued?.payload ?? {}) as unknown as { bound?: Record<string, Json>; text?: string; window?: { from: string | null; to: string | null } };
         return { id: q.id, card: q.card, source: q.source, pivot: q.pivot, purpose: q.purpose, status: q.status, rows: q.rows, rows_hash: q.rows_hash, ask: { source: q.source, text: q.text, bound: pl.bound ?? {}, window: pl.window ?? q.window } };
@@ -110,7 +112,10 @@ export function verifyEvidence(caseDir: string): EvidenceReport {
         }
       }
     }
-    for (const e of entries) if (e.type === "query.issued" && e.seq > first.seq) bad(e, `a lookup was issued after the freeze (the set was first signed at entry ${first.seq}): a case with a frozen set asks nothing more`);
+    for (const e of entries) {
+      if (e.type === "query.issued" && e.seq > first.seq) bad(e, `a lookup was issued after the freeze (the set was first signed at entry ${first.seq}): a case with a frozen set asks nothing more`);
+      if ((e.type === "query.result" || e.type === "query.failed") && e.seq > first.seq) bad(e, `a lookup finished after the freeze (the set was first signed at entry ${first.seq}): a freeze is signed when every lookup of the case has finished, and a case with a frozen set asks nothing more`);
+    }
   }
 
   // ---- the exhibits ----
@@ -124,9 +129,10 @@ export function verifyEvidence(caseDir: string): EvidenceReport {
       const back = regQ === undefined ? null : rowsBack(caseDir, entries, regQ);
       const columns = back?.columns ?? regCard.columns;
       const rows = back?.rows ?? regCard.rows;
-      const row = rowObjects(columns, rows).find((r) => r.exhibit_id === x.exhibit && Number(r.copy_no) === x.copy);
-      if (row === undefined) bad(regEntry, `${key}: the register's card ${x.card} holds no row for this copy`);
+      const found = registerRowOf(rowObjects(columns, rows), x.exhibit, x.copy);
+      if (!("row" in found)) bad(regEntry, `${key}: the register's card ${x.card} holds no row for this copy${found.why === "" ? "" : ` (copy_no: ${found.why})`}`);
       else {
+        const row = found.row;
         for (const [col, mine] of [["claimed_hash", x.claimed_hash], ["bytes", x.bytes], ["condition", x.condition]] as const) {
           if (Object.hasOwn(row, col) && row[col] !== mine) bad(regEntry, `${key}: the register's row says ${col} ${JSON.stringify(row[col])}, not ${JSON.stringify(mine)}`);
         }
