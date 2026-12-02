@@ -99,6 +99,8 @@ export class ActionStore {
   /** The state as the open transaction would leave it (STAGED: `current`, and so every reader outside the transaction, is unchanged until the outermost one commits; a rollback drops it). */
   private pending: ActionState | null = null;
   private depth = 0;
+  /** How many `staged` calls are running now (synchronously): only code inside one sees `pending`; a reader between them, in a hold, sees the committed state. */
+  private active = 0;
   private closed = false;
 
   private constructor(dir: string, ledger: Ledger) {
@@ -184,7 +186,15 @@ export class ActionStore {
   /** Holds the store's write lock across `fn`, which may wait (the connector's answer): no other process enters until it ends. */
   hold<T>(fn: () => Promise<T>): Promise<T> {
     if (this.closed) throw new ActionRefused(CLOSED);
-    return this.ledger.hold(fn);
+    // the hold is the OUTERMOST transaction: an atomic inside it is nested, and what it stages is promoted only when the hold's commit has stood (and read back from the file, so memory is disk)
+    if (this.depth > 0) return this.ledger.hold(fn);
+    this.depth = 1;
+    this.pending = null;
+    return this.ledger.hold(fn).finally(() => {
+      this.pending = null;
+      this.depth = 0;
+      if (!this.closed) this.sync();
+    });
   }
 
   close(): void {
@@ -194,30 +204,38 @@ export class ActionStore {
   }
 
   /** The state a reader inside the open transaction sees (its own staged entries), else the committed one. */
-  private view(): ActionState { return this.pending ?? this.current; }
+  private view(): ActionState { return this.active > 0 ? this.pending ?? this.current : this.current; }
 
   /**
    * One transaction on the store's file whose effects on the in-memory state are STAGED: what `fn` enters is in `pending` (so `fn`'s own reads, the world's application among them, see it) and becomes `current` only after the
    * OUTERMOST transaction commits; a throw anywhere (a nested step, the world's application, the commit) drops it, so memory is the committed file's, as a rollback leaves it, with no reopen.
    */
   private staged<T>(fn: () => T): T {
-    if (this.depth > 0) {
-      const mark = this.pending;
-      try { return this.ledger.transaction(fn); } catch (err) { this.pending = mark; throw err; }
-    }
-    this.depth = 1;
-    this.pending = null;
+    this.active += 1;
     try {
-      const r = this.ledger.transaction(fn);
-      if (this.pending !== null) this.current = this.pending;
-      return r;
-    } finally {
+      if (this.depth > 0) {
+        // nested (in another atomic, or in a hold): only the outermost promotes, and a throw here takes back this step's staging
+        const mark = this.pending;
+        try { return this.ledger.transaction(fn); } catch (err) { this.pending = mark; throw err; }
+      }
+      this.depth = 1;
       this.pending = null;
-      this.depth = 0;
+      try {
+        const r = this.ledger.transaction(fn);
+        if (this.pending !== null) this.current = this.pending;
+        return r;
+      } finally {
+        this.pending = null;
+        this.depth = 0;
+      }
+    } finally {
+      this.active -= 1;
     }
   }
 
   private sync(): void {
+    // in a hold but outside an atomic nothing is read: the file holds the hold's uncommitted rows, and a reader sees the committed state
+    if (this.depth > 0 && this.active === 0) return;
     let s = this.view();
     for (const e of this.ledger.read(s.seq)) s = applyAction(s, e);
     if (this.depth > 0) this.pending = s; else this.current = s;

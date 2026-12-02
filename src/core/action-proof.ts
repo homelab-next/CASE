@@ -11,7 +11,11 @@ import type { ScopeRecord } from "./scope";
 import { fold, sodContextOf } from "./state";
 import { isObj, isStr } from "./state/guards";
 import type { Entry } from "./types";
-import { entryHash } from "./ledger";
+import { canonical } from "./canonical";
+import type { Json } from "./canonical";
+import { GENESIS } from "./hash";
+import { checkRow, entryHash } from "./ledger";
+import type { LedgerRow } from "./ledger";
 import { blobOf, entriesOf, loopsOfRuns } from "./verify";
 import { join } from "node:path";
 import { orgOfEntry, signOffProblems } from "./verify-evidence";
@@ -79,8 +83,26 @@ export function actionSodProblem(org: Org, rule: EffectiveRule, entries: readonl
   return null;
 }
 
+/** The first fault of the hash chain over `entries` (which must start at entry 1): the seq it is at and a sentence; null when every row is the chain's (the ledger's own row check, entry by entry, from the genesis). O(entries). */
+export function chainFault(entries: readonly Entry[]): { seq: number; why: string } | null {
+  let prevSeq = 0, prevHash = GENESIS;
+  for (const e of entries) {
+    let fault: string | null;
+    try {
+      const row: LedgerRow = { seq: e.seq, ts: e.ts, actor: canonical(e.actor as unknown as Json), type: e.type as string, payload: canonical(e.payload as unknown as Json), cause: e.cause ?? null, run: e.run ?? null, stage: e.stage ?? null, job: e.job ?? null, prev_hash: e.prev_hash, hash: e.hash };
+      fault = checkRow(row, e.case, prevSeq, prevHash);
+    } catch { fault = "hash_mismatch"; }
+    if (fault !== null) return { seq: e.seq, why: `the case's ledger chain is broken at entry ${e.seq} (${fault.replace(/_/g, " ")}): a proof rests only on a chain-verified prefix` };
+    prevSeq = e.seq;
+    prevHash = e.hash;
+  }
+  return null;
+}
+
 export interface ProofContext {
   entries: readonly Entry[];
+  /** The first fault of the chain over the entries the proof reads (from entry 1), or null. */
+  chain: { seq: number; why: string } | null;
   signed: Entry[];
   /** A sentence when the org of a run cannot be read. */
   orgProblem: string | null;
@@ -90,7 +112,7 @@ export interface ProofContext {
   state: ReturnType<typeof fold>;
 }
 
-export function proofContext(caseDir: string, entries: readonly Entry[]): ProofContext {
+export function proofContext(caseDir: string, entries: readonly Entry[], chain: { seq: number; why: string } | null | undefined = undefined): ProofContext {
   const { orgOf, problem } = orgOfEntry(caseDir, entries);
   const loops = (() => { try { return loopsOfRuns(caseDir, entries); } catch { return new Map<number, { loop: string; lock: unknown }>(); } })();
   const runStarts = entries.filter((e) => e.type === "run.started").map((e) => e.seq);
@@ -105,7 +127,7 @@ export function proofContext(caseDir: string, entries: readonly Entry[]): ProofC
     const r = executeRule({ signers: st.body.signers as never }, org.id === SMALL_ORG_ID ? null : org, bound.loop, st.id);
     return "problem" in r ? r.problem : { rule: r, org };
   };
-  return { entries, signed: entries.filter((e) => e.type === "action.signed" && isObj(e.payload)), orgProblem: problem, orgOf, ruleAt, state: fold(entries as Entry[]) };
+  return { entries, chain: chain === undefined ? chainFault(entries) : chain, signed: entries.filter((e) => e.type === "action.signed" && isObj(e.payload)), orgProblem: problem, orgOf, ruleAt, state: fold(entries as Entry[]) };
 }
 
 /** The context as it stood before entry `seq`: the entries below it, their approvals and their fold. The org and loop readers are the whole context's (each looks only at entries before the entry it is asked about). */
@@ -148,6 +170,7 @@ export function executionProblems(whole: ProofContext, id: string, at: Execution
   // process, can change the verdict of an execution already recorded (no gap between a check and what is done on it). An entry after it is judged on its own (verify flags an approval written after the execution).
   const ctx = prefixOf(whole, at.seq);
   const { entries } = ctx;
+  if (ctx.chain !== null && ctx.chain.seq <= at.seq) { bad(ctx.chain.why); return out; }
   if (at.actor.kind !== "human") bad("an action is executed by a person");
   const r = Object.hasOwn(ctx.state.actions?.requests ?? {}, id) ? ctx.state.actions!.requests[id] : undefined;
   if (r === undefined) { bad(`${id} is executed and was never requested`); return out; }
@@ -192,10 +215,11 @@ export function storedExecutionProblem(caseDir: string, entries: readonly Entry[
   if (!isActionEntryType(e.type) || fullPayloadProblem("action.executed", e.payload) !== null) return `entry ${seq} is not a well-formed action.executed`;
   const p = e.payload as unknown as { id: string; request_hash: string; sign_hashes: string[] };
   // the proof reads the prefix only: the entries before this one (see executionProblems)
-  const ctx = proofContext(caseDir, entries.filter((x) => x.seq < e.seq));
+  // ... and over a chain-verified one: the hash chain is recomputed from entry 1 through the execution's own entry
+  const ctx = proofContext(caseDir, entries.filter((x) => x.seq < e.seq), chainFault(entries.filter((x) => x.seq <= e.seq)));
   const found = executionProblems(ctx, p.id, { seq: e.seq, ts: e.ts, actor: e.actor, request_hash: p.request_hash, sign_hashes: p.sign_hashes });
   const first = found[0];
-  return ctx.orgProblem !== null ? ctx.orgProblem : first === undefined ? null : `entry ${first.seq}: ${first.why}`;
+  return ctx.chain !== null ? ctx.chain.why : ctx.orgProblem !== null ? ctx.orgProblem : first === undefined ? null : `entry ${first.seq}: ${first.why}`;
 }
 
 /**
@@ -206,6 +230,9 @@ export function storedExecutionProblem(caseDir: string, entries: readonly Entry[
 export function executionSourceProblem(caseDir: string, source: { seq: number; hash: string }, req: { kind: string; target: string; at: string; actor: string }): string | null {
   let entries: Entry[];
   try { entries = entriesOf(join(caseDir, "ledger.sqlite")); } catch { return "the source case's ledger cannot be read"; }
+  // the verdict is a function of a chain-verified prefix: the hash chain recomputed from entry 1 through the execution, before anything is read from it
+  const broken = chainFault(entries.filter((x) => x.seq <= source.seq));
+  if (broken !== null) return broken.why;
   const e = entries.find((x) => x.seq === source.seq);
   if (e === undefined || e.type !== "action.executed") return `the case holds no action.executed at entry ${source.seq}`;
   if (e.hash !== source.hash || entryHash({ ...e, prev_hash: e.prev_hash }) !== source.hash) return `the case's entry ${source.seq} does not have the hash the store names`;

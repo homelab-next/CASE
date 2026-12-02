@@ -30,7 +30,7 @@ The rule is a pure function in code. It is never a model's decision and it reads
 
 ## The action store
 
-Each setup has an action store. Every entry is hash-chained and time-ordered (an entry earlier than the one before it is refused). Caps, each tested at the limit and one over:
+Each setup has an action store. Every entry is hash-chained and time-ordered (an entry earlier than the one before it is refused). The source proof of an action (live execute, recovery, `verify`) rests on a chain-verified prefix: the case ledger's hash chain is recomputed from entry 1 through the execution, and an edited row with a stale hash, a gap, a swapped row or a stale prev link is a proof failure. A store transaction nested in a held one promotes its state only when the outermost commit stands. Caps, each tested at the limit and one over:
 
 - 8 requests per case
 - 4 signatures per action

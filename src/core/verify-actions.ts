@@ -69,6 +69,7 @@ export function verifyActions(caseDir: string, opts: ActionsOptions = {}): Actio
 
   // ---- the signers, against the bound org and the execute stage's rule (the shared proof, src/core/action-proof.ts) ----
   const ctx = proofContext(caseDir, entries);
+  if (ctx.chain !== null) problems.push(ctx.chain.why);
   if (ctx.orgProblem !== null) problems.push(ctx.orgProblem);
   const signed = ctx.signed;
   const reqState = state.actions?.requests ?? {};
