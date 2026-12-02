@@ -287,7 +287,7 @@ const STALL_SAMPLES = [
   "repeated itself in its reasoning: 'ore thing: I should check if `host` to `change` is offered. Let's go. One final check: The prompt says 'Break each hyp'\"",
   "repeated itself in its reasoning: 'JSON. ```json { 'done': true, 'change_kind': 'first judgment', 'change_detail': 'that the alert group is a benig'\"",
   "repeated itself in its reasoning: '```json { 'outcome': 'blocked', 'found': [ { 'type': 'account', 'value': 'f.dunby' } ], 'n'\"",
-  "repeated itself in its reasoning: '{ 'type': 'ip_address', 'value': '10.1.100.2' } ], 'note': 'Step s1 returned the host configuration'\"",
+  "repeated itself in its reasoning: '{ 'type': 'ip_address', 'value': '203.0.113.2' } ], 'note': 'Step s1 returned the host configuration'\"",
   "repeated itself in its reasoning: 'ocked', 'found': [], 'note': 's1 returned c1 (dmz-web01 CMDB record) which lacks an explicit 'account' column. s2 is'\"",
   "repeated itself in its reasoning: 'ile01', 'question': 'Were there any approved or open change records for srv-file01 that cover the group membership'\"",
   "repeated itself in its reasoning: 'son { 'done': true, 'change_kind': 'first judgment', 'change_detail': 'that the alert group is a benign true posit'\"",
