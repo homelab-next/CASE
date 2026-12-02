@@ -219,6 +219,8 @@ export class Ledger {
   private readonly now: () => string;
   private readonly subscribers = new Set<(entry: Entry) => void>();
   private readonly delivery: Delivery<(entry: Entry) => void, Entry>;
+  /** Entries appended inside the held transaction, told to subscribers when it commits. */
+  private staged: Entry[] = [];
   private readonly onError: (error: unknown, entry: Entry) => void;
   /** The seqs of damaged rows already reported, so a row is reported once however often it is read. */
   private readonly reported = new Set<number>();
@@ -342,7 +344,9 @@ export class Ledger {
       this.abandon(point);
       throw err;
     }
-    this.delivery.send(entries);
+    // Inside a transaction the entries are not final: subscribers hear of them only when the outermost transaction commits (a rollback tells nobody).
+    if (this.held) this.staged.push(...entries);
+    else this.delivery.send(entries);
     return entries;
   }
 
@@ -370,19 +374,25 @@ export class Ledger {
   transaction<T>(fn: () => T): T {
     if (this.held) {
       const point = this.begin();
-      try { const r = fn(); this.end(point); return r; } catch (err) { this.abandon(point); throw err; }
+      const mark = this.staged.length;
+      try { const r = fn(); this.end(point); return r; } catch (err) { this.staged.length = mark; this.abandon(point); throw err; }
     }
     this.db.exec("BEGIN IMMEDIATE");
     this.held = true;
+    this.staged = [];
+    let told: Entry[] = [];
     try {
       const r = fn();
       this.db.exec("COMMIT");
+      told = this.staged;
       return r;
     } catch (err) {
       if (this.db.inTransaction) this.db.exec("ROLLBACK");
       throw err;
     } finally {
       this.held = false;
+      this.staged = [];
+      if (told.length > 0) this.delivery.send(told);
     }
   }
 
@@ -394,11 +404,15 @@ export class Ledger {
     if (this.held) return fn();
     this.db.exec("BEGIN IMMEDIATE");
     this.held = true;
+    this.staged = [];
     try {
       return await fn();
     } finally {
       this.held = false;
+      const told = this.staged;
+      this.staged = [];
       if (this.db.inTransaction) this.db.exec("COMMIT");
+      if (told.length > 0) this.delivery.send(told);
     }
   }
 

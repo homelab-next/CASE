@@ -42,7 +42,7 @@ export const ACT_ORG: Body = {
 export const REAL_ACT_ORG: Body = { ...ACT_ORG, id: "action-real", synthetic: false, personas: [] };
 
 export interface ActionCase { dir: string; session: CaseSession; ledger: Ledger; store: ActionStore; storeDir: string; host: ActionHost; deps: ActionDeps; calls: { enter: number }; done: () => void; tick: () => string }
-export interface ActionCaseOptions { /** separation-of-duties clauses the execute stage declares: in the stage's manifest the run's lock keeps and in the pipeline the live commands read; `lockSod` only in the lock (the live commands then read none). */ sod?: string[]; lockSod?: string[]; org?: Body; stage?: string; clock?: boolean; store?: ActionStore; storeDir?: string; syntheticStore?: boolean; name?: string; seats?: string[]; scoped?: boolean; caseId?: string }
+export interface ActionCaseOptions { /** separation-of-duties clauses the execute stage declares: in the stage's manifest the run's lock keeps and in the pipeline the live commands read; `lockSod` only in the lock (the live commands then read none). */ sod?: string[]; lockSod?: string[]; org?: Body; stage?: string; clock?: boolean; store?: ActionStore; storeDir?: string; syntheticStore?: boolean; name?: string; seats?: string[]; scoped?: boolean; caseId?: string; /** the simulated clock's start (default START) */ start?: string }
 
 const exclusives = new WeakMap<ActionStore, ActionHost["exclusive"]>();
 /** The fake host: the store is real, the connector's answer is the simulator's rule (held equal to the simulator by a test); no lake and no world are made. */
@@ -70,12 +70,13 @@ export function actionCase(tmp: string, name: string, o: ActionCaseOptions = {})
   mkdirSync(dir, { recursive: true });
   const blobs = new BlobStore(join(dir, "blobs"));
   let t = 0;
-  const base = Date.parse(START);
+  const startAt = o.start ?? START;
+  const base = Date.parse(startAt);
   const tick = (): string => new Date(base + 1000 * t++).toISOString();
   const ledger = Ledger.open(join(dir, "ledger.sqlite"), cid, { now: tick });
   const human = (id: string) => ({ kind: "human", id }) as const;
   ledger.append({ type: "case.created", payload: { id: cid, title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:AMBER" }, actor: human("analyst") });
-  if (o.clock !== false) ledger.append({ type: "clock.bound", payload: { mode: "sim", start: START }, actor: SYS } as EntryInput);
+  if (o.clock !== false) ledger.append({ type: "clock.bound", payload: { mode: "sim", start: startAt }, actor: SYS } as EntryInput);
   const lockSod = o.lockSod ?? o.sod ?? [];
   const seatList = o.seats ?? ["incident-commander", "system-administrator"];
   const manifestText = o.stage ?? (lockSod.length === 0 ? STAGE_BODY : `${stageBody(`  seats: [${seatList.join(", ")}]\n  quorum: ${seatList.length}\n  each_seat: true\n`)}  sod: [${lockSod.join(", ")}]\n`);

@@ -166,7 +166,7 @@ test("one execution of a request: a second command is refused; a stop between th
   const c = open();
   const id = ready(c);
   let stop = true;
-  const flaky: ActionHost = fakeHost(c.store, { enter: (source, r) => { if (stop) throw new Error("the server stopped here"); return { fresh: c.store.enter(source, r).fresh }; } });
+  const flaky: ActionHost = fakeHost(c.store, { enter: (source, r, check) => { if (stop) throw new Error("the server stopped here"); return { fresh: c.store.enter(source, r, check).fresh }; } });
   const dead = { ...c, host: flaky };
   expect(await msg(() => exec(dead, id))).toContain("stopped here");
   // the case holds the execution; the store does not

@@ -14,6 +14,7 @@ import { actionCase, ACT_ORG, analyst, colleague, honest, HOST, REAL_ACT_ORG, st
 import type { ActionCase } from "../helpers/action-case";
 import { readEntries, rewrite } from "../helpers/signed-case";
 import { scratchDir } from "../helpers/scratch";
+import { NO_CHECK } from "../helpers/no-check";
 
 let tmp: string;
 let n = 0;
@@ -200,7 +201,7 @@ test("the store: each execution joined to its entry and back; a world head beyon
   expect(said(verifyActions(c.dir, { store: join(tmp, `empty${n}`) }).problems, "holds no entry for this execution")).toBe(true);
   // a store entry the case does not have: the store holds an entry from CASE-1 that no execution of CASE-1 made
   const extra = ActionStore.open(join(tmp, `extra${n}`), { synthetic: true });
-  extra.enter({ case: "CASE-1", seq: 99, hash: "a".repeat(64) }, { kind: "isolate_host", target: "relay-01.example", at: "2026-10-02T09:00:05.000Z", actor: "analyst" });
+  extra.enter({ case: "CASE-1", seq: 99, hash: "a".repeat(64) }, { kind: "isolate_host", target: "relay-01.example", at: "2026-10-02T09:00:05.000Z", actor: "analyst" }, NO_CHECK);
   extra.close();
   cpSync(c.dir, join(tmp, `cases${n}`, "CASE-1"), { recursive: true });
   const r = verifyActionStore(join(tmp, `extra${n}`), join(tmp, `cases${n}`));

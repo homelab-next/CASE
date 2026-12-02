@@ -122,3 +122,15 @@ test("verify of the store names a stored entry whose source execution lacks the 
   expect(r.ok).toBe(false);
   expect(r.problems.some((p) => p.includes("approval"))).toBe(true);
 });
+
+// slice 25, fourth review, finding 2: the source check is REQUIRED, by type and at run time.
+test("an enter with no source check is a type error and, if it is made anyway, is refused and writes nothing", async () => {
+  const s = fresh();
+  const m = await made("nocheck");
+  // @ts-expect-error the third argument (the source check) is required
+  expect(() => s.enter(m.src, m.req)).toThrow(ActionRefused);
+  expect(() => s.enter(m.src, m.req, null as never)).toThrow("source check");
+  expect(s.state.entries).toHaveLength(0);
+  expect(s.entries()).toHaveLength(1);
+  s.close();
+});

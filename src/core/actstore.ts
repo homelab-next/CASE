@@ -96,6 +96,9 @@ export class ActionStore {
   readonly dir: string;
   private readonly ledger: Ledger;
   private current: ActionState;
+  /** The state as the open transaction would leave it (STAGED: `current`, and so every reader outside the transaction, is unchanged until the outermost one commits; a rollback drops it). */
+  private pending: ActionState | null = null;
+  private depth = 0;
   private closed = false;
 
   private constructor(dir: string, ledger: Ledger) {
@@ -124,7 +127,7 @@ export class ActionStore {
 
   get state(): Readonly<ActionState> {
     if (!this.closed) this.sync();
-    return this.current;
+    return this.view();
   }
 
   get open(): boolean { return !this.closed; }
@@ -137,22 +140,21 @@ export class ActionStore {
    * Makes the entry a case's `action.executed` asks for, by the engine. THE STORE IS THE AUTHORITY across processes: all of it runs in ONE exclusive transaction on the store's file (BEGIN IMMEDIATE, waiting out another process),
    * which re-reads the store as it is NOW, then, in this order: returns the entry already made for this source (idempotent); refuses a kind and target already acted on (the connector's own state, recomputed from the store as it is);
    * runs `check` (the source: the case's own ledger read now, its fold, the shared proof; a sentence refuses); applies the fold's rules to the entry as it would be; keeps the unique key (kind, exact target) in a table of the same
-   * file; and appends. A refusal writes nothing. `check` is the caller's closure over the source case; the unverified form (no `check`) is for a test of the store alone, and every call in src passes one (a fence test holds it).
+   * file; and appends. A refusal writes nothing. `check` is REQUIRED (the caller's closure over the source case; the type has no optional form, and a test of the store alone passes the NO_CHECK of tests/helpers, which src cannot import).
    * The id is the store's next. Throws ActionRefused.
    */
-  enter(source: { case: string; seq: number; hash: string }, req: ActionRequest, check?: SourceCheck): { entry: ActionEntry; fresh: boolean } {
+  enter(source: { case: string; seq: number; hash: string }, req: ActionRequest, check: SourceCheck): { entry: ActionEntry; fresh: boolean } {
     if (this.closed) throw new ActionRefused(CLOSED);
-    return this.ledger.transaction(() => {
+    if (typeof check !== "function") throw new ActionRefused("an action is entered with its source check: the proof of the case's execution is not optional");
+    return this.staged(() => {
       this.sync();
-      const s = this.current;
+      const s = this.view();
       const had = s.bySource[sourceOf(source)];
       if (had !== undefined) return { entry: s.entries.find((e) => e.id === had)!, fresh: false };
       const now = targetStateBefore(req.kind, req.target, s.entries);
       if (now === "isolated" || now === "disabled") throw new ActionRefused(`${req.kind} on ${req.target} is already done in this setup (the target is ${now}): the store holds one active entry for a kind and target`);
-      if (check !== undefined) {
-        const why = check();
-        if (why !== null) throw new ActionRefused(`the execution does not stand as a source: ${why}`);
-      }
+      const why = check();
+      if (why !== null) throw new ActionRefused(`the execution does not stand as a source: ${why}`);
       const n = s.entries.length + 1;
       const payload = { id: actionIdOf(n), case: source.case, seq: source.seq, hash: source.hash, kind: req.kind, target: req.target, at: req.at, n, actor: req.actor } as EnteredPayload;
       const input: EntryInput = { type: "action.entered", actor: ENGINE, payload };
@@ -165,17 +167,18 @@ export class ActionStore {
       for (const e of s.entries) this.ledger.sql("INSERT OR IGNORE INTO action_active (kind, target, source) VALUES (?, ?, ?)", e.kind, e.target, e.source.hash);
       try { this.ledger.sql("INSERT INTO action_active (kind, target, source) VALUES (?, ?, ?)", req.kind, req.target, source.hash); } catch { throw new ActionRefused(`${req.kind} on ${req.target}, or that executed entry, is already held by an active entry of the store`); }
       const entry = this.ledger.append(input);
-      this.current = applyAction(this.current, entry);
-      const skipped = this.current.skipped.find((k) => k.seq === entry.seq);
+      const next = applyAction(s, entry);
+      const skipped = next.skipped.find((k) => k.seq === entry.seq);
       if (skipped !== undefined) throw new Error(`the action store wrote entry ${entry.seq}, which its fold skipped: ${skipped.reason}`);
-      return { entry: this.current.entries[this.current.entries.length - 1]!, fresh: true };
+      this.pending = next;
+      return { entry: next.entries[next.entries.length - 1]!, fresh: true };
     });
   }
 
   /** Runs `fn` (which may enter and apply the world) inside the store's one transaction. */
   atomic<T>(fn: () => T): T {
     if (this.closed) throw new ActionRefused(CLOSED);
-    return this.ledger.transaction(fn);
+    return this.staged(fn);
   }
 
   /** Holds the store's write lock across `fn`, which may wait (the connector's answer): no other process enters until it ends. */
@@ -190,13 +193,33 @@ export class ActionStore {
     this.ledger.close();
   }
 
-  private writable(): ActionState {
-    if (this.closed) throw new ActionRefused(CLOSED);
-    this.sync();
-    return this.current;
+  /** The state a reader inside the open transaction sees (its own staged entries), else the committed one. */
+  private view(): ActionState { return this.pending ?? this.current; }
+
+  /**
+   * One transaction on the store's file whose effects on the in-memory state are STAGED: what `fn` enters is in `pending` (so `fn`'s own reads, the world's application among them, see it) and becomes `current` only after the
+   * OUTERMOST transaction commits; a throw anywhere (a nested step, the world's application, the commit) drops it, so memory is the committed file's, as a rollback leaves it, with no reopen.
+   */
+  private staged<T>(fn: () => T): T {
+    if (this.depth > 0) {
+      const mark = this.pending;
+      try { return this.ledger.transaction(fn); } catch (err) { this.pending = mark; throw err; }
+    }
+    this.depth = 1;
+    this.pending = null;
+    try {
+      const r = this.ledger.transaction(fn);
+      if (this.pending !== null) this.current = this.pending;
+      return r;
+    } finally {
+      this.pending = null;
+      this.depth = 0;
+    }
   }
 
   private sync(): void {
-    for (const e of this.ledger.read(this.current.seq)) this.current = applyAction(this.current, e);
+    let s = this.view();
+    for (const e of this.ledger.read(s.seq)) s = applyAction(s, e);
+    if (this.depth > 0) this.pending = s; else this.current = s;
   }
 }

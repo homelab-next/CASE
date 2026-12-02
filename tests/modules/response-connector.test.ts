@@ -12,6 +12,7 @@ import { CONNECTORS } from "../../src/modules/response/connector";
 import type { ActionKind, ResponseContext } from "../../src/modules/response/connector";
 import { SimulatorConnector } from "../../src/modules/response/simulator";
 import { ACCOUNTS, HOSTS, makeConnectorSetup } from "../helpers/effect-world";
+import { NO_CHECK } from "../helpers/no-check";
 
 const dirs: string[] = [];
 const stores: ActionStore[] = [];
@@ -148,7 +149,7 @@ test("the target state is a fold of the store; a host and an account of the same
   const r = await sim.execute(c);
   expect(r).toEqual({ result: "accepted", reason: null, before: "reachable", after: "isolated" });
   // the connector does not write the store: the person's stage does; the store is entered here as that stage would
-  (store as ActionStore).enter({ case: "case-1", seq: 3, hash: "c".repeat(64) }, { kind: "isolate_host", target: HOSTS[0]!, at: NOW, actor: "synth-person" });
+  (store as ActionStore).enter({ case: "case-1", seq: 3, hash: "c".repeat(64) }, { kind: "isolate_host", target: HOSTS[0]!, at: NOW, actor: "synth-person" }, NO_CHECK);
   expect(sim.targetState("isolate_host", HOSTS[0]!, store.state)).toBe("isolated");
   expect(sim.targetState("disable_account", HOSTS[0]!, store.state)).toBe("enabled");
   expect(sim.targetState("isolate_host", HOSTS[1]!, store.state)).toBe("reachable");

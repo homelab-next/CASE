@@ -8,6 +8,7 @@ import { ACTION_ID, actionIdOf, isEntered, isOpened } from "../../src/core/actgu
 import { ActionRefused, ActionStore, actionRefs, foldActions } from "../../src/core/actstore";
 import { ACTION_LIMITS } from "../../src/core/effects";
 import type { Entry } from "../../src/core/types";
+import { NO_CHECK } from "../helpers/no-check";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -91,19 +92,19 @@ test("the store: stamped at open, one stamp only, entered by the engine alone, i
   const s = ActionStore.open(dir, { synthetic: true, now: () => AT });
   expect(s.state.synthetic).toBe(true);
   expect(s.head().seq).toBe(1);
-  const a = s.enter({ case: "case-1", seq: 7, hash: hash(1) }, { kind: "isolate_host", target: "host-1.example", at: at(1), actor: "synth-person" });
+  const a = s.enter({ case: "case-1", seq: 7, hash: hash(1) }, { kind: "isolate_host", target: "host-1.example", at: at(1), actor: "synth-person" }, NO_CHECK);
   expect(a).toMatchObject({ fresh: true, entry: { id: "A-0001", n: 1, kind: "isolate_host", target: "host-1.example", at: at(1), actor: "synth-person", source: { case: "case-1", seq: 7, hash: hash(1) } } });
-  const again = s.enter({ case: "case-1", seq: 7, hash: hash(1) }, { kind: "isolate_host", target: "host-1.example", at: at(1), actor: "synth-person" });
+  const again = s.enter({ case: "case-1", seq: 7, hash: hash(1) }, { kind: "isolate_host", target: "host-1.example", at: at(1), actor: "synth-person" }, NO_CHECK);
   expect(again.fresh).toBe(false);
   expect(again.entry.id).toBe("A-0001");
   expect(s.head().seq).toBe(2);
   // refusals: a bad shape, an instant that goes back, a ninth in a case; none writes
   const head = s.head();
-  expect(() => s.enter({ case: "case-1", seq: 8, hash: hash(2) }, { kind: "isolate_host", target: "Host 2", at: at(2), actor: "synth-person" })).toThrow(ActionRefused);
-  expect(() => s.enter({ case: "case-1", seq: 8, hash: hash(2) }, { kind: "isolate_host", target: "host-2.example", at: at(0), actor: "synth-person" })).toThrow("does not go back");
+  expect(() => s.enter({ case: "case-1", seq: 8, hash: hash(2) }, { kind: "isolate_host", target: "Host 2", at: at(2), actor: "synth-person" }, NO_CHECK)).toThrow(ActionRefused);
+  expect(() => s.enter({ case: "case-1", seq: 8, hash: hash(2) }, { kind: "isolate_host", target: "host-2.example", at: at(0), actor: "synth-person" }, NO_CHECK)).toThrow("does not go back");
   expect(s.head()).toEqual(head);
-  for (let i = 2; i <= 8; i++) s.enter({ case: "case-1", seq: 10 + i, hash: hash(i) }, { kind: "disable_account", target: `user-${i}`, at: at(i), actor: "synth-person" });
-  expect(() => s.enter({ case: "case-1", seq: 30, hash: hash(9) }, { kind: "disable_account", target: "user-9", at: at(9), actor: "synth-person" })).toThrow("at most 8");
+  for (let i = 2; i <= 8; i++) s.enter({ case: "case-1", seq: 10 + i, hash: hash(i) }, { kind: "disable_account", target: `user-${i}`, at: at(i), actor: "synth-person" }, NO_CHECK);
+  expect(() => s.enter({ case: "case-1", seq: 30, hash: hash(9) }, { kind: "disable_account", target: "user-9", at: at(9), actor: "synth-person" }, NO_CHECK)).toThrow("at most 8");
   expect(s.state.entries).toHaveLength(8);
   s.close();
   // reopened: the same state; a store stamped synthetic is not opened by a real workbench
@@ -117,7 +118,7 @@ test("a real workbench's store takes no action: the stamp is real and an entry i
   const dir = join(tmp(), "actions");
   const s = ActionStore.open(dir, { synthetic: false, now: () => AT });
   expect(s.state.synthetic).toBe(false);
-  expect(() => s.enter({ case: "case-1", seq: 7, hash: hash(1) }, { kind: "isolate_host", target: "host-1.example", at: at(1), actor: "synth-person" })).toThrow("synthetic");
+  expect(() => s.enter({ case: "case-1", seq: 7, hash: hash(1) }, { kind: "isolate_host", target: "host-1.example", at: at(1), actor: "synth-person" }, NO_CHECK)).toThrow("synthetic");
   expect(s.state.entries).toHaveLength(0);
   s.close();
   expect(() => ActionStore.open(dir, { synthetic: true, now: () => AT })).toThrow("stamped real");

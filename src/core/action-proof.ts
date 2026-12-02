@@ -108,6 +108,13 @@ export function proofContext(caseDir: string, entries: readonly Entry[]): ProofC
   return { entries, signed: entries.filter((e) => e.type === "action.signed" && isObj(e.payload)), orgProblem: problem, orgOf, ruleAt, state: fold(entries as Entry[]) };
 }
 
+/** The context as it stood before entry `seq`: the entries below it, their approvals and their fold. The org and loop readers are the whole context's (each looks only at entries before the entry it is asked about). */
+function prefixOf(ctx: ProofContext, seq: number): ProofContext {
+  const entries = ctx.entries.filter((e) => e.seq < seq);
+  if (entries.length === ctx.entries.length) return ctx;
+  return { ...ctx, entries, signed: ctx.signed.filter((e) => e.seq < seq), state: fold(entries as Entry[]) };
+}
+
 /** What is wrong with one approval, alone and with the approvals of its request up to it: the request's, held to the org and the rule as bound, each seat and each signer once. */
 export function signProblems(ctx: ProofContext, e: Entry): ProofProblem[] {
   const out: ProofProblem[] = [];
@@ -134,9 +141,12 @@ export function signProblems(ctx: ProofContext, e: Entry): ProofProblem[] {
 }
 
 /** Everything that must hold for `id` to be executed at `at`: the request, every approval before it, the quorum the rule asks, the hashes, the instants, the freeze, the target. Empty when the execution stands. */
-export function executionProblems(ctx: ProofContext, id: string, at: ExecutionAt): ProofProblem[] {
+export function executionProblems(whole: ProofContext, id: string, at: ExecutionAt): ProofProblem[] {
   const out: ProofProblem[] = [];
   const bad = (why: string): void => { out.push({ seq: at.seq, why }); };
+  // PREFIX ONLY: an execution is judged from the entries BEFORE its own sequence number, never from one written after it. The ledger is append-only, so what is before is fixed for good: nothing appended later, by any
+  // process, can change the verdict of an execution already recorded (no gap between a check and what is done on it). An entry after it is judged on its own (verify flags an approval written after the execution).
+  const ctx = prefixOf(whole, at.seq);
   const { entries } = ctx;
   if (at.actor.kind !== "human") bad("an action is executed by a person");
   const r = Object.hasOwn(ctx.state.actions?.requests ?? {}, id) ? ctx.state.actions!.requests[id] : undefined;
@@ -164,8 +174,6 @@ export function executionProblems(ctx: ProofContext, id: string, at: ExecutionAt
     const each = eachSeatProblem(got.org, got.rule, ordered.map((x) => ({ signer: x.signer, seat: x.seat })));
     if (each !== null) bad(each);
   }
-  const late = ctx.signed.find((x) => x.seq > at.seq && idOf(x) === id);
-  if (late !== undefined) out.push({ seq: late.seq, why: `an approval of ${id} written after its execution (entry ${at.seq})` });
   if (before.some((x) => x.ts > at.ts) || at.ts < r.ts) bad("the execution's instant is before the request or an approval it rests on");
   const freeze = entries.find((e) => e.type === "evidence.frozen");
   if (freeze !== undefined && freeze.seq < at.seq) bad(`an execution after the evidence freeze (first signed at entry ${freeze.seq}): a frozen matter changes nothing`);
@@ -183,7 +191,8 @@ export function storedExecutionProblem(caseDir: string, entries: readonly Entry[
   if (e === undefined || e.type !== "action.executed" || !isObj(e.payload)) return `no action.executed at entry ${seq}`;
   if (!isActionEntryType(e.type) || fullPayloadProblem("action.executed", e.payload) !== null) return `entry ${seq} is not a well-formed action.executed`;
   const p = e.payload as unknown as { id: string; request_hash: string; sign_hashes: string[] };
-  const ctx = proofContext(caseDir, entries);
+  // the proof reads the prefix only: the entries before this one (see executionProblems)
+  const ctx = proofContext(caseDir, entries.filter((x) => x.seq < e.seq));
   const found = executionProblems(ctx, p.id, { seq: e.seq, ts: e.ts, actor: e.actor, request_hash: p.request_hash, sign_hashes: p.sign_hashes });
   const first = found[0];
   return ctx.orgProblem !== null ? ctx.orgProblem : first === undefined ? null : `entry ${first.seq}: ${first.why}`;
@@ -200,7 +209,8 @@ export function executionSourceProblem(caseDir: string, source: { seq: number; h
   const e = entries.find((x) => x.seq === source.seq);
   if (e === undefined || e.type !== "action.executed") return `the case holds no action.executed at entry ${source.seq}`;
   if (e.hash !== source.hash || entryHash({ ...e, prev_hash: e.prev_hash }) !== source.hash) return `the case's entry ${source.seq} does not have the hash the store names`;
-  const state = fold(entries as Entry[]);
+  // the case as it stood at the execution (the entries up to it): what is written after it cannot change what it was
+  const state = fold(entries.filter((y) => y.seq <= source.seq) as Entry[]);
   const x = Object.values(state.actions?.executed ?? {}).find((y) => y.seq === source.seq);
   const r = x === undefined ? undefined : state.actions!.requests[x.payload.id];
   if (x === undefined || r === undefined || x.payload.result !== "accepted") return `entry ${source.seq} is not the case's accepted execution of an action (its fold holds none there: a later duplicate or a refused one)`;

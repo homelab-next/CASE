@@ -3,7 +3,7 @@
 // the world's writer is reached from outside the build, and it is on the effect fence's allow-list. It never signs, approves or decides: a person's command calls it.
 import type { ActionEntry } from "../../core/actstore";
 import type { Workbench } from "../../core/workbench";
-import { completeExecutions, makeExclusive, sourceProblem } from "../../pipeline/actions";
+import { completeExecutions, makeExclusive } from "../../pipeline/actions";
 import type { ActionHost } from "../../pipeline/actions";
 import { setupOf, SynthRefused } from "../../synth/setup";
 import type { Config } from "../config";
@@ -71,8 +71,7 @@ export function reconcileHost(config: Config, wb: Workbench, host: ActionHost, s
     throw err;
   }
   for (const c of wb.listCases()) completeExecutions(wb.session(c.id), host, tell);
-  rebuildWorld(dir, wb.actions, (e: ActionEntry) => {
-    try { return sourceProblem(wb.session(e.source.case), e.source, e.kind, e.target); } catch { return `its source case ${e.source.case} cannot be loaded`; }
-  }, tell);
+  // the world makes the case-side proof itself, from the ledger of each case on disk; this only says where a case is
+  rebuildWorld(dir, wb.actions, (id: string) => { try { return wb.session(id).dir; } catch { return null; } }, tell);
   return said;
 }

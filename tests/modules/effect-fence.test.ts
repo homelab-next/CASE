@@ -88,7 +88,7 @@ const RAW_WORLD = /\b(reconcileWorld|applyWorld)\b/;
 test("the raw world appliers are not exported and no other module names them; the one rebuild takes the proof", () => {
   const world = ALL.find((x) => x.file === "src/modules/effects-world.ts")!.text;
   expect(world).not.toMatch(/export (async )?function (reconcileWorld|applyWorld)\b|export \{[^}]*\b(reconcileWorld|applyWorld)\b/);
-  expect(world).toMatch(/export function rebuildWorld\([^)]*standing:/);
+  expect(world).toMatch(/export function rebuildWorld\([^)]*caseDirOf:/);
   expect(offenders(ALL, RAW_WORLD, ["src/modules/effects-world.ts"])).toEqual([]);
 });
 
@@ -107,4 +107,18 @@ test("every store entry made in src passes the source check (a call of `.enter(`
   expect(calls.length).toBeGreaterThan(0);
   expect(calls.filter((c) => !/=>/.test(c.args) && !/\bcheck\b/.test(c.args)).map((c) => c.file)).toEqual([]);
   expect("store().enter(source, req)").toMatch(/\.enter\(([^;]*)\)/);
+});
+
+// slice 25, fourth review, finding 2: the proof-free check a store-only test passes (NO_CHECK) lives in tests/helpers and nowhere in src; no file of src reaches into tests/; every `.enter(` of the action store in src passes a named check
+// (the type makes the argument required, so an alias or a destructured receiver cannot leave it out; the scan also refuses a constant-null lambda in its place).
+test("no file of src imports from tests/ (the proof-free check cannot reach production code), and the check's constant lives only in tests/helpers", () => {
+  expect(ALL.filter((x) => /from "(\.\.?\/)+tests\/|from "[^"]*\/tests\/helpers/.test(x.text) || /\bNO_CHECK\b/.test(x.text)).map((x) => x.file)).toEqual([]);
+  const planted = [{ file: "src/modules/x.ts", text: 'import { NO_CHECK } from "../../tests/helpers/no-check";' }];
+  expect(planted.filter((x) => /from "(\.\.?\/)+tests\/|from "[^"]*\/tests\/helpers/.test(x.text)).map((x) => x.file)).toEqual(["src/modules/x.ts"]);
+});
+
+test("a store entry in src never passes a constant-null check in place of the source's proof", () => {
+  const calls = ALL.flatMap((x) => (x.file === "src/core/actstore.ts" ? [] : [...x.text.matchAll(/\.enter\(([^;]*)\)/g)].map((m) => ({ file: x.file, args: m[1]! }))));
+  expect(calls.filter((c) => /=>\s*(null|undefined)\b|\(\)\s*=>\s*\{\s*return null/.test(c.args)).map((c) => c.file)).toEqual([]);
+  expect("s.enter(src, req, () => null)").toMatch(/=>\s*(null|undefined)\b/);
 });

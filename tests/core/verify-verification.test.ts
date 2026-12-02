@@ -17,6 +17,7 @@ import type { TriggerRef } from "../../src/pipeline/triggers";
 import { actionFollowupSource } from "../../src/synth/events";
 import { card } from "../helpers/entries";
 import { readEntries, rewrite } from "../helpers/signed-case";
+import { NO_CHECK } from "../helpers/no-check";
 
 const START = "2026-10-01T00:00:00.000Z";
 const ACT_AT = "2026-10-03T10:00:00.000Z";
@@ -36,7 +37,7 @@ function build(dir: string, productOf: (c: { pre: string; post: string }) => Pro
   const wb = Workbench.open(dir, { synthetic: true, sim_clock: { start: START }, now: () => clock, onError: () => {} });
   try {
     clock = ACT_AT;
-    const made = wb.actions.enter({ case: "CASE-9", seq: 12, hash: "d".repeat(64) }, { kind: "isolate_host", target: HOST, at: ACT_AT, actor: "analyst" });
+    const made = wb.actions.enter({ case: "CASE-9", seq: 12, hash: "d".repeat(64) }, { kind: "isolate_host", target: HOST, at: ACT_AT, actor: "analyst" }, NO_CHECK);
     const head = (seq: number) => wb.actions.entries().find((e) => e.seq === seq)!.hash;
     clock = FOLLOW;
     const fired = fireTriggers(wb, refs, { now: clock, since: START, cap: 16, source: actionFollowupSource(() => wb.actions.state.entries), mode: "sim" });

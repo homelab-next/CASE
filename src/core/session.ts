@@ -103,6 +103,9 @@ export class CaseSession {
     return entries;
   }
 
+  /** Reads what another writer appended since (a session that has not seen an entry reads it before it judges a command). */
+  sync(): void { this.catchUp(); }
+
   /** Applies entries the ledger has beyond the current state, and tells subscribers. */
   private catchUp(): void {
     if (this.ledger.head().seq > this.current.seq) this.advance(this.ledger.read(this.current.seq));

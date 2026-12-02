@@ -109,6 +109,7 @@ function commonRefusal(session: CaseSession, host: ActionHost | null, kind?: Eff
 export function requestAction(session: CaseSession, host: ActionHost | null, deps: ActionDeps, input: RequestInput): { id: string; request_hash: string } {
   const { actor, kind, target, reason } = input;
   if (actor.kind !== "human") fail("only a person requests an action; a script, a model or a persona does not");
+  session.sync();
   if (!isEffectAction(kind)) return fail(`the kind ${JSON.stringify(kind)} is not one of isolate_host or disable_account, spelled exactly`);
   const bad = targetSpellingProblem(kind, target);
   if (bad !== null) return fail(bad);
@@ -144,6 +145,8 @@ export interface ApproveInput { actor: Actor; id: string; seat: string; played_b
 export function approveAction(session: CaseSession, host: ActionHost | null, deps: ActionDeps, input: ApproveInput): { id: string; complete: boolean } {
   const { actor, id, seat } = input;
   if (!isSigner(actor)) fail("only a person, or a persona in a synthetic setup, approves an action");
+  // a session that has not read what another process wrote reads it before it judges (an approval after the execution is never written)
+  session.sync();
   const why = commonRefusal(session, host);
   if (why !== null) return fail(why);
   const a = session.state.actions;
@@ -169,7 +172,8 @@ export function approveAction(session: CaseSession, host: ActionHost | null, dep
   const payload = { id, seat, request_hash: req.request_hash, ...sim };
   const bad = fullPayloadProblem("action.signed", payload);
   if (bad !== null) return fail(bad);
-  session.commit(() => [{ type: "action.signed", actor, payload } as EntryInput], { at });
+  // the builder runs after the session has caught up with the ledger again: an execution another process wrote in between still refuses the approval, and nothing is written
+  session.commit((st) => { if (st.actions !== undefined && Object.hasOwn(st.actions.executed, id)) fail(`${id} is executed already`); return [{ type: "action.signed", actor, payload } as EntryInput]; }, { at });
   const now = session.state.actions?.signs[id] ?? [];
   if (!now.some((x) => signerKey(x.signer) === signerKey(me))) return fail("the approval was not accepted into the case record");
   return { id, complete: approvalStatus(org, rule, now).complete };
@@ -210,17 +214,6 @@ export function completeExecutions(session: CaseSession, host: ActionHost, say: 
   return out;
 }
 
-/** The sentence that says why a stored execution of `session` at `seq` does not stand (the shared proof), or null. The host's world is derived only from store entries this passes. */
-export function sourceProblem(session: CaseSession, source: { seq: number; hash: string }, kind: EffectAction, target: string): string | null {
-  const all = session.entries(0);
-  const e = all.find((x) => x.seq === source.seq);
-  if (e === undefined || e.hash !== source.hash || e.type !== "action.executed") return `the case holds no action.executed at entry ${source.seq} with the hash the store names`;
-  const x = Object.values(session.state.actions?.executed ?? {}).find((y) => y.seq === source.seq);
-  const r = x === undefined ? undefined : session.state.actions!.requests[x.payload.id];
-  if (x === undefined || r === undefined || x.payload.result !== "accepted" || r.kind !== kind || r.target !== target) return "the case's fold holds no accepted execution of that kind and target there";
-  return storedExecutionProblem(session.dir, all, source.seq);
-}
-
 /** The check the store runs inside its transaction for an execution of `session` (its ledger read from disk then, not the session's cached state), and the connector's own refusal. */
 const checkOf = (session: CaseSession, host: ActionHost, source: { seq: number; hash: string }, req: { kind: EffectAction; target: string; at: string; actor: string }) => (): string | null =>
   executionSourceProblem(session.dir, source, req) ?? (session.state.clock === undefined ? "the case does not run on a simulated clock" : host.refusal({ mode: "sim", start: session.state.clock.start }, req.kind, req.target));
@@ -237,6 +230,7 @@ export async function executeAction(session: CaseSession, host: ActionHost | nul
 async function executeLocked(session: CaseSession, host: ActionHost | null, deps: ActionDeps, input: ExecuteInput): Promise<ExecuteResult> {
   const { actor, id } = input;
   if (actor.kind !== "human") fail("only a person executes an action; a script, a model or a persona does not");
+  session.sync();
   const a = session.state.actions;
   const req = typeof id === "string" && a !== undefined && Object.hasOwn(a.requests, id) ? a.requests[id]! : undefined;
   if (req === undefined) return fail(`there is no request ${JSON.stringify(id)} in this case (an id is A- and four digits)`);

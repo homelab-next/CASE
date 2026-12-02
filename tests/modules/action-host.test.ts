@@ -15,6 +15,7 @@ import { signHashOf } from "../../src/core/actions-hash";
 import type { Entry } from "../../src/core/types";
 import { rewrite } from "../helpers/signed-case";
 import { HOSTS, makeConnectorSetup } from "../helpers/effect-world";
+import { NO_CHECK } from "../helpers/no-check";
 
 const dirs: string[] = [];
 const wbs: Workbench[] = [];
@@ -142,7 +143,7 @@ test("recovery enters an honest execution; a store entry whose source case-side 
   expect(said).toEqual([]);
   expect(rows(s.dir, "SELECT ticket FROM response_actions")).toEqual([{ ticket: "A-0001" }]);
   // an entry in the store naming a case that is not there (a forged or lost case) is not applied to the world
-  s.wb.actions.enter({ case: "CASE-9", seq: 7, hash: "a".repeat(64) }, { kind: "disable_account", target: "alice", at: "2026-10-02T09:30:00.000Z", actor: "analyst" });
+  s.wb.actions.enter({ case: "CASE-9", seq: 7, hash: "a".repeat(64) }, { kind: "disable_account", target: "alice", at: "2026-10-02T09:30:00.000Z", actor: "analyst" }, NO_CHECK);
   reconcileHost(s.config, s.wb, host, (m) => said.push(m));
   expect(rows(s.dir, "SELECT ticket FROM response_actions")).toEqual([{ ticket: "A-0001" }]);
   expect(said.some((m) => m.includes("CASE-9"))).toBe(true);

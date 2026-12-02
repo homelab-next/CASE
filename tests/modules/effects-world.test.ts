@@ -12,9 +12,12 @@ import { ACTION_LIMITS } from "../../src/core/effects";
 import { sha256Hex } from "../../src/core/hash";
 import { enterAction, materialiseWorld, rebuildWorld, worldPaths, worldProblem } from "../../src/modules/effects-world";
 import { effectTable, hourly, makeEffectSetup } from "../helpers/effect-world";
+import { NO_CHECK } from "../helpers/no-check";
+import { executedSource } from "../helpers/sources";
+import type { Source } from "../helpers/sources";
+import { signHashOf } from "../../src/core/actions-hash";
+import { readEntries, rewrite } from "../helpers/signed-case";
 
-/** A store test with no case behind its sources (the source proof is the host's and is tested in actstore-source). */
-const NO_CHECK = (): null => null;
 const dirs: string[] = [];
 const fresh = (): string => { const d = mkdtempSync(join(tmpdir(), "effects-world-")); dirs.push(d); makeEffectSetup(d); return d; };
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -76,17 +79,23 @@ test("a wrong target or a late action changes no beat; only its response_actions
   s.close();
 });
 
-test("applying is idempotent, and the world equals a rebuild from scratch of the same actions in the same order", () => {
+/** The reader of the cases the sources come from: a case id to its folder, or null for a case that is not loaded. */
+const readerOf = (...sources: Source[]) => (id: string): string | null => sources.find((x) => x.caseId === id)?.dir ?? null;
+
+test("applying is idempotent, and the world equals a rebuild from scratch of the same actions in the same order", async () => {
   const d = fresh();
   materialiseWorld(d);
   const s = store(d);
-  enterAction(d, s, SRC(1), { kind: "disable_account", target: "alice", at: iso(5), actor: "synth-person" }, NO_CHECK);
-  enterAction(d, s, SRC(2), { kind: "isolate_host", target: "srv-01.example", at: iso(12), actor: "synth-person" }, NO_CHECK);
+  const a1 = await executedSource(d, "CASE-1", "disable_account", "alice", iso(5));
+  const a2 = await executedSource(d, "CASE-2", "isolate_host", "srv-01.example", iso(12));
+  enterAction(d, s, a1.src, a1.req, NO_CHECK);
+  enterAction(d, s, a2.src, a2.req, NO_CHECK);
   const actions = s.state.entries as ActionEntry[];
   const world = worldPaths(d).world;
   const once = [ids(world, "dns"), ids(world, "flows"), ids(world, "winsec")];
-  rebuildWorld(d, s, () => null);
-  rebuildWorld(d, s, () => null);
+  const read = readerOf(a1, a2);
+  rebuildWorld(d, s, read);
+  rebuildWorld(d, s, read);
   expect([ids(world, "dns"), ids(world, "flows"), ids(world, "winsec")]).toEqual(once);
   expect(worldProblem(d, actions)).toBeNull();
   // a world that has drifted (a row put back, a row removed) is found, and reconcile mends it
@@ -94,41 +103,86 @@ test("applying is idempotent, and the world equals a rebuild from scratch of the
   db.run("DELETE FROM dns WHERE rowid = 3");
   db.close();
   expect(worldProblem(d, actions)).toContain("dns");
-  rebuildWorld(d, s, () => null);
+  rebuildWorld(d, s, read);
   expect(worldProblem(d, actions)).toBeNull();
   expect(ids(world, "dns")).toEqual(once[0]!);
   s.close();
-});
+}, 30_000);
 
-test("a stop between entering and applying is completed once by the reconcile; a stop inside the apply changes nothing and the apply can be redone", () => {
+test("a stop between entering and applying is completed once by the reconcile; a stop inside the apply changes nothing and the apply can be redone", async () => {
   const d = fresh();
   materialiseWorld(d);
   const s = store(d);
   const world = worldPaths(d).world;
+  const a = await executedSource(d, "CASE-1", "isolate_host", "srv-01.example", iso(10));
   // the store has the entry, the world has not been touched (a crash between the two steps)
-  s.enter(SRC(1), { kind: "isolate_host", target: "srv-01.example", at: iso(10), actor: "synth-person" });
+  s.enter(a.src, a.req, NO_CHECK);
   expect(ids(world, "dns")).toHaveLength(48 + 20);
-  rebuildWorld(d, s, () => null);
+  rebuildWorld(d, s, readerOf(a));
   expect(ids(world, "dns").filter((r) => r < 500)).toHaveLength(11);
-  rebuildWorld(d, s, () => null);
+  rebuildWorld(d, s, readerOf(a));
   expect(ids(world, "dns").filter((r) => r < 500)).toHaveLength(11);
   // a crash in the middle of the apply, after each step: nothing is half done
   for (const step of ["deleted", "restored", "recorded"]) {
     const e = fresh();
     materialiseWorld(e);
     const t = store(e);
-    t.enter(SRC(1), { kind: "isolate_host", target: "srv-01.example", at: iso(10), actor: "synth-person" });
+    const b = await executedSource(e, "CASE-1", "isolate_host", "srv-01.example", iso(10));
+    t.enter(b.src, b.req, NO_CHECK);
     const w = worldPaths(e).world;
-    expect(() => rebuildWorld(e, t, () => null, undefined, (x) => { if (x === step) throw new Error("killed"); })).toThrow("killed");
+    expect(() => rebuildWorld(e, t, readerOf(b), undefined, (x) => { if (x === step) throw new Error("killed"); })).toThrow("killed");
     expect(ids(w, "dns")).toHaveLength(48 + 20);
     expect(rowsOf(w, "response_actions")).toEqual([]);
-    rebuildWorld(e, t, () => null);
+    rebuildWorld(e, t, readerOf(b));
     expect(worldProblem(e, t.state.entries as ActionEntry[])).toBeNull();
     expect(ids(w, "dns").filter((r) => r < 500)).toHaveLength(11);
     t.close();
   }
   s.close();
-});
+}, 30_000);
+
+// slice 25, fourth review, finding 2: the world is rebuilt from the CASE LEDGERS. The callback is the reader of a case (its folder), never the verdict: rebuildWorld runs the shared source proof itself, so a callback that
+// "approves" everything (`() => null`) is a case that is not loaded, and a store entry whose source fails the proof is kept out of the world.
+test("rebuildWorld takes a store entry into the world only when its source case is read and passes the proof: a reader that finds no case (a constant-null callback) applies nothing", async () => {
+  const d = fresh();
+  materialiseWorld(d);
+  const s = store(d);
+  const a = await executedSource(d, "CASE-1", "isolate_host", "srv-01.example", iso(10));
+  s.enter(a.src, a.req, NO_CHECK);
+  const world = worldPaths(d).world;
+  const said: string[] = [];
+  rebuildWorld(d, s, () => null, (m) => said.push(m));
+  expect(ids(world, "dns")).toHaveLength(48 + 20);
+  expect(rowsOf(world, "response_actions")).toEqual([]);
+  expect(said).toHaveLength(1);
+  expect(said[0]).toContain("not applied");
+  rebuildWorld(d, s, readerOf(a), (m) => said.push(m));
+  expect(said).toHaveLength(1);
+  expect(ids(world, "dns").filter((r) => r < 500)).toHaveLength(11);
+  expect(rowsOf(world, "response_actions")).toHaveLength(1);
+  s.close();
+}, 30_000);
+
+test("rebuildWorld keeps out an entry whose source case exists and fails the proof (a forged quorum, hashes recomputed), whatever the reader", async () => {
+  const d = fresh();
+  materialiseWorld(d);
+  const s = store(d);
+  const a = await executedSource(d, "CASE-1", "isolate_host", "srv-01.example", iso(10));
+  s.enter(a.src, a.req, NO_CHECK);
+  const pay = (e: { payload: unknown }): Record<string, unknown> => e.payload as Record<string, unknown>;
+  rewrite(a.dir, (es) => {
+    const kept = es.filter((e) => !(e.type === "action.signed" && pay(e).seat === "sysadmin"));
+    pay(kept.find((e) => e.type === "action.executed")!).sign_hashes = kept.filter((e) => e.type === "action.signed").map((e) => signHashOf(e.payload as never));
+    return kept;
+  });
+  const x = readEntries(a.dir).find((e) => e.type === "action.executed")!;
+  const said: string[] = [];
+  rebuildWorld(d, s, readerOf({ ...a, src: { ...a.src, seq: x.seq, hash: x.hash } }), (m) => said.push(m));
+  expect(said).toHaveLength(1);
+  expect(said[0]).toContain("not applied");
+  expect(ids(worldPaths(d).world, "dns")).toHaveLength(48 + 20);
+  s.close();
+}, 30_000);
 
 test("a query in flight is unchanged: every query up to the action's instant returns the same rows before and after", () => {
   const d = fresh();

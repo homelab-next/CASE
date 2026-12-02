@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from "node:
 import { join } from "node:path";
 import { readLakeCatalog } from "pivot/synth/format";
 import { actionIdOf } from "../core/actguards";
+import { executionSourceProblem } from "../core/action-proof";
 import { actionRefs, ActionRefused } from "../core/actstore";
 import type { ActionEntry, ActionRequest, ActionStore, SourceCheck } from "../core/actstore";
 import { ACTION_LIMITS, effectState, rowEffects, rowsOfAction } from "../core/effects";
@@ -117,13 +118,18 @@ function applyWorld(dir: string, actions: readonly ActionEntry[], hook?: WorldHo
 }
 
 /**
- * The ONE way another module re-makes the world from the store, proof-filtered: `standing` says, for each store entry, why it must not reach the world (a sentence: its source case is missing or no longer proves its execution) or
- * null; an entry with a sentence is kept out and `say` is told. So a stop between entering an action and applying it is completed once, and a drifted world is mended, from entries whose source stands. `hook` is a test's crash point.
- * The unfiltered appliers are private to this module.
+ * The ONE way another module re-makes the world from the store, and it makes the proof itself: `caseDirOf` is only the READER of the cases (a case id to the folder of its ledger, or null for a case that is not loaded), never the
+ * verdict. For each store entry this runs the shared source proof (executionSourceProblem: the case's own ledger read now, its fold, the request, every approval, the quorum, the hashes) on the case it names; an entry whose case
+ * is not read or whose proof fails is kept out of the world and `say` is told why. So a stop between entering an action and applying it is completed once, and a drifted world is mended, from entries whose source stands, and
+ * no caller can pass a verdict of its own (a callback that finds no case applies nothing). `hook` is a test's crash point. The unfiltered appliers are private to this module.
  */
-export function rebuildWorld(dir: string, store: ActionStore, standing: (e: ActionEntry) => string | null, say: (sentence: string) => void = () => undefined, hook?: WorldHook): void {
+export function rebuildWorld(dir: string, store: ActionStore, caseDirOf: (caseId: string) => string | null, say: (sentence: string) => void = () => undefined, hook?: WorldHook): void {
   const stands = store.state.entries.filter((e) => {
-    const why = standing(e);
+    let why: string | null;
+    try {
+      const caseDir = caseDirOf(e.source.case);
+      why = caseDir === null ? `its source case ${e.source.case} is not loaded` : executionSourceProblem(caseDir, e.source, { kind: e.kind, target: e.target, at: e.at, actor: e.actor });
+    } catch { why = `its source case ${e.source.case} cannot be read`; }
     if (why !== null) say(`the action store's ${e.id} (${e.kind} on ${e.target}, from ${e.source.case}) is not applied to the world: ${why}`);
     return why === null;
   });

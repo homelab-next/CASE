@@ -48,6 +48,13 @@ export function verifyActions(caseDir: string, opts: ActionsOptions = {}): Actio
   const ids = requested.map((e) => (e.payload as { id?: unknown }).id);
   ids.forEach((id, i) => { if (ids.indexOf(id) !== i) bad(requested[i]!, `the request id ${String(id)} is used twice`); });
   const executes = acts.filter((e) => e.type === "action.executed");
+  // an approval of a request written after the request's execution is ignored by the proof (which reads only what is before the execution) and flagged here, on its own entry
+  for (const e of acts) {
+    if (e.type !== "action.signed" || !isObj(e.payload)) continue;
+    const id = (e.payload as { id?: unknown }).id;
+    const done = executes.find((x) => isObj(x.payload) && (x.payload as { id?: unknown }).id === id && x.seq < e.seq);
+    if (done !== undefined) bad(e, `an approval of ${String(id)} written after its execution (entry ${done.seq}): the proof ignores it`);
+  }
   executes.forEach((e, i) => { const id = (e.payload as { id?: unknown }).id; if (executes.findIndex((x) => (x.payload as { id?: unknown }).id === id) !== i) bad(e, `${String(id)} is executed twice`); });
   // a person writes a request and an execution; a person or a persona an approval; nothing else
   for (const e of acts) {
