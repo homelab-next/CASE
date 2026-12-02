@@ -15,6 +15,7 @@ Three ids, a fixed list (`COMPARTMENTS` in `<repo>/src/core/compartments.ts`, PA
 | `insider` | the people of an insider inquiry: badge, file-access and data-inventory rows, and the cases, cards, products and lessons made from them |
 | `privileged-legal` | a lawyer's work: a legal review and what it was drafted from |
 | `exercise` | the exercise register and the cases made to deconflict against it |
+| `exhibit` | the modelled remote sessions, host artifacts and exhibits of a matter (slice 24, docs/evidence.md) |
 
 A list on any one item holds one to four ids, **sorted, each once** (a list that is not is refused by name; an item with no label holds no list at all, so every older item is written exactly as it was).
 
