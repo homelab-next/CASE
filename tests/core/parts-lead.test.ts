@@ -57,11 +57,11 @@ test("a metric part on metrics reads the status report's value of the metric it 
   expect(scorePart(part("alerts-high", 12), base()).score).toBe(0);
 });
 
-test("the lists: PATH's own are as they were, CASE's add lead, metrics and warned", () => {
+test("the lists: PATH's own are as they were, CASE's add lead, metrics, warned and (slice 25) effect", () => {
   expect([...PART_SCORERS]).toEqual(["label", "set", "interval", "metric", "forbid", "cost", "timeline"]);
   expect([...PART_FIELDS]).toEqual(["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category", "inquiry", "deconfliction", "notify", "referral", "timeline"]);
   expect([...CASE_PART_SCORERS]).toEqual([...PART_SCORERS, "lead"]);
-  expect([...CASE_PART_FIELDS]).toEqual([...PART_FIELDS, "metrics", "warned"]);
+  expect([...CASE_PART_FIELDS]).toEqual([...PART_FIELDS, "metrics", "warned", "effect"]);
 });
 
 test("validation: a lead part is a weight, an ISO impact and a positive full_ms; only the lead scorer reads warned; metrics needs select", () => {
