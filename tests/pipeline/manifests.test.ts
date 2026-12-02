@@ -492,7 +492,7 @@ test("a publish gate may offer a decision's options; decision on a plan gate, on
   expect(refused({ variant: "authorization", options: seven })).toBe("decision: a decision gate offers from 2 to 6 options");
   expect(refused({ variant: "authorization", options: [opts[0]!, { ...opts[2]!, id: "authorize" }] })).toBe("decision: duplicate option id authorize");
   expect(refused({ variant: "verdict", options: OPTIONS })).toBe("decision: variant is one of authorization, risk, design, deconfliction, notify, referral");
-  expect(refused({ options: OPTIONS })).toBe("decision: variant is one of authorization, risk, design, deconfliction, notify");
+  expect(refused({ options: OPTIONS })).toBe("decision: variant is one of authorization, risk, design, deconfliction, notify, referral");
   expect(refused({ variant: "risk", options: OPTIONS, signed_by: [] })).toBe('decision has an unknown key "signed_by"');
   expect(refused({ variant: "risk", options: [opts[0]!, { ...opts[2]!, conditions: "maybe" }] })).toBe("decision: option deny: conditions is none, allowed or required");
   expect(refused({ variant: "risk", options: [opts[0]!, { ...opts[2]!, expiry: "allowed" }] })).toBe("decision: option deny: expiry is none or required");
