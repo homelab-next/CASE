@@ -10,7 +10,7 @@ const PATH_STORYLINES = join(import.meta.dir, "..", "..", "node_modules", "pivot
 
 export function tellsOf(dir: string): { what: string; test: (text: string) => boolean }[] {
   const setup = JSON.parse(readFileSync(join(dir, "synth.json"), "utf8")) as SynthSetup;
-  const base = ["storylines", "storylines-stack", "storylines-stack-org", "storylines-stack-org-insider"].flatMap((d) => readdirSync(join(PATH_STORYLINES, d)).filter((f) => f.endsWith(".yaml")).map((f) => f.replace(/\.yaml$/, "")));
+  const base = ["storylines", "storylines-stack", "storylines-stack-org", "storylines-stack-org-insider", "storylines-stack-org-evidence", "storylines-stack-org-evidence-insider"].flatMap((d) => readdirSync(join(PATH_STORYLINES, d)).filter((f) => f.endsWith(".yaml")).map((f) => f.replace(/\.yaml$/, "")));
   const ids = new Set([...setup.storylines.map((s) => s.id), ...base]);
   return [
     ...[...ids].map((id) => ({ what: id, test: (t: string) => t.includes(id) })),

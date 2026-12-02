@@ -3,7 +3,7 @@
 import type { PublicTask } from "pivot/synth/truth";
 import { COMPARTMENTS } from "../core/compartments";
 import { exerciseRegistryFile } from "./registry";
-import { CATEGORIES, DECONFLICTIONS, INQUIRIES, NOTIFY_OUTCOMES } from "../core/envelope";
+import { CATEGORIES, DECONFLICTIONS, INQUIRIES, NOTIFY_OUTCOMES, REFERRALS } from "../core/envelope";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { buildSynth, SynthRefused as PivotRefused } from "pivot/synth/build";
@@ -318,7 +318,9 @@ const NOTE_UNIT_AFTER = '"duplicate_of": {"type": "string", "minLength": 1},';
 const PRODUCT_LABELS = `"inquiry": {"type": "string", "enum": ${JSON.stringify([...INQUIRIES])}}, "deconfliction": {"type": "string", "enum": ${JSON.stringify([...DECONFLICTIONS])}}, "notify": {"type": "string", "enum": ${JSON.stringify([...NOTIFY_OUTCOMES])}},`;
 /** The labels an insider setup (slice 23) admits are the three it had; an evidence setup (slice 24) also admits `exhibit`, so a setup built without `--evidence` keeps its schema byte for byte. */
 const INSIDER_COMPARTMENTS: readonly string[] = COMPARTMENTS.filter((c) => c !== "exhibit");
-const productCompartments = (evidence: boolean): string => `${PRODUCT_LABELS} "compartments": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ${JSON.stringify(evidence ? [...COMPARTMENTS] : [...INSIDER_COMPARTMENTS])}}},`;
+/** Slice 24: an evidence setup's assessment also states a timeline and the exhibits it examined, and a referral decision its label (src/core/envelope.ts). */
+const MATTER_PROPS = `"timeline": {"type": "array", "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["key", "at"], "properties": {"key": {"type": "string", "minLength": 1, "maxLength": 200}, "at": {"type": "string"}}}}, "exhibits": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "pattern": "^EX-[0-9]{4}$"}}, "referral": {"type": "string", "enum": ${JSON.stringify([...REFERRALS])}},`;
+const productCompartments = (evidence: boolean): string => `${PRODUCT_LABELS}${evidence ? ` ${MATTER_PROPS}` : ""} "compartments": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ${JSON.stringify(evidence ? [...COMPARTMENTS] : [...INSIDER_COMPARTMENTS])}}},`;
 /** Slice 22\'s connectivity assessment states a `category`; its first release left the property out of an org setup\'s schema, so such a product failed the schema check (found in slice 23). */
 const NOTE_CATEGORY = `"category": {"type": "string", "enum": ${JSON.stringify([...CATEGORIES])}},`;
 const NOTE_UNIT = '"unit": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},';

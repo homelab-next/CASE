@@ -480,3 +480,54 @@ export function breachTurns(question: string, account: string, window: { from: s
     publisherTurn(when, "Breach assessment"),
   ];
 }
+
+/** The mark every turn of a matter (loop #7) holds in `when`: the question the test asks begins with it. */
+export const MATTER_MARK = "(cybercrime matter)";
+/**
+ * The turns of one matter's investigation (slice 24, loop #7), for a host and a window whose end is an image's acquisition: frame, a plan of two free lookups (the host's exhibits in the register, and the raw rows an image of it
+ * holds), two researchers, then, once the set of cards read is frozen, an analyst who states an investigative assessment from the FROZEN cards alone: a timeline, one element of the offence and the actor, citing both cards. Made
+ * from the question, the host, the window and the pivots' titles, all public, and a timeline the caller gives (events the person read from the host's own rows); no truth. The element's verdict is the test's own choice.
+ */
+export function matterTurns(question: string, host: string, actor: string, window: { from: string | null; to: string | null }, timeline: { key: string; at: string }[], element: "deviate" | "conform" | "unknown", pivotTitle: (id: string) => string | null): Turn[] {
+  const when = [question];
+  const register = pivotTitle("host_to_exhibits"), rows = pivotTitle("exhibit_rows");
+  if (register === null || rows === null) throw new Error("the matter reads pivots that are not loaded");
+  const cites = [`{{card:${register}: ${host}}}`, `{{card:${rows}: ${host}}}`];
+  return [
+    frameTurn(when, `Matter ${host}`, question, "host", window),
+    {
+      actor: "planner", when,
+      reply: asContent({
+        goal: `Matter ${host}`,
+        subgoals: [
+          { title: register, question: `Which exhibits does ${host} have in the register?`, have: [{ type: "host", value: host }], want: "exhibit", route: ["host_to_exhibits"] },
+          { title: rows, question: `Which artifact rows did an image of ${host} hold?`, have: [{ type: "host", value: host }], want: "account", route: ["exhibit_rows"] },
+        ],
+      }),
+    },
+    { actor: "researcher-g1", when, reply: asContent({ outcome: "answered", found: [], note: "The accepted lookup ran; its card holds what it returned." }) },
+    { actor: "researcher-g2", when, reply: asContent({ outcome: "answered", found: [], note: "The accepted lookup ran; its card holds what it returned." }) },
+    { actor: "analyst", when, reply: { tool_calls: [{ tool: "list_cards", args: { why: "See the frozen cards." } }] } },
+    {
+      actor: "analyst", when,
+      reply: {
+        tool_calls: [
+          findingCall("The register's rows and the image's artifact rows were read over the signed scope and frozen; this investigation records the order of events and the element the test asked for.", cites),
+          ...sectionCalls(cites, `${HANDOFF_SEEDED}; only the frozen cards were read`),
+          {
+            tool: "propose_facts",
+            args: {
+              why: "State the matter's variant, its timeline, one element of the offence and the actor.", variant: "investigative", timeline,
+              elements: [{ entity: actor, check: "access without authority", expected: "an authorised session", observed: "the frozen cards' rows", verdict: element, cites }],
+              entities: [{ role: "actor", type: "account", value: actor, cites }], cites,
+            },
+          },
+        ],
+      },
+    },
+    doneTurn(when, "A synthetic matter."),
+    { actor: "evaluator", when, reply: asContent({ pass: true, findings: [] }) },
+    { actor: "adversary", when, reply: asContent({ done: true, summary: "Nothing to challenge: the finding says only that the frozen cards were read." }) },
+    publisherTurn(when, `Matter ${host}`),
+  ];
+}
