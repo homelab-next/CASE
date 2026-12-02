@@ -20,6 +20,8 @@ export { applyTrigger, recurrenceLinks } from "./trigger";
 export type { FiredState, TriggerState } from "./trigger";
 export { applyStanding } from "./standing";
 export { applyDeadline } from "./deadline";
+export { applyEvidence } from "./evidence";
+export { applyHold } from "./hold";
 export type { DeadlineState } from "./deadline";
 export type { StandingState } from "./standing";
 export type { HandoffsState, HandoffStatus, MadeState, ReceivedState } from "./handoffs";

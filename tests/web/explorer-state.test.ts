@@ -92,7 +92,11 @@ test("a waypoint is a pick with no goal; the plan holds it, and a hop nothing fe
   expect(m.picks.length).toBe(3);
   const lone = model();
   lone.removeStart(0);
-  expect("error" in lone.finalPlan()).toBe(true);
+  // PATH v0.11.1 (slice 24, ruling C7: this pin moved with the dependency): a plan with no start is no longer an error; it holds no hop and says, for each pick, what it cannot feed
+  const none = lone.finalPlan();
+  if (!("plan" in none)) throw new Error(none.error);
+  expect(none.plan.hops).toEqual([]);
+  expect(none.plan.refused.map((x) => x.reason)).toEqual(["pick 1: address_to_asset takes an address, which the plan does not have", "pick 2: address_to_verdict takes an address, which the plan does not have"]);
 });
 
 test("Apply's edit holds identifiers only: the basis, starts, goals and picks", () => {

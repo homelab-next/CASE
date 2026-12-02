@@ -762,9 +762,10 @@ test("a ground-truth file is read only by src/synth/tasks.ts, answer.ts, seed.ts
 });
 
 test("src/modules/runner.ts is pinned, including catalogue-only lookups in a scope-required case", () => {
-  /* Its literal hash pins the runner behavior that decides what reaches a connector. */
+  /* Its literal hash pins the runner behavior that decides what reaches a connector. Slice 24 moved it aab113c8... -> 379fdab1 by one deliberate change: a case whose evidence set is being frozen (from the first
+     sign-off) refuses every lookup before anything else is looked at (frozenRefusal; tests/modules/runner-frozen.test.ts). Nothing else in the file changed. */
   const bytes = readFileSync(join(SRC, "modules", "runner.ts"));
-  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("aab113c84c0fa4953e46cbbe98cf615b42f90546288e61568893d3995c43352c");
+  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("379fdab145a7b8f18e21b4f2dc06f9b8b22b623a913ba13ecc8db0933bbb4c32");
 });
 
 test("src/synth names no network API", () => {
