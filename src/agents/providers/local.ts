@@ -307,8 +307,11 @@ export class LocalProvider implements Provider {
       }),
     };
     if (req.tools.length > 0) {
-      out.tools = req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters as Json } }));
-      if (req.tool_choice !== undefined) out.tool_choice = req.tool_choice as Json;
+      // a tool_choice naming a tool is a 400 at LM Studio (it takes none, auto, required): the forced tool alone is offered and "required" sent
+      const named = typeof req.tool_choice === "object" ? req.tools.filter((t) => t.name === (req.tool_choice as { function: { name: string } }).function.name) : [];
+      const offered = named.length > 0 ? named : req.tools;
+      out.tools = offered.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters as Json } }));
+      if (req.tool_choice !== undefined) out.tool_choice = named.length > 0 ? "required" : req.tool_choice as Json;
     }
     // streamed, so a reply that loops can be cut short; the last chunk carries the usage
     out.stream = true;

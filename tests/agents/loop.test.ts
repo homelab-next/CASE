@@ -855,7 +855,9 @@ const narrativeEnum = (b: Body): string[] => {
 };
 const forcedCall = (b: Body) => ({ json: { choices: [{ finish_reason: "tool_calls", message: { content: "", tool_calls: [{ id: `c-${narrativeEnum(b)[0]}`, type: "function", function: { name: "propose_narrative", arguments: JSON.stringify({ why: "it is missing", section: narrativeEnum(b)[0], text: "stated", cites: [] }) } }] } }] } });
 const answer = (n: number) => ({ json: { choices: [{ finish_reason: "stop", message: { content: `{"n":${n}}` } }] } });
-const NAMED = { type: "function", function: { name: "propose_narrative" } };
+/** What a local model is sent to force a tool: "required", with the tools narrowed to the forced one (a named object gets a 400 from LM Studio). */
+const NAMED = "required";
+const toolNames = (b: Body): string[] => (b.tools as { function: { name: string } }[]).map((t) => t.function.name);
 
 function drafting(): { work: DraftWork; over: Partial<AgentSpec> } {
   const work = new DraftWork(null);
@@ -876,6 +878,7 @@ test("an answer over missing sections forces propose_narrative, narrowed to what
     const bodies = m.requests.filter((r) => r.method === "POST").map((r) => JSON.parse(r.body) as Body);
     expect(bodies).toHaveLength(4);
     expect(bodies[1]!.tool_choice).toEqual(NAMED);
+    expect(toolNames(bodies[1]!)).toEqual(["propose_narrative"]);
     expect(narrativeEnum(bodies[1]!)).toEqual(["alternatives", "assessment"]);
     expect(bodies[1]).not.toHaveProperty("response_format");
     expect(bodies[2]!.tool_choice).toEqual(NAMED);
@@ -889,20 +892,22 @@ test("an answer over missing sections forces propose_narrative, narrowed to what
   } finally { m.stop(); f.ctx.draft = null; }
 });
 
-test("an endpoint that refuses a named tool_choice (400) is sent required, and the request says so", async () => {
+test("an endpoint that refuses the named tool_choice object (400) is never sent it: required, with the tools narrowed to the forced one, and no call is wasted", async () => {
   const { over } = drafting();
-  const m = startModelStandin({ replies: [answer(1), { status: 400, json: { error: { message: "tool_choice must be none, auto or required" } } }, forcedCall, forcedCall, answer(2)] });
+  const refusing = (b: Body) => (typeof b.tool_choice === "object" && b.tool_choice !== null
+    ? { status: 400, json: { error: { message: "Invalid tool_choice type: 'object'. Supported string values: none, auto, required" } } }
+    : b.tool_choice === "required" ? forcedCall(b) : answer(2));
+  const m = startModelStandin({ replies: [answer(1), refusing, refusing, refusing] });
   const p = new LocalProvider({ id: "lm", base_url: m.url, where: "machine", credential: null, secrets: new Secrets({}, null), context: null, efforts: [], timeout_ms: 5000 });
   try {
     const end = await runAgent(f.s, spec(p, over));
     expect(end).toMatchObject({ kind: "done", output: { n: 2 } });
     const bodies = m.requests.filter((r) => r.method === "POST").map((r) => JSON.parse(r.body) as Body);
-    expect(bodies.map((b) => b.tool_choice ?? null)).toEqual([null, NAMED, "required", "required", "none"]);
-    expect(narrativeEnum(bodies[2]!)).toEqual(["alternatives", "assessment"]);
-    const reqs = ofType("model.request");
-    expect(reqs[1]!.payload.note).toBeUndefined();
-    expect(reqs[2]!.payload.note).toBe("the endpoint refused a tool_choice naming propose_narrative (400); \"required\" was sent instead");
-    expect(reqs[2]!.cause).toBe(ofType("model.response")[1]!.seq);
+    expect(bodies.map((b) => b.tool_choice ?? null)).toEqual([null, "required", "required", "none"]);
+    expect(bodies.every((b) => typeof b.tool_choice !== "object" || b.tool_choice === null)).toBe(true);
+    expect(toolNames(bodies[1]!)).toEqual(["propose_narrative"]);
+    expect(toolNames(bodies[3]!).length).toBeGreaterThan(1);
+    expect(ofType("model.request").every((e) => e.payload.note === undefined)).toBe(true);
   } finally { m.stop(); f.ctx.draft = null; }
 });
 
@@ -910,7 +915,7 @@ test("an endpoint that refuses a named tool_choice (400) is sent required, and t
 const emptyReply = { json: { choices: [{ finish_reason: "stop", message: { content: "" } }] } };
 const bad = { json: { choices: [{ finish_reason: "stop", message: { content: `{"n":"one"}` } }] } };
 /** A model that calls the forced tool when a tool is named, and otherwise answers over whatever the draft holds. */
-const obliging = (n: number) => (b: Body) => (typeof b.tool_choice === "object" && b.tool_choice !== null ? forcedCall(b) : answer(n));
+const obliging = (n: number) => (b: Body) => (b.tool_choice === "required" ? forcedCall(b) : answer(n));
 const local = (url: string) => new LocalProvider({ id: "lm", base_url: url, where: "machine", credential: null, secrets: new Secrets({}, null), context: null, efforts: [], timeout_ms: 5000 });
 
 test("an empty reply re-asked while sections are missing: the next requests force them, then the answer turn (the re-ask was spent on the empty reply)", async () => {

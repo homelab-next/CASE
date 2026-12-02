@@ -345,6 +345,8 @@ When a reply repeats itself (the repetition guard cuts it), the loop asks the sa
 
 The planner's pack lists every pivot as `id: from -> to` (sorted by id, types only, no values) with the sentence that a sub-goal's `want` is the last hop's to-type and that a pivot's name is not its type. `want` is optional in a plan: left out, it is taken from the last hop; given, it must equal that hop's `to`. A refused route says what the offending pivot goes from and to and lists up to five routes the finder does offer.
 
+When a request must force one tool, a local model is sent `tool_choice: "required"` with the tools narrowed to that tool: LM Studio refuses the named-tool object with a 400.
+
 ## Custody
 
 - The chip. The brief at the top of a case shows a custody chip, for example "chain intact · 412 entries", or an amber warning naming the failing entry.
