@@ -25,12 +25,14 @@ import { Secrets, SecretError } from "../modules/secrets";
 import { loadChecks, loadPipeline } from "../pipeline/manifests";
 import type { StageManifest } from "../pipeline/manifests";
 import { REGISTER_LIMITS } from "../core/registerguards";
+import { ACTION_LIMITS } from "../core/effects";
+import { setupOf } from "../synth/setup";
 
 export interface Check { name: string; level: "ok" | "fail" | "note"; detail: string }
 
 const USAGE = "usage: bun run preflight [--config <file>] [--min-context <tokens>] [--no-question]\nexit 0 ready, 1 not ready, 2 bad command line or configuration, 3 unexpected error";
 const DEFAULT_MIN_CONTEXT = 32768;
-const NAMES = ["configuration", "outside the repository", "secrets", "manifests", "pipeline", "loops", "triggers", "deadlines", "registers", "checks", "lake sources", "pivots", "model listed", "model loaded", "context", "context fit", "marking policy", "model answers"] as const;
+const NAMES = ["configuration", "outside the repository", "secrets", "manifests", "pipeline", "loops", "triggers", "deadlines", "registers", "effects", "checks", "lake sources", "pivots", "model listed", "model loaded", "context", "context fit", "marking policy", "model answers"] as const;
 type Name = (typeof NAMES)[number];
 
 /** The command line is wrong. The process exits 2. */
@@ -289,6 +291,13 @@ export async function preflight(
   } finally {
     scratch.close();
     rmSync(store, { recursive: true, force: true });
+  }
+
+  // slice 25: an effects setup acts only through the simulator; say so, with the caps
+  if (config.synthetic) {
+    let effects = false;
+    try { effects = setupOf(config).setup.params.effects === true; } catch { effects = false; }
+    if (effects) add("effects", "ok", `world lake: the analyst's lake is a copy of the pristine one in truth/, so the disk is twice the lake; acting only through the simulator, in this synthetic setup, by a person at the execute stage (a persona only here, recorded simulated); at most ${ACTION_LIMITS.per_case} actions a case, ${ACTION_LIMITS.per_setup} a setup, ${ACTION_LIMITS.world_rows_per_action} world rows an action, ${ACTION_LIMITS.reason_chars} characters of reason`);
   }
 
   // checks

@@ -48,6 +48,8 @@ function isSetup(x: unknown): x is SynthSetup {
   if (Object.hasOwn(x.params, "evidence") && (x.params.evidence !== true || x.params.org !== true || x.params.insider !== true)) return false;
   // pivot v0.12.0: `hardened` is recorded only when true, and only on the stack layout
   if (Object.hasOwn(x.params, "hardened") && (x.params.hardened !== true || x.params.layout !== "stack")) return false;
+  // pivot v0.13.0: `effects` is recorded only when true, and only on the stack layout (slice 25: the world lake and the simulator; synthetic setups only)
+  if (Object.hasOwn(x.params, "effects") && (x.params.effects !== true || x.params.layout !== "stack")) return false;
   if (typeof x.pivot !== "string" || typeof x.workbench !== "string" || typeof x.digest !== "string") return false;
   if (!Array.isArray(x.storylines) || !x.storylines.every((s) => isObj(s) && typeof s.id === "string" && typeof s.case_type === "string")) return false;
   if (!Array.isArray(x.left_out)) return false;
@@ -103,6 +105,7 @@ function foldersOf(config: Config): [string, string][] {
     ["the imports folder", config.loops.imports],
     ["a memory folder", config.memory.store],
     ["a memory folder", config.memory.files],
+    ["the action store", config.actions.store],
     ["the staged folder", config.improve.staged],
   ];
 }

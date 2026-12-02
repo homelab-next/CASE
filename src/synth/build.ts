@@ -16,6 +16,7 @@ import { WORKBENCH_VERSION } from "../core/casefile";
 import type { Where } from "../core/types";
 import { Workbench } from "../core/workbench";
 import { loadCaseTypes } from "../modules/case-types";
+import { materialiseWorld } from "../modules/effects-world";
 import { ConfigError, loadConfig } from "../modules/config";
 import type { Config } from "../modules/config";
 import { loadRegistry } from "../modules/registry-record";
@@ -168,6 +169,10 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
   const hardened = (opts.params as Record<string, unknown>).hardened;
   if (hardened !== undefined && typeof hardened !== "boolean") throw new SynthRefused(`hardened must be true or false, not ${JSON.stringify(hardened)}`);
   if (hardened === true && opts.params.layout !== "stack") throw new SynthRefused('hardened needs the stack layout (layout: "stack"); only the stack storylines are hardened');
+  // pivot v0.13.0: effects is the stack layout's opt-in (slice 25); refused with a sentence before anything is made. A lake projected over 1.2 GB is PATH's refusal, relayed.
+  const effects = (opts.params as Record<string, unknown>).effects;
+  if (effects !== undefined && typeof effects !== "boolean") throw new SynthRefused(`effects must be true or false, not ${JSON.stringify(effects)}`);
+  if (effects === true && opts.params.layout !== "stack") throw new SynthRefused('effects needs the stack layout (layout: "stack"); only the stack storylines have effects');
   const port = opts.port ?? SYNTH_PORT;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new SynthRefused(`the port must be a whole number from 1 to 65535, not ${port}`);
   const sample = resolve(opts.sample ?? join(REPO, "sample"));
@@ -299,8 +304,10 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     for (const f of seedScriptFiles(seeded, (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health, triage)) writeFileSync(join(root, "scripts", f.name), f.text);
 
     const config = join(dir, "config.yaml");
-    writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", `user: ${SYNTH_USER}`, `org: ${SYNTH_ORG}`, ...(opts.params.org === true ? ["seeker: direct"] : []), ""].join("\n"));
+    writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", `user: ${SYNTH_USER}`, `org: ${SYNTH_ORG}`, ...(opts.params.org === true ? ["seeker: direct"] : []), ...(opts.params.effects === true ? ["actions: { store: ./data/actions }"] : []), ""].join("\n"));
     mkdirSync(join(dir, "data"));
+    // slice 25: an effects setup keeps the pristine lake in truth/ and serves a copy of it, with every response beat's rows absent, as the lake the analyst's connector reads
+    if (opts.params.effects === true) materialiseWorld(dir);
     const setup: SynthSetup = {
       format: SETUP_FORMAT, params: built.params, pivot: PIVOT_VERSION, workbench: WORKBENCH_VERSION, digest: built.digest,
       storylines: built.storylines, left_out: built.left_out, model: opts.model === "scripted" ? "scripted" : model,

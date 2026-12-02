@@ -35,7 +35,7 @@ const USAGE = [
   "usage:",
   "  bun run synth build <dir> (--scripted | --base-url URL --model ID [--provider ID] [--where machine|network|hosted])",
   "                            [--seed N] [--start YYYY-MM-DD] [--days N] [--users N] [--hosts N] [--sites N] [--volume X] [--scale N] [--only id,id] [--port N]",
-  "                            [--layout generic|stack] [--org [--variants N]] [--insider] [--evidence] [--hardened]",
+  "                            [--layout generic|stack] [--org [--variants N]] [--insider] [--evidence] [--hardened] [--effects]",
   "  bun run synth show        --config <dir>/config.yaml [--reveal]",
   "  bun run synth tasks       --config <dir>/config.yaml [--only story-N,story-N] [--marking M]",
   "  bun run synth answer CASE-N --config <dir>/config.yaml [--product N]",
@@ -65,7 +65,7 @@ const USAGE = [
   "triage (a stack setup's) makes a case for each of the first N queue items by time, never choosing by what is true of them; seed-tasks --triage seeds a",
   "stratified blind sample of 1 to 64 queue items for an improve run; queue lists the triage cases and, with --score, the class-balanced score of the answered ones.",
   "--layout stack builds pivot's stack-shaped company (an archive, alerts, OCSF, a WAF, a honeypot); generic, the default, today's.",
-  "--org (stack only) adds the org: three units, their people, HR events, helpdesk tickets and entitlements (modelled, invented people, TLP:AMBER) and the org loops; --variants 2 to 4 places each storyline that many times. --insider (with --org) adds the modelled person-level tables (badge, file access, data inventory, exercise register; TLP:AMBER, invented people) and the seats counsel, privacy officer, HR partner and white cell. --evidence (with --org --insider) adds the modelled remote sessions, host artifacts and exhibits (TLP:AMBER, invented people), the seats custodian, examiner, second examiner and authorizer, and the case type cybercrime-matter. --hardened (--layout stack; with or without the layers above) builds the stack storylines to the org layers' standard: no query separates a storyline's rows from the background's but its intended signals; the seed script is larger, so give it a company of at least 10 users and 12 hosts.",
+  "--org (stack only) adds the org: three units, their people, HR events, helpdesk tickets and entitlements (modelled, invented people, TLP:AMBER) and the org loops; --variants 2 to 4 places each storyline that many times. --insider (with --org) adds the modelled person-level tables (badge, file access, data inventory, exercise register; TLP:AMBER, invented people) and the seats counsel, privacy officer, HR partner and white cell. --evidence (with --org --insider) adds the modelled remote sessions, host artifacts and exhibits (TLP:AMBER, invented people), the seats custodian, examiner, second examiner and authorizer, and the case type cybercrime-matter. --hardened (--layout stack; with or without the layers above) builds the stack storylines to the org layers' standard: no query separates a storyline's rows from the background's but its intended signals; the seed script is larger, so give it a company of at least 10 users and 12 hosts. --effects (--layout stack; PATH v0.13.0) builds a world a simulated response can change: the lake is kept pristine in truth/ and a copy of it (the world lake) is the one the analyst queries, so the disk is twice the lake (a lake projected over 1.2 GB is refused); acting is only ever through the simulator, in a synthetic setup, by a person.",
 ].join("\n");
 
 class UsageError extends Error {}
@@ -74,7 +74,7 @@ type Form = "build" | "show" | "route-score" | "discriminate" | "discipline" | "
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | "word" | null; many?: string[]; more?: boolean }
 const SPECS: Record<Form, Spec> = {
-  build: { values: ["base-url", "model", "provider", "where", ...INTS, "start", "volume", "only", "port", "layout", "variants"], flags: ["scripted", "org", "insider", "evidence", "hardened"], positional: "dir" },
+  build: { values: ["base-url", "model", "provider", "where", ...INTS, "start", "volume", "only", "port", "layout", "variants"], flags: ["scripted", "org", "insider", "evidence", "hardened", "effects"], positional: "dir" },
   show: { values: ["config"], flags: ["reveal"], positional: null },
   tasks: { values: ["config", "only", "marking"], flags: [], positional: null },
   answer: { values: ["config", "product"], flags: [], positional: "case" },
@@ -206,10 +206,12 @@ function buildOptions(p: Parsed): BuildOptions {
   if (p.flags.has("insider") && !p.flags.has("org")) throw new UsageError("--insider is for --org");
   if (p.flags.has("evidence") && !(p.flags.has("org") && p.flags.has("insider"))) throw new UsageError("--evidence is for --org --insider");
   if (p.flags.has("hardened") && p.one.layout !== "stack") throw new UsageError("--hardened is for --layout stack");
+  if (p.flags.has("effects") && p.one.layout !== "stack") throw new UsageError("--effects is for --layout stack");
   if (p.flags.has("org")) params.org = true;
   if (p.flags.has("insider")) params.insider = true;
   if (p.flags.has("evidence")) params.evidence = true;
   if (p.flags.has("hardened")) params.hardened = true;
+  if (p.flags.has("effects")) params.effects = true;
   if (p.one.variants !== undefined) {
     if (!/^[2-4]$/.test(p.one.variants)) throw new UsageError(`--variants wants a whole number from 2 to 4, not ${p.one.variants}`);
     params.variants = Number(p.one.variants) as 2 | 3 | 4;
@@ -239,6 +241,11 @@ function size(bytes: number): string {
   while (n >= 1000 && u < units.length - 1) { n /= 1000; u++; }
   return u === 0 ? `${n} B` : `${n.toFixed(2)} ${units[u]}`;
 }
+
+/** An effects setup's notice: the world lake and where the pristine one is kept, the disk it takes, and that acting is only the simulator's. Nothing of the effect table. */
+const effectsLines = (setup: SynthSetup): string[] => (setup.params.effects === true
+  ? ["effects: world lake (lake.sqlite, the one the analyst queries) is a copy of the pristine lake kept in truth/; the disk is twice the lake. Acting is only through the simulator, in this synthetic setup, by a person at the execute stage."]
+  : []);
 
 const modelLine = (m: SynthSetup["model"]): string => (m === "scripted" ? `scripted (${SYNTH_RUN})` : `${m.provider} ${m.model}`);
 const paramsLine = (p: SynthParams): string => Object.entries(p).map(([k, v]) => `${k}=${v}`).join(" ");
@@ -281,6 +288,7 @@ function build(p: Parsed): number {
     `layout: ${layoutOf(b.setup.params)}`,
     `parameters: ${paramsLine(b.setup.params)}`,
     `digest: ${b.setup.digest}`,
+    ...effectsLines(b.setup),
     "tables (simulated sizes):",
     ...tableLines(b.tables),
     ...storylineLines(b.setup),
@@ -347,6 +355,7 @@ function show(config: Config, reveal: boolean): number {
     `synthetic setup ${dir} (pivot ${setup.pivot}, workbench ${setup.workbench})`,
     `layout: ${layoutOf(setup.params)}`,
     `parameters: ${paramsLine(setup.params)}`,
+    ...effectsLines(setup),
     `digest: ${setup.digest}`,
     "tables (simulated sizes):",
     ...tableLines(tables),
