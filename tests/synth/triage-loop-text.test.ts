@@ -1,0 +1,45 @@
+// The stack triage loop's text (version bump in this slice): a triage analyst reads the alert's own detail first, then punts only when a lookup remains.
+// Plan part: the plan stage's guidance and the refusal of a plan with no alert-detail step, for intake-triage only. Pure: no model, no lake.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { loopPlanProblem, TRIAGE_FIRST_PIVOT } from "../../src/pipeline/plans";
+
+const REPO = join(import.meta.dir, "..", "..");
+const text = (p: string): string => readFileSync(join(REPO, p), "utf8");
+const yaml = (p: string): Record<string, unknown> => Bun.YAML.parse(text(p)) as Record<string, unknown>;
+
+const registry = (ids: string[]) => ({ pivot: (id: string) => (ids.includes(id) ? ({ id, from: "alert", to: "alert" } as never) : null) });
+const step = (pivot: string) => ({ pivot });
+const HAS = registry([TRIAGE_FIRST_PIVOT, "host_to_ci"]);
+
+test("the first pivot of a triage plan is alert_to_details", () => {
+  expect(TRIAGE_FIRST_PIVOT).toBe("alert_to_details");
+});
+
+test("a triage plan with free steps only is refused with a sentence naming alert_to_details", () => {
+  const why = loopPlanProblem("intake-triage", { steps: [step("host_to_ci"), step("host_to_changes")] }, HAS);
+  expect(why).not.toBeNull();
+  expect(why).toContain("alert_to_details");
+});
+
+test("a triage plan with an alert_to_details step is accepted", () => {
+  expect(loopPlanProblem("intake-triage", { steps: [step("alert_to_details"), step("host_to_ci")] }, HAS)).toBeNull();
+});
+
+test("other loops, and a registry that has no such pivot, are not touched", () => {
+  expect(loopPlanProblem("investigation", { steps: [step("host_to_ci")] }, HAS)).toBeNull();
+  expect(loopPlanProblem("incident-response", { steps: [] }, HAS)).toBeNull();
+  expect(loopPlanProblem("intake-triage", { steps: [step("host_to_ci")] }, registry(["host_to_ci"]))).toBeNull();
+});
+
+test("the stack profile's plan stage carries the plan procedure, which says the first step reads the alert detail before any context lookup", () => {
+  const profile = yaml("synth/layouts/stack/context/intake-triage-profile.yaml") as { stages: Record<string, { procedure?: string }> };
+  expect(profile.stages.plan!.procedure).toBe("triage-plan-sop");
+  const sop = text("synth/layouts/stack/context/procedures/triage-plan-sop.md");
+  expect(sop).toContain("kind: procedure");
+  expect(sop).toContain("id: triage-plan-sop");
+  expect(sop).toContain("alert_to_details");
+  expect(sop).toMatch(/first/i);
+  expect(sop).toMatch(/before any (context|CMDB|free)/i);
+});

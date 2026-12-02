@@ -5,7 +5,7 @@ import type { Actor, Where } from "../../core/types";
 import type { Registry } from "../../modules/registry";
 import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
-import { buildPlan } from "../plans";
+import { buildPlan, loopPlanProblem } from "../plans";
 import { gapsPart, gleanPart } from "../glean";
 import type { PlanOutput } from "../plans";
 import type { StageEnd, StageEnv } from "../engine";
@@ -155,7 +155,11 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
     const end = await stageAgent(env, { actor_id: actorId, task, extras, narrow: (s) => planSchema(s, choices), explain: planExplain(choices) });
     if (end.kind !== "output") return end;
     const out = end.output as unknown as PlanOutput;
-    const built = buildPlan("", out, deps, frame, research);
+    let built = buildPlan("", out, deps, frame, research);
+    if (!("errors" in built) && ruleApplies(env)) {
+      const problem = loopPlanProblem(session.state.loop.bound?.loop ?? session.state.loop.id ?? "", built, deps.registry);
+      if (problem !== null) built = { errors: [problem] };
+    }
     if (!("errors" in built)) {
       session.commit((s, ids) => {
         // a person stopped the run while the planner was answering: nothing is proposed
@@ -181,6 +185,18 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
     task = 'Your plan was refused by the route finder. The reasons are in the part titled "Why the plan was refused". Reply again with the whole plan, using only routes it offers.';
   }
   return { kind: "stalled", reason: `Plan: the planner's routes were refused twice: ${errors.join("; ")}` };
+}
+
+/**
+ * True when a loop's own plan rule (loopPlanProblem) applies: a model plans. A scripted plan is fixed by its script, and a probe child's plan is
+ * accepted by code; neither is held to it.
+ */
+function ruleApplies(env: StageEnv): boolean {
+  const { session, deps, stage } = env;
+  if (session.state.improve.probe_of !== null) return false;
+  const choice = session.state.run.stages.find((s) => s.id === stage.id)?.model ?? null;
+  const provider = choice === null ? null : deps.providers.get(choice.provider);
+  return provider !== null && provider !== undefined && provider.kind !== "scripted";
 }
 
 /** The agent actor the planner's last request was made as. */

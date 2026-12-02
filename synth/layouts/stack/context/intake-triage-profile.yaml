@@ -15,7 +15,8 @@ stages:
   plan:
     agent: planner
     persona: planner
-    goal: Break each hypothesis into sub-goals and choose a route of free pivots for each, such as the host's CMDB entry and the changes that cover it.
+    goal: Break each hypothesis into sub-goals and choose a route of pivots for each. The first reads the alert's own detail (alert_to_details); then the free context lookups, such as the host's CMDB entry and the changes that cover it.
+    procedure: triage-plan-sop
     skills: [ask-the-person]
   research:
     agent: researcher

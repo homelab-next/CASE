@@ -702,3 +702,17 @@ export async function estimateStep(session: CaseSession, deps: RunnerDeps, input
   session.commit(() => [{ type: "step.estimated", actor, ...link(session), payload: { step: step.id, estimate: result.estimate, query: issued?.id ?? null } }]);
   return result.estimate;
 }
+
+/** The pivot a triage plan must run (the alert's own detail). */
+export const TRIAGE_FIRST_PIVOT = "alert_to_details";
+
+/**
+ * Why a plan is refused for its loop alone, or null. Only `intake-triage`: its plan must have a step that reads the alert detail
+ * (alert_to_details), since the alert's process, destination and account live there and a plan of context lookups alone never sees them. A registry
+ * without that pivot (a setup with no alert index) is not asked for it.
+ */
+export function loopPlanProblem(loop: string, plan: { steps: { pivot: string }[] }, registry: { pivot(id: string): unknown }): string | null {
+  if (loop !== "intake-triage" || registry.pivot(TRIAGE_FIRST_PIVOT) === null || registry.pivot(TRIAGE_FIRST_PIVOT) === undefined) return null;
+  if (plan.steps.some((s) => s.pivot === TRIAGE_FIRST_PIVOT)) return null;
+  return `a triage plan must have a step that runs ${TRIAGE_FIRST_PIVOT} on the item's alert ids (a sub-goal that starts from the alerts and reads their detail, before any lookup of the host's context); this plan has none`;
+}
