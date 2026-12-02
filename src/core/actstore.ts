@@ -6,6 +6,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BlobStore } from "./blobs";
 import { actionIdOf, isEntered, isOpened } from "./actguards";
+import { targetStateBefore } from "./actions";
 import type { EnteredPayload } from "./actguards";
 import { ACTION_LIMITS } from "./effects";
 import type { ActionRef, EffectAction } from "./effects";
@@ -86,6 +87,9 @@ export function foldActions(entries: readonly Entry[], upTo?: number): ActionSta
 /** The actions in store order, as the effect rule takes them. */
 export const actionRefs = (s: Readonly<ActionState>): ActionRef[] => s.entries.map((e) => ({ id: e.id, kind: e.kind, target: e.target, at: e.at, seq: e.storeSeq }));
 
+/** The source's proof, run inside the store's transaction: a sentence says why the executed entry the caller names is not a source of this entry, null says it is. */
+export type SourceCheck = () => string | null;
+const UNIQUE_TABLE = "CREATE TABLE IF NOT EXISTS action_active (kind TEXT NOT NULL, target TEXT NOT NULL, source TEXT NOT NULL, UNIQUE (kind, target), UNIQUE (source))";
 export interface ActionRequest { kind: EffectAction; target: string; at: string; actor: string }
 
 export class ActionStore {
@@ -107,7 +111,8 @@ export class ActionStore {
     new BlobStore(join(dir, "blobs"));
     const ledger = Ledger.open(join(dir, "ledger.sqlite"), ACTIONS_CHAIN, { ...(opts.now ? { now: opts.now } : {}), ...(opts.onError ? { onError: opts.onError } : {}) });
     try {
-      if (ledger.head().seq === 0) ledger.append({ type: "action.opened", actor: ENGINE, payload: { synthetic: opts.synthetic } });
+      // one transaction, so two processes opening a new store at once stamp it once
+      ledger.transaction(() => { if (ledger.head().seq === 0) ledger.append({ type: "action.opened", actor: ENGINE, payload: { synthetic: opts.synthetic } }); });
       const stamp = foldActions(ledger.read(0)).synthetic;
       if (stamp !== opts.synthetic) throw new ActionRefused(stamp === null ? "the action store has no stamp" : `the action store at ${dir} is stamped ${stamp ? "synthetic" : "real"}; this workbench is ${opts.synthetic ? "synthetic" : "real"}`);
     } catch (err) {
@@ -129,25 +134,54 @@ export class ActionStore {
   entries(after = 0, limit = -1): Entry[] { return this.ledger.read(after, limit); }
 
   /**
-   * Makes the entry a case's `action.executed` asks for, by the engine: idempotent by its source (the same case, seq and hash is returned, nothing written). The id is the store's next.
-   * Throws ActionRefused, writing nothing, when the fold's rules do not allow it (a bad shape, an instant that goes back, nine actions in a case, sixty-five in a setup, a store stamped real).
+   * Makes the entry a case's `action.executed` asks for, by the engine. THE STORE IS THE AUTHORITY across processes: all of it runs in ONE exclusive transaction on the store's file (BEGIN IMMEDIATE, waiting out another process),
+   * which re-reads the store as it is NOW, then, in this order: returns the entry already made for this source (idempotent); refuses a kind and target already acted on (the connector's own state, recomputed from the store as it is);
+   * runs `check` (the source: the case's own ledger read now, its fold, the shared proof; a sentence refuses); applies the fold's rules to the entry as it would be; keeps the unique key (kind, exact target) in a table of the same
+   * file; and appends. A refusal writes nothing. `check` is the caller's closure over the source case; the unverified form (no `check`) is for a test of the store alone, and every call in src passes one (a fence test holds it).
+   * The id is the store's next. Throws ActionRefused.
    */
-  enter(source: { case: string; seq: number; hash: string }, req: ActionRequest): { entry: ActionEntry; fresh: boolean } {
-    const s = this.writable();
-    const had = s.bySource[sourceOf(source)];
-    if (had !== undefined) return { entry: s.entries.find((e) => e.id === had)!, fresh: false };
-    const n = s.entries.length + 1;
-    const payload = { id: actionIdOf(n), case: source.case, seq: source.seq, hash: source.hash, kind: req.kind, target: req.target, at: req.at, n, actor: req.actor } as EnteredPayload;
-    const input: EntryInput = { type: "action.entered", actor: ENGINE, payload };
-    // the fold's rules are the check: the entry as it would be, applied to a copy of the state, must be taken
-    const probe = applyAction(s, { seq: s.seq + 1, ts: "", case: ACTIONS_CHAIN, actor: ENGINE, type: input.type, payload, cause: null, run: null, stage: null, job: null, prev_hash: "", hash: "" } as unknown as Entry);
-    const refused = probe.skipped[probe.skipped.length - 1];
-    if (refused !== undefined && refused.seq === s.seq + 1) throw new ActionRefused(refused.reason);
-    const entry = this.ledger.append(input);
-    this.current = applyAction(this.current, entry);
-    const skipped = this.current.skipped.find((k) => k.seq === entry.seq);
-    if (skipped !== undefined) throw new Error(`the action store wrote entry ${entry.seq}, which its fold skipped: ${skipped.reason}`);
-    return { entry: this.current.entries[this.current.entries.length - 1]!, fresh: true };
+  enter(source: { case: string; seq: number; hash: string }, req: ActionRequest, check?: SourceCheck): { entry: ActionEntry; fresh: boolean } {
+    if (this.closed) throw new ActionRefused(CLOSED);
+    return this.ledger.transaction(() => {
+      this.sync();
+      const s = this.current;
+      const had = s.bySource[sourceOf(source)];
+      if (had !== undefined) return { entry: s.entries.find((e) => e.id === had)!, fresh: false };
+      const now = targetStateBefore(req.kind, req.target, s.entries);
+      if (now === "isolated" || now === "disabled") throw new ActionRefused(`${req.kind} on ${req.target} is already done in this setup (the target is ${now}): the store holds one active entry for a kind and target`);
+      if (check !== undefined) {
+        const why = check();
+        if (why !== null) throw new ActionRefused(`the execution does not stand as a source: ${why}`);
+      }
+      const n = s.entries.length + 1;
+      const payload = { id: actionIdOf(n), case: source.case, seq: source.seq, hash: source.hash, kind: req.kind, target: req.target, at: req.at, n, actor: req.actor } as EnteredPayload;
+      const input: EntryInput = { type: "action.entered", actor: ENGINE, payload };
+      // the fold's rules are the check: the entry as it would be, applied to a copy of the state, must be taken
+      const probe = applyAction(s, { seq: s.seq + 1, ts: "", case: ACTIONS_CHAIN, actor: ENGINE, type: input.type, payload, cause: null, run: null, stage: null, job: null, prev_hash: "", hash: "" } as unknown as Entry);
+      const refused = probe.skipped[probe.skipped.length - 1];
+      if (refused !== undefined && refused.seq === s.seq + 1) throw new ActionRefused(refused.reason);
+      // the unique key of the file itself: one row per (kind, target) and per executed entry, so a second entry for either cannot exist even if every check above were skipped
+      this.ledger.sql(UNIQUE_TABLE);
+      for (const e of s.entries) this.ledger.sql("INSERT OR IGNORE INTO action_active (kind, target, source) VALUES (?, ?, ?)", e.kind, e.target, e.source.hash);
+      try { this.ledger.sql("INSERT INTO action_active (kind, target, source) VALUES (?, ?, ?)", req.kind, req.target, source.hash); } catch { throw new ActionRefused(`${req.kind} on ${req.target}, or that executed entry, is already held by an active entry of the store`); }
+      const entry = this.ledger.append(input);
+      this.current = applyAction(this.current, entry);
+      const skipped = this.current.skipped.find((k) => k.seq === entry.seq);
+      if (skipped !== undefined) throw new Error(`the action store wrote entry ${entry.seq}, which its fold skipped: ${skipped.reason}`);
+      return { entry: this.current.entries[this.current.entries.length - 1]!, fresh: true };
+    });
+  }
+
+  /** Runs `fn` (which may enter and apply the world) inside the store's one transaction. */
+  atomic<T>(fn: () => T): T {
+    if (this.closed) throw new ActionRefused(CLOSED);
+    return this.ledger.transaction(fn);
+  }
+
+  /** Holds the store's write lock across `fn`, which may wait (the connector's answer): no other process enters until it ends. */
+  hold<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.closed) throw new ActionRefused(CLOSED);
+    return this.ledger.hold(fn);
   }
 
   close(): void {

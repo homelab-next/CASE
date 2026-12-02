@@ -7,10 +7,10 @@ import { completeExecutions, makeExclusive, sourceProblem } from "../../pipeline
 import type { ActionHost } from "../../pipeline/actions";
 import { setupOf, SynthRefused } from "../../synth/setup";
 import type { Config } from "../config";
-import { applyWorld, enterAction } from "../effects-world";
+import { enterAction, rebuildWorld } from "../effects-world";
 import { CONNECTORS } from "./connector";
 
-/** One critical section per workbench (its action store): every host made for it shares it. */
+/** One critical section per workbench (its action store): every host made for it shares it. In this process it is a mutex (a cheap first line); the store's write lock, held across it, is what keeps every OTHER process out: the store is the authority. */
 const exclusiveOf = new WeakMap<Workbench, ActionHost["exclusive"]>();
 
 /** The host of a configuration, or null when its setup is not a synthetic effects setup (nothing then acts). */
@@ -27,7 +27,8 @@ export function makeActionHost(config: Config, wb: Workbench): ActionHost | null
   const connector = CONNECTORS[0]!;
   if (connector.id !== "simulator" || !connector.simulated) throw new Error("the one connector is the simulator");
   const store = () => wb.actions;
-  const exclusive = exclusiveOf.get(wb) ?? makeExclusive();
+  const mutex = makeExclusive();
+  const exclusive = exclusiveOf.get(wb) ?? (<T>(fn: () => Promise<T>): Promise<T> => mutex(() => store().hold(fn)));
   exclusiveOf.set(wb, exclusive);
   const ctx = (clock: unknown, kind: never, target: string) => ({ config, store: store(), clock, request: { kind, target } });
   return {
@@ -37,8 +38,8 @@ export function makeActionHost(config: Config, wb: Workbench): ActionHost | null
       const r = await connector.execute(ctx(clock, kind as never, target));
       return { result: r.result, reason: r.reason, before: r.before, after: r.after };
     },
-    enter: (source, req) => {
-      const made = enterAction(dir, store(), source, req);
+    enter: (source, req, check) => {
+      const made = enterAction(dir, store(), source, req, check);
       return { fresh: made.fresh };
     },
     entered: () => store().state.entries.map((e: ActionEntry) => ({ ...e.source, kind: e.kind, target: e.target })),
@@ -70,12 +71,8 @@ export function reconcileHost(config: Config, wb: Workbench, host: ActionHost, s
     throw err;
   }
   for (const c of wb.listCases()) completeExecutions(wb.session(c.id), host, tell);
-  const standing = wb.actions.state.entries.filter((e: ActionEntry) => {
-    let why: string | null;
-    try { why = sourceProblem(wb.session(e.source.case), e.source, e.kind, e.target); } catch { why = `its source case ${e.source.case} cannot be loaded`; }
-    if (why !== null) tell(`the action store's ${e.id} (${e.kind} on ${e.target}, from ${e.source.case}) is not applied to the world: ${why}`);
-    return why === null;
-  });
-  applyWorld(dir, standing);
+  rebuildWorld(dir, wb.actions, (e: ActionEntry) => {
+    try { return sourceProblem(wb.session(e.source.case), e.source, e.kind, e.target); } catch { return `its source case ${e.source.case} cannot be loaded`; }
+  }, tell);
   return said;
 }

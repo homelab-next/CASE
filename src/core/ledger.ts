@@ -222,6 +222,9 @@ export class Ledger {
   private readonly onError: (error: unknown, entry: Entry) => void;
   /** The seqs of damaged rows already reported, so a row is reported once however often it is read. */
   private readonly reported = new Set<number>();
+  /** True while `hold` or `transaction` has this file's write lock: an append then makes a savepoint of its own inside it. */
+  private held = false;
+  private savepoints = 0;
 
   private constructor(db: Database, caseId: string, now: () => string, onError: (error: unknown, entry: Entry) => void) {
     this.db = db;
@@ -297,7 +300,7 @@ export class Ledger {
       "INSERT INTO entries (seq, ts, actor, type, payload, cause, run, stage, job, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     const entries: Entry[] = [];
-    this.db.exec("BEGIN IMMEDIATE");
+    const point = this.begin();
     try {
       const start = this.head();
       let { seq, hash: prev } = start;
@@ -334,15 +337,74 @@ export class Ledger {
         prev = hash;
       }
       this.readBack(start, entries);
-      this.db.exec("COMMIT");
+      this.end(point);
     } catch (err) {
-      // SQLite may already have rolled back (a COMMIT that fails on a full disk does); a ROLLBACK then
-      // would throw "no transaction is active" and hide the real error.
-      if (this.db.inTransaction) this.db.exec("ROLLBACK");
+      this.abandon(point);
       throw err;
     }
     this.delivery.send(entries);
     return entries;
+  }
+
+  /** Begins a write: the file's lock when none is held, a savepoint inside a held one. */
+  private begin(): string | null {
+    if (!this.held) { this.db.exec("BEGIN IMMEDIATE"); return null; }
+    const name = `sp${++this.savepoints}`;
+    this.db.exec(`SAVEPOINT ${name}`);
+    return name;
+  }
+  private end(point: string | null): void {
+    this.db.exec(point === null ? "COMMIT" : `RELEASE ${point}`);
+  }
+  private abandon(point: string | null): void {
+    // SQLite may already have rolled back (a COMMIT that fails on a full disk does); a ROLLBACK then would throw "no transaction is active" and hide the real error.
+    if (!this.db.inTransaction) return;
+    if (point === null) this.db.exec("ROLLBACK");
+    else { this.db.exec(`ROLLBACK TO ${point}`); this.db.exec(`RELEASE ${point}`); }
+  }
+
+  /**
+   * Runs `fn` as ONE transaction on this file, holding its write lock (BEGIN IMMEDIATE, waiting out another process for the busy timeout) from before `fn` reads to after it writes: what `fn` read is what it writes against, for every
+   * process. Inside a lock already held it is a savepoint (all of it or none). `fn` may not be async: for a lock across a wait use `hold`.
+   */
+  transaction<T>(fn: () => T): T {
+    if (this.held) {
+      const point = this.begin();
+      try { const r = fn(); this.end(point); return r; } catch (err) { this.abandon(point); throw err; }
+    }
+    this.db.exec("BEGIN IMMEDIATE");
+    this.held = true;
+    try {
+      const r = fn();
+      this.db.exec("COMMIT");
+      return r;
+    } catch (err) {
+      if (this.db.inTransaction) this.db.exec("ROLLBACK");
+      throw err;
+    } finally {
+      this.held = false;
+    }
+  }
+
+  /**
+   * Holds this file's write lock across `fn`, which may wait: no other process (or connection) writes until it ends. Whatever `fn` wrote under savepoints (`transaction`, an append) stays, so the lock is committed whether `fn`
+   * returns or throws (a throw after an entry was written must not take the entry back). Nested, it just runs `fn`.
+   */
+  async hold<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.held) return fn();
+    this.db.exec("BEGIN IMMEDIATE");
+    this.held = true;
+    try {
+      return await fn();
+    } finally {
+      this.held = false;
+      if (this.db.inTransaction) this.db.exec("COMMIT");
+    }
+  }
+
+  /** Runs one statement of SQL of the caller's own on this file, and returns its rows (for a side table that a subclass of the ledger's user keeps in the same file: the action store's unique key). */
+  sql(text: string, ...params: (string | number | null)[]): unknown[] {
+    return this.db.query(text).all(...params);
   }
 
   /** Inside the transaction: the rows just inserted must be exactly these entries and pass the verifier's row check. */

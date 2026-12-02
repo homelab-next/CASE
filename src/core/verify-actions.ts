@@ -16,7 +16,7 @@ import type { ScopeRecord } from "./scope";
 import { fold } from "./state";
 import { isObj, isStr } from "./state/guards";
 import type { Entry } from "./types";
-import { executionProblems, proofContext, signProblems } from "./action-proof";
+import { executionProblems, proofContext, signProblems, storedExecutionProblem } from "./action-proof";
 import { entriesOf, verifyLedger } from "./verify";
 
 export interface ActionsReport { ok: boolean; checked: boolean; problems: string[]; notChecked: string[] }
@@ -170,6 +170,9 @@ export function verifyActionStore(storeDir: string, casesDir: string | null, opt
     const req = fold(src).actions?.requests[p.id];
     if (p.result !== "accepted" || req === undefined || req.kind !== en.kind || req.target !== en.target) { fail("its source execution is not an accepted one of the same kind and target"); continue; }
     if (row.ts !== en.at || (row.actor as { id?: string }).id !== en.actor) { fail("its instant or actor is not its source execution's"); continue; }
+    // the shared proof: the source execution stands on the case's own record (the request, every approval, the quorum the rule asks), as the live command and recovery recompute it
+    const proof = storedExecutionProblem(join(casesDir!, en.source.case), src, en.source.seq);
+    if (proof !== null) { fail(`its source execution does not stand on the case's own record: ${proof}`); continue; }
     out.lines.push(`action ${en.id}: from ${en.source.case} seq ${en.source.seq}, matches`);
   }
   // and each case execution has its store entry

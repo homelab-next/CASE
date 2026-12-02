@@ -14,7 +14,11 @@ Build a setup with `--effects` (stack layout only). Effects with the org is refu
 
 - PATH's pristine lake is kept in the truth folder as `truth/lake-base.sqlite`.
 - The analyst's connector reads only the **world lake**. It is rebuilt from the pristine lake and the setup-level action store, so it always reflects every executed action.
-- `reconcileWorld` completes a stop that happened between a store entry and its apply, at start-up.
+- `rebuildWorld` is the only way the world is rebuilt from the store, and it takes the proof: an entry whose source case is missing or no longer proves its execution is kept out (and said). At start-up it completes a stop that happened between a store entry and its apply. The raw appliers are private to the world module (a fence test holds it).
+
+## The store is the authority
+
+Two workbenches (two processes) can share one setup and one action store. The in-process mutex around an execution is only a cheap first line; the **store's own transaction** is what keeps them apart. `enter` runs in one exclusive SQLite transaction on the store's file, and `execute` holds that write lock across the connector's answer, the case's record and the entry, so a second process waits and then sees the store as it is. Inside it the store re-reads its head, recomputes the target's state (a second entry for one kind and exact target is refused), verifies the SOURCE (the case's own ledger read now: the entry named by case, seq and hash is the accepted execution its fold holds, and the shared proof holds; a missing, skipped duplicate or failing source is refused with a sentence and nothing is written), and keeps a UNIQUE key on (kind, target) and on the executed entry. `verify` of the store runs the same proof on every stored entry.
 
 ## The effect rule
 

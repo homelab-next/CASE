@@ -42,7 +42,7 @@ export const ACT_ORG: Body = {
 export const REAL_ACT_ORG: Body = { ...ACT_ORG, id: "action-real", synthetic: false, personas: [] };
 
 export interface ActionCase { dir: string; session: CaseSession; ledger: Ledger; store: ActionStore; storeDir: string; host: ActionHost; deps: ActionDeps; calls: { enter: number }; done: () => void; tick: () => string }
-export interface ActionCaseOptions { /** separation-of-duties clauses the execute stage declares: in the stage's manifest the run's lock keeps and in the pipeline the live commands read; `lockSod` only in the lock (the live commands then read none). */ sod?: string[]; lockSod?: string[]; org?: Body; stage?: string; clock?: boolean; store?: ActionStore; storeDir?: string; syntheticStore?: boolean; name?: string; seats?: string[]; scoped?: boolean }
+export interface ActionCaseOptions { /** separation-of-duties clauses the execute stage declares: in the stage's manifest the run's lock keeps and in the pipeline the live commands read; `lockSod` only in the lock (the live commands then read none). */ sod?: string[]; lockSod?: string[]; org?: Body; stage?: string; clock?: boolean; store?: ActionStore; storeDir?: string; syntheticStore?: boolean; name?: string; seats?: string[]; scoped?: boolean; caseId?: string }
 
 const exclusives = new WeakMap<ActionStore, ActionHost["exclusive"]>();
 /** The fake host: the store is real, the connector's answer is the simulator's rule (held equal to the simulator by a test); no lake and no world are made. */
@@ -58,22 +58,23 @@ export function fakeHost(store: ActionStore, over: Partial<ActionHost> = {}, cal
       const done = before === "isolated" || before === "disabled";
       return done ? { result: "refused", reason: kind === "isolate_host" ? "already isolated" : "already disabled", before, after: before } : { result: "accepted", reason: null, before, after: targetStateAfter(kind) };
     },
-    enter: (source, req) => { calls.enter++; return { fresh: store.enter(source, req).fresh }; },
+    enter: (source, req, check) => { calls.enter++; return { fresh: store.enter(source, req, check).fresh }; },
     entered: () => store.state.entries.map((e) => ({ ...e.source, kind: e.kind, target: e.target })),
     ...over,
   };
 }
 
 export function actionCase(tmp: string, name: string, o: ActionCaseOptions = {}): ActionCase {
-  const dir = join(tmp, name, CASE_ID);
+  const cid = o.caseId ?? CASE_ID;
+  const dir = join(tmp, name, cid);
   mkdirSync(dir, { recursive: true });
   const blobs = new BlobStore(join(dir, "blobs"));
   let t = 0;
   const base = Date.parse(START);
   const tick = (): string => new Date(base + 1000 * t++).toISOString();
-  const ledger = Ledger.open(join(dir, "ledger.sqlite"), CASE_ID, { now: tick });
+  const ledger = Ledger.open(join(dir, "ledger.sqlite"), cid, { now: tick });
   const human = (id: string) => ({ kind: "human", id }) as const;
-  ledger.append({ type: "case.created", payload: { id: CASE_ID, title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:AMBER" }, actor: human("analyst") });
+  ledger.append({ type: "case.created", payload: { id: cid, title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:AMBER" }, actor: human("analyst") });
   if (o.clock !== false) ledger.append({ type: "clock.bound", payload: { mode: "sim", start: START }, actor: SYS } as EntryInput);
   const lockSod = o.lockSod ?? o.sod ?? [];
   const seatList = o.seats ?? ["incident-commander", "system-administrator"];
@@ -87,7 +88,7 @@ export function actionCase(tmp: string, name: string, o: ActionCaseOptions = {})
     { type: "org.bound", payload: { org: orgFile.org.id, version: orgFile.org.version, synthetic: orgFile.org.synthetic, hash: orgFile.hash, blob: orgBlob }, actor: SYS },
     { type: "run.started", payload: { run: "run-1", pipeline: "act-loop", pipeline_hash: "c".repeat(64), stages: [] }, actor: SYS },
   ] as EntryInput[], tick());
-  const session = new CaseSession({ id: CASE_ID, dir, ledger, blobs, onError: () => {} });
+  const session = new CaseSession({ id: cid, dir, ledger, blobs, onError: () => {} });
   const storeDir = o.storeDir ?? join(tmp, name, "actions");
   const store = o.store ?? ActionStore.open(storeDir, { synthetic: o.syntheticStore !== false });
   const calls = { enter: 0 };
@@ -126,4 +127,13 @@ export async function honest(tmp: string, name: string, o: ActionCaseOptions & {
   await executeAction(c.session, c.host, c.deps, { actor: analyst, id: r.id });
   const after = look(c, "after");
   return { ...c, cards: { before, after } };
+}
+
+/** A case folder made by `actionCase`, opened again (by another process, say): the session and the deps the commands take, on the real clock. */
+export function reopenCase(dir: string, caseId: string): { session: CaseSession; deps: ActionDeps; close: () => void } {
+  const ledger = Ledger.open(join(dir, "ledger.sqlite"), caseId);
+  const session = new CaseSession({ id: caseId, dir, ledger, blobs: new BlobStore(join(dir, "blobs")), onError: () => {} });
+  const seats = ["incident-commander", "system-administrator"];
+  const deps = { pipeline: { id: "act-loop", stages: [{ id: "act", title: "Act", role: "execute", signers: { seats, quorum: seats.length, sod: [], each_seat: true } }] }, config: { loops: { default: "act-loop" } } } as unknown as ActionDeps;
+  return { session, deps, close: () => ledger.close() };
 }

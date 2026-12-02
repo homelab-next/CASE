@@ -11,7 +11,9 @@ import type { ScopeRecord } from "./scope";
 import { fold, sodContextOf } from "./state";
 import { isObj, isStr } from "./state/guards";
 import type { Entry } from "./types";
-import { blobOf, loopsOfRuns } from "./verify";
+import { entryHash } from "./ledger";
+import { blobOf, entriesOf, loopsOfRuns } from "./verify";
+import { join } from "node:path";
 import { orgOfEntry, signOffProblems } from "./verify-evidence";
 
 export interface ProofProblem { seq: number; why: string }
@@ -185,4 +187,24 @@ export function storedExecutionProblem(caseDir: string, entries: readonly Entry[
   const found = executionProblems(ctx, p.id, { seq: e.seq, ts: e.ts, actor: e.actor, request_hash: p.request_hash, sign_hashes: p.sign_hashes });
   const first = found[0];
   return ctx.orgProblem !== null ? ctx.orgProblem : first === undefined ? null : `entry ${first.seq}: ${first.why}`;
+}
+
+/**
+ * Why the execution a store entry names is not a source of it, read from the case's ledger on disk NOW (read-only, never a session's cached state): the entry is there with the hash the store names (recomputed, not the recorded one);
+ * it is an `action.executed`; the case's own fold holds it as the accepted execution of that request (a later duplicate the fold skipped is none); its request is of the same kind and target; its instant and person are the entry's;
+ * and the shared proof holds (storedExecutionProblem: the request, every approval, the quorum the rule asks, the hashes). A sentence, or null.
+ */
+export function executionSourceProblem(caseDir: string, source: { seq: number; hash: string }, req: { kind: string; target: string; at: string; actor: string }): string | null {
+  let entries: Entry[];
+  try { entries = entriesOf(join(caseDir, "ledger.sqlite")); } catch { return "the source case's ledger cannot be read"; }
+  const e = entries.find((x) => x.seq === source.seq);
+  if (e === undefined || e.type !== "action.executed") return `the case holds no action.executed at entry ${source.seq}`;
+  if (e.hash !== source.hash || entryHash({ ...e, prev_hash: e.prev_hash }) !== source.hash) return `the case's entry ${source.seq} does not have the hash the store names`;
+  const state = fold(entries as Entry[]);
+  const x = Object.values(state.actions?.executed ?? {}).find((y) => y.seq === source.seq);
+  const r = x === undefined ? undefined : state.actions!.requests[x.payload.id];
+  if (x === undefined || r === undefined || x.payload.result !== "accepted") return `entry ${source.seq} is not the case's accepted execution of an action (its fold holds none there: a later duplicate or a refused one)`;
+  if (r.kind !== req.kind || r.target !== req.target) return "the case's accepted execution there is of another kind or target";
+  if (e.ts !== req.at || (e.actor as { id?: string }).id !== req.actor) return "the entry's instant or person is not its source execution's";
+  return storedExecutionProblem(caseDir, entries, source.seq);
 }

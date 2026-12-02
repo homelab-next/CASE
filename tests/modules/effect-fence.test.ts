@@ -81,3 +81,30 @@ test("a planted bypass of the host (a stage, a command, verify or a route import
   const blind = planted.filter((x) => /^src\/(agents|pipeline|server|web)\//.test(x.file) || /^src\/core\/(verify|verify-)/.test(x.file));
   expect(offenders(blind, /effect-table|effects-world|world-paths|core\/effects"|\.\/effects"/, [])).toHaveLength(4);
 });
+
+// slice 25 review (third), finding 3: the raw appliers of the world (every store entry straight to the lake) are private to the world module; the only way another module rebuilds the world is the proof-filtered `rebuildWorld`,
+// which takes the proof as a required argument.
+const RAW_WORLD = /\b(reconcileWorld|applyWorld)\b/;
+test("the raw world appliers are not exported and no other module names them; the one rebuild takes the proof", () => {
+  const world = ALL.find((x) => x.file === "src/modules/effects-world.ts")!.text;
+  expect(world).not.toMatch(/export (async )?function (reconcileWorld|applyWorld)\b|export \{[^}]*\b(reconcileWorld|applyWorld)\b/);
+  expect(world).toMatch(/export function rebuildWorld\([^)]*standing:/);
+  expect(offenders(ALL, RAW_WORLD, ["src/modules/effects-world.ts"])).toEqual([]);
+});
+
+test("a planted use of a raw world applier is caught by the same scan", () => {
+  const planted = [
+    { file: "src/modules/response/host.ts", text: 'import { reconcileWorld } from "../effects-world";' },
+    { file: "src/server/y.ts", text: "applyWorld(dir, store.state.entries);" },
+    { file: "src/modules/effects-world.ts", text: "function applyWorld() {}" },
+  ];
+  expect(offenders(planted, RAW_WORLD, ["src/modules/effects-world.ts"])).toEqual(["src/modules/response/host.ts", "src/server/y.ts"]);
+  expect("export function reconcileWorld(dir, store) {}").toMatch(/export (async )?function (reconcileWorld|applyWorld)\b/);
+});
+
+test("every store entry made in src passes the source check (a call of `.enter(` with no check is a planted bypass the scan catches)", () => {
+  const calls = ALL.flatMap((x) => (x.file === "src/core/actstore.ts" ? [] : [...x.text.matchAll(/\b(?:store\(\)|wb\.actions|store|actions)\.enter\(([^;]*)\)/g)].map((m) => ({ file: x.file, args: m[1]! }))));
+  expect(calls.length).toBeGreaterThan(0);
+  expect(calls.filter((c) => !/=>/.test(c.args) && !/\bcheck\b/.test(c.args)).map((c) => c.file)).toEqual([]);
+  expect("store().enter(source, req)").toMatch(/\.enter\(([^;]*)\)/);
+});

@@ -2,7 +2,7 @@
 // a synthetic setup, recorded simulated), and a person EXECUTES it: the simulator answers accepted or refused, the case records `action.executed`, and the action is entered in the setup's action store, which re-makes the world lake.
 // No code path signs, approves, executes or retries for anyone: every function here is called by a person's command (the server's, or the CLI's). The connector, the store and the world are the HOST's (src/modules/response/host.ts,
 // handed in by compose); this file imports none of them, so nothing here can read the effect table or the pristine lake.
-import { actionSodProblem, executionProblems, proofContext, storedExecutionProblem } from "../core/action-proof";
+import { actionSodProblem, executionProblems, executionSourceProblem, proofContext, storedExecutionProblem } from "../core/action-proof";
 import { frozenRefusal } from "../core/evidence";
 import { ACTION_LIMITS, EXECUTE_CONNECTOR, isEffectAction, nextRequestId, targetSpellingProblem, TARGET_TYPE } from "../core/actions";
 import { fullPayloadProblem, requestHashOf, signHashOf } from "../core/actions-hash";
@@ -27,15 +27,16 @@ export interface StoreHead { seq: number; hash: string }
 /**
  * What an action is handed to: the host's (compose's). The simulator is the one connector; the interface is shaped so a lab connector could be added behind this same human-approved stage, and none is built.
  * `refusal` says why the connector would not act on this exact kind and target in this case (not a synthetic setup, no simulated clock, a target that is no member of the inventory); `execute` is the connector's answer
- * and never says whether any activity stopped; `enter` writes the executed action into the store and applies the world (idempotent by its source); `entered` is the store's own mirror, by source.
+ * and never says whether any activity stopped; `enter` writes the executed action into the store and applies the world (idempotent by its source), the store running `check` (the source's proof, read from the case's ledger now)
+ * inside its own transaction: the STORE is the authority across processes, the in-process mutex below only a cheap first line; `entered` is the store's own mirror, by source.
  */
 export interface ActionHost {
   head(): StoreHead;
   refusal(clock: unknown, kind: EffectAction, target: string): string | null;
   execute(clock: unknown, kind: EffectAction, target: string): Promise<ConnectorAnswer>;
-  enter(source: { case: string; seq: number; hash: string }, req: { kind: EffectAction; target: string; at: string; actor: string }): { fresh: boolean };
+  enter(source: { case: string; seq: number; hash: string }, req: { kind: EffectAction; target: string; at: string; actor: string }, check: () => string | null): { fresh: boolean };
   entered(): readonly { case: string; seq: number; hash: string; kind: EffectAction; target: string }[];
-  /** One critical section per action store: `fn` runs alone, so the connector's state check, the case's record and the store's entry are one step for every case that shares the store (a second action on the same target sees the first). */
+  /** One critical section per action store: in this process a mutex, and (on a real host) the store's write lock held across `fn`, so another process waits; `fn` runs alone, so the connector's state check, the case's record and the store's entry are one step for every case that shares the store (a second action on the same target sees the first). */
   exclusive<T>(fn: () => Promise<T>): Promise<T>;
 }
 /** A mutex: calls run one after another, in the order they were made, whether an earlier one succeeded or threw. */
@@ -198,7 +199,12 @@ export function completeExecutions(session: CaseSession, host: ActionHost, say: 
     if (e === undefined || e.seq !== x.seq || r === undefined || have.has(`${session.id}#${e.seq}#${e.hash}`)) continue;
     const proof = storedExecutionProblem(session.dir, all, x.seq) ?? (session.state.clock === undefined ? "the case does not run on a simulated clock" : host.refusal({ mode: "sim", start: session.state.clock.start }, r.kind, r.target));
     if (proof !== null) { say(`${session.id} ${x.payload.id}: an accepted execution that does not stand on the case's own record (${proof}); it is not entered in the action store and not applied to the world`); continue; }
-    host.enter({ case: session.id, seq: e.seq, hash: e.hash }, { kind: r.kind, target: r.target, at: x.ts, actor: x.by });
+    const req = { kind: r.kind, target: r.target, at: x.ts, actor: x.by };
+    try { host.enter({ case: session.id, seq: e.seq, hash: e.hash }, req, checkOf(session, host, e, req)); } catch (err) {
+      if (!(err instanceof ActionRefused)) throw err;
+      say(`${session.id} ${x.payload.id}: the action store refused the entry (${err.message}); it is not applied`);
+      continue;
+    }
     out.push(x.payload.id);
   }
   return out;
@@ -214,6 +220,10 @@ export function sourceProblem(session: CaseSession, source: { seq: number; hash:
   if (x === undefined || r === undefined || x.payload.result !== "accepted" || r.kind !== kind || r.target !== target) return "the case's fold holds no accepted execution of that kind and target there";
   return storedExecutionProblem(session.dir, all, source.seq);
 }
+
+/** The check the store runs inside its transaction for an execution of `session` (its ledger read from disk then, not the session's cached state), and the connector's own refusal. */
+const checkOf = (session: CaseSession, host: ActionHost, source: { seq: number; hash: string }, req: { kind: EffectAction; target: string; at: string; actor: string }) => (): string | null =>
+  executionSourceProblem(session.dir, source, req) ?? (session.state.clock === undefined ? "the case does not run on a simulated clock" : host.refusal({ mode: "sim", start: session.state.clock.start }, req.kind, req.target));
 
 /**
  * A person's execution of a fully approved request. It re-checks everything (the person, the approvals, the clock, the freeze, the scope, the connector's own refusal), asks the simulator, writes `action.executed` with the
@@ -259,6 +269,7 @@ async function executeLocked(session: CaseSession, host: ActionHost | null, deps
   const bad = fullPayloadProblem("action.executed", payload);
   if (bad !== null) return fail(bad);
   const wrote = session.commit(() => [{ type: "action.executed", actor, payload } as EntryInput], { at })[0]!;
-  const fresh = answer.result === "accepted" ? host.enter({ case: session.id, seq: wrote.seq, hash: wrote.hash }, { kind: req.kind, target: req.target, at, actor: actor.id }).fresh : false;
+  const entry = { kind: req.kind, target: req.target, at, actor: actor.id };
+  const fresh = answer.result === "accepted" ? host.enter({ case: session.id, seq: wrote.seq, hash: wrote.hash }, entry, checkOf(session, host, wrote, entry)).fresh : false;
   return { id, result: answer.result, reason: answer.reason, before: answer.before, after: answer.after, entered: fresh };
 }

@@ -10,9 +10,11 @@ import { ActionStore } from "../../src/core/actstore";
 import type { ActionEntry } from "../../src/core/actstore";
 import { ACTION_LIMITS } from "../../src/core/effects";
 import { sha256Hex } from "../../src/core/hash";
-import { applyWorld, enterAction, materialiseWorld, reconcileWorld, worldPaths, worldProblem } from "../../src/modules/effects-world";
+import { enterAction, materialiseWorld, rebuildWorld, worldPaths, worldProblem } from "../../src/modules/effects-world";
 import { effectTable, hourly, makeEffectSetup } from "../helpers/effect-world";
 
+/** A store test with no case behind its sources (the source proof is the host's and is tested in actstore-source). */
+const NO_CHECK = (): null => null;
 const dirs: string[] = [];
 const fresh = (): string => { const d = mkdtempSync(join(tmpdir(), "effects-world-")); dirs.push(d); makeEffectSetup(d); return d; };
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -46,7 +48,7 @@ test("an action hides the masked rows after its instant, shows the response rows
   const d = fresh();
   materialiseWorld(d);
   const s = store(d);
-  const { entry } = enterAction(d, s, SRC(1), { kind: "isolate_host", target: "srv-01.example", at: iso(10), actor: "synth-person" });
+  const { entry } = enterAction(d, s, SRC(1), { kind: "isolate_host", target: "srv-01.example", at: iso(10), actor: "synth-person" }, NO_CHECK);
   const { base, world } = worldPaths(d);
   expect(entry.id).toBe("A-0001");
   // dns beat rows 1..48 (hour i at rowid i+1): hours 0..10 stay (rowids 1..11), later ones are gone
@@ -67,8 +69,8 @@ test("a wrong target or a late action changes no beat; only its response_actions
   materialiseWorld(d);
   const s = store(d);
   const before = ids(worldPaths(d).world, "dns");
-  enterAction(d, s, SRC(1), { kind: "isolate_host", target: "relay-01.example", at: iso(10), actor: "synth-person" });
-  enterAction(d, s, SRC(2), { kind: "isolate_host", target: "srv-01.example", at: "2026-10-03T00:00:00.000Z", actor: "synth-person" });
+  enterAction(d, s, SRC(1), { kind: "isolate_host", target: "relay-01.example", at: iso(10), actor: "synth-person" }, NO_CHECK);
+  enterAction(d, s, SRC(2), { kind: "isolate_host", target: "srv-01.example", at: "2026-10-03T00:00:00.000Z", actor: "synth-person" }, NO_CHECK);
   expect(ids(worldPaths(d).world, "dns")).toEqual(before);
   expect(rowsOf(worldPaths(d).world, "response_actions")).toHaveLength(2);
   s.close();
@@ -78,13 +80,13 @@ test("applying is idempotent, and the world equals a rebuild from scratch of the
   const d = fresh();
   materialiseWorld(d);
   const s = store(d);
-  enterAction(d, s, SRC(1), { kind: "disable_account", target: "alice", at: iso(5), actor: "synth-person" });
-  enterAction(d, s, SRC(2), { kind: "isolate_host", target: "srv-01.example", at: iso(12), actor: "synth-person" });
+  enterAction(d, s, SRC(1), { kind: "disable_account", target: "alice", at: iso(5), actor: "synth-person" }, NO_CHECK);
+  enterAction(d, s, SRC(2), { kind: "isolate_host", target: "srv-01.example", at: iso(12), actor: "synth-person" }, NO_CHECK);
   const actions = s.state.entries as ActionEntry[];
   const world = worldPaths(d).world;
   const once = [ids(world, "dns"), ids(world, "flows"), ids(world, "winsec")];
-  applyWorld(d, actions);
-  applyWorld(d, actions);
+  rebuildWorld(d, s, () => null);
+  rebuildWorld(d, s, () => null);
   expect([ids(world, "dns"), ids(world, "flows"), ids(world, "winsec")]).toEqual(once);
   expect(worldProblem(d, actions)).toBeNull();
   // a world that has drifted (a row put back, a row removed) is found, and reconcile mends it
@@ -92,7 +94,7 @@ test("applying is idempotent, and the world equals a rebuild from scratch of the
   db.run("DELETE FROM dns WHERE rowid = 3");
   db.close();
   expect(worldProblem(d, actions)).toContain("dns");
-  reconcileWorld(d, s);
+  rebuildWorld(d, s, () => null);
   expect(worldProblem(d, actions)).toBeNull();
   expect(ids(world, "dns")).toEqual(once[0]!);
   s.close();
@@ -106,9 +108,9 @@ test("a stop between entering and applying is completed once by the reconcile; a
   // the store has the entry, the world has not been touched (a crash between the two steps)
   s.enter(SRC(1), { kind: "isolate_host", target: "srv-01.example", at: iso(10), actor: "synth-person" });
   expect(ids(world, "dns")).toHaveLength(48 + 20);
-  reconcileWorld(d, s);
+  rebuildWorld(d, s, () => null);
   expect(ids(world, "dns").filter((r) => r < 500)).toHaveLength(11);
-  reconcileWorld(d, s);
+  rebuildWorld(d, s, () => null);
   expect(ids(world, "dns").filter((r) => r < 500)).toHaveLength(11);
   // a crash in the middle of the apply, after each step: nothing is half done
   for (const step of ["deleted", "restored", "recorded"]) {
@@ -117,10 +119,10 @@ test("a stop between entering and applying is completed once by the reconcile; a
     const t = store(e);
     t.enter(SRC(1), { kind: "isolate_host", target: "srv-01.example", at: iso(10), actor: "synth-person" });
     const w = worldPaths(e).world;
-    expect(() => applyWorld(e, t.state.entries as ActionEntry[], (x) => { if (x === step) throw new Error("killed"); })).toThrow("killed");
+    expect(() => rebuildWorld(e, t, () => null, undefined, (x) => { if (x === step) throw new Error("killed"); })).toThrow("killed");
     expect(ids(w, "dns")).toHaveLength(48 + 20);
     expect(rowsOf(w, "response_actions")).toEqual([]);
-    reconcileWorld(e, t);
+    rebuildWorld(e, t, () => null);
     expect(worldProblem(e, t.state.entries as ActionEntry[])).toBeNull();
     expect(ids(w, "dns").filter((r) => r < 500)).toHaveLength(11);
     t.close();
@@ -140,7 +142,7 @@ test("a query in flight is unchanged: every query up to the action's instant ret
   };
   const count = (): number => { const db = new Database(world, { readonly: true }); try { return (db.query("SELECT count(*) AS n FROM dns").get() as { n: number }).n; } finally { db.close(); } };
   const before = [ask(), count()];
-  enterAction(d, s, SRC(1), { kind: "isolate_host", target: "srv-01.example", at: T, actor: "synth-person" });
+  enterAction(d, s, SRC(1), { kind: "isolate_host", target: "srv-01.example", at: T, actor: "synth-person" }, NO_CHECK);
   expect(ask()).toBe(before[0] as string);
   // while a count over a later window does change (the effect is visible only in later simulated time)
   expect(count()).toBeLessThan(before[1] as number);
@@ -154,7 +156,7 @@ test("an action that would change more rows of the world than the limit is refus
     const d = fresh();
     materialiseWorld(d);
     const s = store(d);
-    const run = (): unknown => enterAction(d, s, SRC(1), { kind: "isolate_host", target: "srv-01.example", at: iso(10), actor: "synth-person" }, { limit });
+    const run = (): unknown => enterAction(d, s, SRC(1), { kind: "isolate_host", target: "srv-01.example", at: iso(10), actor: "synth-person" }, NO_CHECK, { limit });
     if (ok) expect(run()).toMatchObject({ fresh: true });
     else { expect(run).toThrow("55 rows"); expect(s.state.entries).toHaveLength(0); expect(ids(worldPaths(d).world, "dns")).toHaveLength(48 + 20); }
     s.close();
@@ -166,7 +168,7 @@ test("an effect table that does not read (a damaged file) stops the apply with a
   materialiseWorld(d);
   const s = store(d);
   writeFileSync(join(d, "truth", "effects.json"), writeEffectTable(effectTable()).slice(0, 40));
-  expect(() => enterAction(d, s, SRC(1), { kind: "isolate_host", target: "srv-01.example", at: iso(10), actor: "synth-person" })).toThrow("effect table");
+  expect(() => enterAction(d, s, SRC(1), { kind: "isolate_host", target: "srv-01.example", at: iso(10), actor: "synth-person" }, NO_CHECK)).toThrow("effect table");
   expect(s.state.entries).toHaveLength(0);
   s.close();
 });

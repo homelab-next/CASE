@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { readLakeCatalog } from "pivot/synth/format";
 import { actionIdOf } from "../core/actguards";
 import { actionRefs, ActionRefused } from "../core/actstore";
-import type { ActionEntry, ActionRequest, ActionStore } from "../core/actstore";
+import type { ActionEntry, ActionRequest, ActionStore, SourceCheck } from "../core/actstore";
 import { ACTION_LIMITS, effectState, rowEffects, rowsOfAction } from "../core/effects";
 import type { EffectTable, RowRef } from "../core/effects";
 import { loadEffectTable } from "./effect-table";
@@ -91,7 +91,7 @@ function applyTo(world: string, base: string, table: EffectTable, actions: reado
 
 /**
  * Makes the world lake from the pristine one: moves a lake that PATH just built to truth/lake-base.sqlite when there is no base yet, copies the base to the world lake (replacing it, so
- * every action is forgotten: call `reconcileWorld` after), and hides the response rows. Not for a lake an analyst is reading.
+ * every action is forgotten: call `rebuildWorld` after), and hides the response rows. Not for a lake an analyst is reading.
  */
 export function materialiseWorld(dir: string): void {
   const { base, world } = worldPaths(dir);
@@ -111,14 +111,23 @@ export function materialiseWorld(dir: string): void {
 }
 
 /** Applies `actions` to the world lake at <dir>/lake.sqlite: idempotent, one transaction. `hook` (a test's) is called after each step and may throw to stop there. */
-export function applyWorld(dir: string, actions: readonly ActionEntry[], hook?: WorldHook): void {
+function applyWorld(dir: string, actions: readonly ActionEntry[], hook?: WorldHook): void {
   const { base, world } = worldPaths(dir);
   applyTo(world, base, tableOf(dir), actions, hook);
 }
 
-/** Recomputes the world from the whole store, so a stop between entering an action and applying it is completed once, and a drifted world is mended. */
-export function reconcileWorld(dir: string, store: ActionStore): void {
-  applyWorld(dir, store.state.entries);
+/**
+ * The ONE way another module re-makes the world from the store, proof-filtered: `standing` says, for each store entry, why it must not reach the world (a sentence: its source case is missing or no longer proves its execution) or
+ * null; an entry with a sentence is kept out and `say` is told. So a stop between entering an action and applying it is completed once, and a drifted world is mended, from entries whose source stands. `hook` is a test's crash point.
+ * The unfiltered appliers are private to this module.
+ */
+export function rebuildWorld(dir: string, store: ActionStore, standing: (e: ActionEntry) => string | null, say: (sentence: string) => void = () => undefined, hook?: WorldHook): void {
+  const stands = store.state.entries.filter((e) => {
+    const why = standing(e);
+    if (why !== null) say(`the action store's ${e.id} (${e.kind} on ${e.target}, from ${e.source.case}) is not applied to the world: ${why}`);
+    return why === null;
+  });
+  applyWorld(dir, stands, hook);
 }
 
 /** What `rows` hold in `file`, for the tagged rowids of the effect table and the response_actions table: one string per table, so two worlds can be compared. */
@@ -165,15 +174,17 @@ export function worldProblem(dir: string, actions: readonly ActionEntry[]): stri
 
 /**
  * Enters an executed action in the store and applies it to the world: refused (writing nothing) when the effect table cannot be read or the action would change more than `limit` rows of the world
- * (5000 by default), then the store's entry, then the world, so a stop between the two is completed by `reconcileWorld`. Idempotent by the source.
+ * (5000 by default), then the store's entry, then the world, so a stop between the two is completed by `rebuildWorld`. Idempotent by the source. The store runs `check` (the source's proof) inside its own transaction, and the whole of it, entry and apply, is one step on the store.
  */
-export function enterAction(dir: string, store: ActionStore, source: { case: string; seq: number; hash: string }, req: ActionRequest, opts: { limit?: number } = {}): { entry: ActionEntry; fresh: boolean } {
+export function enterAction(dir: string, store: ActionStore, source: { case: string; seq: number; hash: string }, req: ActionRequest, check: SourceCheck, opts: { limit?: number } = {}): { entry: ActionEntry; fresh: boolean } {
   const limit = opts.limit ?? ACTION_LIMITS.world_rows_per_action;
   const table = tableOf(dir);
-  const before = actionRefs(store.state);
-  const rows = rowsOfAction(table, before, { id: actionIdOf(before.length + 1), kind: req.kind, target: req.target, at: req.at, seq: 0 });
-  if (rows > limit) throw new ActionRefused(`the action would change ${rows} rows of the world, more than the limit of ${limit}`);
-  const done = store.enter(source, req);
-  applyWorld(dir, store.state.entries);
-  return done;
+  return store.atomic(() => {
+    const before = actionRefs(store.state);
+    const rows = rowsOfAction(table, before, { id: actionIdOf(before.length + 1), kind: req.kind, target: req.target, at: req.at, seq: 0 });
+    if (rows > limit) throw new ActionRefused(`the action would change ${rows} rows of the world, more than the limit of ${limit}`);
+    const done = store.enter(source, req, check);
+    applyWorld(dir, store.state.entries);
+    return done;
+  });
 }
