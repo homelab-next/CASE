@@ -392,6 +392,8 @@ export interface ProbeOutput {
   format: 1 | 2; outcome: "drafted" | "incomplete"; reason: string; draft_hash: string | null; product: Product | null;
   stats: { lookups: number; tokens: number; model_calls: number; stages: { id: string; status: string; attempts: number }[] };
   asked?: string[];
+  /** Slice 24: the custody problems (lineageProblems) the evidence the product rests on has, read from the case's ledger by whoever builds the output; present only when there is one. The Judge scores such an output 0. */
+  custody?: string[];
 }
 /** How a candidate's output on a task differs from the base's. */
 /** `repeat` only for a repeat of 2 or more: the contrast of that repeat of the candidate with that repeat of the base. */
@@ -413,6 +415,8 @@ export interface FindingScore {
 export interface OutputScore {
   probe: string; candidate: string; task: string; outcome: "drafted" | "incomplete"; score: number | null; text: "agrees" | "partly" | "disagrees" | null; findings: FindingScore[];
   left_over: string[]; claims?: number | null; parts?: PartScore[]; failed?: string[];
+  /** Slice 24: `custody` when the output's evidence breaks the chain: the score is 0 (a ledger fact, not truth). */
+  reason?: "custody";
 }
 /** `repeats` only when more than 1: then every summary row has `runs` and `by_task`. */
 export interface ScoreSheet { format: 1; scale: string[]; repeats?: number; outputs: OutputScore[]; summary: ScoreRow[] }
@@ -432,12 +436,16 @@ const isTaskRecord = (x: unknown): x is TaskRecord =>
   && Array.isArray(x.stages) && x.stages.every((st) => isObj(st) && isStr(st.id) && isStr(st.title) && isStr(st.status) && isCount(st.attempts) && isStrOrNull(st.last_reason))
   && Array.isArray(x.queries) && x.queries.every((q) => isObj(q) && isStr(q.source) && isStrOrNull(q.pivot) && isStr(q.outcome) && isCountOrNull(q.rows))
   && isCount(x.questions) && isCount(x.sendbacks) && isObj(x.usage) && isCount(x.usage.input) && isCount(x.usage.output) && isCount(x.usage.calls);
+/** At most this many custody sentences of at most this many characters ride on an output. */
+export const CUSTODY_MAX = 16;
+export const CUSTODY_CHARS = 300;
 const isProbeOutput = (x: unknown): x is ProbeOutput =>
   isObj(x) && (x.format === PROBE_OUTPUT_FORMAT || x.format === PROBE_OUTPUT_FORMAT_ASKED) && isOneOf(x.outcome, PROBE_OUTCOMES) && isStr(x.reason)
   && (x.outcome === "drafted" ? isId(x.draft_hash) && isProduct(x.product) : x.draft_hash === null && x.product === null)
   && isObj(x.stats) && isCount(x.stats.lookups) && isCount(x.stats.tokens) && isCount(x.stats.model_calls)
   && Array.isArray(x.stats.stages) && x.stats.stages.every((st) => isObj(st) && isStr(st.id) && isStr(st.status) && isCount(st.attempts))
-  && (x.format === PROBE_OUTPUT_FORMAT ? x.asked === undefined : isStrList(x.asked) && x.asked.length > 0);
+  && (x.format === PROBE_OUTPUT_FORMAT ? x.asked === undefined : isStrList(x.asked) && x.asked.length > 0)
+  && (!has(x, "custody") || (isStrList(x.custody) && x.custody.length >= 1 && x.custody.length <= CUSTODY_MAX && x.custody.every((c) => c.length >= 1 && c.length <= CUSTODY_CHARS)));
 const isContrast = (x: unknown): x is Contrast =>
   isObj(x) && isId(x.task) && isId(x.candidate) && (!has(x, "repeat") || isRepeatNumber(x.repeat)) && isOneOf(x.base, PROBE_OUTCOMES) && isOneOf(x.now, PROBE_OUTCOMES) && isStrList(x.added) && isStrList(x.removed)
   && Array.isArray(x.changed) && x.changed.every((c) => isObj(c) && isStr(c.statement) && (c.likelihood === null || isPair(c.likelihood, isStr)) && (c.confidence === null || isPair(c.confidence, isStr)))
@@ -457,7 +465,7 @@ const isPartsOfScore = (x: Record<string, unknown>): boolean =>
 const isOutputScore = (x: unknown): x is OutputScore =>
   isObj(x) && isId(x.probe) && isId(x.candidate) && isId(x.task) && isOneOf(x.outcome, PROBE_OUTCOMES) && (x.score === null || isScore(x.score))
   && (x.text === null || isOneOf(x.text, TEXT_VERDICTS)) && Array.isArray(x.findings) && x.findings.every(isFindingScore) && isStrList(x.left_over)
-  && isPartsOfScore(x);
+  && isPartsOfScore(x) && (!has(x, "reason") || (x.reason === "custody" && x.score === 0));
 const isScoreSheet = (x: unknown): x is ScoreSheet =>
   isObj(x) && x.format === 1 && isStrList(x.scale) && (!has(x, "repeats") || isRepeats(x.repeats)) && Array.isArray(x.outputs) && x.outputs.every(isOutputScore)
   && Array.isArray(x.summary) && x.summary.every(isScoreRow);

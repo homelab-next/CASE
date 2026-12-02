@@ -318,6 +318,10 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
       return { kind: "interval", value: { from: product.window.from, to: product.window.to } };
     }
     case "items": {
+      // slice 24: an investigative assessment's items are the elements of the offence it states (and the weak link it discloses): their key is the lower-cased entity, the cause no part of it
+      if (kind === "assessment" && product.variant === "investigative" && Array.isArray(product.items)) {
+        return { kind: "set", items: once(product.items.filter((it) => it.verdict === "deviate").map((it) => ({ key: it.entity.trim().toLowerCase() }))) };
+      }
       if (kind !== "conformance-report" || !Array.isArray(product.items)) return null;
       const items = product.items.filter((it) => it.verdict === "deviate").map((it) => ({
         key: itemKey(it.entity, it.cause),

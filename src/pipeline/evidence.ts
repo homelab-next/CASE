@@ -16,6 +16,9 @@ import { scopeRefusal } from "../core/scope";
 import type { CaseSession } from "../core/session";
 import { exhibitKey } from "../core/state/evidence";
 import type { Actor, Draft, EntryInput } from "../core/types";
+import { scoreOutput } from "../core/score";
+import { CUSTODY_CHARS, CUSTODY_MAX } from "../core/state/improve";
+import type { AnswerCopy, OutputScore, ProbeOutput } from "../core/state/improve";
 import { boundOrg } from "./signoff";
 
 export class EvidenceRefused extends Refused {
@@ -229,4 +232,22 @@ export function frozenCardsOf(session: CaseSession): Set<string> | null {
 export function evidenceProblem(session: CaseSession, draft: Draft): string | null {
   const why = lineageProblems(session.state as never, { draft, frozenCards: frozenCardsOf(session) });
   return why.length === 0 ? null : why.join("; ");
+}
+
+// ---------- the Judge's custody hard-fail (slice 24, task 5) ----------
+/** The custody problems of one draft's evidence (the very function verify and the publish check read), bounded to what an output carries: at most 16 sentences of at most 300 characters. [] when the chain holds. */
+export function custodyOf(session: CaseSession, draft: Draft): string[] {
+  return lineageProblems(session.state as never, { draft, frozenCards: frozenCardsOf(session) }).slice(0, CUSTODY_MAX).map((c) => (c.length > CUSTODY_CHARS ? `${c.slice(0, CUSTODY_CHARS - 3)}...` : c));
+}
+/** The output the Judge scores for a matter's draft: the draft's product, and the custody problems its ledger shows (a ledger fact, never truth). */
+export function matterOutput(session: CaseSession, draft: Draft): ProbeOutput {
+  const custody = custodyOf(session, draft);
+  return {
+    format: 1, outcome: "drafted", reason: "", draft_hash: draft.hash, product: draft.product, stats: { lookups: Object.keys(session.state.queries).length, tokens: 0, model_calls: 0, stages: [] },
+    ...(custody.length === 0 ? {} : { custody }),
+  };
+}
+/** A matter's draft scored against a known answer: 0 with the reason `custody` when its evidence breaks the chain, else the parts' score. */
+export function scoreMatter(session: CaseSession, draft: Draft, answer: AnswerCopy, scale: readonly string[]): OutputScore {
+  return scoreOutput({ probe: session.id, candidate: "matter", task: session.id }, matterOutput(session, draft), answer, scale);
 }

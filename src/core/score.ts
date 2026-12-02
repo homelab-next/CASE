@@ -149,6 +149,12 @@ export function scoreOutput(
   probe: { probe: string; candidate: string; task: string }, output: ProbeOutput, answer: AnswerCopy, scale: readonly string[],
   extra: readonly ModelMatch[] = [], text: "agrees" | "partly" | "disagrees" | null = null,
 ): OutputScore {
+  // slice 24: an output whose evidence breaks the chain of custody scores 0 whatever else it holds (the reason is a ledger fact, never truth); the rows of what it would have scored stay
+  const broken = output.outcome === "drafted" && output.custody !== undefined && output.custody.length > 0;
+  if (broken) {
+    const was = scoreOutput(probe, { ...output, custody: undefined }, answer, scale, extra, text);
+    return { ...was, score: 0, reason: "custody" };
+  }
   if (answer.parts === undefined) return scoreClaims(probe, output, answer, scale, extra, text);
   // with parts (slice 16): the slice 14 score is the claims component, weighed beside the parts (src/core/parts.ts)
   const claims = scoreClaims(probe, output, answer, scale, extra, text);

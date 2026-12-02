@@ -19,6 +19,9 @@ import { Engine } from "../pipeline/engine";
 import { queueCaseOf } from "../server/queue";
 import type { EngineDeps } from "../pipeline/engine";
 import { AnswerRefused, answerScale, setKnownAnswer } from "../pipeline/improve/answers";
+import { scoreMatter } from "../pipeline/evidence";
+import { isEvidenceProduct } from "../core/evidence";
+import type { AnswerCopy } from "../core/state/improve";
 import { entityKey } from "../core/parts";
 import type { AnswerPart } from "../core/parts";
 import { FORBID_MAX, SET_TRUTH_MAX } from "../core/parts";
@@ -82,6 +85,17 @@ export function answerFromTruth(
   return { product: n, marking };
 }
 
+/** "; score N" (or "; score 0 (custody: ...)") for a matter's published product against the answer set for it; "" for any other product. */
+function matterScoreOf(session: CaseSession, n: number, deps: Parameters<typeof answerScale>[0]): string {
+  const published = session.state.published.find((x) => x.n === n);
+  const draft = published === undefined ? undefined : session.state.drafts.find((d) => d.hash === published.draft_hash);
+  const known = session.state.answers[String(n)];
+  if (draft === undefined || known === undefined || !isEvidenceProduct(draft.product)) return "";
+  const answer: AnswerCopy = { task: session.id, seq: known.seq, hash: known.hash, text: known.text, findings: known.findings, marking: known.marking, ...(known.parts === undefined ? {} : { parts: known.parts, claims_weight: known.claims_weight! }) };
+  const scored = scoreMatter(session, draft, answer, answerScale(deps) ?? []);
+  return `; score ${scored.score ?? 0}${scored.reason === undefined ? "" : ` (${scored.reason})`}`;
+}
+
 export async function synthAnswer(ctx: SynthContext, opts: { case: string; product: number | null }): Promise<number> {
   const { config, io, human } = ctx;
   const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, ...simOptions(config), onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
@@ -123,7 +137,9 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
       const truth = truthOfCase(session, config);
       // a triage case (slice 18) also says what its published note scores, in code, against the answer just set
       const score = truth.kind === "triage" ? queueCaseOf(session, "", answerScale(looking.bound))?.row.score ?? null : null;
-      io.log(`known answer set for product ${set.product} of ${session.id} from ${truthLabel(ctx.setup, truth.storyline)} (${set.marking})${score === null ? "" : `; score ${score}`}`);
+      // slice 24: a matter's product also says what it scores, in code, against the answer just set; a custody break scores 0 (the ledger's lineage, never the truth)
+      const matter = matterScoreOf(session, set.product, looking.bound);
+      io.log(`known answer set for product ${set.product} of ${session.id} from ${truthLabel(ctx.setup, truth.storyline)} (${set.marking})${score === null ? "" : `; score ${score}`}${matter}`);
       return 0;
     } catch (err) {
       if (err instanceof SynthRefused) { io.error(err.message); return 1; }
