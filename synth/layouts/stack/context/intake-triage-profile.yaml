@@ -30,7 +30,7 @@ stages:
     goal: >-
       Dispose of every starting alert and choose where the group goes. Cite the change or the evidence that makes a benign alert benign, name the
       affected entity of a hostile one, and say what you could not tell. You propose; a person signs the publish gate.
-    procedure: assemble-sop
+    procedure: triage-assemble-sop
     skills: [ask-the-person]
   publish:
     agent: publisher

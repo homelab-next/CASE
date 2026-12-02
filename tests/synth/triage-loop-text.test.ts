@@ -43,3 +43,32 @@ test("the stack profile's plan stage carries the plan procedure, which says the 
   expect(sop).toMatch(/first/i);
   expect(sop).toMatch(/before any (context|CMDB|free)/i);
 });
+
+// Assemble part: the stack triage assemble procedure's decision guide.
+test("the stack profile's assemble stage uses its own procedure, and the generic assemble procedure is unchanged", () => {
+  const profile = yaml("synth/layouts/stack/context/intake-triage-profile.yaml") as { stages: Record<string, { procedure?: string }> };
+  expect(profile.stages["assemble-triage"]!.procedure).toBe("triage-assemble-sop");
+  const generic = text("sample/context/procedures/assemble.md");
+  expect(generic).not.toContain("needs-info");
+});
+
+test("the triage assemble procedure says when needs-info is acceptable, to pick a side once the alert detail and host context are read, and the cost asymmetry", () => {
+  const sop = text("synth/layouts/stack/context/procedures/triage-assemble-sop.md");
+  expect(sop).toContain("id: triage-assemble-sop");
+  for (const d of ["tp-escalate", "benign-tp", "fp", "duplicate", "needs-info"]) expect(sop).toContain(d);
+  expect(sop).toMatch(/needs-info[^.]*lookup[^.]*(could|can) still (run|make)/i);
+  expect(sop).toMatch(/unreadable/i);
+  expect(sop).toMatch(/pick a side/i);
+  expect(sop).toMatch(/what would change your mind/i);
+  expect(sop).toMatch(/missing a real threat is the most expensive/i);
+});
+
+test("the triage assemble procedure keeps the evidence rules: no silence as a reason, an empty result is a gap, reason from the positive evidence read", () => {
+  const sop = text("synth/layouts/stack/context/procedures/triage-assemble-sop.md");
+  expect(sop).toContain("Never give silence as a reason");
+  expect(sop).toContain("is a gap");
+  expect(sop).toMatch(/not proof of absence/i);
+  expect(sop).toMatch(/positive evidence/i);
+  // the generic procedure's own sentences are carried over as they were
+  for (const line of text("sample/context/procedures/assemble.md").split("\n").slice(5)) expect(sop).toContain(line);
+});
