@@ -72,3 +72,10 @@ test("the triage assemble procedure keeps the evidence rules: no silence as a re
   // the generic procedure's own sentences are carried over as they were
   for (const line of text("sample/context/procedures/assemble.md").split("\n").slice(5)) expect(sop).toContain(line);
 });
+
+// Version part: the loop's text changed, so each layer's intake-triage moves up one (org is stack + 1, insider org + 1); no other loop moves.
+test("intake-triage is version 4 in the stack layer, 5 in the org layer and 6 in the insider layer", () => {
+  expect(yaml("synth/layouts/stack/loops/intake-triage.yaml").version).toBe(4);
+  expect(yaml("synth/layouts/stack-org/loops/intake-triage.yaml").version).toBe(5);
+  expect(yaml("synth/layouts/stack-insider/loops/intake-triage.yaml").version).toBe(6);
+});

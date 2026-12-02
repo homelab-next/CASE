@@ -26,13 +26,14 @@ beforeAll(() => {
 });
 afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
+// Triage text (intake-triage v4): the stack overlay hash moved 7894f7ee... -> 300e5571... and a stack setup's built root fbde920c... -> c002fe4a...: the overlay gained the triage plan and assemble procedures, the profile names them and the loop is version 4. The lake digest is unchanged.
 test("the generic overlay and the stack overlay are byte-identical", () => {
   expect(hashDir(join(REPO, "synth", "root"))).toBe("66caa07394b642e77650a15d75f503d645261b187ec27bc877e61c13ca383ff4");
-  expect(hashDir(join(REPO, "synth", "layouts", "stack"))).toBe("7894f7ee6fa8ece4b3b170fa7611d0b5aa693b4ba7e027d775ff9b68f2dc98d8");
+  expect(hashDir(join(REPO, "synth", "layouts", "stack"))).toBe("300e55715f77f232974a73bf46293ebc4d94af6096f4ef6ce131deb3f94aab07");
 });
 
 test("a stack setup's and a generic setup's built roots and lakes are byte-identical", () => {
-  expect(hashDir(join(stack.dir, "root"))).toBe("fbde920c05f143673c553278ed31123a3ddc7033d8137036c39e115890eac921");
+  expect(hashDir(join(stack.dir, "root"))).toBe("c002fe4a4325f6ca8e2c5079152f3cc0dd50101dfeb8ebd5c001ace8949c321d");
   expect(stack.setup.digest).toBe("67534651272c46b011b46b477236adcb402b9be66a7f3850ceef7f059da7c082");
   expect(hashDir(join(generic.dir, "root"))).toBe("ed0e4485fe9da2180dfe9ec4e2ec11d10dde46a1f2a95794d8356559221ecae3");
   expect(generic.setup.digest).toBe("ed5ba20f7baf2b5e87d3ca6b32419addf090976547fa0a21293a948e5744d851");

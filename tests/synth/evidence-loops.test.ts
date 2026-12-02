@@ -32,6 +32,7 @@ beforeAll(() => {
 afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 const loop = (b: Built, id: string) => Bun.YAML.parse(readFileSync(join(b.dir, "root", "loops", `${id}.yaml`), "utf8")) as Record<string, unknown> & { stages: Record<string, unknown>[] };
 
+// Triage text (intake-triage v4/v5/v6): 3ccbc56d... -> feccf86d..., the three triage loop files moved up one version (version line and one comment line each); no stage file changed.
 test("PIN: the loop and stage files of the stack, org and insider layouts are byte for byte what they were (one digest over the names and bytes)", () => {
   const h = createHash("sha256");
   for (const layout of ["stack", "stack-org", "stack-insider"]) {
@@ -41,7 +42,7 @@ test("PIN: the loop and stage files of the stack, org and insider layouts are by
       for (const f of walk(dir)) { h.update(`${layout}/${sub}/${f.slice(dir.length + 1)}\0`); h.update(readFileSync(f)); h.update("\0"); }
     }
   }
-  expect(h.digest("hex")).toBe("3ccbc56d04fa8e528d539767d61b7504e7fe9dff9ab19c3a452a3750abe29bce");
+  expect(h.digest("hex")).toBe("feccf86d0b0e49c3974fc13d7ca374ff4582fa79ba6aca08ab57a48950e41112");
 });
 
 test("an evidence setup holds the three loops and the raw-rows pivot; an insider setup holds none of them", () => {

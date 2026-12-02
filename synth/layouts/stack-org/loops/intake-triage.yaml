@@ -6,13 +6,14 @@
 # note, where the org says so); routed to investigation it is a spawn. Every other route is as it was: recorded in the note, no case and no link. Version 3
 # (slice 20) adds one trigger, the event alert.item (a queue item has closed), with overlap allow: each item is its own case, and an open one must not make the
 # next skip. Its handoffs are unchanged.
+# Version 5: the stack layout's triage text change (version 4); the handoffs are version 4's.
 kind: loop
 id: intake-triage
 title: Intake triage
 about: >-
   What should become of an alert group from the queue? Frame the question, plan and run the free lookups (the asset's criticality, the
   changes that cover it), draft a triage note that disposes every starting alert and chooses a route, and publish it at a SOC analyst's gate.
-version: 4
+version: 5
 profile: intake-triage
 entry: frame
 case_type: alert-triage

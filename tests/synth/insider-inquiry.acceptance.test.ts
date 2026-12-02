@@ -72,7 +72,7 @@ afterAll(async () => {
 const caseOf = (): CaseSession => wb.session(id);
 const refusal = (f: () => unknown): string => { try { f(); } catch (e) { return e instanceof Error ? e.message : String(e); } throw new Error("it was not refused"); };
 
-test("an insider setup holds the insider inquiry and triage's version 5; the org layout's triage is still version 4", () => {
+test("an insider setup holds the insider inquiry and triage's version 6; the org layout's triage is version 5", () => {
   const root = join(built.dir, "root");
   expect(existsSync(join(root, "loops", "insider-inquiry.yaml"))).toBe(true);
   const loop = Bun.YAML.parse(readFileSync(join(root, "loops", "insider-inquiry.yaml"), "utf8")) as Record<string, unknown> & { stages: { id: string; signers?: unknown }[] };
@@ -80,10 +80,10 @@ test("an insider setup holds the insider inquiry and triage's version 5; the org
   expect(loop.stages.find((s) => s.id === "plan")!.signers).toEqual({ seats: ["counsel", "hr-partner", "security-manager"], quorum: 3, sod: ["not-author"], each_seat: true });
   expect(loop.stages.find((s) => s.id === "publish")!.signers).toEqual({ seats: ["privacy-officer", "leader"], quorum: 2, sod: ["not-author"], each_seat: true });
   const triage = Bun.YAML.parse(readFileSync(join(root, "loops", "intake-triage.yaml"), "utf8")) as { version: number; handoffs: { id: string; edge: string; loop: string; when: unknown }[] };
-  expect(triage.version).toBe(5);
+  expect(triage.version).toBe(6);
   expect(triage.handoffs.find((h) => h.id === "tp-escalate-insider")).toMatchObject({ edge: "spawn", loop: "insider-inquiry", when: { disposition: "tp-escalate", route: "insider-inquiry" } });
   const org = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", "synth", "layouts", "stack-org", "loops", "intake-triage.yaml"), "utf8")) as { version: number };
-  expect(org.version).toBe(4);
+  expect(org.version).toBe(5);
 });
 
 test("the case runs to its plan gate, which waits for three seats with the scope record; the person alone signs nothing and nothing has queried", async () => {

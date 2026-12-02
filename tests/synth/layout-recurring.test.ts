@@ -54,9 +54,9 @@ test("the three recurring loops and intake-triage v3 load usable in a built stac
   expect((triggerRefs(loops).find((r) => r.loop === "warning-watch")!.deadlines ?? [])).toEqual([{ id: "warn-sla", starts: "fired", within: "6h", product: { kind: "sitrep", variant: "warning" }, on_lapse: "tell-leader" }] as never);
 });
 
-test("intake-triage version 3 adds the one trigger and nothing else: its handoffs and stages are version 2's", () => {
+test("intake-triage keeps version 3's one trigger and its handoffs (version 4 changes only its text)", () => {
   const now = yaml("synth/layouts/stack/loops/intake-triage.yaml");
-  expect(now.version).toBe(3);
+  expect(now.version).toBe(4);
   expect(now.triggers).toEqual([{ id: "new-item", event: "alert.item", overlap: "allow", objective: "synth-objective" }]);
   expect((now.handoffs as { id: string }[]).map((h) => h.id)).toEqual(["tp-escalate-hub", "tp-escalate-investigation"]);
 });

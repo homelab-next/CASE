@@ -394,12 +394,12 @@ test("the stack root's case types are eighteen: the root's eleven, alert-triage,
   for (const id of NEW) expect(readFileSync(join(REPO, "synth", "root", "case-types.yaml"), "utf8")).not.toContain(id);
 });
 
-test("slice 19: a stack root loads clean with the loops incident-response, after-action and action-request and version 3 of intake-triage (slice 20 adds its one trigger), each with its handoffs and its gates", () => {
+test("slice 19: a stack root loads clean with the loops incident-response, after-action and action-request and version 4 of intake-triage (triage text change; slice 20 adds its one trigger), each with its handoffs and its gates", () => {
   composedOf(config, (c) => {
     expect(loadProblems(c)).toEqual([]);
     const loops = c.deps.loops!;
     const triage = loops.current(TRIAGE)!;
-    expect(triage.manifest.version).toBe(3);
+    expect(triage.manifest.version).toBe(4);
     expect(triage.manifest.triggers).toEqual([{ id: "new-item", event: "alert.item", overlap: "allow", objective: "synth-objective" }]);
     expect(triage.manifest.handoffs!.map((h) => [h.id, h.edge, h.loop, h.when])).toEqual([
       ["tp-escalate-hub", "request", "incident-response", { disposition: "tp-escalate", route: "incident-response" }],

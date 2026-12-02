@@ -50,6 +50,23 @@ The checks that run on it are the investigation's own (schema, citations, markin
 not take, a missing cause or entity, a duplicate with no `duplicate_of`, and a cite that is not a live card are each refused with a sentence. A triage
 note takes its draft's marking, never lower than the case's.
 
+## The analyst reads the alert first (intake-triage version 4)
+
+A measured run with a local model held most alerts as `needs-info` and escalated no true threat. Two causes were in the loop's own text. The plan chose
+free context lookups (the host's CMDB entry, its changes) and never read the alert's own detail, which lives in the costly pivot `alert_to_details`; and the
+assemble text, with the evidence rules, left `needs-info` as the only answer on cards the analyst had not seen. Version 4 changes the text, not the rules:
+
+- **The plan reads the alert detail first.** The stack's plan procedure (`triage-plan-sop`) tells the planner that the first sub-goal starts from the item's
+  alert ids and runs `alert_to_details`, before any context lookup. For `intake-triage` only, a plan that a model proposes with no such step is refused with a
+  sentence naming the pivot, and the planner answers again (as for any refused route). A scripted plan and a probe child's plan are not held to it; every
+  other loop and every gate rule is as it was.
+- **The assemble procedure says how to decide.** `triage-assemble-sop` keeps the generic procedure's sentences (no silence as a reason; an empty result is a gap)
+  and adds a guide: choose from the alert detail and host context read; `needs-info` is for when a lookup you could still run remains or the detail is unreadable;
+  once both are read, pick a side and say what would change your mind; missing a real threat is the most expensive error (the matrix above). An empty card is
+  still not proof of absence: the analyst reasons from the positive evidence it did read.
+
+The loops move up one version in each layer (stack 4, org 5, insider 6). Setups built before this are not changed; a new build gets it.
+
 ## The unit (0.25.0)
 
 A triage note may carry `unit`, the business unit that owns its host or account, stated by the analyst from the org lookups. It is optional, any disposition may carry it, and only an org setup's schema admits it. In an org setup an escalated note that names a unit asks that unit's owner seat to act (see [org-data.md](org-data.md)). Nothing is asked before a person signs the publish gate.
