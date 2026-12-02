@@ -232,9 +232,11 @@ function playbookStep(
   // the registry loads a playbook only when every pivot it names is loaded
   const pivots = p.steps.map((s) => deps.registry.pivot(s.pivot)!);
   const ends = p.end.map((e) => deps.registry.pivot(p.steps.find((s) => s.id === e)!.pivot)!);
-  if (ends.some((x) => x.to !== sg.want)) {
+  // a sub-goal without a want takes the type its playbook's end steps find
+  const want = sg.want ?? ends[0]!.to;
+  if (ends.some((x) => x.to !== want)) {
     const types = [...new Set(ends.map((x) => x.to))];
-    return `${name}: the playbook ${id} ends on steps that find ${types.join(" and ")}; a plan step needs every end step to find ${sg.want}`;
+    return `${name}: the playbook ${id} ends on steps that find ${types.join(" and ")}; a plan step needs every end step to find ${want}`;
   }
   const unconfirmed = [...new Set(pivots.map((x) => x.source))].filter((src) => deps.registry.source(src)?.confirmed === false);
   if (!frame.limits.allow_unconfirmed && unconfirmed.length > 0) return `${name}: the playbook ${id} uses the unconfirmed source ${unconfirmed[0]!}`;
@@ -242,7 +244,7 @@ function playbookStep(
   const warnings = unconfirmed.map((src) => `uses the unconfirmed source ${src}`);
   const first = have.find((h) => h.type === p.inputs[0]!.type)!;
   return {
-    id: stepId, subgoal: goalId, pivot: "", source: "", from: { ...first }, to: sg.want, window: { ...frame.window },
+    id: stepId, subgoal: goalId, pivot: "", source: "", from: { ...first }, to: want, window: { ...frame.window },
     needs_window: pivots.some((x) => x.needs_window), free: true, weight: 0, estimate: null,
     // an empty answer is a proven negative only when every end step says so
     empty_means: ends.every((x) => x.empty_means === "proven-negative") ? "proven-negative" : "not-seen", warnings,
