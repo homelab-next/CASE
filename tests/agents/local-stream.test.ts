@@ -443,12 +443,27 @@ test("a loop is recorded with what was received, then asked once more with reaso
   expect((JSON.parse(f!.s.blobs.text(again.payload.messages.blob)) as Record<string, unknown>).reasoning_effort).toBe("none");
 }, 30000);
 
-test("a loop without a thinking switch fails as a model failure, asked once", async () => {
-  const s = sseStandin([{ chunks: looping("reasoning_content", 40000), per_pull: 20 }, answer("never asked")]);
+test("a loop without a thinking switch is asked once more as a plain resample, and both attempts are recorded", async () => {
+  const s = sseStandin([{ chunks: looping("reasoning_content", 40000), per_pull: 20 }, answer("done")]);
   const end = await runOn(provider(s.url, { efforts: ["low"] }), "low");
-  expect(end.kind).toBe("error");
-  expect(end.kind === "error" && end.message).toStartWith("the model repeated itself in its reasoning: ");
-  expect(s.bodies.length).toBe(1);
+  expect(end).toMatchObject({ kind: "done", content: "done" });
+  expect(s.bodies.length).toBe(2);
+  expect(s.bodies[1]).toEqual(s.bodies[0]);
+  const mine = f!.s.entries().filter((e) => e.type === "model.request" || e.type === "model.response");
+  expect(mine.map((e) => e.type)).toEqual(["model.request", "model.response", "model.request", "model.response"]);
+  const [, failed, again] = mine as [never, Extract<typeof mine[number], { type: "model.response" }>, Extract<typeof mine[number], { type: "model.request" }>];
+  expect(failed.payload.stop).toBe("error");
+  expect(again.cause).toBe(failed.seq);
+  expect(again.payload.effort).toBe("low");
+  expect(again.payload.note).toStartWith("asked again, the same request: the model repeated itself in its reasoning");
+}, 30000);
+
+test("a loop twice without a thinking switch ends the agent with the sentence of two loops", async () => {
+  const s = sseStandin([{ chunks: looping("reasoning_content", 40000), per_pull: 20 }, { chunks: looping("reasoning_content", 40000), per_pull: 20 }, answer("never asked")]);
+  const end = await runOn(provider(s.url, { efforts: ["low"] }), "low");
+  expect(end).toMatchObject({ kind: "error", retried: true });
+  expect(end.kind === "error" && end.message).toStartWith("the model repeated itself twice");
+  expect(s.bodies.length).toBe(2);
 }, 30000);
 
 test("a loop again without thinking ends the agent, saying what happened twice", async () => {

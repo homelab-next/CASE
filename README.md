@@ -337,6 +337,12 @@ bun run serve --config ~/workbench/config.yaml
 
 It prints the address and any `problem:` lines. Fix those first.
 
+## A local model
+
+A `models/*.yaml` manifest of provider `local` names an OpenAI-compatible endpoint (LM Studio, say). Its `efforts` list is the `reasoning_effort` values the model accepts; `efforts: []` sends none. A reasoning model that takes `none` (Qwen through LM Studio does) should list it: `efforts: [none]`. `synth build --model` and a new root write `efforts: []`, because nothing in the code can know what the model accepts; change that one line by hand.
+
+When a reply repeats itself (the repetition guard cuts it), the loop asks the same turn once more. With `none` in `efforts` the retry turns thinking off; without it the retry is a plain resample of the same request. Both attempts are in the ledger (the retry's `note` says why it was asked). A second repetition in the same turn ends the stage with "the model repeated itself twice".
+
 ## Custody
 
 - The chip. The brief at the top of a case shows a custody chip, for example "chain intact · 412 entries", or an amber warning naming the failing entry.

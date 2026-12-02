@@ -176,6 +176,8 @@ export async function runAgent(session: CaseSession, spec: AgentSpec): Promise<A
   let retryCause: number | null = null;
   // set when a reply repeated itself and the provider named the effort that turns thinking off: the retry is made with it, and says why
   let retryEffort: { effort: string; why: string } | null = null;
+  // set when a reply repeated itself and no effort could turn thinking off: the retry is the same request, a fresh sample, and says why
+  let resample: string | null = null;
   const maxTurns = spec.max_turns ?? MAX_TURNS;
   const put = (data: Uint8Array | string): BlobRef => session.blobs.put(data);
   /** What would be forced for `missing`: the spec's choice, if it is one of this agent's tools. */
@@ -206,6 +208,8 @@ export async function runAgent(session: CaseSession, spec: AgentSpec): Promise<A
     const viaModel = routing ? spec.fast!.model : spec.model;
     const switched = retryEffort;
     retryEffort = null;
+    const resampled = resample;
+    resample = null;
     const viaEffort = switched !== null ? switched.effort : routing ? spec.fast!.effort : spec.effort;
     // what the entries of this turn's request and response say the agent was
     const who: typeof actor = routing ? { ...actor, model: viaModel, effort: viaEffort, where: via.where } : switched !== null ? { ...actor, effort: viaEffort } : actor;
@@ -235,6 +239,7 @@ export async function runAgent(session: CaseSession, spec: AgentSpec): Promise<A
     const notes = [
       ...(forced !== null && namedRefused ? [`the endpoint refused a tool_choice naming ${forced.tool} (400); "required" was sent instead`] : []),
       ...(switched !== null ? [clip(`asked again with reasoning_effort ${switched.effort}: ${switched.why}`, 500)] : []),
+      ...(resampled !== null ? [clip(`asked again, the same request: ${resampled}`, 500)] : []),
     ];
     const note = notes.length === 0 ? null : notes.join("; ");
     if ((reasked || last || answerNow) && forced === null && spec.schema !== null && via.structured_output === true) req.response_format = { name: spec.schema_id ?? "output", schema: spec.schema };
@@ -304,12 +309,12 @@ export async function runAgent(session: CaseSession, spec: AgentSpec): Promise<A
         payload: { request: requestId, response: raw, stop: "error", usage: { input: 0, output: 0, reasoning: 0 }, served_by: clip(viaModel, NAME_CHARS), reasoning: partial },
       }], (s) => { seq = s; });
       if (!wrote) return failed(message);
-      // a reply that repeated itself is asked once more with thinking off, when the provider can switch it off; else it ends the agent
+      // a reply that repeated itself is asked once more: with thinking off when the provider can switch it off, else as a plain resample; a second loop ends the agent
       if (result.cause === "loop") {
-        if (result.retry_effort === undefined && failedOnce === null) return { kind: "error", message };
         const end = again({ kind: "loop" }, seq, message);
         if (end !== null) return end;
         if (result.retry_effort !== undefined) retryEffort = { effort: result.retry_effort, why: message };
+        else resample = message;
         turn--;
         continue;
       }
