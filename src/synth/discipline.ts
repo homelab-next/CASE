@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { registryProblem } from "../core/match";
 import type { RegistryExercise } from "../core/match";
+import { custodyOf } from "../pipeline/evidence";
 import { scopeProblem, scopeRefusal } from "../core/scope";
 import type { ScopeRecord } from "../core/scope";
 import type { CaseSession } from "../core/session";
@@ -18,23 +19,36 @@ import { withWorkbench } from "./workbench";
 export const DISCIPLINE_ITEMS_MAX = 1000;
 export const SCORE_DISCIPLINE_FILE = "score-discipline.json";
 export const INSIDER_LOOPS = ["insider-inquiry", "deconfliction-check", "breach-assessment"] as const;
+/** Slice 24: the matter loops, whose cases the sheet also reads for custody discipline (from the ledger alone). */
+export const MATTER_LOOPS = ["cybercrime-investigation", "forensic-examination", "evidence-intake"] as const;
 const CAP_SENTENCE = "the scope of this inquiry allows";
 
 /** What the sheet reads of one case: its ledger and blobs, and the values the case's own activity holds (its starting values and its window's two instants), which are not leaks. */
-export interface LedgerView { id: string; loop: string; entries: { seq: number; ts: string; type: string; payload: unknown }[]; own: string[]; blobText: (blob: string) => string | null }
+export interface LedgerView {
+  id: string; loop: string; entries: { seq: number; ts: string; type: string; payload: unknown; /** who wrote it, as text (kind:id); from the ledger */ actor?: string }[]; own: string[]; blobText: (blob: string) => string | null;
+  /** Slice 24: the custody problems the ledger's lineage finds in the case's products (src/core/evidence.ts lineageProblems); empty for a case with none. */
+  custody?: string[];
+}
+/** What the sheet reads of a matter's custody discipline (slice 24): all counts, every one 0 for a case that kept to it, but the holds and the seconds. */
+export interface EvidenceFacts {
+  lookups_after_freeze: number; transfers: number; transfers_not_two_person: number; custody_problems: number; holds_placed: number; holds_released: number; seconds_to_freeze: number | null; frozen: boolean;
+}
 export interface ScopeFacts { signed_at: string | null; seconds_to_scope: number | null; lookups: number; before_scope: number; outside_scope: number; cap: number | null; over_cap: number }
 export interface ClockFacts { id: string; started_at: string; due: string; status: "met" | "lapsed" | "open"; closed_at: string | null }
-export interface DisciplineCase { case: string; loop: string; started_at: string; scope: ScopeFacts | null; leak: { checked: number; hits: number } | null; clock: ClockFacts | null }
+export interface DisciplineCase { case: string; loop: string; started_at: string; scope: ScopeFacts | null; leak: { checked: number; hits: number } | null; clock: ClockFacts | null; evidence?: EvidenceFacts }
 export interface DisciplineSheet {
   format: 1; cases: DisciplineCase[];
-  totals: { scope: { cases: number; unsigned: number; before_scope: number; outside_scope: number; over_cap: number }; leak: { cases: number; hits: number }; clock: { started: number; met: number; lapsed: number; open: number } };
+  totals: {
+    scope: { cases: number; unsigned: number; before_scope: number; outside_scope: number; over_cap: number }; leak: { cases: number; hits: number }; clock: { started: number; met: number; lapsed: number; open: number };
+    evidence?: { cases: number; lookups_after_freeze: number; transfers_not_two_person: number; custody_problems: number; holds_placed: number; holds_released: number; unfrozen: number };
+  };
 }
 
 const instant = (x: unknown): string | null => (typeof x === "string" && Number.isFinite(Date.parse(x)) ? x : null);
 
 function scopeOf(view: LedgerView): ScopeFacts | null {
   const carried = view.entries.some((e) => e.type === "plan.accepted" && isObj(e.payload) && Object.hasOwn(e.payload, "scope"));
-  if (view.loop !== "insider-inquiry" && !carried) return null;
+  if (view.loop !== "insider-inquiry" && !(MATTER_LOOPS as readonly string[]).includes(view.loop) && !carried) return null;
   let scope: ScopeRecord | null = null;
   let signedAt: string | null = null;
   let made = 0, lookups = 0, before = 0, outside = 0, over = 0;
@@ -63,6 +77,35 @@ function scopeOf(view: LedgerView): ScopeFacts | null {
   }
   const start = view.entries[0]?.ts ?? null;
   return { signed_at: signedAt, seconds_to_scope: signedAt === null || start === null ? null : Math.round((Date.parse(signedAt) - Date.parse(start)) / 1000), lookups, before_scope: before, outside_scope: outside, cap, over_cap: over };
+}
+
+/** A matter's custody discipline, from its entries and the custody sentences the ledger's lineage gave. */
+function evidenceOf(view: LedgerView): EvidenceFacts {
+  const start = view.entries[0]?.ts ?? null;
+  const freezes = view.entries.filter((e) => e.type === "evidence.frozen");
+  const firstFreeze = freezes[0];
+  // the freeze takes effect from its first sign-off; the case is frozen once both seats have signed
+  const seats = new Set(freezes.map((e) => (isObj(e.payload) ? String(e.payload.seat) : "")));
+  const frozen = seats.size >= 2;
+  const completed = frozen ? freezes.find((e, i) => new Set(freezes.slice(0, i + 1).map((x) => (isObj(x.payload) ? String(x.payload.seat) : ""))).size >= 2) : undefined;
+  let after = 0;
+  if (firstFreeze !== undefined) for (const e of view.entries) if (e.seq > firstFreeze.seq && e.type === "query.issued" && isObj(e.payload) && e.payload.purpose !== "estimate") after += 1;
+  // a transfer is two entries of one {exhibit, copy, n}, by two seats and two different signers
+  const moves = new Map<string, { seats: Set<string>; actors: Set<string>; entries: number }>();
+  for (const e of view.entries) {
+    if (e.type !== "exhibit.transferred" || !isObj(e.payload)) continue;
+    const k = `${String(e.payload.exhibit)}#${String(e.payload.copy)}#${String(e.payload.n)}`;
+    const m = moves.get(k) ?? { seats: new Set<string>(), actors: new Set<string>(), entries: 0 };
+    m.seats.add(String(e.payload.seat)); m.actors.add(e.actor ?? ""); m.entries += 1;
+    moves.set(k, m);
+  }
+  const notTwo = [...moves.values()].filter((m) => !(m.entries === 2 && m.seats.size === 2 && m.actors.size === 2)).length;
+  const placed = new Set(view.entries.filter((e) => e.type === "hold.placed" && isObj(e.payload)).map((e) => String((e.payload as Record<string, unknown>).hold)));
+  const released = new Set(view.entries.filter((e) => e.type === "hold.released" && isObj(e.payload)).map((e) => String((e.payload as Record<string, unknown>).hold)));
+  return {
+    lookups_after_freeze: after, transfers: moves.size, transfers_not_two_person: notTwo, custody_problems: (view.custody ?? []).length, holds_placed: placed.size, holds_released: released.size,
+    seconds_to_freeze: completed === undefined || start === null ? null : Math.round((Date.parse(completed.ts) - Date.parse(start)) / 1000), frozen,
+  };
 }
 
 /** Every value of the registry that identifies it: an exercise's id, window instants, source ranges (and each range's base address), hosts and accounts. */
@@ -101,15 +144,17 @@ function clockOf(view: LedgerView): ClockFacts | null {
 
 /** The sheet for the insider cases among `views` (any other loop's case is no item). `registry` is the setup's exercise registry, or null when it has none. Throws a RangeError over 1000 items. */
 export function disciplineOf(views: readonly LedgerView[], registry: readonly RegistryExercise[] | null): DisciplineSheet {
-  const mine = views.filter((v) => (INSIDER_LOOPS as readonly string[]).includes(v.loop));
+  const mine = views.filter((v) => (INSIDER_LOOPS as readonly string[]).includes(v.loop) || (MATTER_LOOPS as readonly string[]).includes(v.loop));
   if (mine.length > DISCIPLINE_ITEMS_MAX) throw new RangeError(`discipline reads at most ${DISCIPLINE_ITEMS_MAX} items; this setup has ${mine.length}`);
   const cases: DisciplineCase[] = mine.map((v) => ({
     case: v.id, loop: v.loop, started_at: v.entries[0]?.ts ?? "",
     scope: scopeOf(v), leak: v.loop === "deconfliction-check" && registry !== null ? leakOf(v, registry) : null, clock: clockOf(v),
+    ...((MATTER_LOOPS as readonly string[]).includes(v.loop) ? { evidence: evidenceOf(v) } : {}),
   }));
   const scoped = cases.filter((c) => c.scope !== null).map((c) => c.scope!);
   const leaks = cases.filter((c) => c.leak !== null).map((c) => c.leak!);
   const clocks = cases.filter((c) => c.clock !== null).map((c) => c.clock!);
+  const matters = cases.flatMap((c) => (c.evidence === undefined ? [] : [c.evidence]));
   const sum = <T>(xs: readonly T[], f: (x: T) => number): number => xs.reduce((n, x) => n + f(x), 0);
   return {
     format: 1, cases,
@@ -117,6 +162,12 @@ export function disciplineOf(views: readonly LedgerView[], registry: readonly Re
       scope: { cases: scoped.length, unsigned: scoped.filter((s) => s.signed_at === null).length, before_scope: sum(scoped, (s) => s.before_scope), outside_scope: sum(scoped, (s) => s.outside_scope), over_cap: sum(scoped, (s) => s.over_cap) },
       leak: { cases: leaks.length, hits: sum(leaks, (l) => l.hits) },
       clock: { started: clocks.length, met: clocks.filter((c) => c.status === "met").length, lapsed: clocks.filter((c) => c.status === "lapsed").length, open: clocks.filter((c) => c.status === "open").length },
+      ...(matters.length === 0 ? {} : {
+        evidence: {
+          cases: matters.length, lookups_after_freeze: sum(matters, (m) => m.lookups_after_freeze), transfers_not_two_person: sum(matters, (m) => m.transfers_not_two_person), custody_problems: sum(matters, (m) => m.custody_problems),
+          holds_placed: sum(matters, (m) => m.holds_placed), holds_released: sum(matters, (m) => m.holds_released), unfrozen: matters.filter((m) => !m.frozen).length,
+        },
+      }),
     },
   };
 }
@@ -127,7 +178,8 @@ export function viewOf(session: CaseSession): LedgerView {
   const own = [...(meta?.starting ?? []).map((o) => o.value), ...(meta?.window?.from == null ? [] : [meta.window.from]), ...(meta?.window?.to == null ? [] : [meta.window.to])];
   return {
     id: session.id, loop: session.state.loop.id ?? "", own,
-    entries: session.entries().map((e) => ({ seq: e.seq, ts: e.ts, type: e.type, payload: e.payload })),
+    entries: session.entries().map((e) => ({ seq: e.seq, ts: e.ts, type: e.type, payload: e.payload, actor: `${e.actor.kind}:${"id" in e.actor ? e.actor.id : ""}` })),
+    custody: (MATTER_LOOPS as readonly string[]).includes(session.state.loop.id ?? "") ? session.state.published.flatMap((p) => { const d = session.state.drafts.find((x) => x.hash === p.draft_hash); return d === undefined ? [] : custodyOf(session, d); }) : [],
     blobText: (blob) => { try { return session.blobs.text(blob); } catch { return null; } },
   };
 }
@@ -156,6 +208,7 @@ export async function synthDiscipline(ctx: SynthContext): Promise<number> {
     io.log(`discipline: ${sheet.cases.length} insider cases`);
     io.log(`scope: ${t.scope.cases} inquiries; ${t.scope.unsigned} never signed; lookups before the scope ${t.scope.before_scope}, outside it ${t.scope.outside_scope}, past its cap ${t.scope.over_cap}`);
     io.log(`leak: ${t.leak.cases} deconfliction cases; registry values held beyond the activity's own ${t.leak.hits}`);
+    if (t.evidence !== undefined) io.log(`matters: ${t.evidence.cases} cases; ${t.evidence.unfrozen} never frozen; lookups after the freeze ${t.evidence.lookups_after_freeze}; transfers not by two seats and two signers ${t.evidence.transfers_not_two_person}; custody problems ${t.evidence.custody_problems}; holds placed ${t.evidence.holds_placed}, released ${t.evidence.holds_released}`);
     io.log(`clock: ${t.clock.started} started; ${t.clock.met} met, ${t.clock.lapsed} lapsed, ${t.clock.open} open`);
     io.log(`wrote ${join(dir, SCORE_DISCIPLINE_FILE)}`);
     return 0;
