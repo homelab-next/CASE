@@ -5,7 +5,7 @@
 // is joined to its case entry and back. A case with no action entry and no world head is not checked and prints nothing. It reads no truth: whether an action TOOK is the Judge's (`synth effects check`), not verify's.
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { isActionEntryType, isWorld, targetSpellingProblem, targetStateAfter, targetStateBefore, TARGET_TYPE } from "./actions";
+import { isActionEntryType, isWorld, targetStateAfter, targetStateBefore, TARGET_TYPE } from "./actions";
 import { fullPayloadProblem, signHashOf } from "./actions-hash";
 import type { ExecutedPayload, RequestedPayload } from "./actions";
 import { foldActions, ACTIONS_CHAIN } from "./actstore";
@@ -16,8 +16,8 @@ import type { ScopeRecord } from "./scope";
 import { fold } from "./state";
 import { isObj, isStr } from "./state/guards";
 import type { Entry } from "./types";
-import { blobOf, entriesOf, loopsOfRuns, verifyLedger } from "./verify";
-import { orgOfEntry, signOffProblems } from "./verify-evidence";
+import { executionProblems, proofContext, signProblems } from "./action-proof";
+import { entriesOf, verifyLedger } from "./verify";
 
 export interface ActionsReport { ok: boolean; checked: boolean; problems: string[]; notChecked: string[] }
 export interface Inventory { hosts: ReadonlySet<string>; accounts: ReadonlySet<string> }
@@ -25,35 +25,6 @@ export interface ActionsOptions { /** The action store's folder, when it is to b
 
 const NO_STORE = "the action store is not loaded";
 const headOf = (entries: readonly Entry[], seq: number): string | null => (seq === 0 ? GENESIS : entries.find((e) => e.seq === seq)?.hash ?? null);
-
-/** The execute stage's body as the run's lock names it (its bytes kept in the case), or a sentence. */
-function executeStageOf(caseDir: string, lock: unknown): { id: string; body: Record<string, unknown> } | string {
-  const items = isObj(lock) && Array.isArray(lock.items) ? lock.items : null;
-  if (items === null) return "the lock its run bound is missing or is not a lock";
-  const found: { id: string; body: Record<string, unknown> }[] = [];
-  for (const it of items) {
-    if (!isObj(it) || it.kind !== "stage" || !isStr(it.id) || !isStr(it.hash)) continue;
-    const bytes = blobOf(caseDir, { blob: it.hash });
-    if (bytes === null) continue;
-    let body: unknown = null;
-    try { body = Bun.YAML.parse(new TextDecoder().decode(bytes)); } catch { body = null; }
-    if (isObj(body) && body.role === "execute") found.push({ id: it.id, body });
-  }
-  if (found.length === 0) return "the lock its run bound names no execute stage whose manifest the case keeps";
-  if (found.length > 1) return "the lock its run bound names more than one execute stage";
-  return found[0]!;
-}
-
-/** The scope signed before `seq`, as the plan gate recorded it; null when none. */
-function scopeBefore(entries: readonly Entry[], seq: number): ScopeRecord | null {
-  let scope: ScopeRecord | null = null;
-  for (const e of entries) {
-    if (e.seq >= seq) break;
-    if (e.type === "plan.proposed") scope = null;
-    if (e.type === "plan.accepted" && isObj(e.payload)) scope = isObj(e.payload.scope) ? (e.payload.scope as unknown as ScopeRecord) : null;
-  }
-  return scope;
-}
 
 export function verifyActions(caseDir: string, opts: ActionsOptions = {}): ActionsReport {
   const entries = entriesOf(join(caseDir, "ledger.sqlite"));
@@ -89,42 +60,12 @@ export function verifyActions(caseDir: string, opts: ActionsOptions = {}): Actio
   const firstFreeze = entries.find((e) => e.type === "evidence.frozen");
   if (firstFreeze !== undefined) for (const e of acts) if (e.seq > firstFreeze.seq) bad(e, `an action entry after the evidence freeze (first signed at entry ${firstFreeze.seq}): a frozen matter changes nothing`);
 
-  // ---- the signers, against the bound org and the execute stage's rule ----
-  const { orgOf, problem: orgProblem } = orgOfEntry(caseDir, entries);
-  if (orgProblem !== null) problems.push(orgProblem);
-  const loops = (() => { try { return loopsOfRuns(caseDir, entries); } catch { return new Map<number, { loop: string; lock: unknown }>(); } })();
-  const runStarts = entries.filter((e) => e.type === "run.started").map((e) => e.seq);
-  const ruleAt = (e: Entry): { rule: EffectiveRule; org: Org } | string => {
-    const org = orgOf(e);
-    if (org === null) return "no org was bound to read the rule from";
-    const at = runStarts.filter((s) => s < e.seq).pop();
-    const bound = at === undefined ? undefined : loops.get(at);
-    if (bound === undefined) return "no loop was bound to read the execute stage from";
-    const st = executeStageOf(caseDir, bound.lock);
-    if (typeof st === "string") return st;
-    const r = executeRule({ signers: st.body.signers as never }, org.id === SMALL_ORG_ID ? null : org, bound.loop, st.id);
-    return "problem" in r ? r.problem : { rule: r, org };
-  };
-  const signed = acts.filter((e) => e.type === "action.signed" && isObj(e.payload));
-  for (const e of signed) for (const why of signOffProblems(e, orgOf(e))) bad(e, why);
+  // ---- the signers, against the bound org and the execute stage's rule (the shared proof, src/core/action-proof.ts) ----
+  const ctx = proofContext(caseDir, entries);
+  if (ctx.orgProblem !== null) problems.push(ctx.orgProblem);
+  const signed = ctx.signed;
   const reqState = state.actions?.requests ?? {};
-  for (const e of signed) {
-    const p = e.payload as unknown as { id: string; seat: string; request_hash: string };
-    const r = Object.hasOwn(reqState, p.id) ? reqState[p.id] : undefined;
-    if (r === undefined) bad(e, `an approval of ${p.id}, which was never requested`);
-    else if (p.request_hash !== r.request_hash) bad(e, `the approval is for another request hash than ${p.id}'s`);
-    else if (e.seq < r.seq) bad(e, `the approval comes before the request ${p.id}`);
-    const got = ruleAt(e);
-    if (typeof got === "string") { bad(e, got); continue; }
-    const who: Signer | null = e.actor.kind === "human" ? { person: e.actor.id } : e.actor.kind === "persona" ? { persona: e.actor.id } : null;
-    if (who === null) continue;
-    if (got.org.id !== SMALL_ORG_ID) { const q = qualifies(got.org, got.rule, who, p.seat, e.ts); if (q !== null) bad(e, q); }
-    // the signers of one request, one from each seat kind, none twice (each_seat), as of this approval
-    const mine = signed.filter((x) => x.seq <= e.seq && (x.payload as { id?: unknown }).id === p.id).map((x) => ({ signer: (x.actor.kind === "human" ? { person: x.actor.id } : { persona: (x.actor as { id: string }).id }) as Signer, seat: (x.payload as { seat: string }).seat }));
-    const each = eachSeatProblem(got.org, got.rule, mine);
-    if (each !== null) bad(e, each);
-    if (new Set(mine.map((m) => signerKey(m.signer))).size !== mine.length) bad(e, "one signer approved two seats of one action");
-  }
+  for (const e of signed) for (const pr of signProblems(ctx, e)) bad(entries.find((x) => x.seq === pr.seq)!, pr.why);
 
   // ---- each execution: after the quorum, hashes, connector, the target's states, the scope, the inventory ----
   const stateExec = state.actions?.executed ?? {};
@@ -140,34 +81,13 @@ export function verifyActions(caseDir: string, opts: ActionsOptions = {}): Actio
     const r = Object.hasOwn(reqState, p.id) ? reqState[p.id] : undefined;
     if (r === undefined) { bad(e, `${p.id} is executed and was never requested`); continue; }
     if (p.request_hash !== r.request_hash) bad(e, `the execution is for another request hash than ${p.id}'s`);
-    // the approvals before it, recomputed from the entries themselves: each payload hashed here, in seat order
-    const before = signed.filter((x) => x.seq < e.seq && (x.payload as { id?: unknown }).id === p.id);
-    const seatOf = (x: Entry): string => (x.payload as { seat: string }).seat;
-    const signerOf = (x: Entry): Signer => (x.actor.kind === "persona" ? { persona: x.actor.id } : { person: (x.actor as { id: string }).id });
-    const ordered = [...before].sort((x, y) => (seatOf(x) < seatOf(y) ? -1 : seatOf(x) > seatOf(y) ? 1 : 0)).map((x) => ({ seat: seatOf(x), signer: signerOf(x), hash: signHashOf(x.payload) }));
-    const want = ordered.map((x) => x.hash);
-    if (want.length !== p.sign_hashes.length || want.some((h, i) => h !== p.sign_hashes[i])) bad(e, "sign_hashes are not the hashes of the approvals before this execution, recomputed, in seat order");
-    const got = ruleAt(e);
-    if (typeof got === "string") bad(e, got);
-    else {
-      const need = got.rule.seats.length;
-      const kinds = ordered.length;
-      if (kinds < need) bad(e, `${p.id} is executed with ${kinds} approval${kinds === 1 ? "" : "s"} of the ${need} its rule needs (${got.rule.seats.join(", ")}), one signer from each seat`);
-      const each = eachSeatProblem(got.org, got.rule, ordered.map((x) => ({ signer: x.signer, seat: x.seat })));
-      if (each !== null) bad(e, each);
-    }
-    const lateSign = signed.find((x) => x.seq > e.seq && (x.payload as { id?: unknown }).id === p.id);
-    if (lateSign !== undefined) bad(lateSign, `an approval of ${p.id} written after its execution (entry ${e.seq})`);
-    if (before.some((x) => x.ts > e.ts) || e.ts < r.ts) bad(e, "the execution's instant is before the request or an approval it rests on");
+    // the shared proof: approvals, quorum, hashes, instants, freeze, target spelling and scope
+    for (const pr of executionProblems(ctx, p.id, { seq: e.seq, ts: e.ts, actor: e.actor, request_hash: p.request_hash, sign_hashes: p.sign_hashes })) bad(entries.find((x) => x.seq === pr.seq) ?? e, pr.why);
     // the target: the exact spelling, a member of the inventory (when it is read), inside the signed scope when a scope was signed before the request
-    const spelled = targetSpellingProblem(r.kind, r.target);
-    if (spelled !== null) bad(e, spelled);
     if (opts.inventory !== undefined && opts.inventory !== null) {
       const names = TARGET_TYPE[r.kind] === "host" ? opts.inventory.hosts : opts.inventory.accounts;
       if (!names.has(r.target)) bad(e, `${JSON.stringify(r.target)} is no ${TARGET_TYPE[r.kind]} of the public inventory, spelled exactly as it is there`);
     }
-    const scope = scopeBefore(entries, r.seq);
-    if (scope !== null && !(TARGET_TYPE[r.kind] === "host" ? scope.hosts : scope.accounts).includes(r.target)) bad(e, `${JSON.stringify(r.target)} is outside the scope signed before the request`);
     // the target's states: the fold of the store's earlier entries (when it is loaded)
     if (store === null) { notChecked.push(`${p.id}: before/after, world head and the store's mirror (${NO_STORE})`); continue; }
     const mine = store.entries.find((x) => x.source.case === caseId && x.source.seq === e.seq && x.source.hash === e.hash);
@@ -210,7 +130,8 @@ export function verifyActions(caseDir: string, opts: ActionsOptions = {}): Actio
   }
   verificationProblems(entries, state, verifications, store, storeEntries, problems, notChecked);
   if (opts.strict === true && notChecked.length > 0) problems.push(`${notChecked.length} check(s) not run: ${NO_STORE} (--strict)`);
-  return { ok: problems.length === 0, checked: true, problems, notChecked };
+  const unique = [...new Set(problems)];
+  return { ok: unique.length === 0, checked: true, problems: unique, notChecked };
 }
 
 /** No line for a case with no action; else the first difference, or ok with what could not be checked said. */

@@ -3,12 +3,15 @@
 // the world's writer is reached from outside the build, and it is on the effect fence's allow-list. It never signs, approves or decides: a person's command calls it.
 import type { ActionEntry } from "../../core/actstore";
 import type { Workbench } from "../../core/workbench";
-import { completeExecutions } from "../../pipeline/actions";
+import { completeExecutions, makeExclusive, sourceProblem } from "../../pipeline/actions";
 import type { ActionHost } from "../../pipeline/actions";
 import { setupOf, SynthRefused } from "../../synth/setup";
 import type { Config } from "../config";
-import { enterAction, reconcileWorld } from "../effects-world";
+import { applyWorld, enterAction } from "../effects-world";
 import { CONNECTORS } from "./connector";
+
+/** One critical section per workbench (its action store): every host made for it shares it. */
+const exclusiveOf = new WeakMap<Workbench, ActionHost["exclusive"]>();
 
 /** The host of a configuration, or null when its setup is not a synthetic effects setup (nothing then acts). */
 export function makeActionHost(config: Config, wb: Workbench): ActionHost | null {
@@ -24,6 +27,8 @@ export function makeActionHost(config: Config, wb: Workbench): ActionHost | null
   const connector = CONNECTORS[0]!;
   if (connector.id !== "simulator" || !connector.simulated) throw new Error("the one connector is the simulator");
   const store = () => wb.actions;
+  const exclusive = exclusiveOf.get(wb) ?? makeExclusive();
+  exclusiveOf.set(wb, exclusive);
   const ctx = (clock: unknown, kind: never, target: string) => ({ config, store: store(), clock, request: { kind, target } });
   return {
     head: () => store().head(),
@@ -37,6 +42,7 @@ export function makeActionHost(config: Config, wb: Workbench): ActionHost | null
       return { fresh: made.fresh };
     },
     entered: () => store().state.entries.map((e: ActionEntry) => ({ ...e.source, kind: e.kind, target: e.target })),
+    exclusive,
   };
 }
 
@@ -46,17 +52,30 @@ export function worldOf(config: Config, wb: Workbench): { world?: () => { seq: n
   return host === null ? {} : { world: () => host.head() };
 }
 
-/** At start-up: the world lake is re-made from the whole store (a stop between an entry and its application is completed), and each loaded case's accepted executions the store has not entered are entered, once each by their source. */
-export function reconcileHost(config: Config, wb: Workbench, host: ActionHost): void {
+/**
+ * At start-up: each loaded case's accepted executions the store has not entered are entered, once each by their source, ONLY when the case-side proof holds (the same recomputation verify makes; one that fails is not entered
+ * and is said through `say`); then the world lake is re-made from the store's entries whose source case-side proof holds (a stop between an entry and its application is completed; an entry whose case is missing or whose
+ * proof fails is said and kept out of the world). Returns the sentences it said.
+ */
+export function reconcileHost(config: Config, wb: Workbench, host: ActionHost, say: (sentence: string) => void = () => undefined): string[] {
   let dir: string;
+  const said: string[] = [];
+  const tell = (m: string): void => { said.push(m); say(m); };
   try {
     const s = setupOf(config);
-    if (s.setup.params.effects !== true) return;
+    if (s.setup.params.effects !== true) return said;
     dir = s.dir;
   } catch (err) {
-    if (err instanceof SynthRefused) return;
+    if (err instanceof SynthRefused) return said;
     throw err;
   }
-  for (const c of wb.listCases()) completeExecutions(wb.session(c.id), host);
-  reconcileWorld(dir, wb.actions);
+  for (const c of wb.listCases()) completeExecutions(wb.session(c.id), host, tell);
+  const standing = wb.actions.state.entries.filter((e: ActionEntry) => {
+    let why: string | null;
+    try { why = sourceProblem(wb.session(e.source.case), e.source, e.kind, e.target); } catch { why = `its source case ${e.source.case} cannot be loaded`; }
+    if (why !== null) tell(`the action store's ${e.id} (${e.kind} on ${e.target}, from ${e.source.case}) is not applied to the world: ${why}`);
+    return why === null;
+  });
+  applyWorld(dir, standing);
+  return said;
 }

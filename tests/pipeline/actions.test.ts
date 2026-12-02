@@ -223,3 +223,31 @@ test("an incomplete or foreign approval set is refused at execute; an approval d
   expect(ACCOUNT).toBe("alice");
   expect(ACT_ORG.id).toBe("action-test");
 });
+
+// ---------- review fix: the connector's state check and the store entry are one critical section ----------
+test("two cases execute the same kind and target at once (Promise.all): exactly one is accepted, the other is refused as already done, and the store holds one entry", async () => {
+  const a = open();
+  const b = open({ store: a.store });
+  const ia = ready(a), ib = ready(b);
+  const out = await Promise.all([exec(a, ia), exec(b, ib)]);
+  expect(out.map((o) => o.result).sort()).toEqual(["accepted", "refused"]);
+  expect(out.find((o) => o.result === "refused")).toMatchObject({ reason: "already isolated", entered: false });
+  expect(a.store.state.entries).toHaveLength(1);
+  // the refused case records its refusal against the store as it was, and verify holds both
+  const loser = out[0]!.result === "refused" ? a : b;
+  expect(loser.session.state.actions!.executed["A-0001"]!.payload).toMatchObject({ result: "refused", before: "isolated", after: "isolated" });
+  a.ledger.close(); b.ledger.close();
+});
+
+test("the same holds for an account, and for two executions of different targets (both accepted)", async () => {
+  const a = open();
+  const b = open({ store: a.store });
+  const ia = ready(a, { kind: "disable_account", target: ACCOUNT }), ib = ready(b, { kind: "disable_account", target: ACCOUNT });
+  expect((await Promise.all([exec(a, ia), exec(b, ib)])).map((o) => o.result).sort()).toEqual(["accepted", "refused"]);
+  const c = open({ store: a.store });
+  const d = open({ store: a.store });
+  const ic = ready(c, { target: "relay-01.example" }), id = ready(d, { target: "ws-01.example" });
+  expect((await Promise.all([exec(c, ic), exec(d, id)])).map((o) => o.result)).toEqual(["accepted", "accepted"]);
+  expect(a.store.state.entries).toHaveLength(3);
+  for (const x of [a, b, c, d]) x.ledger.close();
+});

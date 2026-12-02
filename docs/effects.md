@@ -56,6 +56,12 @@ Acting is a human gate. The stage is `role: execute` with `runs: script`. Its si
 
 Pre and post phases (state before an action, state after it) are computed by verify from the ledgers. They are never a stored field. A verification product needs at least one POST card, its residual items must sit on POST cards, and no lookup may claim the action early.
 
+## One proof, one lock
+
+- The case-side proof of an execution (`src/core/action-proof.ts`) is one function: the rule recomputed from the loop and the org the run bound, one signer per seat kind (each_seat), a person holding the seat or a persona only in a synthetic org, each sign-off's request hash and recomputed hash, instants in order, no freeze before it, the target's spelling and scope. The live `execute` command runs it before the connector is asked, start-up recovery runs it before an execution a stop cut short is entered or applied, and verify runs it again; they cannot diverge.
+- An execution that fails it at start-up is not entered in the store and is not applied to the world; it is said, once, in the start-up problems (`actions: ...`), and verify names it. The world lake at start-up is made only from store entries whose source case still proves them (a missing case or a failing proof is said and kept out).
+- The connector's state check, the case's `action.executed` and the store's entry are one critical section per action store (`ActionHost.exclusive`): two cases executing the same kind and target at once get one `accepted` and one `refused` (`already isolated`). The lock is in-process (one workbench per store).
+
 ## The Judge
 
 `src/synth/effects-answer.ts` is, with `src/modules/effects-world.ts`, the only reader of the effect table. A fence test and planted-bypass tests hold that no stage, tool, route, verify or discipline code imports either of them.

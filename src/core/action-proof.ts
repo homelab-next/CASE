@@ -1,0 +1,160 @@
+// The case-side proof of an action (slice 25, review fix): ONE recomputation of what lets an execution stand, used by the live execute command (before the connector is asked), by start-up recovery (before an execution a stop
+// cut short is entered in the store or applied to the world) and by verify, so the three cannot diverge. From the case's entries and its blobs alone, trusting no recorded hash: the request is in the ledger and its hash is
+// recomputed; each approval is the request's, written after it by a person who holds the seat (or a persona of that seat in a synthetic org, simulated), once per seat and once per signer; the rule is recomputed from the loop
+// and the org the run bound (never read from the entry): one signer from each of its seat kinds (each_seat), as many approvals as it has seats; the execution's sign_hashes are the recomputed hashes in seat order; its
+// instant is not before the request or an approval; it comes after no freeze; its target is spelled exactly and inside the scope signed before the request. It reads no store and no truth.
+import { isActionEntryType, targetSpellingProblem, TARGET_TYPE } from "./actions";
+import { fullPayloadProblem, signHashOf } from "./actions-hash";
+import { eachSeatProblem, executeRule, qualifies, signerKey, SMALL_ORG_ID } from "./org";
+import type { EffectiveRule, Org, Signer } from "./org";
+import type { ScopeRecord } from "./scope";
+import { fold } from "./state";
+import { isObj, isStr } from "./state/guards";
+import type { Entry } from "./types";
+import { blobOf, loopsOfRuns } from "./verify";
+import { orgOfEntry, signOffProblems } from "./verify-evidence";
+
+export interface ProofProblem { seq: number; why: string }
+/** What the execution to be proven is: an entry already written (its payload's hashes are compared), or the one about to be (no payload yet; `seq` is the next). */
+export interface ExecutionAt { seq: number; ts: string; actor: { kind: string; id?: string }; request_hash?: string; sign_hashes?: readonly string[] }
+
+/** The execute stage's body as the run's lock names it (its bytes kept in the case), or a sentence. */
+function executeStageOf(caseDir: string, lock: unknown): { id: string; body: Record<string, unknown> } | string {
+  const items = isObj(lock) && Array.isArray(lock.items) ? lock.items : null;
+  if (items === null) return "the lock its run bound is missing or is not a lock";
+  const found: { id: string; body: Record<string, unknown> }[] = [];
+  for (const it of items) {
+    if (!isObj(it) || it.kind !== "stage" || !isStr(it.id) || !isStr(it.hash)) continue;
+    const bytes = blobOf(caseDir, { blob: it.hash });
+    if (bytes === null) continue;
+    let body: unknown = null;
+    try { body = Bun.YAML.parse(new TextDecoder().decode(bytes)); } catch { body = null; }
+    if (isObj(body) && body.role === "execute") found.push({ id: it.id, body });
+  }
+  if (found.length === 0) return "the lock its run bound names no execute stage whose manifest the case keeps";
+  if (found.length > 1) return "the lock its run bound names more than one execute stage";
+  return found[0]!;
+}
+
+/** The scope signed before `seq`, as the plan gate recorded it; null when none. */
+function scopeBefore(entries: readonly Entry[], seq: number): ScopeRecord | null {
+  let scope: ScopeRecord | null = null;
+  for (const e of entries) {
+    if (e.seq >= seq) break;
+    if (e.type === "plan.proposed") scope = null;
+    if (e.type === "plan.accepted" && isObj(e.payload)) scope = isObj(e.payload.scope) ? (e.payload.scope as unknown as ScopeRecord) : null;
+  }
+  return scope;
+}
+
+const signerOf = (e: Entry): Signer => (e.actor.kind === "persona" ? { persona: (e.actor as { id: string }).id } : { person: (e.actor as { id: string }).id });
+const seatOf = (e: Entry): string => (e.payload as unknown as { seat: string }).seat;
+const idOf = (e: Entry): unknown => (e.payload as { id?: unknown }).id;
+
+export interface ProofContext {
+  entries: readonly Entry[];
+  signed: Entry[];
+  /** A sentence when the org of a run cannot be read. */
+  orgProblem: string | null;
+  orgOf: (e: Entry) => Org | null;
+  /** The rule as the run bound it, at an entry: from the loop and the org the run bound, or a sentence. */
+  ruleAt: (e: Entry) => { rule: EffectiveRule; org: Org } | string;
+  state: ReturnType<typeof fold>;
+}
+
+export function proofContext(caseDir: string, entries: readonly Entry[]): ProofContext {
+  const { orgOf, problem } = orgOfEntry(caseDir, entries);
+  const loops = (() => { try { return loopsOfRuns(caseDir, entries); } catch { return new Map<number, { loop: string; lock: unknown }>(); } })();
+  const runStarts = entries.filter((e) => e.type === "run.started").map((e) => e.seq);
+  const ruleAt = (e: Entry): { rule: EffectiveRule; org: Org } | string => {
+    const org = orgOf(e);
+    if (org === null) return "no org was bound to read the rule from";
+    const at = runStarts.filter((s) => s < e.seq).pop();
+    const bound = at === undefined ? undefined : loops.get(at);
+    if (bound === undefined) return "no loop was bound to read the execute stage from";
+    const st = executeStageOf(caseDir, bound.lock);
+    if (typeof st === "string") return st;
+    const r = executeRule({ signers: st.body.signers as never }, org.id === SMALL_ORG_ID ? null : org, bound.loop, st.id);
+    return "problem" in r ? r.problem : { rule: r, org };
+  };
+  return { entries, signed: entries.filter((e) => e.type === "action.signed" && isObj(e.payload)), orgProblem: problem, orgOf, ruleAt, state: fold(entries as Entry[]) };
+}
+
+/** What is wrong with one approval, alone and with the approvals of its request up to it: the request's, held to the org and the rule as bound, each seat and each signer once. */
+export function signProblems(ctx: ProofContext, e: Entry): ProofProblem[] {
+  const out: ProofProblem[] = [];
+  const bad = (why: string): void => { out.push({ seq: e.seq, why }); };
+  for (const why of signOffProblems(e, ctx.orgOf(e))) bad(why);
+  const p = e.payload as unknown as { id: string; seat: string; request_hash: string };
+  const r = Object.hasOwn(ctx.state.actions?.requests ?? {}, p.id) ? ctx.state.actions!.requests[p.id] : undefined;
+  if (r === undefined) bad(`an approval of ${p.id}, which was never requested`);
+  else if (p.request_hash !== r.request_hash) bad(`the approval is for another request hash than ${p.id}'s`);
+  else if (e.seq < r.seq) bad(`the approval comes before the request ${p.id}`);
+  const got = ctx.ruleAt(e);
+  if (typeof got === "string") { bad(got); return out; }
+  const who: Signer | null = e.actor.kind === "human" ? { person: e.actor.id } : e.actor.kind === "persona" ? { persona: (e.actor as { id: string }).id } : null;
+  if (who === null) return out;
+  if (got.org.id !== SMALL_ORG_ID) { const q = qualifies(got.org, got.rule, who, p.seat, e.ts); if (q !== null) bad(q); }
+  // the signers of one request, one from each seat kind, none twice (each_seat), as of this approval
+  const mine = ctx.signed.filter((x) => x.seq <= e.seq && idOf(x) === p.id).map((x) => ({ signer: signerOf(x), seat: seatOf(x) }));
+  const each = eachSeatProblem(got.org, got.rule, mine);
+  if (each !== null) bad(each);
+  if (new Set(mine.map((m) => signerKey(m.signer))).size !== mine.length) bad("one signer approved two seats of one action");
+  return out;
+}
+
+/** Everything that must hold for `id` to be executed at `at`: the request, every approval before it, the quorum the rule asks, the hashes, the instants, the freeze, the target. Empty when the execution stands. */
+export function executionProblems(ctx: ProofContext, id: string, at: ExecutionAt): ProofProblem[] {
+  const out: ProofProblem[] = [];
+  const bad = (why: string): void => { out.push({ seq: at.seq, why }); };
+  const { entries } = ctx;
+  if (at.actor.kind !== "human") bad("an action is executed by a person");
+  const r = Object.hasOwn(ctx.state.actions?.requests ?? {}, id) ? ctx.state.actions!.requests[id] : undefined;
+  if (r === undefined) { bad(`${id} is executed and was never requested`); return out; }
+  const requested = entries.find((e) => e.seq === r.seq);
+  if (requested === undefined || !isObj(requested.payload) || fullPayloadProblem("action.requested", requested.payload) !== null) bad(`the request ${id} is not a well-formed request`);
+  if (at.request_hash !== undefined && at.request_hash !== r.request_hash) bad(`the execution is for another request hash than ${id}'s`);
+  const before = ctx.signed.filter((x) => x.seq < at.seq && idOf(x) === id);
+  for (const x of before) {
+    const why = fullPayloadProblem("action.signed", x.payload as never);
+    if (why !== null) bad(`the approval at entry ${x.seq}: ${why}`);
+    for (const pr of signProblems(ctx, x)) out.push(pr);
+  }
+  // the approvals before it, recomputed from the entries themselves: each payload hashed here, in seat order
+  const ordered = [...before].sort((x, y) => (seatOf(x) < seatOf(y) ? -1 : seatOf(x) > seatOf(y) ? 1 : 0)).map((x) => ({ seat: seatOf(x), signer: signerOf(x), hash: signHashOf(x.payload) }));
+  if (at.sign_hashes !== undefined) {
+    const want = ordered.map((x) => x.hash);
+    if (want.length !== at.sign_hashes.length || want.some((h, i) => h !== at.sign_hashes![i])) bad("sign_hashes are not the hashes of the approvals before this execution, recomputed, in seat order");
+  }
+  const got = ctx.ruleAt({ seq: at.seq, type: "action.executed", actor: at.actor, ts: at.ts, payload: {} } as unknown as Entry);
+  if (typeof got === "string") bad(got);
+  else {
+    const need = got.rule.seats.length;
+    if (ordered.length < need) bad(`${id} is executed with ${ordered.length} approval${ordered.length === 1 ? "" : "s"} of the ${need} its rule needs (${got.rule.seats.join(", ")}), one signer from each seat`);
+    const each = eachSeatProblem(got.org, got.rule, ordered.map((x) => ({ signer: x.signer, seat: x.seat })));
+    if (each !== null) bad(each);
+  }
+  const late = ctx.signed.find((x) => x.seq > at.seq && idOf(x) === id);
+  if (late !== undefined) out.push({ seq: late.seq, why: `an approval of ${id} written after its execution (entry ${at.seq})` });
+  if (before.some((x) => x.ts > at.ts) || at.ts < r.ts) bad("the execution's instant is before the request or an approval it rests on");
+  const freeze = entries.find((e) => e.type === "evidence.frozen");
+  if (freeze !== undefined && freeze.seq < at.seq) bad(`an execution after the evidence freeze (first signed at entry ${freeze.seq}): a frozen matter changes nothing`);
+  if (ctx.state.clock === undefined) bad("an action in a case that does not run on a simulated clock");
+  const spelled = targetSpellingProblem(r.kind, r.target);
+  if (spelled !== null) bad(spelled);
+  const scope = scopeBefore(entries, r.seq);
+  if (scope !== null && !(TARGET_TYPE[r.kind] === "host" ? scope.hosts : scope.accounts).includes(r.target)) bad(`${JSON.stringify(r.target)} is outside the scope signed before the request`);
+  return out;
+}
+
+/** The first sentence that says an accepted execution of the case at `seq` does not stand, or null; the shared check at an entry already written. */
+export function storedExecutionProblem(caseDir: string, entries: readonly Entry[], seq: number): string | null {
+  const e = entries.find((x) => x.seq === seq);
+  if (e === undefined || e.type !== "action.executed" || !isObj(e.payload)) return `no action.executed at entry ${seq}`;
+  if (!isActionEntryType(e.type) || fullPayloadProblem("action.executed", e.payload) !== null) return `entry ${seq} is not a well-formed action.executed`;
+  const p = e.payload as unknown as { id: string; request_hash: string; sign_hashes: string[] };
+  const ctx = proofContext(caseDir, entries);
+  const found = executionProblems(ctx, p.id, { seq: e.seq, ts: e.ts, actor: e.actor, request_hash: p.request_hash, sign_hashes: p.sign_hashes });
+  const first = found[0];
+  return ctx.orgProblem !== null ? ctx.orgProblem : first === undefined ? null : `entry ${first.seq}: ${first.why}`;
+}

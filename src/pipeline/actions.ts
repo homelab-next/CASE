@@ -2,6 +2,7 @@
 // a synthetic setup, recorded simulated), and a person EXECUTES it: the simulator answers accepted or refused, the case records `action.executed`, and the action is entered in the setup's action store, which re-makes the world lake.
 // No code path signs, approves, executes or retries for anyone: every function here is called by a person's command (the server's, or the CLI's). The connector, the store and the world are the HOST's (src/modules/response/host.ts,
 // handed in by compose); this file imports none of them, so nothing here can read the effect table or the pristine lake.
+import { executionProblems, proofContext, storedExecutionProblem } from "../core/action-proof";
 import { frozenRefusal } from "../core/evidence";
 import { ACTION_LIMITS, EXECUTE_CONNECTOR, isEffectAction, nextRequestId, targetSpellingProblem, TARGET_TYPE } from "../core/actions";
 import { fullPayloadProblem, requestHashOf, signHashOf } from "../core/actions-hash";
@@ -34,6 +35,17 @@ export interface ActionHost {
   execute(clock: unknown, kind: EffectAction, target: string): Promise<ConnectorAnswer>;
   enter(source: { case: string; seq: number; hash: string }, req: { kind: EffectAction; target: string; at: string; actor: string }): { fresh: boolean };
   entered(): readonly { case: string; seq: number; hash: string; kind: EffectAction; target: string }[];
+  /** One critical section per action store: `fn` runs alone, so the connector's state check, the case's record and the store's entry are one step for every case that shares the store (a second action on the same target sees the first). */
+  exclusive<T>(fn: () => Promise<T>): Promise<T>;
+}
+/** A mutex: calls run one after another, in the order they were made, whether an earlier one succeeded or threw. */
+export function makeExclusive(): ActionHost["exclusive"] {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = tail.then(fn, fn);
+    tail = run.then(() => undefined, () => undefined);
+    return run;
+  };
 }
 export type ActionDeps = Pick<EngineDeps, "pipeline" | "loops" | "config">;
 
@@ -164,19 +176,41 @@ export function approveAction(session: CaseSession, host: ActionHost | null, dep
 export interface ExecuteInput { actor: Actor; id: string }
 export interface ExecuteResult { id: string; result: "accepted" | "refused"; reason: string | null; before: TargetStateName | null; after: TargetStateName | null; entered: boolean }
 
-/** Enters the case's accepted executions the store has not yet entered, once each by its source: what completes an execution a stop cut short. Idempotent; returns the ids it entered. */
-export function completeExecutions(session: CaseSession, host: ActionHost): string[] {
+/**
+ * Enters the case's accepted executions the store has not yet entered, once each by its source: what completes an execution a stop cut short. It COMPLETES only what the case-side gate allowed: before an execution is entered
+ * (and so applied to the world) the shared proof (src/core/action-proof.ts, what verify and the live command recompute) must hold, and the connector must not refuse the kind and target; one that fails is not entered and is
+ * said through `say`, once, as a sentence. An execution the fold did not take is said too. Idempotent; returns the ids it entered.
+ */
+export function completeExecutions(session: CaseSession, host: ActionHost, say: (sentence: string) => void = () => undefined): string[] {
   const out: string[] = [];
   const have = new Set(host.entered().map((e) => `${e.case}#${e.seq}#${e.hash}`));
+  const all = session.entries(0);
+  for (const sk of session.state.skipped) {
+    const e = all.find((x) => x.seq === sk.seq);
+    if (e !== undefined && e.type === "action.executed" && !have.has(`${session.id}#${e.seq}#${e.hash}`)) say(`${session.id} entry ${e.seq}: an execution of ${String((e.payload as { id?: unknown } | null)?.id)} the case's fold did not take (${sk.reason}); it is not applied`);
+  }
   for (const x of Object.values(session.state.actions?.executed ?? {})) {
     if (x.payload.result !== "accepted") continue;
-    const e = session.entries(x.seq - 1, 1)[0];
+    const e = all.find((y) => y.seq === x.seq);
     const r = session.state.actions!.requests[x.payload.id];
     if (e === undefined || e.seq !== x.seq || r === undefined || have.has(`${session.id}#${e.seq}#${e.hash}`)) continue;
+    const proof = storedExecutionProblem(session.dir, all, x.seq) ?? (session.state.clock === undefined ? "the case does not run on a simulated clock" : host.refusal({ mode: "sim", start: session.state.clock.start }, r.kind, r.target));
+    if (proof !== null) { say(`${session.id} ${x.payload.id}: an accepted execution that does not stand on the case's own record (${proof}); it is not entered in the action store and not applied to the world`); continue; }
     host.enter({ case: session.id, seq: e.seq, hash: e.hash }, { kind: r.kind, target: r.target, at: x.ts, actor: x.by });
     out.push(x.payload.id);
   }
   return out;
+}
+
+/** The sentence that says why a stored execution of `session` at `seq` does not stand (the shared proof), or null. The host's world is derived only from store entries this passes. */
+export function sourceProblem(session: CaseSession, source: { seq: number; hash: string }, kind: EffectAction, target: string): string | null {
+  const all = session.entries(0);
+  const e = all.find((x) => x.seq === source.seq);
+  if (e === undefined || e.hash !== source.hash || e.type !== "action.executed") return `the case holds no action.executed at entry ${source.seq} with the hash the store names`;
+  const x = Object.values(session.state.actions?.executed ?? {}).find((y) => y.seq === source.seq);
+  const r = x === undefined ? undefined : session.state.actions!.requests[x.payload.id];
+  if (x === undefined || r === undefined || x.payload.result !== "accepted" || r.kind !== kind || r.target !== target) return "the case's fold holds no accepted execution of that kind and target there";
+  return storedExecutionProblem(session.dir, all, source.seq);
 }
 
 /**
@@ -184,6 +218,11 @@ export function completeExecutions(session: CaseSession, host: ActionHost): stri
  * connector's answer and the action store's head, then enters an accepted action in the store, which re-makes the world. A stop between the two is completed by `completeExecutions`. One execution of a request, whatever its result.
  */
 export async function executeAction(session: CaseSession, host: ActionHost | null, deps: ActionDeps, input: ExecuteInput): Promise<ExecuteResult> {
+  if (host === null) return executeLocked(session, host, deps, input);
+  return host.exclusive(() => executeLocked(session, host, deps, input));
+}
+
+async function executeLocked(session: CaseSession, host: ActionHost | null, deps: ActionDeps, input: ExecuteInput): Promise<ExecuteResult> {
   const { actor, id } = input;
   if (actor.kind !== "human") fail("only a person executes an action; a script, a model or a persona does not");
   const a = session.state.actions;
@@ -204,6 +243,9 @@ export async function executeAction(session: CaseSession, host: ActionHost | nul
   const st = approvalStatus(got.org, got.rule, signs);
   if (!st.complete) return fail(`the approvals are incomplete: ${id} still waits for ${st.missing.length > 0 ? `the ${st.missing.join(" and the ")}` : "one signer from each seat"}${st.problem === null ? "" : ` (${st.problem})`}`);
   if (signs.some((x) => a!.requests[id]!.request_hash !== req.request_hash)) fail("an approval is for another request hash");
+  // the same recomputation verify and recovery make, before the connector is asked: the request, every approval held to the org and the rule as the run bound them, the hashes, the instants, the freeze, the target
+  const proof = executionProblems(proofContext(session.dir, session.entries(0)), id, { seq: session.head().seq + 1, ts: session.now(), actor, request_hash: req.request_hash })[0];
+  if (proof !== undefined) return fail(`${id} does not stand on the case's own record: ${proof.why}`);
   const clock = { mode: "sim", start: session.state.clock!.start };
   const answer = await host.execute(clock, req.kind, req.target);
   const at = session.now();

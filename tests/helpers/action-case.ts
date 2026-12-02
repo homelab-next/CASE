@@ -10,6 +10,7 @@ import { ActionStore } from "../../src/core/actstore";
 import { targetStateAfter, targetStateBefore } from "../../src/core/actions";
 import { CaseSession } from "../../src/core/session";
 import type { EntryInput } from "../../src/core/types";
+import { makeExclusive } from "../../src/pipeline/actions";
 import type { ActionDeps, ActionHost } from "../../src/pipeline/actions";
 import { loaded } from "./signed-case";
 import type { Body } from "./signed-case";
@@ -43,9 +44,13 @@ export const REAL_ACT_ORG: Body = { ...ACT_ORG, id: "action-real", synthetic: fa
 export interface ActionCase { dir: string; session: CaseSession; ledger: Ledger; store: ActionStore; storeDir: string; host: ActionHost; deps: ActionDeps; calls: { enter: number }; done: () => void; tick: () => string }
 export interface ActionCaseOptions { org?: Body; stage?: string; clock?: boolean; store?: ActionStore; storeDir?: string; syntheticStore?: boolean; name?: string; seats?: string[]; scoped?: boolean }
 
+const exclusives = new WeakMap<ActionStore, ActionHost["exclusive"]>();
 /** The fake host: the store is real, the connector's answer is the simulator's rule (held equal to the simulator by a test); no lake and no world are made. */
 export function fakeHost(store: ActionStore, over: Partial<ActionHost> = {}, calls = { enter: 0 }): ActionHost {
+  const exclusive = exclusives.get(store) ?? makeExclusive();
+  exclusives.set(store, exclusive);
   return {
+    exclusive,
     head: () => store.head(),
     refusal: () => null,
     execute: async (_clock, kind, target) => {

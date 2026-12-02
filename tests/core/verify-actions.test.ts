@@ -6,6 +6,7 @@ import { cpSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { requestHashOf, signHashOf } from "../../src/core/actions-hash";
 import { ActionStore } from "../../src/core/actstore";
+import { BlobStore } from "../../src/core/blobs";
 import { verifyLedger } from "../../src/core/verify";
 import { actionLines, verifyActions, verifyActionStore } from "../../src/core/verify-actions";
 import type { Entry } from "../../src/core/types";
@@ -29,6 +30,16 @@ async function forged(edit: Edit, o: Parameters<typeof honest>[2] = {}, opts: { 
   rewrite(c.dir, edit);
   if (opts.chain !== false) expect(verifyLedger(join(c.dir, "ledger.sqlite"), join(c.dir, "blobs")).ok).toBe(true);
   return verifyActions(c.dir, { ...(opts.store === true ? { store: c.storeDir } : {}), ...(opts.inventory === true ? { inventory: { hosts: new Set([HOST, "relay-01.example"]), accounts: new Set(["alice"]) } } : {}) }).problems;
+}
+/** An honest case whose run bound another execute stage: the live command now holds a case to its own rule, so a case that breaks it is made by swapping the lock the run bound (after the fact), then re-chaining. */
+async function restaged(name: string, stage: string): ReturnType<typeof honest> {
+  const c = await honest(tmp, name);
+  c.done();
+  const blobs = new BlobStore(join(c.dir, "blobs"));
+  const manifest = blobs.put(stage, "text/yaml");
+  const lock = blobs.put(JSON.stringify({ loop: "act-loop", items: [{ kind: "stage", id: "act", hash: manifest.blob }] }), "application/json");
+  rewrite(c.dir, (es) => { Object.assign(es.find((e) => e.type === "loop.bound")!.payload as object, { lock }); return es; });
+  return c;
 }
 const said = (problems: string[], part: string): boolean => problems.some((p) => p.includes(part));
 
@@ -108,16 +119,16 @@ test("forged signers: a person who does not hold the seat, a persona on a real o
 });
 
 test("a plain-quorum rule is not each_seat: a case whose bound execute stage names no each_seat, or one signer's seats, fails", async () => {
-  const c = await honest(tmp, `plain${++n}`, { stage: stageBody("  seats: [incident-commander, system-administrator]\n  quorum: 1\n") });
+  const c = await restaged(`plain${++n}`, stageBody("  seats: [incident-commander, system-administrator]\n  quorum: 1\n"));
   c.done();
   const r = verifyActions(c.dir);
   expect(said(r.problems, "each_seat")).toBe(true);
   // one seat kind named twice by the stage is no each_seat either
-  const dup = await honest(tmp, `dup${++n}`, { stage: stageBody("  seats: [incident-commander]\n  quorum: 1\n  each_seat: true\n") });
+  const dup = await restaged(`dup${++n}`, stageBody("  seats: [incident-commander]\n  quorum: 1\n  each_seat: true\n"));
   dup.done();
   expect(said(verifyActions(dup.dir).problems, "each_seat")).toBe(true);
   // a rule whose seats are not the ones the signers cover
-  const wrong = await honest(tmp, `wrong${++n}`, { stage: stageBody("  seats: [incident-commander, security-manager]\n  quorum: 2\n  each_seat: true\n") });
+  const wrong = await restaged(`wrong${++n}`, stageBody("  seats: [incident-commander, security-manager]\n  quorum: 2\n  each_seat: true\n"));
   wrong.done();
   expect(verifyActions(wrong.dir).ok).toBe(false);
 });
