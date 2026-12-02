@@ -6,6 +6,7 @@ import { claimsProblem } from "../pipeline/register-events";
 import type { Claim } from "../pipeline/register-events";
 import { queueTasks } from "./triage";
 import { Database } from "bun:sqlite";
+import type { ActionEntry } from "../core/actstore";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -59,6 +60,31 @@ export function hrLeaveSource(dir: string): EventSource {
         key: r.id, at: r.effective_at, title: `Leave recorded for ${r.account}`, question: `(access review) ${r.account}'s leave took effect: does the account still hold access?`,
         observables: [{ type: "account", value: r.account }], window: { from: new Date(Date.parse(r.effective_at) - 7 * DAY_MS).toISOString(), to: r.effective_at },
       }));
+    },
+  };
+}
+
+export const FOLLOWUP_SUBJECT = "action.followup";
+const FOLLOWUP_MS = 24 * 3_600_000;
+const TYPE_OF = { isolate_host: "host", disable_account: "account" } as const;
+
+/**
+ * The `action.followup` event source (slice 25): one due item for each action of the action store, a day after the action's own instant. It reads only what the store holds of an entry (its id, kind, target and
+ * instant: public facts) and nothing of any effect; it writes nothing and signs nothing. The occurrence is `<action id>/24h`, once; the case a trigger makes from it starts at its first gate.
+ */
+export function actionFollowupSource(entries: () => readonly ActionEntry[]): EventSource {
+  return {
+    due(subject: string, afterExclusive: string, untilInclusive: string): EventDue[] {
+      if (subject !== FOLLOWUP_SUBJECT) return [];
+      return entries()
+        .map((e) => ({ e, at: new Date(Date.parse(e.at) + FOLLOWUP_MS).toISOString() }))
+        .filter(({ at }) => at > afterExclusive && at <= untilInclusive)
+        .map(({ e, at }): EventDue => ({
+          key: `${e.id}/24h`, at, title: `Look again at ${e.target} after ${e.id}`,
+          question: `(effect check) ${e.id} (${e.kind} on ${e.target}) was carried out at ${e.at}: what do the later lookups show?`,
+          observables: [{ type: TYPE_OF[e.kind], value: e.target }], window: { from: e.at, to: at },
+        }))
+        .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     },
   };
 }

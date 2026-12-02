@@ -5,7 +5,7 @@ import { occurrences } from "../core/trigger";
 import { fireManual, tickCases, triggerRefs } from "../pipeline/triggers";
 import type { EventSource, FiringRef } from "../pipeline/triggers";
 import { composeSources, registerClaimSource, registerExpirySource } from "../pipeline/register-events";
-import { alertItemSource, hrLeaveSource, readClaims } from "./events";
+import { actionFollowupSource, alertItemSource, hrLeaveSource, readClaims } from "./events";
 import { parseInstant, readClock, writeClock } from "./clock";
 import { SynthRefused } from "./setup";
 import type { SynthContext } from "./setup";
@@ -55,7 +55,7 @@ export async function synthClockRun(ctx: SynthContext, opts: { until: string }):
     const taken = new Set(index.cases.map((c) => c.storyline));
     // the alert.item queue (a stack setup's), then the register events (slice 21): an expiry from the store, a claim from the setup's public claims file; each is a pure
     // function of what it reads and the clock, and none writes anything
-    const source = composeSources(ctx.setup.params.layout === "stack" ? alertItemSource(dir, taken) : null, registerExpirySource(() => wb.registerState()), registerClaimSource(() => wb.registerState(), () => readClaims(dir)), ...(ctx.setup.params.org === true ? [hrLeaveSource(dir)] : []));
+    const source = composeSources(ctx.setup.params.layout === "stack" ? alertItemSource(dir, taken) : null, registerExpirySource(() => wb.registerState()), registerClaimSource(() => wb.registerState(), () => readClaims(dir)), ...(ctx.setup.params.org === true ? [hrLeaveSource(dir)] : []), ...(ctx.setup.params.effects === true ? [actionFollowupSource(() => wb.actions.state.entries)] : []));
     let now = clock.now;
     const waiting = new Set<string>();
     const said = new Set<string>();
