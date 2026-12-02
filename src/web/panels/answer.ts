@@ -50,6 +50,7 @@ export function partLine(p: AnswerPart): string {
       case "interval": return p.slack_ms === undefined ? "one interval" : `one interval, slack ${p.slack_ms} ms`;
       case "metric": return `one number, tolerance ${p.tolerance}`;
       case "lead": return "one impact time and a full lead";
+      case "timeline": return `${count(p.truth.length, "event", "events")}, skew ${p.skew_ms} ms`;
       case "forbid": return count(p.values.length, "forbidden value", "forbidden values");
       case "cost": return `a cost for each of ${count(Object.keys(p.costs).length, "other disposition", "other dispositions")}`;
     }

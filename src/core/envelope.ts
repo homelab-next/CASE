@@ -24,6 +24,9 @@ export type Category = (typeof CATEGORIES)[number];
 /** Slice 23: what an insider inquiry concludes, what a deconfliction concludes, whether a data exposure is notified: an assessment may state each (PATH's lists, in its order; a test keeps them equal). */
 export const INQUIRIES = ["violation", "authorised", "compromised"] as const;
 export type Inquiry = (typeof INQUIRIES)[number];
+/** Whether a matter is referred on (slice 24; PATH's own list, a test keeps them equal): the `referral` label field of a referral decision. */
+export const REFERRALS = ["refer", "hold", "decline"] as const;
+export type Referral = (typeof REFERRALS)[number];
 export const DECONFLICTIONS = ["exercise", "not-exercise", "partial"] as const;
 export type Deconfliction = (typeof DECONFLICTIONS)[number];
 export const NOTIFY_OUTCOMES = ["notify", "no-notify"] as const;

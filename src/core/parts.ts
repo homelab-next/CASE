@@ -2,7 +2,7 @@
 // disposition against the whole task. Each reads one field of the
 // product from a closed list and is scored in code alone: pure, browser-safe, integers only, every ratio through roundDiv. No model sees a
 // part. The JSON shape is pivot's TruthPart. An answer without parts is scored by the slice 14 code, unchanged (src/core/score.ts).
-import { CATEGORIES, DECONFLICTIONS, ENTITY_ROLES, INQUIRIES, NOTIFY_OUTCOMES, VERDICTS, kindOf } from "./envelope";
+import { CATEGORIES, DECONFLICTIONS, ENTITY_ROLES, INQUIRIES, NOTIFY_OUTCOMES, REFERRALS, VERDICTS, kindOf } from "./envelope";
 import { DISPOSITIONS, ROUTES } from "./triage";
 import type { Disposition } from "./triage";
 import type { CrItem, EntityRole, Interval } from "./envelope";
@@ -13,14 +13,18 @@ export type { Interval } from "./envelope";
 
 // PART_SCORERS and PART_FIELDS are PATH's own lists (a test keeps them equal to PATH's); CASE's additions (slice 20) are listed beside them and are
 // the ones validation and scoring use: `lead`, which scores how long before an impact a warning was given, and the fields `metrics` and `warned`.
-export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid", "cost"] as const;
+export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid", "cost", "timeline"] as const;
 export const CASE_PART_SCORERS = [...PART_SCORERS, "lead"] as const;
 export type PartScorer = (typeof CASE_PART_SCORERS)[number];
-export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category", "inquiry", "deconfliction", "notify"] as const;
+export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category", "inquiry", "deconfliction", "notify", "referral", "timeline"] as const;
 export const CASE_PART_FIELDS = [...PART_FIELDS, "metrics", "warned"] as const;
 export type PartField = (typeof CASE_PART_FIELDS)[number];
 /** Fields a later slice defines; none now (slice 18 defined disposition and route). */
 export const RESERVED_PART_FIELDS: readonly string[] = [];
+/** A timeline part (slice 24, PATH's own limits): at most `items` {key, at} pairs; `skew_ms` is the stack's own clock skew the match allows. */
+export const TIMELINE_LIMITS = { items: 64, skew_ms: 3_600_000 } as const;
+const TIMELINE_KEY = /^[a-z0-9][a-z0-9._-]*$/;
+const ISO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 export const PARTS_MAX = 8;
 export const SET_TRUTH_MAX = 64;
 export const KEY_MAX = 200;
@@ -36,24 +40,27 @@ const SCORE_MAX = 1000;
 /** Which scorers may read each field. */
 const FIELD_SCORERS: Record<PartField, readonly PartScorer[]> = {
   verdict: ["label", "forbid"], entities: ["set", "forbid"], window: ["interval"], items: ["set", "metric", "forbid"], coverage: ["metric"],
-  disposition: ["cost", "forbid"], route: ["label", "forbid"], category: ["label", "forbid"], inquiry: ["label", "forbid"], deconfliction: ["label", "forbid"], notify: ["label", "forbid"], metrics: ["metric"], warned: ["lead"],
+  disposition: ["cost", "forbid"], route: ["label", "forbid"], category: ["label", "forbid"], inquiry: ["label", "forbid"], deconfliction: ["label", "forbid"], notify: ["label", "forbid"], referral: ["label", "forbid"], timeline: ["timeline"], metrics: ["metric"], warned: ["lead"],
 };
 /** What each label field's truth, credit and forbid values are drawn from. */
-type LabelField = "verdict" | "route" | "disposition" | "category" | "inquiry" | "deconfliction" | "notify";
-const LABELS: Record<LabelField, readonly string[]> = { verdict: VERDICTS, route: ROUTES, disposition: DISPOSITIONS, category: CATEGORIES, inquiry: INQUIRIES, deconfliction: DECONFLICTIONS, notify: NOTIFY_OUTCOMES };
+type LabelField = "verdict" | "route" | "disposition" | "category" | "inquiry" | "deconfliction" | "notify" | "referral";
+const LABELS: Record<LabelField, readonly string[]> = { verdict: VERDICTS, route: ROUTES, disposition: DISPOSITIONS, category: CATEGORIES, inquiry: INQUIRIES, deconfliction: DECONFLICTIONS, notify: NOTIFY_OUTCOMES, referral: REFERRALS };
 const LABEL_FIELDS: readonly string[] = Object.keys(LABELS);
 
+export interface TimelineItem { key: string; at: string }
 export interface SetItem { key: string; interval?: Interval }
 export type AnswerPart =
-  | { id: string; scorer: "label"; field: "verdict" | "route" | "category" | "inquiry" | "deconfliction" | "notify"; weight: number; truth: string; credit?: Record<string, number> }
+  | { id: string; scorer: "label"; field: "verdict" | "route" | "category" | "inquiry" | "deconfliction" | "notify" | "referral"; weight: number; truth: string; credit?: Record<string, number> }
   | { id: string; scorer: "set"; field: "entities" | "items"; weight: number; truth: SetItem[]; role?: EntityRole; beta2?: 1 | 2 | 4; iou_min?: number }
   | { id: string; scorer: "interval"; field: "window"; weight: number; truth: Interval; slack_ms?: number }
   | { id: string; scorer: "metric"; field: "items" | "coverage"; weight: number; truth: number; tolerance: number; select?: string }
-  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route" | "category" | "inquiry" | "deconfliction" | "notify"; values: string[]; role?: EntityRole }
+  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route" | "category" | "inquiry" | "deconfliction" | "notify" | "referral"; values: string[]; role?: EntityRole }
   /** (slice 18) No weight: it multiplies the task. `costs` holds the cost, 0 to 1000, of each other disposition the product may state. */
   | { id: string; scorer: "cost"; field: "disposition"; truth: Disposition; costs: Record<string, number> }
   /** (slice 20) How long before the impact the warning was given: 0 when late or none, else 1000 * min(lead, full_ms) / full_ms. */
   | { id: string; scorer: "lead"; field: "warned"; weight: number; truth: { impact_at: string; full_ms: number } }
+  /** (slice 24) The product's `timeline` against the truth's events: recall within `skew_ms`, times the share of matched pairs in the truth's order. */
+  | { id: string; scorer: "timeline"; field: "timeline"; weight: number; truth: TimelineItem[]; skew_ms: number }
   /** (slice 20) A metric part on a status report's metrics reads the metric named by `select`. */
   | { id: string; scorer: "metric"; field: "metrics"; weight: number; truth: number; tolerance: number; select: string };
 
@@ -67,6 +74,7 @@ export type Produced =
   | { kind: "interval"; value: Interval }
   | { kind: "number"; value: number }
   | { kind: "instant"; ms: number }
+  | { kind: "timeline"; items: { key: string; ms: number }[] }
   | { kind: "metrics"; items: { id: string; value: number }[] };
 
 // ---------- integers ----------
@@ -122,6 +130,7 @@ const KEYS: Record<PartScorer, readonly string[]> = {
   forbid: ["id", "scorer", "field", "values", "role"],
   cost: ["id", "scorer", "field", "truth", "costs"],
   lead: ["id", "scorer", "field", "weight", "truth"],
+  timeline: ["id", "scorer", "field", "weight", "truth", "skew_ms"],
 };
 
 /** Why one part is not a part, or null. */
@@ -179,6 +188,19 @@ function partProblem(x: unknown, n: number): string | null {
       const t = x.truth;
       if (!isObj(t) || Object.keys(t).some((k) => k !== "impact_at" && k !== "full_ms") || !isStr(t.impact_at) || !Number.isFinite(Date.parse(t.impact_at))) return `${name}'s truth is { impact_at: an ISO time, full_ms }`;
       if (!isInt(t.full_ms, 1, Number.MAX_SAFE_INTEGER)) return `${name}'s full_ms is a positive whole number`;
+      return null;
+    }
+    case "timeline": {
+      if (!Array.isArray(x.truth) || x.truth.length > TIMELINE_LIMITS.items) return `${name}'s truth is a list of at most ${TIMELINE_LIMITS.items} items`;
+      const seen = new Set<string>();
+      for (const [i, t] of x.truth.entries()) {
+        if (!isObj(t) || Object.keys(t).length !== 2 || !Object.hasOwn(t, "key") || !Object.hasOwn(t, "at")) return `${name}'s item ${i + 1} is { key, at }`;
+        if (!isStr(t.key) || t.key.length > KEY_MAX || !TIMELINE_KEY.test(t.key)) return `${name}'s item ${i + 1}'s key is lower-case text of a-z, 0-9, dot, dash and underscore, at most ${KEY_MAX} characters`;
+        if (!isStr(t.at) || !ISO_Z.test(t.at) || !Number.isFinite(Date.parse(t.at))) return `${name}'s item ${i + 1}'s at is an ISO time ending in Z`;
+        if (seen.has(t.key)) return `${name}'s truth holds the key ${t.key} twice`;
+        seen.add(t.key);
+      }
+      if (!isInt(x.skew_ms, 0, TIMELINE_LIMITS.skew_ms)) return `${name}'s skew_ms is a whole number from 0 to ${TIMELINE_LIMITS.skew_ms}`;
       return null;
     }
     case "forbid":
@@ -243,6 +265,7 @@ export function copyPart(p: AnswerPart): AnswerPart {
     case "metric": return { ...head, weight: p.weight, truth: p.truth, tolerance: p.tolerance, ...(p.select === undefined ? {} : { select: p.select }) } as AnswerPart;
     case "forbid": return { ...head, values: [...p.values], ...(p.role === undefined ? {} : { role: p.role }) } as AnswerPart;
     case "cost": return { ...head, truth: p.truth, costs: { ...p.costs } } as AnswerPart;
+    case "timeline": return { ...head, weight: p.weight, truth: p.truth.map((t) => ({ key: t.key, at: t.at })), skew_ms: p.skew_ms } as AnswerPart;
     case "lead": return { ...head, weight: p.weight, truth: { impact_at: p.truth.impact_at, full_ms: p.truth.full_ms } } as AnswerPart;
   }
 }
@@ -271,6 +294,9 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
       return kind === "assessment" && isOneOf(product.deconfliction, DECONFLICTIONS) ? { kind: "label", value: product.deconfliction } : null;
     case "notify":
       return kind === "assessment" && isOneOf(product.notify, NOTIFY_OUTCOMES) ? { kind: "label", value: product.notify } : null;
+    case "referral":
+      return (kind === "decision-record" || kind === "assessment") && isOneOf((product as { referral?: unknown }).referral, REFERRALS) ? { kind: "label", value: (product as unknown as { referral: string }).referral } : null;
+    case "timeline": return timelineOf(product);
     case "warned": {
       if (kind !== "sitrep" || product.variant !== "warning" || typeof product.as_of !== "string") return null;
       const ms = Date.parse(product.as_of);
@@ -316,6 +342,50 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
       return { kind: "number", value: roundDiv(SCORE_MAX * c.checked, c.in_scope) };
     }
   }
+}
+
+/**
+ * A product's `timeline` as a timeline part reads it: a list of at most 64 `{key, at}` with exactly those keys, a key that folds (trim, lower case) to lower-case machine text, an `at` that is an ISO time
+ * ending in Z. Any other shape is no timeline (null); a second entry of a key is ignored (the first is kept). An item that is not well formed is not read, so it matches nothing.
+ */
+function timelineOf(product: Product): Produced | null {
+  const t = (product as { timeline?: unknown }).timeline;
+  if (!Array.isArray(t) || t.length > TIMELINE_LIMITS.items) return null;
+  const seen = new Set<string>();
+  const items: { key: string; ms: number }[] = [];
+  for (const it of t) {
+    if (!isObj(it) || Object.keys(it).length !== 2 || !isStr(it.key) || !isStr(it.at)) continue;
+    const key = it.key.trim().toLowerCase();
+    if (key.length > KEY_MAX || !TIMELINE_KEY.test(key) || !ISO_Z.test(it.at) || seen.has(key)) continue;
+    const ms = Date.parse(it.at);
+    if (!Number.isFinite(ms)) continue;
+    seen.add(key);
+    items.push({ key, ms });
+  }
+  return { kind: "timeline", items };
+}
+
+/**
+ * A timeline's score in thousandths: recall (a truth key matches when the product states it within skew_ms of the truth's time) times the share of matched pairs the product keeps in the truth's order
+ * (a pair of equal truth times is in order; fewer than two matched is 1000). No truth item: 1000 for an empty timeline, else 0.
+ */
+function scoreTimeline(part: Extract<AnswerPart, { scorer: "timeline" }>, produced: { key: string; ms: number }[]): number {
+  const truth = part.truth.map((t, i) => ({ key: t.key, ms: Date.parse(t.at), i }));
+  if (truth.length === 0) return produced.length === 0 ? SCORE_MAX : 0;
+  const byKey = new Map(produced.map((p) => [p.key, p.ms]));
+  const hit = truth.filter((t) => { const p = byKey.get(t.key); return p !== undefined && Math.abs(p - t.ms) <= part.skew_ms; });
+  const recall = roundDiv(SCORE_MAX * hit.length, truth.length);
+  let pairs = 0, kept = 0;
+  for (const a of hit) {
+    for (const b of hit) {
+      if (a.i >= b.i) continue;
+      pairs++;
+      const early = a.ms <= b.ms ? a : b, late = early === a ? b : a;
+      if (a.ms === b.ms || byKey.get(early.key)! <= byKey.get(late.key)!) kept++;
+    }
+  }
+  const order = pairs === 0 ? SCORE_MAX : roundDiv(SCORE_MAX * kept, pairs);
+  return roundDiv(recall * order, SCORE_MAX);
 }
 
 /** The items with a key and interval not seen before, in order. */
@@ -427,6 +497,8 @@ export function scorePart(part: AnswerPart, product: Product): PartScore {
       else if (p !== null && p.kind === "metrics" && part.select !== undefined) v = p.items.find((m) => m.id === part.select)?.value;
       return row(v !== undefined && Math.abs(v - part.truth) <= part.tolerance ? SCORE_MAX : 0);
     }
+    case "timeline":
+      return row(p === null || p.kind !== "timeline" ? 0 : scoreTimeline(part, p.items));
     case "lead": {
       // 0 when no warning was published or it came at or after the impact; else the share of the full lead the warning gave, in integers
       if (p === null || p.kind !== "instant") return row(0);

@@ -27,12 +27,14 @@ beforeAll(() => {
 afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
 test("the org overlay is byte-identical", () => {
-  expect(hashDir(join(REPO, "synth", "layouts", "stack-org"))).toBe("cada0074051b2dbd4e96c704e6a2919e302be87899c174e3be5e200f7d1588fb");
+  expect(hashDir(join(REPO, "synth", "layouts", "stack-org"))).toBe("c7dfd7bfc05ed98d04fa302d08efde9e2ff588405704435f49665a4043e7d332");
 });
 
 test("an org setup's built root and lake are byte-identical (the root since the one deliberate change of slice 23 task 5, ruling C10: its product schema admits `category`), and it records no insider key", () => {
-  // the root hash was d260bc63... before C10 added the one property; org-category-schema.test.ts holds the reason
-  expect(hashDir(join(org.dir, "root"))).toBe("e61e02bf017042c36fc90398f27447369d0f7b57f2f015744433819ebaf9e466");
+  // the root hash was d260bc63... before C10 added the one property; org-category-schema.test.ts holds the reason.
+  // Slice 24 task 3 (ruling C7): the org overlay hash moved cada0074... -> c7dfd7bf... because org-access.yaml now carries PATH v0.11.1's typed columns (entitlement.type: entitlement, team.type: team);
+  // the built org root moved e61e02bf... -> da719f6b... because it holds PATH v0.11.1's org catalogue (new pivots and typed columns) and that overlay change. The lake digest is unchanged.
+  expect(hashDir(join(org.dir, "root"))).toBe("da719f6bd2166f614e83de568ffe8a2cd8e1efba33b9ec53098f1f115e87adbf");
   expect(org.setup.digest).toBe("5afdf0a827c2617bb04ac6a71a426b498292770ff527b0118c751c6dd12a7825");
   expect(Object.keys(org.setup.params)).not.toContain("insider");
 });

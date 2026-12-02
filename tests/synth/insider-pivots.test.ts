@@ -3,7 +3,7 @@
 // account needs. The exercise register is read by no pivot (ruling R8). Built under the scratch folder, a small setup, never the default size; synthetic only.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Workbench } from "../../src/core/workbench";
 import type { Actor } from "../../src/core/types";
@@ -106,13 +106,16 @@ test("the stores an account touched carry the data inventory's class, categories
   expect(r.columns).toEqual(["store", "share", "data_class", "pii_categories", "inventory_records", "records_touched", "first_seen", "last_seen", "actions"]);
 });
 
-test("drift: the joined source declares the file-activity audit's and the data inventory's tables exactly as PATH does, over the same lake file, AMBER with the insider label", () => {
+test("drift: PATH (v0.11.1) alone declares the joined source; the insider overlay keeps no copy of it or of the five pivots, so the built root has each id once, AMBER with the insider label", () => {
+  const OURS = join(import.meta.dir, "..", "..", "synth", "layouts", "stack-insider");
+  expect(existsSync(join(OURS, "sources", "person-data.yaml"))).toBe(false);
+  expect(existsSync(join(OURS, "pivots-insider.yaml"))).toBe(false);
+  const ids = registry.all("pivot").map((p) => p.id);
+  for (const id of IDS) expect(ids.filter((x) => x === id), id).toHaveLength(1);
+  expect(registry.all("source").filter((s) => s.id === "person-data")).toHaveLength(1);
+  expect((registry.get("source", "person-data")!.body as { marking: string }).marking).toBe("TLP:AMBER");
+  expect(registry.problems.map((p) => p.error)).toEqual([]);
   const PATH_SOURCES = join(import.meta.dir, "..", "..", "node_modules", "pivot", "synth", "catalogue-stack-org-insider", "sources");
-  const yaml = (f: string): { tables: { name: string; time_column: unknown; columns: unknown[] }[]; marking: string; compartment: string[]; location: string; connector: string } =>
-    Bun.YAML.parse(readFileSync(f, "utf8")) as never;
-  const ours = yaml(join(import.meta.dir, "..", "..", "synth", "layouts", "stack-insider", "sources", "person-data.yaml"));
-  const theirs = [yaml(join(PATH_SOURCES, "file-audit.yaml")), yaml(join(PATH_SOURCES, "data-inventory.yaml"))];
-  expect(ours.tables.map((t) => t.name)).toEqual(["file_access", "data_inventory"]);
-  for (const [i, t] of ours.tables.entries()) expect(t, t.name).toEqual(theirs[i]!.tables[0]!);
-  expect({ marking: ours.marking, compartment: ours.compartment, location: ours.location, connector: ours.connector }).toEqual({ marking: "TLP:AMBER", compartment: ["insider"], location: theirs[0]!.location, connector: theirs[0]!.connector });
+  const theirs = Bun.YAML.parse(readFileSync(join(PATH_SOURCES, "person-data.yaml"), "utf8")) as { compartment: string[] };
+  expect(theirs.compartment).toEqual(["insider"]);
 });

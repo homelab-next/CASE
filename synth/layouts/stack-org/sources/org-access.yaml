@@ -23,7 +23,7 @@ tables:
     time_column: null
     columns:
       - { name: "account", type: "account", meaning: "The account that holds the entitlement.", reveals: "Should be a person in org_people." }
-      - { name: "entitlement", meaning: "The access held: mail, files:read, files:write, wiki, vpn, crm, payroll:read, repo:write, ci:deploy, ticketing, ot:console, domain-admin or backup-admin.", reveals: "What the person can do." }
+      - { name: "entitlement", type: entitlement, meaning: "The access held: mail, files:read, files:write, wiki, vpn, crm, payroll:read, repo:write, ci:deploy, ticketing, ot:console, domain-admin or backup-admin.", reveals: "What the person can do." }
       - { name: "granted_at", meaning: "When it was granted, in UTC.", reveals: "A grant inside the period may have a ticket." }
       - { name: "granted_by", type: "account", meaning: "The account that granted it.", reveals: "Usually an administrator." }
       - { name: "last_used_at", meaning: "When the entitlement was last used, in UTC.", reveals: "Over 90 days before the period's end is dormant." }
@@ -34,7 +34,7 @@ tables:
       - { name: "account", type: "account", meaning: "The person's account.", reveals: "The key to every other table of the stack." }
       - { name: "name", meaning: "The person's name.", reveals: "Invented." }
       - { name: "manager", type: "account", meaning: "The person's manager's account; empty for a unit head.", reveals: "Follow it up to the head; a chain is at most four people." }
-      - { name: "team", meaning: "The person's team, team-<unit>-<n>.", reveals: "Each unit has two teams." }
+      - { name: "team", type: team, meaning: "The person's team, team-<unit>-<n>.", reveals: "Each unit has two teams." }
       - { name: "unit", type: "unit", meaning: "The person's business unit: unit-a, unit-b or unit-c.", reveals: "Who owns the person's hosts and applications." }
       - { name: "title", meaning: "The person's job title.", reveals: "A contractor's title says so." }
       - { name: "site", meaning: "The person's site.", reveals: "Matches the site columns of the other tables." }

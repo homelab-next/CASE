@@ -258,7 +258,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       const text = readFileSync(file, "utf8");
       if (!text.includes(NOTE_UNIT_AFTER)) throw new SynthRefused(`${file}: the stack's product schema has no duplicate_of to place the triage note's unit after`);
       // slice 23: an insider setup's schema also admits the compartment labels a product carries from the cards it cites (src/core/compartments.ts)
-      const compartments = opts.params.insider === true ? ` ${PRODUCT_COMPARTMENTS}` : "";
+      const compartments = opts.params.insider === true ? ` ${productCompartments(opts.params.evidence === true)}` : "";
       writeFileSync(file, text.replace(NOTE_UNIT_AFTER, `${NOTE_UNIT_AFTER} ${NOTE_UNIT} ${NOTE_CATEGORY}${compartments}`));
     }
     // slice 23: an insider setup's exercise registry, a static declared-state context file derived from PATH's exercise_registry table (the table stays the source); only the match stage reads it
@@ -304,7 +304,9 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
 const NOTE_UNIT_AFTER = '"duplicate_of": {"type": "string", "minLength": 1},';
 /** Slice 23: the three labels an insider setup's assessment may state (PATH's closed lists, which src/core/envelope.ts keeps equal). */
 const PRODUCT_LABELS = `"inquiry": {"type": "string", "enum": ${JSON.stringify([...INQUIRIES])}}, "deconfliction": {"type": "string", "enum": ${JSON.stringify([...DECONFLICTIONS])}}, "notify": {"type": "string", "enum": ${JSON.stringify([...NOTIFY_OUTCOMES])}},`;
-const PRODUCT_COMPARTMENTS = `${PRODUCT_LABELS} "compartments": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ${JSON.stringify([...COMPARTMENTS])}}},`;
+/** The labels an insider setup (slice 23) admits are the three it had; an evidence setup (slice 24) also admits `exhibit`, so a setup built without `--evidence` keeps its schema byte for byte. */
+const INSIDER_COMPARTMENTS: readonly string[] = COMPARTMENTS.filter((c) => c !== "exhibit");
+const productCompartments = (evidence: boolean): string => `${PRODUCT_LABELS} "compartments": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ${JSON.stringify(evidence ? [...COMPARTMENTS] : [...INSIDER_COMPARTMENTS])}}},`;
 /** Slice 22\'s connectivity assessment states a `category`; its first release left the property out of an org setup\'s schema, so such a product failed the schema check (found in slice 23). */
 const NOTE_CATEGORY = `"category": {"type": "string", "enum": ${JSON.stringify([...CATEGORIES])}},`;
 const NOTE_UNIT = '"unit": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},';

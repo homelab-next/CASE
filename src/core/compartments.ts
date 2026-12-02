@@ -3,8 +3,8 @@
 // read because of one: who may see what is a future server-side layer's to decide, request by request, against the caller's identity (docs/compartments.md).
 // PATH's list (pivot/catalogue/compartments) is the same; a test keeps them equal. Browser-safe: no imports.
 
-/** The compartments that exist: the insider inquiries' people, a lawyer's privileged work, and the exercise registry. */
-export const COMPARTMENTS = ["insider", "privileged-legal", "exercise"] as const;
+/** The compartments that exist: the insider inquiries' people, a lawyer's privileged work, the exercise registry, and (slice 24) the modelled exhibits and their artifacts. */
+export const COMPARTMENTS = ["insider", "privileged-legal", "exercise", "exhibit"] as const;
 export type Compartment = (typeof COMPARTMENTS)[number];
 /** At most this many compartments on any one item. */
 export const MAX_COMPARTMENTS = 4;
