@@ -73,6 +73,14 @@ A month with 40 users, 2 variants and 28 days: 132 cases (134 since 0.25.0, whic
 
 A triage note may carry `unit`, the business unit that owns the host or account the alerts are about, which the analyst reads from the org lookups (`host_to_unit`, `account_to_person`) and never from a truth file. The route is a proposal: nothing is routed until a person signs the publish gate. In an org setup `intake-triage` is version 4 (`synth/layouts/stack-org/loops/intake-triage.yaml`): a note that escalates and names a unit also makes a `request` to `access-action`, whose seat is that unit's owner seat (`signers: { seats_from: unit }`), accepted at the receiver's gate like any request. A note that names no unit, or a unit the org has no owner seat for, makes none (the second is reported refused, and the publish stands). `route-score` reads a case's unit from the published note, else from the owner seat of a request it made; the ledger names a seat by kind (`programme-manager`), so the sheet maps the kind back to the unit through the org's `owner-<unit>` seats. The org setup's product schema admits `unit`; every other setup keeps the stack's schema, and nothing else changes without `--org`.
 
+## Hardened builds (0.28.0)
+
+`synth build --layout stack --hardened` (PATH v0.12.0's opt-in build parameter) brings the eleven older stack storylines to the standard the org, insider and evidence layers already meet: no query over the lake separates a storyline's rows or actors from the background's, except what the analyst is meant to find. It is for the stack layout only (refused on the generic layout), composes with `--org`, `--insider` and `--evidence`, and is recorded in the setup's params only when set.
+
+When to use it: measurement and improvement runs on the triage loop, because the older storylines carry artifact tells (a value, a rhythm or an id that only a storyline has) that a model can learn instead of the work. The org, insider and evidence layers already meet the standard, so they gain little from it.
+
+A setup that is already built is not changed: `--hardened` applies to a build made with it, and a default build stays byte for byte what it was. A baseline or a measurement is comparable only within the same build mode: a hardened setup's scores are not set against a default one's, and a hardened setup is a different company from the default one of the same seed. A hardened build keeps more queue items, so a very small company can overrun the seed script's read limit; give it at least 10 users and 12 hosts.
+
 ## Limits
 
 - The weekly cut is approximate; weeks 2 and 3 score low.

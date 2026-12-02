@@ -82,7 +82,7 @@ test("each documented command runs with --help as documented, and every flag and
 
 test("the README's sections come in order", () => {
   const heads = [...README.matchAll(/^## (.+)$/gm)].map((m) => m[1]!);
-  expect(heads).toEqual(["What this is", "Run the sample", "Point it at your own data", "The person", "Before a run", "A local model", "Custody", "Cases: load and unload", "Loops", "Build a loop with help", "Memory", "Improve a loop", "Seats and signed gates", "Handoffs and links", "Triggers, recurrence and a simulated clock", "Registers", "A synthetic company", "Org-shaped synthetic data", "Insider and legal", "Evidence objects", "NICE work roles", "Known limits"]);
+  expect(heads).toEqual(["What this is", "Run the sample", "Point it at your own data", "The person", "Before a run", "A local model", "Custody", "Cases: load and unload", "Loops", "Build a loop with help", "Memory", "Improve a loop", "Seats and signed gates", "Handoffs and links", "Triggers, recurrence and a simulated clock", "Registers", "A synthetic company", "Org-shaped synthetic data", "Insider and legal", "Evidence objects", "Hardened builds", "NICE work roles", "Known limits"]);
 });
 
 /** A root made from the README's own types, sources and pivots (with `edit` applied to the pivots), and preflight's checks on it. */
@@ -265,4 +265,13 @@ test("the docs say what slice 18 built: triage.md, the stack's queue, the queue 
   expect(DOC("gui-guide.md")).toContain("#/queue");
   expect(DOC("seats.md")).toContain("soc-analyst");
   expect(DOC("seats.md")).toContain("intake-triage");
+});
+
+test("the README and the org-data guide say what --hardened is, when to use it, that built setups do not change, and that measurements compare only within one build mode (0.28.0)", () => {
+  const readme = readFileSync(join(import.meta.dir, "..", "..", "README.md"), "utf8");
+  const guide = readFileSync(join(import.meta.dir, "..", "..", "docs", "org-data.md"), "utf8");
+  for (const text of [readme, guide]) {
+    for (const word of ["--hardened", "stack layout", "already built", "same build mode"]) expect(text).toContain(word);
+  }
+  expect(guide).toContain("measurement");
 });

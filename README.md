@@ -696,6 +696,10 @@ Slice 23 adds insider inquiries, a deconfliction check and a breach assessment o
 
 Slice 24 adds evidence objects to the cybercrime matter: a frozen evidence set, exhibits with custody transfers, a lineage check and a legal hold, built with `synth build --org --insider --evidence` on invented, modelled data. The custody check hard-fails a product that cites what its custody chain does not support. These are labels and records: nothing here refuses a read. The details, limits, what was not built and the first month are in [docs/evidence.md](docs/evidence.md).
 
+## Hardened builds
+
+`synth build --layout stack --hardened` builds the stack storylines to the standard the org, insider and evidence layers already meet: no query separates a storyline's rows from the background's but its intended signals (PATH v0.12.0's opt-in parameter; stack layout only, with or without `--org`, `--insider`, `--evidence`). Use it for measurement and improvement runs on the triage loop, because the older storylines have artifact tells. A setup that is already built is not changed, and a baseline or a measurement is comparable only within the same build mode. See [docs/org-data.md](docs/org-data.md).
+
 ## NICE work roles
 
 The workbench reads the NICE Workforce Framework v2.2.0 (NIST SP 800-181 Rev. 1) from `reference/nice/`. A work role, as the workbench
