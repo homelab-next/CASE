@@ -23,8 +23,7 @@ export async function synthAction(ctx: SynthContext, cmd: ActionCommand): Promis
         const r = requestAction(session, actionHost, deps, { actor: human, kind: cmd.kind, target: cmd.target, reason: cmd.reason });
         io.log(`${cmd.case}: action ${r.id} requested by ${human.id} (${cmd.kind} on ${cmd.target})`);
       } else if (cmd.sub === "approve") {
-        const actor = cmd.as_persona === null ? human : ({ kind: "persona", id: cmd.as_persona, seat: cmd.seat } as const);
-        const r = approveAction(session, actionHost, deps, { actor, id: cmd.id, seat: cmd.seat, ...(cmd.as_persona === null ? {} : { played_by: human.id }) });
+        const r = cmd.as_persona === null ? approveAction(session, actionHost, deps, { actor: human, id: cmd.id, seat: cmd.seat }) : engine.simulateApproveAction({ actor: human, persona: cmd.as_persona, id: cmd.id, seat: cmd.seat });
         io.log(`${cmd.case}: ${cmd.id} approved as ${cmd.seat}${cmd.as_persona === null ? "" : ` (simulated: persona ${cmd.as_persona}, made to act by ${human.id})`}; ${r.complete ? "every seat has approved" : "other seats still to approve"}`);
       } else {
         const r = await executeAction(session, actionHost, deps, { actor: human, id: cmd.id });

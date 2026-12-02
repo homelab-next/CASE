@@ -757,10 +757,10 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "clock.bound": true, "trigger.fired": true, "trigger.followed": true, "trigger.skipped": true,
   "deadline.started": true, "deadline.met": true, "deadline.lapsed": true,
   "standing.granted": true, "standing.bound": true, "standing.drew": true, "standing.settled": true, "standing.revoked": true,
-  "register.requested": true, "register.settled": true, "register.bound": true, "register.opened": true, "register.entered": true, "action.opened": true, "action.entered": true,
+  "register.requested": true, "register.settled": true, "register.bound": true, "register.opened": true, "register.entered": true, "action.opened": true, "action.entered": true, "action.requested": true, "action.signed": true, "action.executed": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
   "evidence.frozen": true, "exhibit.registered": true, "exhibit.verified": true, "exhibit.transferred": true,
-  "hold.placed": true, "hold.released": true, "action.requested": true, "action.signed": true, "action.executed": true,
+  "hold.placed": true, "hold.released": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);
 export const isEntryType = (x: unknown): x is EntryType => typeof x === "string" && ENTRY_TYPE_SET.has(x);

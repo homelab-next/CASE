@@ -2,6 +2,7 @@
 // key, a number is no id). Through the command table with a host: a person requests, approves (a persona only with the person who made it act) and executes, in their own name.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
+import { Engine } from "../../src/pipeline/engine";
 import { COMMANDS } from "../../src/server/commands";
 import "../../src/server/app";
 import { served } from "../helpers/served";
@@ -44,7 +45,9 @@ test("a requester view may not request, approve or execute an action", async () 
 
 test("with a host, the commands write the person's own entries; a persona's approval is recorded simulated with the person who made it act", async () => {
   const c = actionCase(tmp, "cmd");
-  const ctx = (actor: unknown) => ({ session: c.session, deps: { ...c.deps, actions: c.host }, actor }) as never;
+  const deps = { ...c.deps, actions: c.host, synthetic: true } as never;
+  const engine = new Engine(c.session, deps);
+  const ctx = (actor: unknown) => ({ session: c.session, deps, actor, engine }) as never;
   await COMMANDS.action_request!.perform(ctx(analyst), { kind: "isolate_host", target: HOST, reason: "contain" }, undefined);
   await COMMANDS.action_approve!.perform(ctx(analyst), { id: "A-0001", seat: "commander", as_persona: "persona-commander" }, undefined);
   await COMMANDS.action_approve!.perform(ctx(colleague), { id: "A-0001", seat: "sysadmin" }, undefined);
@@ -52,6 +55,9 @@ test("with a host, the commands write the person's own entries; a persona's appr
   const written = c.session.entries().filter((e) => e.type.startsWith("action."));
   expect(written.map((e) => [e.type, e.actor.kind])).toEqual([["action.requested", "human"], ["action.signed", "persona"], ["action.signed", "human"], ["action.executed", "human"]]);
   expect(written[1]!.payload).toMatchObject({ simulated: true, played_by: "analyst" });
+  // a persona of another seat, or one in no org, is refused by the engine
+  await expect(Promise.resolve().then(() => COMMANDS.action_approve!.perform(ctx(analyst), { id: "A-0001", seat: "sysadmin", as_persona: "persona-commander" }, undefined))).rejects.toThrow("plays the seat");
+  await expect(Promise.resolve().then(() => COMMANDS.action_approve!.perform(ctx(analyst), { id: "A-0001", seat: "commander", as_persona: "persona-ghost" }, undefined))).rejects.toThrow("lists no persona");
   expect(c.session.state.skipped).toEqual([]);
   c.done();
 });

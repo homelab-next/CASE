@@ -26,7 +26,7 @@ test("every refusal is a Refused", () => {
 
 test("THEN_ADVANCE names every engine command, and no command advances the run itself", async () => {
   expect(Object.keys(THEN_ADVANCE).sort()).toEqual([
-    "acceptExplorerPlan", "acceptPlan", "adoptDecide", "answerChallenge", "approve", "denyPlan", "feedback", "overrule", "pause", "proposeExplorerPlan", "reject", "replan", "resume", "revise", "rule", "sendBack",
+    "acceptExplorerPlan", "acceptPlan", "actionApprove", "actionExecute", "actionRequest", "adoptDecide", "answerChallenge", "approve", "denyPlan", "feedback", "overrule", "pause", "proposeExplorerPlan", "reject", "replan", "resume", "revise", "rule", "sendBack",
     "setBudget", "setKnownAnswer", "setModel", "setPackLimit", "simulateSignPlan", "start", "stop", "withdrawKnownAnswer",
   ]);
   const on = Object.entries(THEN_ADVANCE).filter(([, v]) => v).map(([k]) => k).sort();

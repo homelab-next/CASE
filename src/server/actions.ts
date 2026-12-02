@@ -3,29 +3,29 @@
 // for a synthetic effects setup; without it every command here is refused with a sentence.
 import type { Schema } from "../core/schema";
 import { approveAction, executeAction, requestAction } from "../pipeline/actions";
-import { defineCommand } from "./commands";
+import { defineCommand, thenAfter } from "./commands";
 
 const str: Schema = { type: "string" };
 const obj = (properties: Record<string, Schema>, required: string[] = Object.keys(properties)): Schema => ({ type: "object", properties, required, additionalProperties: false });
 
 defineCommand("action_request", {
   args: obj({ kind: str, target: str, reason: str }),
-  then: "advance",
+  then: thenAfter("actionRequest"),
   perform: ({ session, deps, actor }, a) => { requestAction(session, deps.actions ?? null, deps, { actor, kind: a.kind as string, target: a.target as string, reason: a.reason as string }); },
 });
 
 defineCommand("action_approve", {
   args: obj({ id: str, seat: str, as_persona: str }, ["id", "seat"]),
-  then: "advance",
-  perform: ({ session, deps, actor }, a) => {
-    const seat = a.seat as string;
-    const who = a.as_persona === undefined ? actor : ({ kind: "persona", id: a.as_persona as string, seat } as const);
-    approveAction(session, deps.actions ?? null, deps, { actor: who, id: a.id as string, seat, ...(a.as_persona === undefined ? {} : { played_by: actor.id }) });
+  then: thenAfter("actionApprove"),
+  perform: ({ session, deps, actor, engine }, a) => {
+    // a persona is made only by the engine (Engine.simulateApproveAction), in a synthetic setup, and carries the person who made it act
+    if (a.as_persona !== undefined) { engine.simulateApproveAction({ actor, persona: a.as_persona as string, id: a.id as string, seat: a.seat as string }); return; }
+    approveAction(session, deps.actions ?? null, deps, { actor, id: a.id as string, seat: a.seat as string });
   },
 });
 
 defineCommand("action_execute", {
   args: obj({ id: str }),
-  then: "advance",
+  then: thenAfter("actionExecute"),
   perform: async ({ session, deps, actor }, a) => { await executeAction(session, deps.actions ?? null, deps, { actor, id: a.id as string }); },
 });

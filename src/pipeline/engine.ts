@@ -64,6 +64,7 @@ import type { RegisterHost } from "./registers";
 import { childRefOf, childWaitReason, outputsOf } from "./subloop";
 import type { ChildCases } from "./subloop";
 import type { StandingHost } from "./standing";
+import { approveAction } from "./actions";
 import type { ActionHost } from "./actions";
 import { improveOf } from "./improve/host";
 import type { ImproveHost } from "./improve/host";
@@ -734,6 +735,23 @@ export class Engine {
     const p = org.personas.find((x) => x.id === persona);
     if (p === undefined) throw new SignRefused(`org ${org.id} lists no persona ${String(persona).slice(0, 64)}`);
     return approve(this.session, this.bound, { ...sign, actor: { kind: "persona", id: p.id, seat: p.seat }, seat: sign.seat ?? p.seat }, actor.id);
+  }
+
+  /**
+   * In a synthetic setup, the person makes a persona of the bound org approve an action (slice 25): the persona is the actor, the approval is `simulated` and `played_by` the person. Refused unless the configuration is a
+   * synthetic setup's, the org the run bound is synthetic and lists the persona; the seat is the persona's own. The approval is the action module's (a seat of the execute stage's rule, each_seat). Signs no gate and advances nothing.
+   */
+  simulateApproveAction(input: { actor: Actor; persona: string; id: string; seat: string }): { id: string; complete: boolean } {
+    const { actor, persona, id } = input;
+    if (actor.kind !== "human") throw new SignRefused("only a person makes a persona approve an action");
+    if (this.deps.synthetic !== true) throw new SignRefused("a persona approves only in a synthetic setup; this configuration is not one");
+    const org = boundOrg(this.session);
+    const s = this.session.state;
+    if (org === null || !org.synthetic || s.org.bound === null || !s.org.bound.synthetic) throw new SignRefused("the org this run bound is not synthetic; a persona approves only in a synthetic org");
+    const p = org.personas.find((x) => x.id === persona);
+    if (p === undefined) throw new SignRefused(`org ${org.id} lists no persona ${String(persona).slice(0, 64)}`);
+    if (input.seat !== p.seat) throw new SignRefused(`the persona ${p.id} plays the seat ${p.seat}, not ${String(input.seat).slice(0, 64)}`);
+    return approveAction(this.session, this.deps.actions ?? null, this.bound, { actor: { kind: "persona", id: p.id, seat: p.seat }, id, seat: p.seat, played_by: actor.id });
   }
 
   /**

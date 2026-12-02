@@ -187,7 +187,8 @@ test("the acting modules import no network connector, no process or socket modul
 test("exactly one class implements ResponseConnector in the whole source, and the simulator reads neither the effect table nor the world", () => {
   const implementers = files(SRC).filter((f) => /\bimplements\s+ResponseConnector\b/.test(readFileSync(f, "utf8"))).map((f) => relative(REPO, f));
   expect(implementers).toEqual(["src/modules/response/simulator.ts"]);
-  for (const f of files(join(SRC, "modules", "response"))) {
+  // the action host (host.ts) is the execute stage's writer, on the effect fence's allow-list (tests/modules/effect-fence.test.ts); the connector, the simulator and the refusals stay clean
+  for (const f of files(join(SRC, "modules", "response")).filter((x) => !x.endsWith("host.ts"))) {
     const text = readFileSync(f, "utf8");
     expect(/effect-table|effects-world|effectState|rowEffects|lake-base|effects\.json/.test(text), relative(REPO, f)).toBe(false);
   }

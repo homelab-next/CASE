@@ -763,9 +763,9 @@ test("a ground-truth file is read only by src/synth/tasks.ts, answer.ts, seed.ts
 
 test("src/modules/runner.ts is pinned, including catalogue-only lookups in a scope-required case", () => {
   /* Its literal hash pins the runner behavior that decides what reaches a connector. Slice 24 moved it aab113c8... -> 379fdab1 by one deliberate change: a case whose evidence set is being frozen (from the first
-     sign-off) refuses every lookup before anything else is looked at (frozenRefusal; tests/modules/runner-frozen.test.ts). Nothing else in the file changed. */
+     sign-off) refuses every lookup before anything else is looked at (frozenRefusal; tests/modules/runner-frozen.test.ts). Nothing else in the file changed. Slice 25 moved it 379fdab1... -> c63a0570 by one deliberate change: in a setup that records effects (the runner is given a world head) each query.issued records its world head (the world key), the action store's head when it was issued; with none the entry is as it was (tests/modules/runner-world.test.ts). */
   const bytes = readFileSync(join(SRC, "modules", "runner.ts"));
-  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("379fdab145a7b8f18e21b4f2dc06f9b8b22b623a913ba13ecc8db0933bbb4c32");
+  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("c63a05700ed0b73130d94700a2423089caeb9fae4ba65f8e79fd136728dfac22");
 });
 
 test("src/synth names no network API", () => {
@@ -820,7 +820,7 @@ const personasSignOnlyThroughSimulateSign: Rule = (path, text) => {
   const found: string[] = [];
   for (const m of text.matchAll(/\bkind:\s*["']persona["']/g)) {
     // slice 19: the one other maker, Engine.handoffPersona, refuses outside a synthetic setup and a synthetic org, and signs and passes nothing
-    const inSimulate = path === ENGINE_FILE && (["simulateSign", "simulateSignPlan", "handoffPersona"] as const).some((name) =>
+    const inSimulate = path === ENGINE_FILE && (["simulateSign", "simulateSignPlan", "handoffPersona", "simulateApproveAction"] as const).some((name) =>
       (methodBody(text, name)?.includes(m[0]) ?? false) && text.lastIndexOf(`\n  ${name}(`, m.index!) > text.lastIndexOf("\n  }\n", m.index!));
     if (!inSimulate) found.push(`${path} makes a persona actor outside Engine.simulateSign`);
   }
