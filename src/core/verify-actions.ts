@@ -59,10 +59,11 @@ export function verifyActions(caseDir: string, opts: ActionsOptions = {}): Actio
   const entries = entriesOf(join(caseDir, "ledger.sqlite"));
   const acts = entries.filter((e) => isActionEntryType(e.type));
   const worldQueries = entries.filter((e) => e.type === "query.issued" && isObj(e.payload) && Object.hasOwn(e.payload, "world"));
-  if (acts.length === 0 && worldQueries.length === 0) return { ok: true, checked: false, problems: [], notChecked: [] };
+  const state = fold(entries);
+  const verifications = state.published.flatMap((p) => { const d = state.drafts.find((x) => x.hash === p.draft_hash); return d !== undefined && d.product.variant === "verification" ? [{ n: p.n, product: d.product }] : []; });
+  if (acts.length === 0 && worldQueries.length === 0 && verifications.length === 0) return { ok: true, checked: false, problems: [], notChecked: [] };
   const problems: string[] = [], notChecked: string[] = [];
   const bad = (e: Entry, why: string): void => { problems.push(`entry ${e.seq}: ${why}`); };
-  const state = fold(entries);
   const caseId = entries[0]?.case ?? "";
 
   // ---- shapes, ids, hashes ----
@@ -207,6 +208,7 @@ export function verifyActions(caseDir: string, opts: ActionsOptions = {}): Actio
   for (const x of Object.values(stateExec)) {
     for (const e of issued) if (e.seq > x.seq && isWorld((e.payload as { world?: unknown }).world) && ((e.payload as { world: { head: { seq: number } } }).world.head.seq < x.payload.world.head.seq)) bad(e, `a lookup after ${x.payload.id} saw an older world than the execution did`);
   }
+  verificationProblems(entries, state, verifications, store, storeEntries, problems, notChecked);
   if (opts.strict === true && notChecked.length > 0) problems.push(`${notChecked.length} check(s) not run: ${NO_STORE} (--strict)`);
   return { ok: problems.length === 0, checked: true, problems, notChecked };
 }
@@ -263,4 +265,42 @@ export function verifyActionStore(storeDir: string, casesDir: string | null, opt
   if (opts.strict === true && out.notChecked.length > 0) out.problems.push(`${out.notChecked.length} store entr${out.notChecked.length === 1 ? "y" : "ies"} not checked: a source case is not loaded (--strict)`);
   out.ok = out.problems.length === 0;
   return out;
+}
+
+
+const citesOf = (xs: unknown): string[] => (Array.isArray(xs) ? xs.filter((c): c is string => typeof c === "string") : []);
+/**
+ * A verification product (slice 25): the phase of each card it cites is COMPUTED here, from the world head its lookup recorded and the instant it was issued, against the action the case was fired for (the
+ * occurrence `<action id>/24h` of its trigger, read in the store): POST when the head includes the action, PRE when it does not. The product must cite at least one POST card; what it says remains (its items) rests
+ * on POST cards only; a lookup that claims a world with the action in it before the action's instant is a forgery. A claim of a phase anywhere is never read.
+ */
+function verificationProblems(
+  entries: readonly Entry[], state: ReturnType<typeof fold>, products: { n: number; product: { key_findings: { cites: string[] }[]; entities?: { cites: string[] }[]; window?: { cites: string[] }; items?: { cites: string[] }[] } }[],
+  store: ReturnType<typeof foldActions> | null, storeEntries: readonly Entry[], problems: string[], notChecked: string[],
+): void {
+  if (products.length === 0) return;
+  const fired = state.trigger?.fired ?? null;
+  const m = fired !== null && fired.kind === "event" ? /^(A-\d{4})\/24h$/.exec(fired.occurrence) : null;
+  if (m === null) { problems.push("a verification product is made in a case an action.followup fired (its occurrence is <action id>/24h); this case's trigger does not say so"); return; }
+  if (store === null) { notChecked.push(`phase of the cards a verification product cites (${NO_STORE})`); return; }
+  const action = store.entries.find((e) => e.id === m[1]);
+  if (action === undefined) { problems.push(`the action store holds no ${m[1]}, the action this verification case was fired for`); return; }
+  void storeEntries;
+  const issued = (card: string): Entry | undefined => {
+    const q = Object.hasOwn(state.cards, card) ? state.cards[card]?.query ?? null : null;
+    return q === null ? undefined : entries.find((e) => e.type === "query.issued" && isObj(e.payload) && (e.payload as { query?: unknown }).query === q);
+  };
+  const headSeq = (e: Entry | undefined): number | null => { const w = e !== undefined && isObj(e.payload) ? (e.payload as { world?: unknown }).world : undefined; return isWorld(w) ? w.head.seq : null; };
+  // no lookup of the case claims a world with the action in it before the action's instant
+  for (const e of entries) {
+    if (e.type !== "query.issued") continue;
+    const h = headSeq(e);
+    if (h !== null && h >= action.storeSeq && e.ts < action.at) problems.push(`entry ${e.seq}: the lookup claims a world that holds ${action.id} before the action's instant (${action.at})`);
+  }
+  const phase = (card: string): "pre" | "post" => { const h = headSeq(issued(card)); return h !== null && h >= action.storeSeq ? "post" : "pre"; };
+  for (const { n, product } of products) {
+    const cited = [...product.key_findings.flatMap((f) => citesOf(f.cites)), ...(product.entities ?? []).flatMap((x) => citesOf(x.cites)), ...citesOf(product.window?.cites), ...(product.items ?? []).flatMap((x) => citesOf(x.cites))];
+    if (!cited.some((c) => phase(c) === "post")) problems.push(`product ${n} cites no POST card: a verification rests on at least one lookup made after ${action.id}`);
+    for (const c of (product.items ?? []).flatMap((x) => citesOf(x.cites))) if (phase(c) === "pre") problems.push(`product ${n} cites the PRE card ${c} as evidence of what remains: a lookup made before ${action.id} cannot show it`);
+  }
 }
