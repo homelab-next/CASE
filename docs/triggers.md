@@ -149,6 +149,10 @@ The stack layout runs four recurring loops, and 17 case types in all (the stack'
 A repository test keeps the loops' seats
 consistent with the roles index.
 
+## The action follow-up event (slice 25)
+
+The event source `action.followup` (`src/synth/events.ts`, `FOLLOWUP_SUBJECT`) has one due item for each action in the setup's action store, at the action's instant plus 24 hours. Its occurrence is `<action id>/24h`, so each action fires once. The source reads only what the store holds of an entry (id, kind, target). Effect-verify (#51) is fired by this event and opens a case at its first gate; the source never signs, executes or passes a gate. The +7 day follow-up is cut. See `docs/effects.md`.
+
 ## Known answers for recurring cases
 
 `synth answer` is the only path that builds known answers for a recurring case: a status report's `metric` parts come from lake aggregates computed by that command for the week's window,

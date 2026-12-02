@@ -156,6 +156,10 @@ The synthetic company's `source-health` loop uses them; see [synthetic-company.m
 - Later slices add the scorers left out here (ranking, calibration), the scope and leakage hard fails (the custody hard fail is below), and decide
   whether a penalty below zero is allowed.
 
+## The effect label and its parts (slice 25)
+
+A verification assessment (effect-verify, #51) carries an `effect` label: `verified`, `partial`, `failed` or `side-effects`. The Judge scores it from the effect table and the case's recorded actions, never from the model's words (`src/synth/effects-answer.ts`). Its parts are `label` on `effect` (weight 60), a set on `items` for residual targets that still show harm after the action, and a forbid on collateral-only targets named as residual. A change case (#50) scores a set on the action targets that stop a harm beat, and a hard forbid on an action whose target is in no stop clause (a false containment). See `docs/effects.md`.
+
 ## Investigative items and custody (slice 24)
 
 On an investigative assessment (the variant `investigative`), `items` is scored by element: a set's key is `element:<name>` for an element of the offence, `weak-link:<name>` for a weak link, and the lower-cased entity for any other item. Only deviating items count.

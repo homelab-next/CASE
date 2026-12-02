@@ -55,7 +55,7 @@ roles:
       - { id: conformance-check, status: planned, slice: 21 }
       - { id: design-review, status: built }
       - { id: test-eval, status: planned }
-      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: effect-verify, status: built }
     seat: systems-engineer
     produces: [assessment, conformance-report, decision-record, action-request]
     consumes: [assessment, action-request]
@@ -154,8 +154,8 @@ roles:
     loops:
       - { id: access-review, status: planned, slice: 21 }
       - { id: conformance-check, status: planned, slice: 21 }
-      - { id: change-request, status: planned, slice: 25 }
-      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: change-request, status: built }
+      - { id: effect-verify, status: built }
       - { id: recovery-evidence, status: planned }
     seat: database-administrator
     produces: [conformance-report, decision-record, action-request]
@@ -176,8 +176,8 @@ roles:
     skill: nice-io-wrl-004
     loops:
       - { id: conformance-check, status: planned, slice: 21 }
-      - { id: change-request, status: planned, slice: 25 }
-      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: change-request, status: built }
+      - { id: effect-verify, status: built }
       - { id: connectivity-diagnose, status: planned, slice: 22 }
     seat: network-operator
     produces: [assessment, conformance-report, decision-record, action-request]
@@ -190,8 +190,8 @@ roles:
       - { id: control-test, status: built }
       - { id: access-review, status: planned, slice: 21 }
       - { id: conformance-check, status: planned, slice: 21 }
-      - { id: change-request, status: planned, slice: 25 }
-      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: change-request, status: built }
+      - { id: effect-verify, status: built }
       - { id: recovery-evidence, status: planned }
     seat: system-administrator
     produces: [conformance-report, decision-record, action-request]
@@ -209,7 +209,7 @@ roles:
       - { id: status-reporting, status: planned, slice: 20 }
       - { id: metric-question, status: planned }
       - { id: conformance-check, status: planned, slice: 21 }
-      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: effect-verify, status: built }
       - { id: recovery-evidence, status: planned }
     seat: systems-security-analyst
     produces: [assessment, conformance-report, decision-record, action-request, status-report]
@@ -423,7 +423,7 @@ roles:
       - { id: threat-hunt, status: planned }
       - { id: incident-response, status: planned, slice: 19 }
       - { id: deconfliction-check, status: planned, slice: 23 }
-      - { id: detection-engineering, status: planned, slice: 25 }
+      - { id: detection-engineering, status: planned }
       - { id: source-health, status: built }
       - { id: vuln-prioritisation, status: planned, slice: 20 }
       - { id: status-reporting, status: planned, slice: 20 }
@@ -449,7 +449,7 @@ roles:
       - { id: investigation, status: built }
       - { id: incident-response, status: planned, slice: 19 }
       - { id: psirt-intake, status: weak-fit }
-      - { id: effect-verify, status: planned, slice: 25 }
+      - { id: effect-verify, status: built }
       - { id: after-action, status: planned, slice: 19 }
     seat: incident-commander
     produces: [assessment, sitrep, conformance-report, action-request, after-action, advisory]
@@ -460,9 +460,9 @@ roles:
     category: PD
     skill: nice-pd-wrl-004
     loops:
-      - { id: detection-engineering, status: planned, slice: 25 }
+      - { id: detection-engineering, status: planned }
       - { id: source-health, status: built }
-      - { id: change-request, status: planned, slice: 25 }
+      - { id: change-request, status: built }
     seat: infrastructure-engineer
     produces: [conformance-report, decision-record, action-request, status-report]
     consumes: [triage-note, assessment, conformance-report, action-request]

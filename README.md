@@ -728,6 +728,10 @@ The 42 skill files are committed in `sample/context/skills/nice/` (`nice-pd-wrl-
 sample/context/skills/nice`; a test fails if any differs from what the code writes. No sample profile names them, so the sample loops'
 hashes are unchanged; a profile names one as `skills: [nice-pd-wrl-006]`.
 
+## Actions and effects
+
+In a synthetic `--effects` setup a person can request, approve and execute a containment action (isolate a host, disable an account). The one connector is a simulator: it reports only accepted or refused and the target's state, and an analyst learns whether containment took only by querying later simulated time. Acting is refused in any real setup. See `docs/effects.md`, and `docs/seats.md` for the execute gate.
+
 ## Known limits
 
 - Build with help offers the models that the loops' stages name, so in the interface a builder conversation cannot be given the sample's scripted builder (`scripted / sample-builder`); the tests above set it through the conversation's model route.

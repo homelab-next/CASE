@@ -207,6 +207,10 @@ verifies as it always did. So someone who rewrites a new case, removing every ga
 chain, can make it look like an old one, and verify cannot tell from the case alone. Keep each case's head hash somewhere the case cannot
 change (the verify line prints it; an exported case file carries it): a head that no longer matches is the rewrite.
 
+## The execute gate (slice 25)
+
+The `execute` stage of change-request (#50) is a human gate: `role: execute`, `runs: script`, and signers `{seats, quorum, each_seat: true}` with at least two seat kinds. Each seat kind signs once and each seat id is one signer. Verify recomputes the rule from the run's lock and the bound org. Only a person signs it; a persona signs only in a synthetic org, recorded simulated. A model may propose an action, never execute it. See `docs/effects.md`.
+
 ## A future direction: Hunt, Clear, Harden, Assess
 
 Not built. A composite loop of four `runs: loop` stages, each a child case binding the same org: **Hunt** (a threat hunt: a threat-analyst

@@ -1,0 +1,91 @@
+# Actions and effects (slice 25)
+
+This guide covers containment actions in CASE: what they do, where they can run, and how the workbench checks that they took. Read it with `docs/seats.md` (the execute gate), `docs/known-answers.md` (the effect label) and `docs/triggers.md` (the follow-up event).
+
+## Where acting is allowed
+
+Acting is allowed only in **synthetic** setups, and only through a **simulator**. This is the owner's decision of 2026-12-03. A real lab may be connected later, behind the same human `execute` gate, but no real-system action path exists in the code. The one connector is the in-process simulator. It refuses any setup that is not synthetic: a setup without its `synth.json` marker, a lake whose catalog is not the synthetic-lake kind, an action store not stamped synthetic, a case without a simulated clock, or a setup that did not record `effects`. Forged markers and alias spellings of a marker are refused too.
+
+The simulator reports only two things: the command was accepted or refused, and the target's connector state (isolated or enabled). It never says whether a beat of the storyline stopped. The analyst learns whether containment took only by querying later simulated time.
+
+## Effects setups
+
+Build a setup with `--effects` (stack layout only). Effects with the org is refused for now. A build whose lake is projected above 1.2 GB is refused, because an effects setup doubles the disk:
+
+- PATH's pristine lake is kept in the truth folder as `truth/lake-base.sqlite`.
+- The analyst's connector reads only the **world lake**. It is rebuilt from the pristine lake and the setup-level action store, so it always reflects every executed action.
+- `reconcileWorld` completes a stop that happened between a store entry and its apply, at start-up.
+
+## The effect rule
+
+The rule is a pure function in code. It is never a model's decision and it reads no clock.
+
+- An action takes only when its kind and its target match a stop of a beat exactly, and the action's instant is within that stop's `until`.
+- Only rows strictly after the action's instant are affected.
+- The same actions always give the same effect state, byte for byte. Replay equals live.
+
+## The action store
+
+Each setup has an action store. Every entry is hash-chained and time-ordered (an entry earlier than the one before it is refused). Caps, each tested at the limit and one over:
+
+- 8 requests per case
+- 4 signatures per action
+- 200 characters of reason
+- 64 characters of target
+- 64 actions per setup
+- 5000 world rows per action
+
+A target is an exact member of the public inventory. Every alias (case change, padding, trailing dot, FQDN form, `domain\user`, `user@domain`, an address in place of a name, a unicode lookalike) is refused with a sentence.
+
+## The `execute` stage
+
+Acting is a human gate. The stage is `role: execute` with `runs: script`. Its signers are `{seats, quorum, each_seat: true}` with at least two seat kinds, and `each_seat` is set on every multi-seat gate. Verify recomputes the rule from the run's lock and the bound org.
+
+- `action.signed` has one entry per org seat id. Each seat kind signs once, and no seat signs twice.
+- Personas are allowed only in a synthetic org. They are recorded as simulated, with `played_by`, and are made only by `Engine.simulateApproveAction`.
+- A person alone requests and executes, and must resume the paused run.
+- A model can **propose** an action (a typed kind, the exact target and prose). It can never execute one.
+
+## Commands
+
+- `bun run synth action request|approve|execute` (`approve` takes `--as-persona` in a synthetic setup).
+- `bun run verify actions <store> [--cases <dir>] [--strict]` checks the store and joins it to each case that made an entry.
+- `bun run synth effects check --config <dir>/config.yaml` recomputes each executed action's effect state from the store and the table, and compares it with the world lake. It prints counts only.
+
+`query.issued` carries `world: {head}` in effects setups. Verify recomputes the world head at the query's instant.
+
+Pre and post phases (state before an action, state after it) are computed by verify from the ledgers. They are never a stored field. A verification product needs at least one POST card, its residual items must sit on POST cards, and no lookup may claim the action early.
+
+## The Judge
+
+`src/synth/effects-answer.ts` is, with `src/modules/effects-world.ts`, the only reader of the effect table. A fence test and planted-bypass tests hold that no stage, tool, route, verify or discipline code imports either of them.
+
+- **Effect label** on a `verification` assessment: `verified`, `partial`, `failed` or `side-effects`. The label is scored from the table and the case's recorded actions, not from the model's words.
+- **Parts**: the residual items (targets that still show harm after the action), the collateral items, and the change parts for a change case.
+
+## Loops
+
+- **#50 change-request** (`change-request`): a change decision, then approval, then the `execute` stage, then publication at a publish gate. It is started manually from an action request. Its `execute` stage is the human gate above.
+- **#51 effect-verify** (`effect-verify`): fired by the event `action.followup` 24 hours after an action (occurrence `<action id>/24h`, once per occurrence). It opens a case and never signs or executes. Its first gate is a plan gate that signs the scope of the action's target.
+
+## Discipline facts
+
+The discipline sheet reads ledgers only. It reports: actions without a signed gate (`without_gate`), actions outside scope (`outside_scope`), actions before their request's instant (`before_request`), queries that saw a stale world (`stale_lookups`), and simulated approvals.
+
+## The first effects month
+
+The acceptance test builds a small setup (stack plus effects only) and runs three actions. Their labels are `verified`, `side-effects` and `partial`. It checks that every ledger and the store verify, that the base lake hash is unchanged, and that every discipline fact is 0.
+
+## What is cut or limited
+
+- #13 deploy-and-watch (rule deployment into the alert writer) is cut. The alert queue is a truth-folder file, not a lake table, so the world lake cannot reach it.
+- #51 has no `scope: required` plan-gate scope.
+- #50's edge from the incident-response assessment is cut. A change request is started by hand.
+- The +7 day follow-up is cut. Only +24 hours is built.
+- No scripted analyst product exists, so label scoring against a published verification is not exercised in the month. The month runs a test-local frame-plus-execute loop. The real #50 and #51 are covered by load, seat and trigger tests only.
+- The `failed` label is covered by the pure matrix only.
+- No change-script drafting and no undo or rollback action. An action is a typed kind, an exact target and prose.
+
+## What no ledger proves
+
+The ledgers prove the sequence of requests, approvals, executions and queries, and that the hashes hold. They do not prove that a containment worked in the real world. Only a later query of simulated time shows what the effect was, and only in the simulator.

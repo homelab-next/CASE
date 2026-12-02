@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanEnv } from "../helpers/clean-env";
 import { loadNice, niceSkill } from "../../src/reference/nice";
-import { coverage, loadRoles, parseRoles, REPORT_KINDS, RolesError, ROLES_FILE, SKILLS_DIR, writeSkills } from "../../src/reference/roles";
+import { coverage, LOOP_ROOTS, loadRoles, parseRoles, REPORT_KINDS, RolesError, ROLES_FILE, SKILLS_DIR, writeSkills } from "../../src/reference/roles";
 
 const nice = loadNice();
 const index = loadRoles();
@@ -41,7 +41,7 @@ test("a built loop is a loop manifest today; investigation serves Threat Analysi
   expect(index.roles.some((r) => r.loops.some((l) => l.id === "improve"))).toBe(false);
   expect(index.platformLoops.map((l) => l.id)).toContain("improve");
   for (const l of [...index.platformLoops, ...index.roles.flatMap((r) => r.loops)].filter((l) => l.status === "built")) {
-    expect(existsSync(join(REPO, "sample", "loops", `${l.id}.yaml`)) || existsSync(join(REPO, "synth", "root", "loops", `${l.id}.yaml`)) || existsSync(join(REPO, "synth", "layouts", "stack", "loops", `${l.id}.yaml`))).toBe(true);
+    expect(LOOP_ROOTS.some((root) => existsSync(join(root, "loops", `${l.id}.yaml`)))).toBe(true); // the production list of loop roots (incl. the effects layout), not a copy of it
   }
   const ao = index.roles.find((r) => r.id === "OG-WRL-013")!;
   // slice 17 built the three review-only decision loops, in the synthetic overlay

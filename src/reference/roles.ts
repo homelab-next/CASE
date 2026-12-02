@@ -13,7 +13,7 @@ export const ROLES_FILE = join(REPO, "reference", "nice", "roles.yaml");
 /** Where the 42 skill files are committed: the sample root's context, so a profile there can name one. */
 export const SKILLS_DIR = join(REPO, "sample", "context", "skills", "nice");
 /** The roots whose loops/ folder holds the loops that are built today: the sample, the synthetic overlay, and the stack layout's (slice 18's intake-triage). */
-export const LOOP_ROOTS = [join(REPO, "sample"), join(REPO, "synth", "root"), join(REPO, "synth", "layouts", "stack")];
+export const LOOP_ROOTS = [join(REPO, "sample"), join(REPO, "synth", "root"), join(REPO, "synth", "layouts", "stack"), join(REPO, "synth", "layouts", "stack-effects")];
 
 /** The roadmap's ten report kinds, each answering one reader decision. */
 export const REPORT_KINDS = ["triage-note", "assessment", "sitrep", "conformance-report", "decision-record", "action-request", "plan", "status-report", "after-action", "advisory"] as const;
