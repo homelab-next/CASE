@@ -488,11 +488,21 @@ export const MATTER_MARK = "(cybercrime matter)";
  * holds), two researchers, then, once the set of cards read is frozen, an analyst who states an investigative assessment from the FROZEN cards alone: a timeline, one element of the offence and the actor, citing both cards. Made
  * from the question, the host, the window and the pivots' titles, all public, and a timeline the caller gives (events the person read from the host's own rows); no truth. The element's verdict is the test's own choice.
  */
-export function matterTurns(question: string, host: string, actor: string, window: { from: string | null; to: string | null }, timeline: { key: string; at: string }[], element: "deviate" | "conform" | "unknown", pivotTitle: (id: string) => string | null): Turn[] {
+export interface MatterOptions {
+  /** The verdict the assessment states (propose_facts), when given. */
+  verdict?: "hostile" | "benign" | "undetermined";
+  /** The actors the assessment names, each `{type, value}` (default: the one account `actor`). */
+  actors?: { type: string; value: string }[];
+  /** The elements of the offence it states, each `{entity, verdict}` (default: one, "access without authority" of `actor`). */
+  elements?: { entity: string; verdict: "deviate" | "conform" | "unknown" }[];
+  /** Cite the raw rows' card too (default true). A copy that does not match its claim may not be cited; the product then cites the register's card alone and states the weak link as an element. */
+  cite_rows?: boolean;
+}
+export function matterTurns(question: string, host: string, actor: string, window: { from: string | null; to: string | null }, timeline: { key: string; at: string }[], element: "deviate" | "conform" | "unknown", pivotTitle: (id: string) => string | null, opts: MatterOptions = {}): Turn[] {
   const when = [question];
   const register = pivotTitle("host_to_exhibits"), rows = pivotTitle("exhibit_rows");
   if (register === null || rows === null) throw new Error("the matter reads pivots that are not loaded");
-  const cites = [`{{card:${register}: ${host}}}`, `{{card:${rows}: ${host}}}`];
+  const cites = opts.cite_rows === false ? [`{{card:${register}: ${host}}}`] : [`{{card:${register}: ${host}}}`, `{{card:${rows}: ${host}}}`];
   return [
     frameTurn(when, `Matter ${host}`, question, "host", window),
     {
@@ -517,9 +527,10 @@ export function matterTurns(question: string, host: string, actor: string, windo
           {
             tool: "propose_facts",
             args: {
-              why: "State the matter's variant, its timeline, one element of the offence and the actor.", variant: "investigative", timeline,
-              elements: [{ entity: actor, check: "access without authority", expected: "an authorised session", observed: "the frozen cards' rows", verdict: element, cites }],
-              entities: [{ role: "actor", type: "account", value: actor, cites }], cites,
+              why: "State the matter's variant, its timeline, the elements of the offence and the actor.", variant: "investigative", timeline,
+              ...(opts.verdict === undefined ? {} : { verdict: opts.verdict }),
+              elements: (opts.elements ?? [{ entity: actor, verdict: element }]).map((el) => ({ entity: el.entity, check: opts.elements === undefined ? "access without authority" : "an element of the offence", expected: "an authorised session", observed: "the frozen cards' rows", verdict: el.verdict, cites })),
+              entities: (opts.actors ?? [{ type: "account", value: actor }]).map((a) => ({ role: "actor", type: a.type, value: a.value, cites })), cites,
             },
           },
         ],
