@@ -272,3 +272,15 @@ test("on a stack setup show names the queue's size and alerts per rule; triage m
   expect(revealed.out).toContain("--reveal: the queue's items, with what is true of them");
   expect(revealed.out).toMatch(/q-\d{8}-\d{4}: (fp|benign-tp|tp-escalate), /);
 });
+
+test("action: the form's arguments are exact (a missing or foreign flag, an unknown sub, a case id that is not CASE-n exit 2 with the usage); a setup that recorded no effects refuses with a sentence", () => {
+  const base = ["--config", join(setup, "config.yaml")];
+  for (const args of [["action"], ["action", "frob"], ["action", "request", ...base], ["action", "execute", "--case", "CASE-1", ...base], ["action", "execute", "--case", "case-1", "--id", "A-0001", ...base], ["action", "execute", "--case", "CASE-1", "--id", "A-0001", "--kind", "isolate_host", ...base], ["action", "request", "--case", "CASE-1", "--kind", "isolate_host", "--target", "x", "--reason", "r", "--as-persona", "p", ...base]]) {
+    const r = run(args);
+    expect(r.code, JSON.stringify(args)).toBe(2);
+    expect(r.err, JSON.stringify(args)).toContain("usage:");
+  }
+  const r = run(["action", "request", "--case", "CASE-1", "--kind", "isolate_host", "--target", "srv-01.example", "--reason", "r", ...base]);
+  expect(r.code).not.toBe(0);
+  expect(r.err + r.out).toMatch(/not found|no simulator/i);
+});

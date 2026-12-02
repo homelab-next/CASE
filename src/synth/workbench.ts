@@ -15,7 +15,7 @@ export async function withWorkbench(ctx: SynthContext, what: string, fn: (wb: Wo
   let composed: ReturnType<typeof compose> | null = null;
   let host: ReturnType<typeof hostsFor> | null = null;
   try {
-    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, ...simOptions(config), onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
+    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, actions: config.actions.store, ...simOptions(config), onError: (e) => io.error(`workbench: ${messageOf(e)}`) });
     composed = compose(config, wb);
     host = hostsFor(wb, composed.deps, (e) => io.error(`${what}: ${messageOf(e)}`));
     return await fn(wb, host, composed.deps);

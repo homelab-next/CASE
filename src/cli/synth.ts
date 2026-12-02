@@ -17,6 +17,8 @@ import { synthDiscriminate } from "../synth/discriminate";
 import { synthRouteScore } from "../synth/route-score";
 import { synthClock } from "../synth/clock";
 import { synthClockFire, synthClockRun } from "../synth/clock-run";
+import { synthAction } from "../synth/actions";
+import type { ActionCommand } from "../synth/actions";
 import { synthStanding } from "../synth/standing";
 import type { StandingCommand } from "../synth/standing";
 import type { ClockCommand } from "../synth/clock";
@@ -52,6 +54,9 @@ const USAGE = [
   "  bun run synth clock show|advance --config <dir>/config.yaml [--to ISO | --by 30m|1h|2d|1w]",
   "  bun run synth clock run --config <dir>/config.yaml --until ISO                         (tick: fire what is due, run each new case to its first gate)",
   "  bun run synth clock fire <loop> <trigger> --config <dir>/config.yaml                    (a manual trigger, at the clock's now)",
+  "  bun run synth action request --case CASE-n --kind isolate_host|disable_account --target NAME --reason TEXT --config <dir>/config.yaml   (an --effects setup; you request an action, through the simulator)",
+  "  bun run synth action approve --case CASE-n --id A-NNNN --seat SEAT [--as-persona ID] --config <dir>/config.yaml                    (a seat's approval; --as-persona makes a persona of the seat approve, recorded simulated)",
+  "  bun run synth action execute --case CASE-n --id A-NNNN --config <dir>/config.yaml                                                (you execute a fully approved action; the simulator answers accepted or refused)",
   "  bun run synth claims --plant N --config <dir>/config.yaml                                (plant N claims that open plan-of-action items are fixed; their truth is kept apart, for synth answer)",
   "  bun run synth standing grant CASE-n --config <dir>/config.yaml --steps pivot,pivot --per-step N --total N --uses N [--until ISO] [--budget N]   (you accept the plan at its gate and grant a standing budget)",
   "  bun run synth standing use CASE-n --config <dir>/config.yaml [--budget N]                                (you accept the plan at its gate, drawing on its bound standing budget)",
@@ -70,7 +75,7 @@ const USAGE = [
 
 class UsageError extends Error {}
 
-type Form = "build" | "show" | "route-score" | "discriminate" | "discipline" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing" | "claims";
+type Form = "build" | "show" | "route-score" | "discriminate" | "discipline" | "tasks" | "answer" | "seed-tasks" | "reviews" | "sign" | "triage" | "queue" | "clock" | "standing" | "claims" | "action";
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | "word" | null; many?: string[]; more?: boolean }
 const SPECS: Record<Form, Spec> = {
@@ -89,6 +94,7 @@ const SPECS: Record<Form, Spec> = {
   standing: { values: ["config", "steps", "per-step", "total", "uses", "until", "budget", "reason"], flags: [], positional: "word", more: true },
   sign: { values: ["config", "persona", "option", "expiry", "note"], flags: [], positional: "case", many: ["condition"] },
   claims: { values: ["config", "plant"], flags: [], positional: null },
+  action: { values: ["config", "case", "id", "kind", "target", "reason", "seat", "as-persona"], flags: [], positional: "word" },
 };
 const CASE_ID = /^CASE-[1-9][0-9]{0,8}$/;
 const WHOLE = /^(0|[1-9][0-9]*)$/;
@@ -125,6 +131,15 @@ function parseArgs(argv: string[]): Parsed {
     if (spec.positional === null || out.positional !== null) throw new UsageError(`unexpected argument: ${a}`);
     if (spec.positional === "case" && !CASE_ID.test(a)) throw new UsageError(`${a} is not a case id (CASE-1, CASE-2, ...)`);
     out.positional = a;
+  }
+  if (form === "action") {
+    const sub = out.positional;
+    if (sub === null || !["request", "approve", "execute"].includes(sub)) throw new UsageError("action needs request, approve or execute");
+    const need: Record<string, string[]> = { request: ["case", "kind", "target", "reason"], approve: ["case", "id", "seat"], execute: ["case", "id"] };
+    const may = [...need[sub]!, ...(sub === "approve" ? ["as-persona"] : []), "config"];
+    for (const k of Object.keys(out.one)) if (!may.includes(k)) throw new UsageError(`action ${sub} takes no --${k}`);
+    for (const k of need[sub]!) if (out.one[k] === undefined) throw new UsageError(`action ${sub} needs --${k}`);
+    if (!CASE_ID.test(out.one.case!)) throw new UsageError(`${out.one.case} is not a case id (CASE-1, CASE-2, ...)`);
   }
   if (form === "standing") {
     const sub = out.positional;
@@ -399,6 +414,12 @@ async function main(argv: string[]): Promise<number> {
         ? { sub: "grant", case: rest[0]!, steps: p.one.steps!.split(",").map((x) => x.trim()).filter((x) => x !== ""), per_step: num("per-step")!, total: num("total")!, uses: num("uses")!, until: p.one.until ?? null, budget: num("budget") }
         : p.positional === "use" ? { sub: "use", case: rest[0]!, budget: num("budget") } : { sub: "revoke", case: rest[0]!, grant: rest[1]!, reason: p.one.reason! };
       return await synthStanding(ctx, cmd);
+    }
+    if (p.form === "action") {
+      const o = p.one;
+      const cmd: ActionCommand = p.positional === "request" ? { sub: "request", case: o.case!, kind: o.kind!, target: o.target!, reason: o.reason! }
+        : p.positional === "approve" ? { sub: "approve", case: o.case!, id: o.id!, seat: o.seat!, as_persona: o["as-persona"] ?? null } : { sub: "execute", case: o.case!, id: o.id! };
+      return await synthAction(ctx, cmd);
     }
     if (p.form === "claims") return await synthClaims(ctx, { plant: Number(p.one.plant) });
     if (p.form === "clock" && p.positional === "run") return await synthClockRun(ctx, { until: p.one.until! });

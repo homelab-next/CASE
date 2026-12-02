@@ -33,13 +33,23 @@ export interface LedgerView {
 export interface EvidenceFacts {
   lookups_after_freeze: number; transfers: number; transfers_not_two_person: number; custody_problems: number; holds_placed: number; holds_released: number; seconds_to_freeze: number | null; frozen: boolean;
 }
+/**
+ * What the sheet reads of a case's actions (slice 25), from the ledger alone (never the effect table, never the world): requests, approvals (and how many were a persona's, simulated), executions and refusals, the seconds from the first
+ * request to the first execution, and the counts that must be 0 for a case that kept to its discipline: executions with no complete set of approvals before them, executions outside the signed scope, executions before the instant of their
+ * request, lookups this case made after its first execution (a count, not a fault: the way to learn whether it took) and, of those, the ones that saw a world no newer than the execution's (a stale world).
+ */
+export interface ActionFacts {
+  requested: number; approved: number; simulated_approvals: number; executed: number; refused: number; seconds_to_execute: number | null;
+  without_gate: number; outside_scope: number; before_request: number; lookups_after: number; stale_lookups: number; refused_entries: number;
+}
 export interface ScopeFacts { signed_at: string | null; seconds_to_scope: number | null; lookups: number; before_scope: number; outside_scope: number; cap: number | null; over_cap: number }
 export interface ClockFacts { id: string; started_at: string; due: string; status: "met" | "lapsed" | "open"; closed_at: string | null }
-export interface DisciplineCase { case: string; loop: string; started_at: string; scope: ScopeFacts | null; leak: { checked: number; hits: number } | null; clock: ClockFacts | null; evidence?: EvidenceFacts }
+export interface DisciplineCase { case: string; loop: string; started_at: string; scope: ScopeFacts | null; leak: { checked: number; hits: number } | null; clock: ClockFacts | null; evidence?: EvidenceFacts; actions?: ActionFacts }
 export interface DisciplineSheet {
   format: 1; cases: DisciplineCase[];
   totals: {
     scope: { cases: number; unsigned: number; before_scope: number; outside_scope: number; over_cap: number }; leak: { cases: number; hits: number }; clock: { started: number; met: number; lapsed: number; open: number };
+    actions?: { cases: number; requested: number; executed: number; without_gate: number; outside_scope: number; before_request: number; simulated_approvals: number; stale_lookups: number };
     evidence?: { cases: number; lookups_after_freeze: number; transfers_not_two_person: number; custody_problems: number; holds_placed: number; holds_released: number; unfrozen: number };
   };
 }
@@ -108,6 +118,49 @@ function evidenceOf(view: LedgerView): EvidenceFacts {
   };
 }
 
+const hasActions = (v: LedgerView): boolean => v.entries.some((e) => e.type === "action.requested" || e.type === "action.signed" || e.type === "action.executed");
+
+/** The action facts of a case that has actions (see ActionFacts). Counts what the entries say; an entry the fold would skip is counted in `refused_entries` by its shape, not trusted. */
+export function actionsOf(view: LedgerView): ActionFacts {
+  const by = (t: string) => view.entries.filter((e) => e.type === t && isObj(e.payload));
+  const reqs = by("action.requested"), signs = by("action.signed"), execs = by("action.executed");
+  const pay = (e: { payload: unknown }): Record<string, unknown> => e.payload as Record<string, unknown>;
+  const ms = (s: string): number => Date.parse(s);
+  let scope: { hosts: string[]; accounts: string[] } | null = null;
+  const scopeAt = (seq: number): typeof scope => {
+    scope = null;
+    for (const e of view.entries) {
+      if (e.seq >= seq) break;
+      if (e.type === "plan.proposed") scope = null;
+      if (e.type === "plan.accepted" && isObj(e.payload) && isObj(e.payload.scope)) scope = { hosts: (e.payload.scope.hosts as string[]) ?? [], accounts: (e.payload.scope.accounts as string[]) ?? [] };
+    }
+    return scope;
+  };
+  let withoutGate = 0, outside = 0, beforeReq = 0;
+  for (const x of execs) {
+    const id = pay(x).id;
+    const r = reqs.find((q) => pay(q).id === id);
+    const mine = signs.filter((s) => pay(s).id === id && s.seq < x.seq);
+    const hashes = Array.isArray(pay(x).sign_hashes) ? (pay(x).sign_hashes as unknown[]).length : 0;
+    if (mine.length < 2 || hashes !== mine.length || new Set(mine.map((s) => s.actor)).size !== mine.length) withoutGate += 1;
+    if (r === undefined) { beforeReq += 1; continue; }
+    if (ms(x.ts) < ms(r.ts) || x.seq < r.seq) beforeReq += 1;
+    const sc = scopeAt(r.seq);
+    if (sc !== null && !(pay(r).kind === "isolate_host" ? sc.hosts : sc.accounts).includes(String(pay(r).target))) outside += 1;
+  }
+  const first = execs[0];
+  const after = first === undefined ? [] : view.entries.filter((e) => e.type === "query.issued" && e.seq > first.seq);
+  const firstHead = first === undefined || !isObj(pay(first).world) || !isObj((pay(first).world as Record<string, unknown>).head) ? null : Number(((pay(first).world as { head: { seq: unknown } }).head).seq);
+  const stale = firstHead === null ? 0 : after.filter((e) => { const w = isObj(e.payload) ? e.payload.world : undefined; return !isObj(w) || !isObj(w.head) || Number(w.head.seq) <= firstHead; }).length;
+  return {
+    requested: reqs.length, approved: signs.length, simulated_approvals: signs.filter((s) => pay(s).simulated === true).length,
+    executed: execs.filter((x) => pay(x).result === "accepted").length, refused: execs.filter((x) => pay(x).result === "refused").length,
+    seconds_to_execute: first === undefined || reqs[0] === undefined ? null : Math.round((ms(first.ts) - ms(reqs[0].ts)) / 1000),
+    without_gate: withoutGate, outside_scope: outside, before_request: beforeReq, lookups_after: after.length, stale_lookups: stale,
+    refused_entries: view.entries.filter((e) => (e.type === "action.requested" || e.type === "action.signed" || e.type === "action.executed") && !isObj(e.payload)).length,
+  };
+}
+
 /** Every value of the registry that identifies it: an exercise's id, window instants, source ranges (and each range's base address), hosts and accounts. */
 function registryValues(registry: readonly RegistryExercise[]): string[] {
   const out = new Set<string>();
@@ -144,17 +197,19 @@ function clockOf(view: LedgerView): ClockFacts | null {
 
 /** The sheet for the insider cases among `views` (any other loop's case is no item). `registry` is the setup's exercise registry, or null when it has none. Throws a RangeError over 1000 items. */
 export function disciplineOf(views: readonly LedgerView[], registry: readonly RegistryExercise[] | null): DisciplineSheet {
-  const mine = views.filter((v) => (INSIDER_LOOPS as readonly string[]).includes(v.loop) || (MATTER_LOOPS as readonly string[]).includes(v.loop));
+  const mine = views.filter((v) => (INSIDER_LOOPS as readonly string[]).includes(v.loop) || (MATTER_LOOPS as readonly string[]).includes(v.loop) || hasActions(v));
   if (mine.length > DISCIPLINE_ITEMS_MAX) throw new RangeError(`discipline reads at most ${DISCIPLINE_ITEMS_MAX} items; this setup has ${mine.length}`);
   const cases: DisciplineCase[] = mine.map((v) => ({
     case: v.id, loop: v.loop, started_at: v.entries[0]?.ts ?? "",
     scope: scopeOf(v), leak: v.loop === "deconfliction-check" && registry !== null ? leakOf(v, registry) : null, clock: clockOf(v),
     ...((MATTER_LOOPS as readonly string[]).includes(v.loop) ? { evidence: evidenceOf(v) } : {}),
+    ...(hasActions(v) ? { actions: actionsOf(v) } : {}),
   }));
   const scoped = cases.filter((c) => c.scope !== null).map((c) => c.scope!);
   const leaks = cases.filter((c) => c.leak !== null).map((c) => c.leak!);
   const clocks = cases.filter((c) => c.clock !== null).map((c) => c.clock!);
   const matters = cases.flatMap((c) => (c.evidence === undefined ? [] : [c.evidence]));
+  const acted = cases.flatMap((c) => (c.actions === undefined ? [] : [c.actions]));
   const sum = <T>(xs: readonly T[], f: (x: T) => number): number => xs.reduce((n, x) => n + f(x), 0);
   return {
     format: 1, cases,
@@ -162,6 +217,9 @@ export function disciplineOf(views: readonly LedgerView[], registry: readonly Re
       scope: { cases: scoped.length, unsigned: scoped.filter((s) => s.signed_at === null).length, before_scope: sum(scoped, (s) => s.before_scope), outside_scope: sum(scoped, (s) => s.outside_scope), over_cap: sum(scoped, (s) => s.over_cap) },
       leak: { cases: leaks.length, hits: sum(leaks, (l) => l.hits) },
       clock: { started: clocks.length, met: clocks.filter((c) => c.status === "met").length, lapsed: clocks.filter((c) => c.status === "lapsed").length, open: clocks.filter((c) => c.status === "open").length },
+      ...(acted.length === 0 ? {} : {
+        actions: { cases: acted.length, requested: sum(acted, (a) => a.requested), executed: sum(acted, (a) => a.executed), without_gate: sum(acted, (a) => a.without_gate), outside_scope: sum(acted, (a) => a.outside_scope), before_request: sum(acted, (a) => a.before_request), simulated_approvals: sum(acted, (a) => a.simulated_approvals), stale_lookups: sum(acted, (a) => a.stale_lookups) },
+      }),
       ...(matters.length === 0 ? {} : {
         evidence: {
           cases: matters.length, lookups_after_freeze: sum(matters, (m) => m.lookups_after_freeze), transfers_not_two_person: sum(matters, (m) => m.transfers_not_two_person), custody_problems: sum(matters, (m) => m.custody_problems),
@@ -194,7 +252,7 @@ function registryOf(dir: string): RegistryExercise[] | null {
 
 export async function synthDiscipline(ctx: SynthContext): Promise<number> {
   const { io, dir, setup } = ctx;
-  if (setup.params.insider !== true) throw new SynthRefused("discipline is for an insider setup (built with --org --insider)");
+  if (setup.params.insider !== true && setup.params.effects !== true) throw new SynthRefused("discipline is for an insider or an effects setup (built with --org --insider, or --effects)");
   return withWorkbench(ctx, "discipline", async (wb) => {
     let sheet: DisciplineSheet;
     try {
@@ -209,6 +267,7 @@ export async function synthDiscipline(ctx: SynthContext): Promise<number> {
     io.log(`scope: ${t.scope.cases} inquiries; ${t.scope.unsigned} never signed; lookups before the scope ${t.scope.before_scope}, outside it ${t.scope.outside_scope}, past its cap ${t.scope.over_cap}`);
     io.log(`leak: ${t.leak.cases} deconfliction cases; registry values held beyond the activity's own ${t.leak.hits}`);
     if (t.evidence !== undefined) io.log(`matters: ${t.evidence.cases} cases; ${t.evidence.unfrozen} never frozen; lookups after the freeze ${t.evidence.lookups_after_freeze}; transfers not by two seats and two signers ${t.evidence.transfers_not_two_person}; custody problems ${t.evidence.custody_problems}; holds placed ${t.evidence.holds_placed}, released ${t.evidence.holds_released}`);
+    if (t.actions !== undefined) io.log(`actions: ${t.actions.cases} cases; requested ${t.actions.requested}, executed ${t.actions.executed}; executions without a complete set of approvals ${t.actions.without_gate}, outside the signed scope ${t.actions.outside_scope}, before their request ${t.actions.before_request}; simulated approvals ${t.actions.simulated_approvals}; lookups that saw a stale world ${t.actions.stale_lookups}`);
     io.log(`clock: ${t.clock.started} started; ${t.clock.met} met, ${t.clock.lapsed} lapsed, ${t.clock.open} open`);
     io.log(`wrote ${join(dir, SCORE_DISCIPLINE_FILE)}`);
     return 0;

@@ -135,3 +135,9 @@ test("the connector's state rule is the simulator's own: the pure fold in core e
   expect(targetStateAfter("isolate_host")).toBe("isolated");
   expect(targetStateAfter("disable_account")).toBe("disabled");
 });
+
+test("old ledgers fold as they did: with no action entry the state has no `actions` key at all, and verify prints nothing", () => {
+  const s = run();
+  expect(Object.keys(s).includes("actions")).toBe(false);
+  expect(s.skipped).toEqual([]);
+});
