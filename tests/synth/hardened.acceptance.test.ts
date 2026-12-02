@@ -49,7 +49,8 @@ afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
 test("pins: a small hardened org build's root and lake digest (the phase-2c hardened build of PATH v0.12.0); the recorded params hold hardened true", () => {
   expect(built.setup.params).toMatchObject({ layout: "stack", org: true, hardened: true });
-  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "7e7158c40fa39f1447514e91a86a155718ad567ef0d61a7928f14e632af7b595", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
+  // root moved with the triage loop change (intake-triage v4/5/6: plan reads the alert detail first; new assemble guidance); the lake digest did not move
+  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "52c1dc6bdb9db54ebf842d803288419d90ed21ce5af373c72a07250938d25033", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
 });
 
 test("synth tasks, then answer on a published task case, on a hardened org setup", async () => {
