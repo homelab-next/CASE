@@ -1,0 +1,28 @@
+# Synthetic, the evidence layout (slice 24): the profile of loop #6. The intake of a host's exhibits: the register's rows and the host's raw artifact rows are read, then code registers and verifies each copy and two people move a copy
+# that matches to an examiner. Nothing is written by a model. The exhibits are MODELLED (the owner's stack has no forensic imaging or evidence system). The analyst proposes; people sign every gate.
+kind: profile
+id: evidence-intake
+title: Evidence intake
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: Turn the request into one question, which exhibits a host has and whether each copy is what it claims to be, a time window inside the scope and limits on how far to reach.
+  plan:
+    agent: planner
+    persona: planner
+    goal: Break the question into sub-goals and choose a route of free pivots for each, the exhibits of the host (host_to_exhibits) and the raw rows an image of it holds (exhibit_rows, the window ending at the image's acquisition). Stay inside the scope the signers set.
+    skills: [ask-the-person]
+  research:
+    agent: researcher
+    persona: researcher
+    goal: Run the accepted steps, collect what each returns and say what was not found. A lookup the scope does not allow is refused; say so and do not try another way.
+    procedure: research-sop
+    skills: [ask-the-person]
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

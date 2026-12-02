@@ -1,0 +1,16 @@
+# Synthetic, the evidence layout (slice 24): loop #5's assemble stage. Its product is an assessment of variant forensic: a timeline of what the host's rows show and the exhibits it examined. It is written from the FROZEN cards alone,
+# and a copy whose hash does not match its claim, or that no examiner holds, may not be cited (the publish check names the card). It proposes; the second examiner and the custodian sign the publish gate.
+kind: stage
+id: assemble-forensic
+title: Assemble the examination
+order: 5
+phase: analysis
+runs: agent
+role: assemble
+gate: null
+reviews: false
+tools: [list_cards, read_card, propose_assessment, propose_narrative, propose_facts, request_research, answer_challenge, ask_person]
+schema: assemble-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: checks
+on_fail: research

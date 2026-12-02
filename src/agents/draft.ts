@@ -7,7 +7,7 @@ import { sha256Hex } from "../core/hash";
 import { byItem } from "../core/compare";
 import type { CompareInputs } from "../core/compare";
 import { ITEMS_MAX, envelopeProblem } from "../core/envelope";
-import type { AaChange, Category, Deconfliction, Inquiry, NotifyOutcome, AaVariant, ArChange, ArVariant, CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, SrIndicator, SrLevel, SrVariant, StVariant, Verdict } from "../core/envelope";
+import type { AsVariant, AaChange, Category, Deconfliction, Inquiry, NotifyOutcome, AaVariant, ArChange, ArVariant, CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, SrIndicator, SrLevel, SrVariant, StVariant, Verdict } from "../core/envelope";
 import { EXPLANATION_MAX } from "../core/status";
 import type { ComputedMetric } from "../core/status";
 import type { Disposition, Route, TnCause } from "../core/triage";
@@ -152,7 +152,11 @@ export function composeChange(kind: string, detail: string, first: string): stri
 }
 
 /** The facts an assessment may state (slice 16), each set by propose_facts, the latest proposal winning per field. */
-export interface AssessmentFacts { verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome }
+export interface AssessmentFacts {
+  verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome;
+  /** Slice 24: a matter's assessment: its variant (forensic or investigative), its timeline, the exhibits a forensic one cites and the elements of the offence an investigative one states (written as `items`). */
+  variant?: AsVariant; timeline?: { key: string; at: string }[]; exhibits?: string[]; elements?: CrItem[];
+}
 
 /**
  * What a conformance report is built from in code: the compare card it copies, the report's variant, the card's items as items (each also
@@ -353,6 +357,10 @@ export class DraftWork {
       if (previous.inquiry !== undefined) this.facts.inquiry = previous.inquiry;
       if (previous.deconfliction !== undefined) this.facts.deconfliction = previous.deconfliction;
       if (previous.notify !== undefined) this.facts.notify = previous.notify;
+      if (previous.variant === "forensic" || previous.variant === "investigative") this.facts.variant = previous.variant;
+      if (previous.timeline !== undefined) this.facts.timeline = previous.timeline.map((t) => ({ ...t }));
+      if (previous.exhibits !== undefined) this.facts.exhibits = [...previous.exhibits];
+      if (previous.variant === "investigative" && previous.items !== undefined) this.facts.elements = previous.items.map(copyItem);
       if (previous.window !== undefined) this.facts.window = { ...previous.window, cites: [...previous.window.cites] };
     }
     this.findings = [];
@@ -482,6 +490,10 @@ export class DraftWork {
     if (f.inquiry !== undefined) this.facts.inquiry = f.inquiry;
     if (f.deconfliction !== undefined) this.facts.deconfliction = f.deconfliction;
     if (f.notify !== undefined) this.facts.notify = f.notify;
+    if (f.variant !== undefined) this.facts.variant = f.variant;
+    if (f.timeline !== undefined) this.facts.timeline = f.timeline.map((t) => ({ ...t }));
+    if (f.exhibits !== undefined) this.facts.exhibits = [...f.exhibits];
+    if (f.elements !== undefined) this.facts.elements = f.elements.map(copyItem);
     this.factCites = [...new Set([...this.factCites, ...cites])];
   }
 
@@ -659,6 +671,8 @@ export function buildProduct(work: DraftWork, facts: {
     product.recommendation = dr.recommendation;
     product.package = pkg;
     product.authority_ref = work.decision.authority_ref;
+    // slice 24: a referral decision states the label it recommends (the signers decide; code records it at the gate)
+    if (work.decision.variant === "referral") product.referral = dr.recommendation as "refer" | "hold" | "decline";
     if (dr.risk !== undefined) product.risk = dr.risk.map((r) => ({ ...r, cites: [...r.cites] }));
   } else if (work.report === null) {
     if (work.facts.verdict !== undefined) product.verdict = work.facts.verdict;
@@ -668,6 +682,10 @@ export function buildProduct(work: DraftWork, facts: {
     if (work.facts.inquiry !== undefined) product.inquiry = work.facts.inquiry;
     if (work.facts.deconfliction !== undefined) product.deconfliction = work.facts.deconfliction;
     if (work.facts.notify !== undefined) product.notify = work.facts.notify;
+    if (work.facts.variant !== undefined) product.variant = work.facts.variant;
+    if (work.facts.timeline !== undefined) product.timeline = work.facts.timeline.map((t) => ({ ...t }));
+    if (work.facts.exhibits !== undefined) product.exhibits = [...work.facts.exhibits];
+    if (work.facts.elements !== undefined) product.items = work.facts.elements.map(copyItem).sort(byItem);
   } else {
     const r = work.report;
     product.kind = "conformance-report";

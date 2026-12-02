@@ -1,0 +1,107 @@
+# Synthetic, the evidence layout (slice 24): loop #5 forensic-examination. The examination of the exhibits of one host. Its PLAN gate is the authority (the authorizer and counsel, with the scope record). The ACQUIRE stage (code) waits for the
+# custodian and the authorizer to freeze the set of cards read (a lookup after the first sign-off is refused: the examiner reads only the frozen cards); the exhibit rows card is compared with the claimed hash by loop #6's intake or by a
+# person's commands, and a copy whose hash does not match, or that no examiner holds, may not be cited (the publish check refuses and names the card). The product is an assessment of variant forensic. The PUBLISH gate is signed by two
+# others than the plan's: the evidence examiner seats (the second examiner's peer review) and the custodian (the release); the gate rule counts two distinct signers of those kinds. MODELLED exhibits. Nothing here signs for anyone.
+kind: loop
+id: forensic-examination
+title: Forensic examination
+about: >-
+  What do the exhibits of this host hold, in what order, and is each copy what it claims to be? Inside a signed scope, from a frozen set of cards, peer-reviewed by a second examiner and released by the custodian.
+version: 1
+profile: forensic-examination
+entry: frame
+case_type: cybercrime-matter
+scope: required
+compartments: [exhibit]
+uses:
+  sources: [exhibit-register, host-artifacts]
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [authorizer, counsel], quorum: 2, sod: [not-author] }
+    on_pass: research
+    on_fail: null
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: acquire
+    on_fail: plan
+  - id: acquire
+    title: Acquire (freeze the evidence set)
+    order: 4
+    phase: collection
+    runs: script
+    role: acquire
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: assemble-forensic
+    on_fail: null
+  - assemble-forensic
+  - id: checks
+    title: Checks
+    order: 6
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-forensic
+  - id: publish
+    title: Publish
+    order: 7
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [evidence-examiner, custodian], quorum: 2, sod: [not-author] }
+    on_pass: null
+    on_fail: assemble-forensic
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

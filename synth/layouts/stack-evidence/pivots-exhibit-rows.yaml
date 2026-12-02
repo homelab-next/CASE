@@ -1,0 +1,19 @@
+kind: pivots
+# Synthetic, the evidence layout (CASE only, slice 24): the RAW rows of a host's artifact inventory up to a time, which an exhibit's hash is computed over (PATH's host_to_artifacts aggregates them, so it cannot be hashed). Free (weight 0),
+# AMBER with the exhibit label. The window's end is the image's acquisition time; the rows are those an image of the host holds. MODELLED: the owner's stack has no host artifact inventory.
+pivots:
+  - id: exhibit_rows
+    title: "The host's artifact rows up to an image"
+    answers: "which rows did an image of this host hold, as they are hashed to check a copy"
+    from: host
+    to: account
+    source: host-artifacts
+    query: "select ts, host, kind, name, location_class, account, detail from host_artifacts where ts >= {window.from} and ts <= {window.to} and host = {value} order by ts, name limit 500"
+    weight: 0
+    needs_window: true
+    empty_means: not-seen
+    yields: { account: account }
+    columns:
+      ts:
+        means: "When the artifact was added or cleared, in UTC."
+        reveals: "The order the rows were left in."

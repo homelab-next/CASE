@@ -1,0 +1,108 @@
+# Synthetic, the evidence layout (slice 24): loop #7 cybercrime-investigation. A matter. Started by a person (the route vocabulary is PATH's and has no route for it, so a triage note cannot start one). Its PLAN gate is the authority: the
+# authorizer and counsel sign (quorum 2, not-author) with the scope record (the accounts and hosts, the sources, a window of at most 90 days, a cap on lookups); the case cannot query before. The research runs catalogue pivots only. The
+# ACQUIRE stage (code) then waits for the custodian and the authorizer to freeze the set of cards the case has read; from the first sign-off the case may ask the lake nothing more, and the assessment is written from the frozen cards.
+# The product is an assessment of variant investigative (a timeline, the elements of the offence as items, the actors as entities); the publish check refuses one whose custody does not hold. The PUBLISH gate is signed by two
+# others (the plan gate's signers count as the product's authors). Exhibits are registered, verified and moved by loop #6 or by a person's commands. MODELLED data, invented people and a synthetic referral desk. Nothing here signs for anyone.
+kind: loop
+id: cybercrime-investigation
+title: Cybercrime investigation
+about: >-
+  What happened on these hosts, who did it, in what order, and are the elements of the offence met? Inside a signed scope, from evidence frozen by the custodian and the authorizer, with a timeline, the elements and the actors.
+version: 1
+profile: cybercrime-investigation
+entry: frame
+case_type: cybercrime-matter
+scope: required
+compartments: [exhibit, privileged-legal]
+uses:
+  sources: [exhibit-register, host-artifacts, remote-sessions, badge, org-assets]
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [authorizer, counsel], quorum: 2, sod: [not-author] }
+    on_pass: research
+    on_fail: null
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: acquire
+    on_fail: plan
+  - id: acquire
+    title: Acquire (freeze the evidence set)
+    order: 4
+    phase: collection
+    runs: script
+    role: acquire
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: assemble-investigation
+    on_fail: null
+  - assemble-investigation
+  - id: checks
+    title: Checks
+    order: 6
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: publish
+    on_fail: assemble-investigation
+  - id: publish
+    title: Publish
+    order: 7
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [security-manager, leader], quorum: 2, sod: [not-author] }
+    on_pass: null
+    on_fail: assemble-investigation
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

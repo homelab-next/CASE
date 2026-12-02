@@ -1,0 +1,77 @@
+# Synthetic, the evidence layout (slice 24): loop #6 evidence-intake. The intake of the exhibits of a host. Its plan gate is the authority (the authorizer and counsel, with the scope record). The research reads the register's rows
+# (host_to_exhibits) and the host's raw artifact rows (exhibit_rows); the INTAKE stage (code, no model) registers every copy, verifies each one's hash with PATH's exhibitHash, then waits for a TWO-PERSON transfer of each copy that
+# matches (the custodian's and an examiner's sign-offs, `bun run synth` / the writers of src/pipeline/evidence.ts, never a model). A copy whose hash differs is recorded and not waited for. The run ends when each good copy is with an
+# examiner; it publishes nothing (a product is loop #5's). MODELLED exhibits. Nothing here signs for anyone.
+kind: loop
+id: evidence-intake
+title: Evidence intake
+about: >-
+  Which exhibits does this host have, is each copy what it claims to be, and who holds it? Registered and verified in code, moved by two people.
+version: 1
+profile: evidence-intake
+entry: frame
+case_type: cybercrime-matter
+scope: required
+compartments: [exhibit]
+uses:
+  sources: [exhibit-register, host-artifacts]
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [authorizer, counsel], quorum: 2, sod: [not-author] }
+    on_pass: research
+    on_fail: null
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: intake
+    on_fail: plan
+  - id: intake
+    title: Intake (register, verify, transfer)
+    order: 4
+    phase: processing
+    runs: script
+    role: intake
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: null
+    on_fail: null
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  cards: { from: cards.kept }

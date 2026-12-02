@@ -1,0 +1,40 @@
+# Synthetic, the evidence layout (slice 24): the profile of loop #5. An examination of the exhibits of one host: what its image holds, in what order, and whether the copy is what it claims to be. The lookups run inside the signed scope,
+# then the set of cards read is FROZEN (the custodian and the authorizer sign) and the assessment is written from the frozen cards alone. The exhibits are MODELLED (the owner's stack has no forensic imaging or evidence system).
+kind: profile
+id: forensic-examination
+title: Forensic examination
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: Turn the request into one question about what the host's image holds, a time window inside the scope and limits on how far to reach.
+  plan:
+    agent: planner
+    persona: planner
+    goal: Break the question into sub-goals and choose a route of free pivots for each, the remote sessions to the host, the artifacts left on it, the exhibits of the host and the raw rows an image of it holds. Stay inside the scope the signers set.
+    skills: [ask-the-person]
+  research:
+    agent: researcher
+    persona: researcher
+    goal: Run the accepted steps, collect what each returns and say what was not found. A lookup the scope does not allow is refused; say so and do not try another way.
+    procedure: research-sop
+    skills: [ask-the-person]
+  assemble-forensic:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      From the frozen cards alone, state the variant (forensic), a timeline of what the host's rows show in the order of time, and the exhibits you examined, with propose_facts; write the findings. State only what the cards show; a copy
+      whose hash does not match its claim is not cited. Say what the cards cannot tell. You propose; the second examiner and the custodian sign the publish gate.
+    procedure: assemble-sop
+    skills: [ask-the-person]
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: Give the reviewed examination a title and a short note for its bundle.
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

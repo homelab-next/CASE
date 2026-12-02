@@ -32,7 +32,7 @@ import type { MetricSpec } from "../core/status";
 /** The improve loop's seven roles, in the order its stages run. */
 export const IMPROVE_ROLES = ["select", "propose", "probe", "compose", "judge", "reflect", "adopt"] as const;
 export type ImproveRole = (typeof IMPROVE_ROLES)[number];
-export const ROLES = ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback", "subloop", "profile", "compare", "criterion", "match", "compute", ...IMPROVE_ROLES] as const;
+export const ROLES = ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback", "subloop", "profile", "compare", "criterion", "match", "compute", "acquire", "intake", ...IMPROVE_ROLES] as const;
 export type Role = (typeof ROLES)[number];
 const isImproveRole = (role: string): role is ImproveRole => (IMPROVE_ROLES as readonly string[]).includes(role);
 /** The builder tools a stage of role propose may list. */
@@ -214,6 +214,8 @@ function improveRunsProblem(b: Body): string | null {
   return null;
 }
 
+/** The code stages of a matter's custody (slice 24): the preservation and the intake of exhibits. */
+const EVIDENCE_ROLES: readonly string[] = ["acquire", "intake"];
 /** The sentence a profile stage without what it profiles gets. */
 const PROFILE_NEEDS = "a profile stage says what it profiles: profile: { sources: [source ids] or all }";
 const COMPARE_NEEDS = "a compare stage says what it compares: compare: { rules: [...], declared: true or false }";
@@ -233,9 +235,11 @@ function profileCompareProblem(b: Body): string | null {
     const why = metricSpecsProblem(b.metrics);
     if (why !== null) return why;
   }
-  if (b.role !== "profile" && b.role !== "compare" && b.role !== "criterion" && b.role !== "match" && b.role !== "compute") return null;
+  if (b.role !== "profile" && b.role !== "compare" && b.role !== "criterion" && b.role !== "match" && b.role !== "compute" && !EVIDENCE_ROLES.includes(b.role)) return null;
   // code alone: no model reads what these stages read, and no tool or schema has anything to do
   if (b.runs !== "script" || b.model != null || b.fast_model != null || (b.tools ?? []).length > 0 || b.schema != null) return `a stage of role ${b.role} runs a script, with no model, tools or schema`;
+  // slice 24: the stages of a matter's custody are code; the two-person sign-offs they wait for are entries of their own, not an engine gate
+  if (EVIDENCE_ROLES.includes(b.role)) return b.gate != null ? `a stage of role ${b.role} has no gate: the people it waits for sign entries of their own` : null;
   if (b.role === "profile") {
     if (b.gate !== "plan") return "a profile stage has gate: plan";
     if (b.profile === undefined || b.profile.sources === undefined || b.profile.sources.length === 0) return PROFILE_NEEDS;

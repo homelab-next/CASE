@@ -4,13 +4,13 @@ import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverr
 import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/types";
 import type { Schema } from "../../core/schema";
 import { composeStatement, likelihoodMatches } from "../draft";
-import type { ActionProposal, AfterActionProposal, DispositionProposal, DraftWork, OptionsProposal, TextSection, WarningProposal } from "../draft";
+import type { AssessmentFacts, ActionProposal, AfterActionProposal, DispositionProposal, DraftWork, OptionsProposal, TextSection, WarningProposal } from "../draft";
 import { EXPLANATION_MAX } from "../../core/status";
-import { CATEGORIES, DECONFLICTIONS, INQUIRIES, NOTIFY_OUTCOMES, SR_HORIZON_MAX_HOURS, SR_INDICATORS_MAX, SR_LEVELS, SR_VARIANTS } from "../../core/envelope";
+import { AS_VARIANTS, ELEMENTS_MAX, EXHIBITS_CITED_MAX, ITEM_VERDICTS, TIMELINE_ITEMS_MAX, CATEGORIES, DECONFLICTIONS, INQUIRIES, NOTIFY_OUTCOMES, SR_HORIZON_MAX_HOURS, SR_INDICATORS_MAX, SR_LEVELS, SR_VARIANTS } from "../../core/envelope";
 import { AA_CHANGES_MAX, AA_CHANGE_TYPES, AA_VARIANTS, AR_AFFECTED_MAX, AR_CHANGES_MAX, AR_VARIANTS, CAUSES, DR_IMPACTS, DR_OPTIONS_MAX, DR_OPTIONS_MIN, DR_RISKS_MAX, ENTITIES_MAX, ENTITY_ROLES, VERDICTS } from "../../core/envelope";
 import { CAUSE_MAX, DISPOSITIONS, ROUTES } from "../../core/triage";
 import type { Disposition, Route } from "../../core/triage";
-import type { AaChange, Category, ArChange, CrItem, Deconfliction, DrRisk, Entity, EntityRole, FactWindow, Inquiry, NotifyOutcome, Verdict } from "../../core/envelope";
+import type { AsVariant, AaChange, Category, ArChange, CrItem, Deconfliction, DrRisk, Entity, EntityRole, FactWindow, Inquiry, NotifyOutcome, Verdict } from "../../core/envelope";
 import { escapeRe } from "../../modules/sqlguard";
 import type { ToolContext, ToolDef, ToolResult } from "./index";
 import { idArg, MAX_TEXT, params, str, ToolError } from "./kit";
@@ -103,7 +103,7 @@ const ordered = (from: string, to: string): boolean => {
 async function proposeFacts(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
   const work = drafting(ctx);
   if (work.kind !== "assessment") throw new ToolError("this draft is a conformance report: state its items with propose_item, not facts");
-  const facts: { verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome } = {};
+  const facts: AssessmentFacts = {};
   if (typeof a.verdict === "string") facts.verdict = a.verdict as Verdict;
   if (typeof a.category === "string") facts.category = a.category as Category;
   if (typeof a.inquiry === "string") facts.inquiry = a.inquiry as Inquiry;
@@ -117,9 +117,19 @@ async function proposeFacts(ctx: ToolContext, a: Record<string, Json>): Promise<
     if (!ordered(str(w.from), str(w.to))) throw new ToolError("the window is two times with from before to");
     facts.window = { from: str(w.from), to: str(w.to), cites: strings(w.cites) };
   }
+  // slice 24: a matter's assessment: a variant, its timeline, the exhibits a forensic one cites, the elements an investigative one states (an element is an item of basis stated, cause other)
+  if (typeof a.variant === "string") facts.variant = a.variant as AsVariant;
+  if (Array.isArray(a.timeline)) facts.timeline = (a.timeline as Record<string, Json>[]).map((t) => ({ key: str(t.key), at: str(t.at) }));
+  if (Array.isArray(a.exhibits)) facts.exhibits = strings(a.exhibits);
+  if (Array.isArray(a.elements)) {
+    facts.elements = (a.elements as Record<string, Json>[]).map((e) => ({
+      entity: str(e.entity), cause: "other" as const, check: str(e.check), expected: str(e.expected), observed: str(e.observed), verdict: str(e.verdict) as CrItem["verdict"], basis: "stated" as const,
+      interval: null, amount: null, cites: strings(e.cites),
+    }));
+  }
   if (Object.keys(facts).length === 0) throw new ToolError("state a verdict, entities or a window");
   const cites = strings(a.cites);
-  for (const ids of [cites, ...(facts.entities ?? []).map((e) => e.cites), facts.window?.cites ?? []]) {
+  for (const ids of [cites, ...(facts.entities ?? []).map((e) => e.cites), facts.window?.cites ?? [], ...(facts.elements ?? []).map((e) => e.cites)]) {
     cardsExist(ctx, ids);
     for (const c of ids) if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): a fact may not rest on it`);
   }
@@ -438,6 +448,10 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
       deconfliction: { type: "string", enum: [...DECONFLICTIONS], description: "whether activity was a registered exercise's; leave out for none" },
       notify: { type: "string", enum: [...NOTIFY_OUTCOMES], description: "whether a breach is to be notified; leave out for none" }, entities: { type: "array", items: entity, minItems: 1, maxItems: ENTITIES_MAX },
       window: { type: "object", additionalProperties: false, required: ["from", "to", "cites"], properties: { from: time, to: time, cites: citesOne } }, cites: citesOne,
+      variant: { type: "string", enum: [...AS_VARIANTS], description: "a matter's assessment: forensic (an examination of exhibits) or investigative (an offence's elements and actors); leave out for none" },
+      timeline: { type: "array", maxItems: TIMELINE_ITEMS_MAX, items: { type: "object", additionalProperties: false, required: ["key", "at"], properties: { key: idArg, at: time } }, description: "events in order of time, each a key in lower case and an ISO UTC time" },
+      exhibits: { type: "array", minItems: 1, maxItems: EXHIBITS_CITED_MAX, items: { type: "string", pattern: "^EX-[0-9]{4}$" }, description: "the exhibits a forensic assessment examined" },
+      elements: { type: "array", minItems: 1, maxItems: ELEMENTS_MAX, items: { type: "object", additionalProperties: false, required: ["entity", "check", "expected", "observed", "verdict", "cites"], properties: { entity: idArg, check: text, expected: text, observed: text, verdict: { type: "string", enum: [...ITEM_VERDICTS] }, cites: citesOne } }, description: "the elements of the offence an investigative assessment states, each met (conform), not met (deviate) or unknown" },
     }, ["cites"]),
     call: proposeFacts, refused: refusedProposal,
   },
