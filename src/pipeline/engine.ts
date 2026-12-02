@@ -64,6 +64,7 @@ import type { RegisterHost } from "./registers";
 import { childRefOf, childWaitReason, outputsOf } from "./subloop";
 import type { ChildCases } from "./subloop";
 import type { StandingHost } from "./standing";
+import type { ActionHost } from "./actions";
 import { improveOf } from "./improve/host";
 import type { ImproveHost } from "./improve/host";
 import { IMPROVE_RUNNERS } from "./improve/runners";
@@ -101,6 +102,8 @@ export interface EngineDeps {
   synthetic?: boolean;
   /** How a plan gate learns what a standing budget has had drawn on it and whether it was revoked (slice 20): the host's, over the cases it holds. */
   standing?: StandingHost;
+  /** What an action is handed to (slice 25): the simulator, the action store and the world; set by compose only for a synthetic effects setup. Absent: no action is taken. */
+  actions?: ActionHost;
 }
 /** How the engine reaches the shared store: the host's. It reads at a bind and files proposals; it never accepts. */
 export interface MemoryHost {

@@ -16,6 +16,7 @@ import "./converse";
 import "./seek";
 import "./playbook-commands";
 import "./statement-commands";
+import "./actions";
 import "./overrule-commands";
 import "./question-commands";
 import "./memory-commands";

@@ -18,6 +18,7 @@ import { foldLessons } from "./lessons";
 import { checkMemoryFile, extractMemoryFile, MemoryFileError, memoryFileName, writeMemoryFile } from "./memfile";
 import type { MemoryFileManifest } from "./memfile";
 import { MemoryRefused, MemoryStore } from "./memstore";
+import { ActionStore } from "./actstore";
 import { RegisterRefused, RegisterStore } from "./regstore";
 import { snapshotOf, versionOf } from "./register";
 import type { RegisterEntry, RegisterName, RegisterState, Snapshot } from "./register";
@@ -108,6 +109,8 @@ export interface WorkbenchOptions {
   memory?: string;
   /** The register store's folder (slice 21); join(dataDir, "registers") when not given. Made only when a case first asks a register for an entry. */
   registers?: string;
+  /** The action store's folder (slice 25); join(dataDir, "actions") when not given. Made only when a synthetic effects setup's host asks for it. */
+  actions?: string;
   /** For tests: called before each step of an unload with the temporary file's path; a throw is that step failing. */
   beforeUnloadStep?: (step: UnloadStep, part: string) => void;
   /**
@@ -391,6 +394,8 @@ export class Workbench {
   /** The register store's folder, and the store once it is opened (on first use). */
   private readonly registersDir: string;
   private registerStore: RegisterStore | null = null;
+  private readonly actionsDir: string;
+  private actionStore: ActionStore | null = null;
   /** True while an export packs the store, which is then closed: nothing opens it again until the file is written. */
   private memoryPacking = false;
 
@@ -406,6 +411,7 @@ export class Workbench {
     this.simClock = opts.sim_clock === undefined ? null : { start: opts.sim_clock.start };
     this.memoryDir = resolve(opts.memory ?? join(dataDir, "memory"));
     this.registersDir = resolve(opts.registers ?? join(dataDir, "registers"));
+    this.actionsDir = resolve(opts.actions ?? join(dataDir, "actions"));
     this.beforeUnloadStep = opts.beforeUnloadStep;
     this.lock = lock;
     this.lockKey = lockKey;
@@ -975,6 +981,8 @@ export class Workbench {
     }
     attempt(() => this.memoryStore?.close());
     this.memoryStore = null;
+    attempt(() => this.actionStore?.close());
+    this.actionStore = null;
     attempt(() => this.registerStore?.close());
     this.registerStore = null;
     attempt(() => this.chain.close());
@@ -1011,6 +1019,13 @@ export class Workbench {
     this.open();
     this.registerStore ??= RegisterStore.open(this.registersDir, { synthetic: this.synthetic, ...(this.now ? { now: this.now } : {}), onError: this.onError });
     return this.registerStore;
+  }
+
+  /** The action store (slice 25), opened (made, with its stamp) on first use and closed with the workbench. Only the workbench's action host writes it; a store stamped the other way than this workbench is refused. */
+  get actions(): ActionStore {
+    this.open();
+    this.actionStore ??= ActionStore.open(this.actionsDir, { synthetic: this.synthetic, ...(this.now ? { now: this.now } : {}), onError: this.onError });
+    return this.actionStore;
   }
 
   /**

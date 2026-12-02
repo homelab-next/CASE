@@ -26,6 +26,7 @@ import { IMPLICIT_NOTE, loadLoops } from "../pipeline/loops";
 import { sweepStaged } from "../pipeline/improve/workbench-host";
 import { storeHost } from "../pipeline/memory";
 import { standingHostOf } from "../pipeline/standing";
+import { makeActionHost, reconcileHost, worldOf } from "../modules/response/host";
 import { fileSeeds, loadSeeds } from "../modules/seeds";
 import type { LoopCatalog } from "../pipeline/loops";
 
@@ -175,7 +176,7 @@ function build(config: Config, wb: Workbench, opts: { refuse_hosts?: () => reado
     seedStore(config, wb, registry, caseTypes.types, problems);
     const built: Built = {
       case_types: caseTypes.types, org,
-      registry, runner: { registry, pool, observables, secrets: () => secretValues(config, registry) }, seeker: makeSeeker(registry), providers: loaded.providers,
+      registry, runner: { registry, pool, observables, secrets: () => secretValues(config, registry), ...worldOf(config, wb) }, seeker: makeSeeker(registry), providers: loaded.providers,
       pipeline: loop?.pipeline ?? unusablePipeline(id), profile: loop?.profile ?? UNUSABLE_PROFILE, loops, components: loop?.components ?? rootComponents(registry),
     };
     return { built, pool, problems };
@@ -245,6 +246,8 @@ export function compose(config: Config, wb: Workbench, opts: { refuse_hosts?: ()
   };
   // the store is taken from the workbench each time (an export or a load reopens it); what a proposal is checked against is the deps' now
   // a run reads a register through the version the workbench computes at the case's now (slice 21)
+  deps.actions = makeActionHost(config, wb) ?? undefined;
+  if (deps.actions !== undefined) reconcileHost(config, wb, deps.actions);
   deps.registers = { version: (at, registers) => wb.registerVersion(at, registers) };
   deps.memory = storeHost(() => wb.memory, {
     secrets: () => secretValues(config, deps.registry),

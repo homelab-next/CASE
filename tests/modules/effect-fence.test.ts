@@ -26,7 +26,7 @@ test("the effect rule's functions that take the table are called only by the wor
 });
 
 test("the world lake's module is imported only by the build and the execute stage's own writer", () => {
-  expect(offenders(ALL, /from "[^"]*effects-world"/, ["src/synth/build.ts", "src/modules/effects-world.ts"])).toEqual([]);
+  expect(offenders(ALL, /from "[^"]*effects-world"/, ["src/synth/build.ts", "src/modules/effects-world.ts", "src/modules/response/host.ts"])).toEqual([]);
 });
 
 test("no stage, tool, route, verify or discipline code imports the effect layer at all", () => {
@@ -40,4 +40,26 @@ test("the scan itself catches a planted violation", () => {
   expect(offenders(planted, /from "[^"]*effect-table"/, TABLE_READERS)).toEqual(["src/agents/tools/x.ts"]);
   expect(offenders(planted, /\b(effectState|rowEffects|rowsOfAction)\b/, RULE_USERS)).toEqual(["src/pipeline/y.ts"]);
   expect(offenders(planted, /effects\.json|lake-base/, TABLE_READERS)).toEqual(["src/server/z.ts"]);
+});
+
+const WORLD_WRITERS = ["src/synth/build.ts", "src/modules/effects-world.ts", "src/modules/response/host.ts"];
+test("the execute stage's writer (the action host) is the only other importer of the world lake's module, and the stage, its commands and the server reach it only through the host's interface", () => {
+  expect(offenders(ALL, /from "[^"]*effects-world"/, WORLD_WRITERS)).toEqual([]);
+  expect(ALL.find((x) => x.file === "src/modules/response/host.ts")?.text).toMatch(/effects-world/);
+  for (const file of ["src/pipeline/actions.ts", "src/pipeline/stages/execute.ts", "src/server/actions.ts", "src/core/verify-actions.ts"]) {
+    const text = ALL.find((x) => x.file === file)?.text;
+    if (text !== undefined) expect(text, file).not.toMatch(/effects-world|effect-table|world-paths|response\/host|core\/effects"|\.\/effects"/);
+  }
+});
+
+test("a planted bypass of the host (a stage, a command, verify or a route importing the world's writer) is caught by the same scan", () => {
+  const planted = [
+    { file: "src/pipeline/stages/execute.ts", text: 'import { enterAction } from "../../modules/effects-world";' },
+    { file: "src/pipeline/actions.ts", text: 'import { applyWorld } from "../modules/effects-world";' },
+    { file: "src/server/actions.ts", text: 'import { makeActionHost } from "../modules/response/host"; import { x } from "../modules/effects-world";' },
+    { file: "src/core/verify-actions.ts", text: 'import { loadEffectTable } from "../modules/effect-table";' },
+  ];
+  expect(offenders(planted, /from "[^"]*effects-world"/, WORLD_WRITERS)).toEqual(["src/pipeline/stages/execute.ts", "src/pipeline/actions.ts", "src/server/actions.ts"]);
+  const blind = planted.filter((x) => /^src\/(agents|pipeline|server|web)\//.test(x.file) || /^src\/core\/(verify|verify-)/.test(x.file));
+  expect(offenders(blind, /effect-table|effects-world|world-paths|core\/effects"|\.\/effects"/, [])).toHaveLength(4);
 });

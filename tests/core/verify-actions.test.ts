@@ -68,7 +68,7 @@ test("forged requests: the target changed after signing (request hash recomputed
   const other = await honest(tmp, `o${++n}`, { target: "relay-01.example" });
   other.done();
   const foreign = readEntries(other.dir).find((e) => e.type === "action.signed" && pay(e).seat === "sysadmin")!;
-  const swapped = await forged((es) => es.map((e) => (e.type === "action.signed" && pay(e).seat === "sysadmin" ? { ...e, payload: foreign.payload } : e)));
+  const swapped = await forged((es) => (es.map((e) => (e.type === "action.signed" && pay(e).seat === "sysadmin" ? { ...e, payload: foreign.payload } : e)) as Entry[]));
   expect(said(swapped, "another request hash")).toBe(true);
 });
 
@@ -133,7 +133,7 @@ test("order: an execute before the last approval, two executes of one id, an ent
   expect(early.length).toBeGreaterThan(0);
   expect(said(early, "fold skipped") || said(early, "of the 2 its rule needs")).toBe(true);
   expect(said(await forged((es) => { const ex = of(es, "action.executed")[0]!; es.splice(es.indexOf(ex) + 1, 0, structuredClone(ex)); return es; }), "executed twice")).toBe(true);
-  expect(said(await forged((es) => { const r = of(es, "action.requested")[0]!; es.splice(es.indexOf(r), 0, { ...structuredClone(es[0]!), type: "evidence.frozen", actor: { kind: "human", id: "analyst" }, payload: { set_hash: "a".repeat(64), count: 1, blob: { blob: "b".repeat(64), bytes: 1 }, seat: "custodian" } } as Entry); return es; }, {}, { chain: false }), "after the evidence freeze")).toBe(true);
+  expect(said(await forged((es) => { const r = of(es, "action.requested")[0]!; es.splice(es.indexOf(r), 0, { ...structuredClone(es[0]!), type: "evidence.frozen", actor: { kind: "human", id: "analyst" }, payload: { set_hash: "a".repeat(64), count: 1, blob: { blob: "b".repeat(64), bytes: 1 }, seat: "custodian" } } as unknown as Entry); return es; }, {}, { chain: false }), "after the evidence freeze")).toBe(true);
   expect(said(await forged((es) => es.filter((e) => e.type !== "clock.bound")), "simulated clock")).toBe(true);
   // an approval written after the execution
   expect(said(await forged((es) => { const s = of(es, "action.signed")[1]!; es.splice(es.indexOf(s), 1); es.splice(es.indexOf(of(es, "action.executed")[0]!) + 1, 0, s); return es; }), "fold skipped")).toBe(true);

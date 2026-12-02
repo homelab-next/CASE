@@ -128,7 +128,7 @@ test("a phase is computed from the ledger's order and never stored: a card whose
 test("the connector's state rule is the simulator's own: the pure fold in core equals the connector's answer", async () => {
   const sim = new SimulatorConnector();
   const entries = [{ kind: "isolate_host", target: HOST }, { kind: "disable_account", target: "alice" }] as never[];
-  const store = { state: { entries } } as never;
+  const store = { state: { entries } } as unknown as { state: Parameters<SimulatorConnector["targetState"]>[2] };
   for (const [kind, target] of [["isolate_host", HOST], ["isolate_host", "relay-01.example"], ["disable_account", "alice"], ["disable_account", "bob"]] as const) {
     expect(targetStateBefore(kind, target, entries), `${kind} ${target}`).toBe(sim.targetState(kind, target, store.state));
   }

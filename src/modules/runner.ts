@@ -43,7 +43,11 @@ export function previewCell(v: Json): Json {
  * (a test's) run the same, holding nothing. `secrets`, when set, gives the value of every secret the workbench holds: what a person or an
  * agent writes into a case as text of their own (a note, a statement, an answer) is written with each one redacted.
  */
-export type RunnerDeps = PlanDeps & { lease?: () => () => void; secrets?: () => readonly string[] };
+export type RunnerDeps = PlanDeps & {
+  lease?: () => () => void; secrets?: () => readonly string[];
+  /** In a setup that records effects (slice 25): the action store's head now; each `query.issued` then records it as `world: { head }`. Absent otherwise, and the entry is as it always was. */
+  world?: () => { seq: number; hash: string };
+};
 
 export interface RunQueryInput {
   source: string; text: string; bound: Bound; window: TimeWindow; why: string; actor: Actor;
@@ -348,6 +352,7 @@ async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Pr
   }
   // the inventory the pivot asks, as the registry has it now: its completeness is what an empty answer from it proves
   const inv = pivot?.inventory == null ? null : deps.registry.inventory(pivot.inventory);
+  const world = deps.world === undefined ? null : deps.world();
   const issuedAt = session.commit((_state, ids) => {
     const query = ids.next("query");
     return [{
@@ -358,6 +363,7 @@ async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Pr
         estimate: q.estimate, step: q.step, verifies: q.verifies, purpose: q.purpose,
         ...(inv === null ? {} : { inventory: { id: inv.id, hash: inv.hash, complete: inv.complete } }),
         ...(clamped === null ? {} : { clamped }),
+        ...(world === null ? {} : { world: { head: world } }),
       },
     }];
   }, at === undefined ? {} : { at })[0]!;

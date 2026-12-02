@@ -265,7 +265,7 @@ async function main(argv: string[]): Promise<number> {
       ensureSampleData(root.path);
       fixture = startReputationFixture(join(root.path, "data"), p.fixture);
     }
-    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, registers: config.registers.store, ...simOptions(config), onError: (e) => console.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
+    wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, registers: config.registers.store, actions: config.actions.store, ...simOptions(config), onError: (e) => console.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
     // status only reads: no registry is loaded (that records on the workbench chain), no engine, no recovery, no anchor
     if (p.command === "status") {
       const shown = wb.session(p.case!);
