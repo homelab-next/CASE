@@ -17,7 +17,9 @@ import { scratchDir } from "../helpers/scratch";
 
 const SCOPE: ScopeRecord = { accounts: ["j.ruiz"], hosts: ["ws-14"], sources: ["badge"], window: { from: "2026-10-05T00:00:00.000Z", to: "2026-10-20T00:00:00.000Z" }, query_cap: 2 };
 const hashOf = (r: unknown): string => sha256Hex(canonical(r as Json));
-const issued = (n: number, over: Record<string, unknown> = {}) => ({ type: "query.issued", payload: { query: `q${n}`, source: "badge", bound: { value: "j.ruiz" }, window: { from: "2026-10-06T00:00:00.000Z", to: "2026-10-07T00:00:00.000Z" }, purpose: "lookup", ...over } });
+const PIVOT_TEXT = "select who from badge where who = {value}";
+const PIVOT_MANIFEST = `kind: pivots\npivots:\n  - id: scope_lookup\n    query: "${PIVOT_TEXT}"\n`;
+const issued = (n: number, over: Record<string, unknown> = {}) => ({ type: "query.issued", payload: { query: `q${n}`, source: "badge", pivot: "scope_lookup", pivot_hash: sha256Hex(PIVOT_MANIFEST), text: PIVOT_TEXT, bound: { value: "j.ruiz" }, window: { from: "2026-10-06T00:00:00.000Z", to: "2026-10-07T00:00:00.000Z" }, purpose: "lookup", ...over } });
 const accepted = (scope: unknown = SCOPE, hash: unknown = hashOf(scope)) => ({ type: "plan.accepted", payload: { plan: "p1", steps: ["s1"], budgets: {}, scope, scope_hash: hash } });
 
 let tmp: string;
@@ -32,7 +34,8 @@ function make(entries: { type: string; payload: unknown }[], required = true): s
   const blobs = new BlobStore(join(dir, "blobs"));
   let tick = 0;
   const ledger = Ledger.open(join(dir, "ledger.sqlite"), "CASE-1", { now: () => new Date(Date.UTC(2026, 9, 1, 0, 0, tick++)).toISOString() });
-  const lock = blobs.put(JSON.stringify({ loop: "inquiry", items: [], ...(required ? { scope: "required" } : {}) }), "application/json");
+  const pivotHash = blobs.put(PIVOT_MANIFEST, "text/yaml").blob;
+  const lock = blobs.put(JSON.stringify({ loop: "inquiry", items: [], pivot_catalogue: [pivotHash], ...(required ? { scope: "required" } : {}) }), "application/json");
   const sys = { kind: "system", id: "test" } as const;
   ledger.append({ type: "case.created", payload: { id: "CASE-1", title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:AMBER" }, actor: sys } as never);
   ledger.append({ type: "loop.bound", payload: { loop: "inquiry", version: 1, hash: "b".repeat(64), lock }, actor: sys } as never);
@@ -50,10 +53,35 @@ test("an honest case verifies with one line, and the chain is intact; the cap is
   expect(scopeLines(verifyScope(dir))).toEqual(["scope: ok, 2 lookups inside the signed scope"]);
 });
 
+test("a lookup of a pivot the engine locked at bind (the loop lock's pivot_catalogue, not a lock item) is not flagged, and one outside it is", () => {
+  const ok = make([accepted(), issued(1)]);
+  expect(problems(ok)).toBe("");
+  // a sql source records the rendered text: each {name} as $name
+  expect(problems(make([accepted(), issued(1, { text: "select who from badge where who = $value" })]))).toBe("");
+  const out = make([accepted(), issued(1, { pivot: "not_in_catalogue" })]);
+  expect(problems(out)).toContain("is not in the catalogue locked for this case");
+});
+
 test("a case whose loop requires none, and carries none, is not checked and prints nothing", () => {
   const dir = make([issued(1, { source: "anything" })], false);
   expect(verifyScope(dir)).toEqual({ ok: true, checked: false, lookups: 0, problems: [] });
   expect(scopeLines(verifyScope(dir))).toEqual([]);
+});
+
+test("a re-chained ad-hoc query in a scoped case is BROKEN even when its bindings fit", () => {
+  const dir = make([accepted(), issued(1, {
+    pivot: null,
+    pivot_hash: null,
+    text: "SELECT * FROM t WHERE account = {account} OR account = 'k.lee'",
+    bound: { account: "j.ruiz" },
+  })]);
+  expect(verifyCase(dir).ok).toBe(true);
+  expect(problems(dir)).toContain("has no catalogue pivot");
+});
+
+test("a re-chained query that keeps a pivot id but changes its locked catalogue text is BROKEN", () => {
+  const dir = make([accepted(), issued(1, { text: `${PIVOT_TEXT} or who = 'k.lee'` })]);
+  expect(problems(dir)).toContain("differs from the catalogue pivot scope_lookup locked for this run");
 });
 
 test("forgery: a lookup appended outside the scope (source, window, account) or past the cap, every hash recomputed, fails", () => {

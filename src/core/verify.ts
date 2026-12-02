@@ -5,6 +5,7 @@ import type { Descriptor, MatchOutput, RegistryExercise } from "./match";
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { PLACEHOLDER } from "pivot/connectors/placeholders";
 import { rowsOfBlob } from "pivot/connectors/rows";
 import type { SourceManifest } from "pivot/catalogue/manifests";
 import { BlobStore, collectBlobRefs, isBlobRef } from "./blobs";
@@ -2502,6 +2503,9 @@ export function compartmentLines(r: CompartmentReport): string[] {
 
 // ---------- the scope of an inquiry (slice 23) ----------
 
+/** A sql source records the text it ran with each {name} turned into $name (dots to underscores): the pivot's own text, rendered. */
+const sqlRendered = (text: string): string => text.replace(PLACEHOLDER, (_m, n: string) => "$" + n.split(".").join("_"));
+
 export interface ScopeReport { ok: boolean; /** True when the case's loop requires a scope or an acceptance carries one. */ checked: boolean; lookups: number; problems: string[] }
 
 /**
@@ -2514,12 +2518,29 @@ export interface ScopeReport { ok: boolean; /** True when the case's loop requir
 export function verifyScope(caseDir: string): ScopeReport {
   const entries = entriesOf(join(caseDir, "ledger.sqlite"));
   const problems: string[] = [];
+  const lockedPivots = new Map<string, { hash: string; text: string }>();
   let required = false;
   let carried = false;
   for (const e of entries) {
     if (e.type === "loop.bound" && isObj(e.payload)) {
       const bytes = blobOf(caseDir, e.payload.lock);
-      if (bytes !== null) try { if ((JSON.parse(new TextDecoder().decode(bytes)) as { scope?: unknown }).scope === "required") required = true; } catch { /* the chain check names an unreadable blob */ }
+      if (bytes !== null) try {
+        const lock = JSON.parse(new TextDecoder().decode(bytes)) as { scope?: unknown };
+        if (lock.scope === "required") required = true;
+        // the pivot files the run bound (the engine locks every catalogue pivot file's bytes into the case's blobs when its loop requires a scope)
+        const files = (lock as { pivot_catalogue?: unknown }).pivot_catalogue;
+        if (Array.isArray(files)) for (const hash of files) {
+          if (typeof hash !== "string") continue;
+          const manifest = blobOf(caseDir, { blob: hash });
+          if (manifest === null) continue;
+          let parsed: unknown;
+          try { parsed = Bun.YAML.parse(new TextDecoder().decode(manifest)); } catch { continue; }
+          if (!isObj(parsed) || !Array.isArray(parsed.pivots)) continue;
+          for (const pivot of parsed.pivots) if (isObj(pivot) && typeof pivot.id === "string" && typeof pivot.query === "string") {
+            lockedPivots.set(pivot.id, { hash, text: pivot.query });
+          }
+        }
+      } catch { /* the chain check names an unreadable blob */ }
     }
     if (e.type === "plan.accepted" && isObj(e.payload) && (Object.hasOwn(e.payload, "scope") || Object.hasOwn(e.payload, "scope_hash"))) carried = true;
   }
@@ -2545,6 +2566,13 @@ export function verifyScope(caseDir: string): ScopeReport {
         else scope = p.scope as unknown as ScopeRecord;
       }
     } else if (e.type === "query.issued" && required) {
+      if (typeof p.pivot !== "string") {
+        problems.push(`entry ${e.seq}: the lookup has no catalogue pivot`);
+      } else {
+        const locked = lockedPivots.get(p.pivot);
+        if (locked === undefined) problems.push(`entry ${e.seq}: pivot ${p.pivot} is not in the catalogue locked for this case`);
+        else if (p.pivot_hash !== locked.hash || (p.text !== locked.text && p.text !== sqlRendered(locked.text))) problems.push(`entry ${e.seq}: lookup text or pivot hash differs from the catalogue pivot ${p.pivot} locked for this run`);
+      }
       if (p.purpose !== "estimate") {
         lookups += 1;
         const w = isObj(p.window) ? p.window : {};

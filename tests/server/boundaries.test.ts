@@ -761,10 +761,10 @@ test("a ground-truth file is read only by src/synth/tasks.ts, answer.ts, seed.ts
   expect(sources.some((s) => s.path === "src/synth/tasks.ts" && /\breadGroundTruth\b/.test(s.text) && s.text.includes("synth-truth"))).toBe(true);
 });
 
-test("src/modules/runner.ts is the file it was at 0.14.0, but for slice 17's refusal of a persona, slice 20's clamp of a window on a simulated clock, and slice 23's labels on a result card and refusal of a lookup outside a signed scope", () => {
-  /* its hash, held as a literal: 0.14.0's file plus only slice 17, Task 2's lines that refuse a persona actor (a persona signs; it runs no query), and slice 20, Task 1's lines that clamp a window to the instant of the entry in a case bound to a simulated clock (state.clock is absent in every other case, which run the lines as before), and slice 23, Task 3's two lines: a result card carries its source's compartment labels (none for a source with none), and a case whose loop declares `scope: required` is refused a lookup before a scope is signed and outside it after, every bound value checked (every other case runs the line as before) */
+test("src/modules/runner.ts is pinned, including catalogue-only lookups in a scope-required case", () => {
+  /* Its literal hash pins the runner behavior that decides what reaches a connector. */
   const bytes = readFileSync(join(SRC, "modules", "runner.ts"));
-  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("379017b7412ab0125dc7baba5c136bd03a1fd1e4f4bc1932f272c328f3fa095a");
+  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("aab113c84c0fa4953e46cbbe98cf615b42f90546288e61568893d3995c43352c");
 });
 
 test("src/synth names no network API", () => {

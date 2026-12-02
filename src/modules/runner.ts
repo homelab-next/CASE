@@ -8,7 +8,7 @@ import type { CaseSession } from "../core/session";
 import type { ProposalState } from "../core/state";
 import type { Actor, Card, Coverage, Cost, EmptyMeans, EntryInput, ExtractedValue, QueryPurpose, TimeWindow } from "../core/types";
 import type { Bound, Connector, ConnectorPool, QueryOutcome, QueryRequest } from "./connectors";
-import { runnerScopeRefusal } from "./scope";
+import { runnerScopeRefusal, scopeRequired } from "./scope";
 import { pivotWeight } from "./manifests";
 import { extractObservables, observe } from "./observe";
 import type { ColumnNotes, PivotManifest, Registry, SourceManifest } from "./registry";
@@ -153,6 +153,10 @@ export async function runQuery(session: CaseSession, deps: RunnerDeps, input: Ru
   // slice 23: a case whose loop requires a scope asks nothing before its plan gate signed one, and nothing outside it after (what a case may query, never who may see it)
   const outside = runnerScopeRefusal(session, { source: source.id, window: asked, bound });
   if (outside !== null) return { status: "refused", reasons: [outside] };
+  // A required-scope inquiry may run only reviewed catalogue text. Refuse before pricing, writing a proposal, or issuing a query.
+  if (scopeRequired(session) && pivot === null) {
+    return { status: "refused", reasons: ["the scope of this inquiry allows catalogue pivots only; ad-hoc query text, costly proposals and revalidation of ad-hoc text are refused"] };
+  }
   const link = { run: input.run ?? null, stage: input.stage ?? null, job: input.job ?? null };
   // Agents run free things only: a budget comes from a person (directly, or by accepting a proposal), never from an agent.
   const given = input.actor.kind === "agent" ? null : input.budget ?? null;

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { LoadedOrg } from "../modules/org";
 import { Refused } from "../core/refused";
 import type { Json } from "../core/canonical";
@@ -304,7 +305,19 @@ export class Engine {
       // every gated stage's rule under the org the run will bind is usable, or the run does not start
       const org = this.orgBinding(pipeline, id, actor);
       this.keepGateStages(state, loop);
-      const lock = this.session.blobs.put(canonical(loop.lock as unknown as Json));
+      // a loop that requires a scope runs catalogue pivots only: the bytes of every pivot file of the registry are locked into the case, so verify can name the text of each
+      const lockBody: Record<string, unknown> = { ...loop.lock };
+      if (loop.lock.scope === "required") {
+        const files = new Set<string>();
+        for (const m of this.deps.registry.manifests()) {
+          if (m.kind !== "pivot" || files.has(m.hash)) continue;
+          const bytes = new Uint8Array(readFileSync(m.path));
+          if (this.session.blobs.put(bytes).blob !== m.hash) continue;
+          files.add(m.hash);
+        }
+        lockBody.pivot_catalogue = [...files].sort();
+      }
+      const lock = this.session.blobs.put(canonical(lockBody as unknown as Json));
       // what the run is given from the shared store, chosen in code and locked into the case: read once, here
       const memory = bindEntry(this.session, state, loop, this.deps, actor);
       // the register version the run reads (slice 21), a snapshot of the active entries at the case's now, kept in the case; too many entries refuse the start
