@@ -16,8 +16,8 @@ export const ALL_SEATS = "*";
 export const SMALL_ORG_ID = "small-org";
 /** The seat kind that may sign nothing. */
 export const REQUESTER = "requester";
-/** Seat kinds that sign but are no NICE work role's seat (slice 23): the HR partner of an insider inquiry and the white cell of an exercise. A seat may act as one with no work role to justify it. */
-export const NO_ROLE_SEAT_KINDS: readonly string[] = ["hr-partner", "white-cell"];
+/** Seat kinds that sign but are no NICE work role's seat (slice 23): the HR partner of an insider inquiry and the white cell of an exercise; (slice 24) the custodian of evidence and the authorizer of a matter. A seat may act as one with no work role to justify it. */
+export const NO_ROLE_SEAT_KINDS: readonly string[] = ["hr-partner", "white-cell", "custodian", "authorizer"];
 export const ID_PATTERN = /^[a-z][a-z0-9-]{0,47}$/;
 export const ORG_LIMITS = { units: 16, teams: 32, seats: 128, persons: 64, personas: 64, gates: 64, seats_per_rule: 8, acts_as: 8, holds: 16 } as const;
 export const QUORUM_MAX = 5;

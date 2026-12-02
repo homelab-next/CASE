@@ -44,6 +44,8 @@ function isSetup(x: unknown): x is SynthSetup {
   if (Object.hasOwn(x.params, "variants") && (x.params.org !== true || ![2, 3, 4].includes(x.params.variants as number))) return false;
   // pivot v0.10.0: `insider` is recorded only when true, and only with org
   if (Object.hasOwn(x.params, "insider") && (x.params.insider !== true || x.params.org !== true)) return false;
+  // pivot v0.11.0: `evidence` is recorded only when true, and only with org and insider (the workbench's own rule: the matter's counsel exists only in an insider setup)
+  if (Object.hasOwn(x.params, "evidence") && (x.params.evidence !== true || x.params.org !== true || x.params.insider !== true)) return false;
   if (typeof x.pivot !== "string" || typeof x.workbench !== "string" || typeof x.digest !== "string") return false;
   if (!Array.isArray(x.storylines) || !x.storylines.every((s) => isObj(s) && typeof s.id === "string" && typeof s.case_type === "string")) return false;
   if (!Array.isArray(x.left_out)) return false;

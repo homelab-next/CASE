@@ -37,12 +37,14 @@ const CASE_TYPES = ["authorization", "blocked-connection", "cloud-activity", "de
  * alert-triage (the queue's, slice 18), incident, after-action and action-request (the hub's, slice 19), status-report and warning-watch (the recurring loops', slice 20), and control-assessment (the control loops', slice 21): eighteen;
  * an org setup (slice 22) those and the org loops' three: twenty-one; an insider setup (slice 23) those and the insider and legal loops' four and the two the insider storylines' tasks are of: twenty-seven.
  */
-export const CASE_TYPES_OF: Record<"generic" | "stack" | "org" | "insider", readonly string[]> = {
+export const CASE_TYPES_OF: Record<"generic" | "stack" | "org" | "insider" | "evidence", readonly string[]> = {
   generic: CASE_TYPES, stack: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment"].sort(),
   // slice 22: an org setup (stack with `org`) has the stack's eighteen and access-review (the access loop's), connectivity-issue (#53's) and capability-test (#46's): twenty-one
   org: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment", "access-review", "connectivity-issue", "capability-test"].sort(),
   // slice 23: an insider setup (org with `insider`) has the org's twenty-one and insider-inquiry, deconfliction, legal-review, breach-assessment, file-activity and remote-session: twenty-seven
   insider: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment", "access-review", "connectivity-issue", "capability-test", "insider-inquiry", "deconfliction", "legal-review", "breach-assessment", "file-activity", "remote-session"].sort(),
+  // slice 24: an evidence setup (insider with `evidence`) has the insider's twenty-seven and cybercrime-matter: twenty-eight
+  evidence: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment", "access-review", "connectivity-issue", "capability-test", "insider-inquiry", "deconfliction", "legal-review", "breach-assessment", "file-activity", "remote-session", "cybercrime-matter"].sort(),
 };
 /** The person a new setup runs as, and the synthetic org it names (slice 17): synth/root/orgs/acme.yaml. A setup built before keeps its configuration. */
 export const SYNTH_USER = "synth-person";
@@ -159,6 +161,9 @@ export function insiderSeedRoute(t: PublicTask): PublicTask {
 export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | null = ambientConfig()): Built {
   const problem = placeProblem(dir, REPO, ambient);
   if (problem !== null) throw new SynthRefused(problem);
+  // slice 24: evidence needs org (PATH's rule) and insider (the workbench's: the matter's counsel is the insider overlay's seat); refused before anything is made
+  if (opts.params.evidence === true && opts.params.org !== true) throw new SynthRefused("evidence needs org: the modelled sessions, artifacts and exhibits belong to the org's people (org: true)");
+  if (opts.params.evidence === true && opts.params.insider !== true) throw new SynthRefused("evidence needs insider: the matter's counsel is the insider overlay's seat (insider: true)");
   const port = opts.port ?? SYNTH_PORT;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new SynthRefused(`the port must be a whole number from 1 to 65535, not ${port}`);
   const sample = resolve(opts.sample ?? join(REPO, "sample"));
@@ -189,6 +194,13 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
         if (!existsSync(insiderOverlay) || !statSync(insiderOverlay).isDirectory()) throw new SynthRefused(`${insiderOverlay}: there is no overlay folder for the insider layout`);
         regularOnly(insiderOverlay, "the overlay of the insider layout");
         overlays.push(insiderOverlay);
+        // slice 24: an evidence setup copies the evidence overlay over the insider's, so an insider setup and the insider overlay are as they were
+        if (opts.params.evidence === true) {
+          const evidenceOverlay = join(resolve(opts.layouts ?? join(REPO, "synth", "layouts")), "stack-evidence");
+          if (!existsSync(evidenceOverlay) || !statSync(evidenceOverlay).isDirectory()) throw new SynthRefused(`${evidenceOverlay}: there is no overlay folder for the evidence layout`);
+          regularOnly(evidenceOverlay, "the overlay of the evidence layout");
+          overlays.push(evidenceOverlay);
+        }
       }
     }
   }
@@ -291,7 +303,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     };
     writeFileSync(join(dir, SETUP_FILE), `${canonical(setup as unknown as Json)}\n`);
 
-    check(dir, config, opts.model === "scripted", opts.params.insider === true ? "insider" : opts.params.org === true ? "org" : layout === "stack" ? "stack" : "generic");
+    check(dir, config, opts.model === "scripted", opts.params.evidence === true ? "evidence" : opts.params.insider === true ? "insider" : opts.params.org === true ? "org" : layout === "stack" ? "stack" : "generic");
     return { dir, config, setup, tables: built.tables, files: walk(root).length };
   } catch (err) {
     if (made) rmSync(dir, { recursive: true, force: true });
@@ -312,7 +324,7 @@ const NOTE_CATEGORY = `"category": {"type": "string", "enum": ${JSON.stringify([
 const NOTE_UNIT = '"unit": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},';
 
 /** The root loads clean, has its layout's case types (eleven; a stack setup's fifteen), and composes with no problem but, scripted, the ones that name the missing script. */
-function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack" | "org" | "insider"): void {
+function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack" | "org" | "insider" | "evidence"): void {
   const problems: string[] = [];
   const registry = loadRegistry([{ path: join(dir, "root"), trusted: true, credentials: [] }]);
   problems.push(...registry.problems.map((p) => `${p.path}: ${p.error}`));
