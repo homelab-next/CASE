@@ -5,25 +5,18 @@
 import { canonical } from "./canonical";
 import type { Json } from "./canonical";
 import { sha256Hex } from "./hash";
+import { EFFECT_ROLES, TARGET_TYPE } from "./effect-kinds";
+import type { EffectAction } from "./effect-kinds";
 
 export const EFFECT_FORMAT = 1;
-export const EFFECT_ACTIONS = ["isolate_host", "disable_account"] as const;
-export const EFFECT_ROLES = ["harm", "collateral", "response"] as const;
-export type EffectAction = (typeof EFFECT_ACTIONS)[number];
-export const EFFECTS_LIMITS = { beats_per_storyline: 8, rows_per_beat: 2000, stops_per_beat: 4, file_bytes: 256 * 1024, storylines: 32 } as const;
-/** An effects setup's lake is copied into a world lake, so the disk doubles: a build projected over this is refused. */
-export const EFFECTS_MAX_LAKE_BYTES = 1_200_000_000;
-/** The workbench's own caps on acting (slice 25, global constraint 6). */
-export const ACTION_LIMITS = { per_case: 8, per_setup: 64, target_chars: 64, reason_chars: 200, signs_per_action: 4, world_rows_per_action: 5000 } as const;
-
+export { ACTION_LIMITS, EFFECT_ACTIONS, EFFECT_ROLES, EFFECTS_LIMITS, EFFECTS_MAX_LAKE_BYTES } from "./effect-kinds";
+export type { EffectAction } from "./effect-kinds";
 export interface EffectStop { action: EffectAction; target: { type: "host" | "account"; value: string }; until: string }
 export interface EffectRow { table: string; rowid: number; ts: string }
 export interface EffectBeat { id: string; storyline: string; role: (typeof EFFECT_ROLES)[number]; stops: EffectStop[]; revealed_by: string | null; rows: EffectRow[] }
 export interface EffectTable { format: 1; lake_digest: string; beats: EffectBeat[] }
 
-/** The type of target each kind of action takes. */
-export const TARGET_TYPE: Readonly<Record<EffectAction, "host" | "account">> = { isolate_host: "host", disable_account: "account" };
-export const isEffectAction = (x: unknown): x is EffectAction => typeof x === "string" && (EFFECT_ACTIONS as readonly string[]).includes(x);
+export { TARGET_TYPE, isEffectAction } from "./effect-kinds";
 
 /** An executed action as the fold takes it, in store order. `target` is the exact name; its type is the kind's. */
 export interface ActionRef { id: string; kind: EffectAction; target: string; at: string; seq: number }

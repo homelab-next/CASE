@@ -1,8 +1,8 @@
 // The action store's two entries (slice 25), pure: the exact shape of `action.opened` and `action.entered`, the action id (`A-` and four digits), and the canonical spelling of a target.
 // Nothing here reads a clock, a file or a hash. An action is written by the workbench alone, in a synthetic effects setup, from the `action.executed` a person's command made in a case.
 import { isInstant } from "./clock";
-import { ACTION_LIMITS, isEffectAction } from "./effects";
-import type { EffectAction } from "./effects";
+import { ACTION_LIMITS, isEffectAction } from "./effect-kinds";
+import type { EffectAction } from "./effect-kinds";
 import { ID_PATTERN } from "./org";
 import { isBool, isObj, isStr } from "./state/guards";
 import { isCount } from "./state/shapes";

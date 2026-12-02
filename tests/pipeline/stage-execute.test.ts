@@ -9,7 +9,7 @@ import { loaded } from "../helpers/signed-case";
 import { ACT_ORG } from "../helpers/action-case";
 
 const BODY = { kind: "stage", order: 4, runs: "script", gate: null, tools: [], schema: null, model: null, on_pass: null, on_fail: null, id: "act", role: "execute" };
-const SIGNERS = { seats: ["incident-commander", "system-administrator"], quorum: 2, each_seat: true };
+const SIGNERS = { seats: ["incident-commander", "system-administrator"], quorum: 2, each_seat: true as const };
 const manifest = (over: Record<string, unknown> = {}) => stageFrom({ ...BODY, signers: SIGNERS, ...over } as never, "h".repeat(64), "act", true);
 
 test("an execute stage is a script stage with no model, tool, schema or gate, naming each_seat signers", () => {

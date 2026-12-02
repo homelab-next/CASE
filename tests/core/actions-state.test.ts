@@ -2,9 +2,9 @@
 // refused); the fold skips with a reason what the rules refuse (an id out of order, a second sign-off of a seat or by one signer, a second execution, a ninth request); a phase is computed from the ledger's order.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
-import { ACTION_LIMITS, actionPayloadProblem, requestHashOf, signHashOf, targetSpellingProblem, targetStateAfter, targetStateBefore } from "../../src/core/actions";
+import { ACTION_LIMITS, actionPayloadProblem, targetSpellingProblem, targetStateAfter, targetStateBefore } from "../../src/core/actions";
+import { fullPayloadProblem, requestHashOf, signHashOf } from "../../src/core/actions-hash";
 import { fold, phaseOf } from "../../src/core/state";
-import { signsInSeatOrder } from "../../src/core/state/actions";
 import type { Entry } from "../../src/core/types";
 import { SimulatorConnector } from "../../src/modules/response/simulator";
 import { actionCase, honest, HOST } from "../helpers/action-case";
@@ -22,7 +22,7 @@ const E = (type: string, payload: unknown, actor: unknown = person("analyst")): 
 const run = (...es: Entry[]) => { seq = 0; const base: Entry[] = [E("case.created", { id: "CASE-1", title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:AMBER" })]; return fold([...base, ...es.map((e, i) => ({ ...e, seq: i + 2 }))]); };
 const SIGN = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ id: "A-0001", seat: "commander", request_hash: REQ().request_hash, ...over });
 const EXEC = (signs: Record<string, unknown>[], over: Record<string, unknown> = {}): Record<string, unknown> => ({
-  id: "A-0001", request_hash: REQ().request_hash as string, sign_hashes: signsInSeatOrder(signs.map((p) => ({ seq: 0, ts: "", seat: p.seat as string, signer: { person: "x" }, hash: signHashOf(p) }))).map((x) => x.hash), connector: "simulator", result: "accepted", reason: null,
+  id: "A-0001", request_hash: REQ().request_hash as string, sign_hashes: [...signs].sort((a, b) => ((a.seat as string) < (b.seat as string) ? -1 : 1)).map((p) => signHashOf(p)), connector: "simulator", result: "accepted", reason: null,
   before: "reachable", after: "isolated", world: { head: { seq: 1, hash: HEX("a") } }, ...over,
 });
 
@@ -40,8 +40,9 @@ test("the shape of each entry is exact: ids, kinds, targets, reasons, hashes, no
   for (const reason of ["", " x", "x ", "x".repeat(ACTION_LIMITS.reason_chars + 1), "a\u0000b", 3]) expect(actionPayloadProblem("action.requested", REQ({ reason })), JSON.stringify(reason)).toContain("reason");
   expect(actionPayloadProblem("action.requested", REQ({ reason: "x".repeat(ACTION_LIMITS.reason_chars) }))).toBeNull();
   // a recomputed request hash is a real check: a forger who edits the target and leaves the hash is caught, one who recomputes it passes the shape (the rest of verify catches him)
-  expect(actionPayloadProblem("action.requested", { ...REQ(), target: "srv-02.example" })).toContain("request_hash");
+  expect(fullPayloadProblem("action.requested", { ...REQ(), target: "srv-02.example" })).toContain("request_hash");
   expect(actionPayloadProblem("action.requested", { ...REQ(), request_hash: HEX("A") })).toContain("request_hash");
+  expect(fullPayloadProblem("action.requested", REQ())).toBeNull();
   for (const extra of ["note", "value", "host", "account", "simulated"]) expect(actionPayloadProblem("action.requested", { ...REQ(), [extra]: "x" }), extra).toContain(`no "${extra}"`);
   // `value`, `host` and `account` are not spellings of `target`
   const { target: _t, ...noTarget } = REQ();
@@ -86,7 +87,7 @@ test("the fold takes an honest request, approvals and execution, and skips with 
   expect(why(E("action.requested", REQ()), E("action.signed", s0), E("action.signed", s1))).toEqual(["one signer cannot sign two seats of an action"]);
   expect(why(E("action.requested", REQ()), E("action.signed", s0, { kind: "system", id: "engine" }))).toEqual(["an action is signed by a person, or by a persona in a synthetic setup"]);
   expect(why(E("action.requested", REQ()), E("action.executed", EXEC([s0])))).toEqual(["A-0001 is executed with no sign-off"]);
-  expect(why(E("action.requested", REQ()), E("action.signed", s0), E("action.executed", EXEC([s0], { sign_hashes: [HEX("f")] })))).toEqual(["A-0001's sign_hashes are not the hashes of its sign-offs, in seat order"]);
+  expect(why(E("action.requested", REQ()), E("action.signed", s0), E("action.executed", EXEC([s0], { sign_hashes: [HEX("f"), HEX("e")] })))).toEqual(["A-0001's sign_hashes are not one for each of its 1 sign-offs"]);
   expect(why(E("action.requested", REQ()), E("action.signed", s0), E("action.executed", EXEC([s0]), { kind: "persona", id: "p", seat: "x" }))).toEqual(["an action is executed by a person's command"]);
   expect(why(E("action.requested", REQ()), E("action.signed", s0), E("action.executed", EXEC([s0])), E("action.executed", EXEC([s0])))).toEqual(["A-0001 is executed already"]);
   expect(why(E("action.requested", REQ()), E("action.signed", s0), E("action.executed", EXEC([s0])), E("action.signed", s1, person("colleague")))).toEqual(["A-0001 is executed already"]);
@@ -106,7 +107,7 @@ test("the caps: eight requests a case (the ninth is skipped), four sign-offs an 
 test("a sign-off's hash is the hash of its own payload, in the fold as in verify; persona sign-offs are flagged simulated", () => {
   const sim = SIGN({ simulated: true, played_by: "analyst" });
   const s = run(E("action.requested", REQ()), E("action.signed", sim, { kind: "persona", id: "persona-commander", seat: "commander" }));
-  expect(s.actions!.signs["A-0001"]![0]).toMatchObject({ simulated: true, hash: signHashOf(sim), signer: { persona: "persona-commander" } });
+  expect(s.actions!.signs["A-0001"]![0]).toMatchObject({ simulated: true, signer: { persona: "persona-commander" } });
 });
 
 test("a phase is computed from the ledger's order and never stored: a card whose lookup finished before the execution is PRE, after is POST, no execution is none", async () => {

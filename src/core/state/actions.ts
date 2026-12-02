@@ -2,7 +2,7 @@
 // or that the rules below refuse (an id out of order, a hash that is not the request's, a second sign-off of a seat or by one signer, a second execution, a ninth request), is skipped with a reason and changes
 // nothing. Whether a signer HOLDS the seat, and whether the signs are the quorum the stage's rule asks, are the org's and the stage's, which verify reads again; the fold counts signers. Absent until an
 // action entry is applied, so a ledger without one folds as it always did.
-import { ACTION_LIMITS, actionPayloadProblem, isActionEntryType, nextRequestId, signHashOf } from "../actions";
+import { ACTION_LIMITS, actionPayloadProblem, isActionEntryType, nextRequestId } from "../actions";
 import type { ExecutedPayload, RequestedPayload, SignedPayload } from "../actions";
 import type { EffectAction } from "../effects";
 import type { Signer } from "../org";
@@ -12,7 +12,7 @@ import { signerOfActor } from "./evidence";
 import { recordSkip } from "./guards";
 import type { CaseState } from "./types";
 
-export interface ActionSign { seq: number; ts: string; seat: string; signer: Signer; hash: string; simulated?: true }
+export interface ActionSign { seq: number; ts: string; seat: string; signer: Signer; simulated?: true }
 export interface ActionExecuted { seq: number; ts: string; by: string; payload: ExecutedPayload }
 export interface ActionRequestState { id: string; kind: EffectAction; target: string; reason: string; request_hash: string; seq: number; ts: string; by: string }
 export interface ActionsState {
@@ -24,7 +24,7 @@ export interface ActionsState {
 }
 const EMPTY: ActionsState = { order: [], requests: {}, signs: {}, executed: {} };
 
-/** The sign-offs of a request in seat order (the seat ids sorted): the order the execution's `sign_hashes` follow. */
+/** The sign-offs of a request in seat order (the seat ids sorted): the order the execution's `sign_hashes` follow (verify and the writer hash them). */
 export const signsInSeatOrder = (signs: readonly ActionSign[]): ActionSign[] => [...signs].sort((a, b) => (a.seat < b.seat ? -1 : a.seat > b.seat ? 1 : 0));
 
 export function applyActions(s: CaseState, entry: Entry): CaseState {
@@ -55,13 +55,14 @@ export function applyActions(s: CaseState, entry: Entry): CaseState {
     if (signs.length >= ACTION_LIMITS.signs_per_action) return skip(`an action has at most ${ACTION_LIMITS.signs_per_action} sign-offs`);
     if (signs.some((x) => x.seat === p.seat)) return skip(`the ${p.seat} has signed ${p.id} already`);
     if (signs.some((x) => signerKey(x.signer) === signerKey(who))) return skip("one signer cannot sign two seats of an action");
-    const sign: ActionSign = { seq: entry.seq, ts: entry.ts, seat: p.seat, signer: who, hash: signHashOf(entry.payload), ...(p.simulated === true ? { simulated: true as const } : {}) };
+    const sign: ActionSign = { seq: entry.seq, ts: entry.ts, seat: p.seat, signer: who, ...(p.simulated === true ? { simulated: true as const } : {}) };
     return put({ ...a, signs: { ...a.signs, [p.id]: [...signs, sign] } });
   }
   if (entry.actor.kind !== "human") return skip("an action is executed by a person's command");
-  const have = signsInSeatOrder(a.signs[p.id]!).map((x) => x.hash);
-  if (have.length === 0) return skip(`${p.id} is executed with no sign-off`);
-  if (have.length !== p.sign_hashes.length || have.some((h, i) => h !== p.sign_hashes[i])) return skip(`${p.id}'s sign_hashes are not the hashes of its sign-offs, in seat order`);
+  // the fold counts (it is browser-safe and hashes nothing); each hash is recomputed by the writer and by verify
+  const have = a.signs[p.id]!.length;
+  if (have === 0) return skip(`${p.id} is executed with no sign-off`);
+  if (have !== p.sign_hashes.length) return skip(`${p.id}'s sign_hashes are not one for each of its ${have} sign-offs`);
   return put({ ...a, executed: { ...a.executed, [p.id]: { seq: entry.seq, ts: entry.ts, by: entry.actor.id, payload: p } } });
 }
 

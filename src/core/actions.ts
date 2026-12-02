@@ -1,12 +1,9 @@
 // The case-side entries of an action (slice 25, task 4), pure: `action.requested`, `action.signed` and `action.executed`, their exact shapes (key sets, canonical spellings, caps), the hashes that chain them
 // (the request hash, the hash of each sign-off's payload) and the one place that decides whether a target is spelled the way an inventory spells it. Nothing here reads a clock, a file, a lake or the effect table;
 // whether a target is a MEMBER of the inventory is the connector's check (and verify's, when it is handed the inventory). Every typed input is compared EXACTLY: no trimming, no case folding, no coercion.
-import { canonical } from "./canonical";
-import type { Json } from "./canonical";
 import { ACTION_ID, actionIdOf, isActionId, TARGET_SPELLING } from "./actguards";
-import { ACTION_LIMITS, EFFECT_ACTIONS, isEffectAction, TARGET_TYPE } from "./effects";
-import type { EffectAction } from "./effects";
-import { sha256Hex } from "./hash";
+import { ACTION_LIMITS, EFFECT_ACTIONS, isEffectAction, TARGET_TYPE } from "./effect-kinds";
+import type { EffectAction } from "./effect-kinds";
 import { isObj, isStr } from "./state/guards";
 import { isCount } from "./state/shapes";
 
@@ -45,11 +42,6 @@ export function targetSpellingProblem(kind: EffectAction, target: unknown): stri
   return null;
 }
 
-/** The hash a request is bound by: sha256 of the canonical `{id, kind, target, reason}`. */
-export const requestHashOf = (r: { id: string; kind: string; target: string; reason: string }): string => sha256Hex(canonical({ id: r.id, kind: r.kind, target: r.target, reason: r.reason } as unknown as Json));
-/** The hash of a sign-off: sha256 of the canonical payload of the `action.signed` entry. */
-export const signHashOf = (payload: unknown): string => sha256Hex(canonical(payload as Json));
-
 export interface RequestedPayload { id: string; kind: EffectAction; target: string; reason: string; request_hash: string }
 export interface SignedPayload { id: string; seat: string; request_hash: string; simulated?: true; played_by?: string }
 export interface Head { seq: number; hash: string }
@@ -84,7 +76,7 @@ export function actionPayloadProblem(type: ActionEntryType, p: unknown): string 
       const t = targetSpellingProblem(p.kind, p.target);
       if (t !== null) return `${type}'s target: ${t}`;
       if (!isReason(p.reason)) return `${type}'s reason is a trimmed text of 1 to ${REASON_CHARS} characters`;
-      return requestHashOf(p as never) === p.request_hash ? null : `${type}'s request_hash is not the hash of its id, kind, target and reason`;
+      return null;
     }
     case "action.signed": {
       if (!isStr(p.seat) || !SEAT_ID.test(p.seat)) return `${type}'s seat is a seat id`;

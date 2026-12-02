@@ -5,14 +5,15 @@
 // is joined to its case entry and back. A case with no action entry and no world head is not checked and prints nothing. It reads no truth: whether an action TOOK is the Judge's (`synth effects check`), not verify's.
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { actionPayloadProblem, isActionEntryType, isWorld, signHashOf, targetSpellingProblem, targetStateAfter, targetStateBefore, TARGET_TYPE } from "./actions";
+import { isActionEntryType, isWorld, targetSpellingProblem, targetStateAfter, targetStateBefore, TARGET_TYPE } from "./actions";
+import { fullPayloadProblem, signHashOf } from "./actions-hash";
 import type { ExecutedPayload, RequestedPayload } from "./actions";
 import { foldActions, ACTIONS_CHAIN } from "./actstore";
 import { GENESIS } from "./hash";
 import { eachSeatProblem, executeRule, qualifies, signerKey, SMALL_ORG_ID } from "./org";
 import type { EffectiveRule, Org, Signer } from "./org";
 import type { ScopeRecord } from "./scope";
-import { fold, signsInSeatOrder } from "./state";
+import { fold } from "./state";
 import { isObj, isStr } from "./state/guards";
 import type { Entry } from "./types";
 import { blobOf, entriesOf, loopsOfRuns, verifyLedger } from "./verify";
@@ -66,7 +67,7 @@ export function verifyActions(caseDir: string, opts: ActionsOptions = {}): Actio
 
   // ---- shapes, ids, hashes ----
   for (const e of acts) {
-    const why = isObj(e.payload) ? actionPayloadProblem(e.type as never, e.payload) : "the payload is not a mapping";
+    const why = isObj(e.payload) ? fullPayloadProblem(e.type as never, e.payload) : "the payload is not a mapping";
     if (why !== null) bad(e, why);
   }
   const actSeqs = new Set(acts.map((e) => e.seq));
@@ -133,14 +134,16 @@ export function verifyActions(caseDir: string, opts: ActionsOptions = {}): Actio
     store = foldActions(storeEntries);
   }
   for (const e of executes) {
-    if (!isObj(e.payload) || actionPayloadProblem("action.executed", e.payload) !== null) continue;
+    if (!isObj(e.payload) || fullPayloadProblem("action.executed", e.payload) !== null) continue;
     const p = e.payload as unknown as ExecutedPayload;
     const r = Object.hasOwn(reqState, p.id) ? reqState[p.id] : undefined;
     if (r === undefined) { bad(e, `${p.id} is executed and was never requested`); continue; }
     if (p.request_hash !== r.request_hash) bad(e, `the execution is for another request hash than ${p.id}'s`);
     // the approvals before it, recomputed from the entries themselves: each payload hashed here, in seat order
     const before = signed.filter((x) => x.seq < e.seq && (x.payload as { id?: unknown }).id === p.id);
-    const ordered = signsInSeatOrder(before.map((x) => ({ seq: x.seq, ts: x.ts, seat: (x.payload as { seat: string }).seat, signer: (x.actor.kind === "persona" ? { persona: x.actor.id } : { person: (x.actor as { id: string }).id }) as Signer, hash: signHashOf(x.payload) })));
+    const seatOf = (x: Entry): string => (x.payload as { seat: string }).seat;
+    const signerOf = (x: Entry): Signer => (x.actor.kind === "persona" ? { persona: x.actor.id } : { person: (x.actor as { id: string }).id });
+    const ordered = [...before].sort((x, y) => (seatOf(x) < seatOf(y) ? -1 : seatOf(x) > seatOf(y) ? 1 : 0)).map((x) => ({ seat: seatOf(x), signer: signerOf(x), hash: signHashOf(x.payload) }));
     const want = ordered.map((x) => x.hash);
     if (want.length !== p.sign_hashes.length || want.some((h, i) => h !== p.sign_hashes[i])) bad(e, "sign_hashes are not the hashes of the approvals before this execution, recomputed, in seat order");
     const got = ruleAt(e);

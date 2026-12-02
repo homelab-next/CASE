@@ -3,7 +3,8 @@
 // No code path signs, approves, executes or retries for anyone: every function here is called by a person's command (the server's, or the CLI's). The connector, the store and the world are the HOST's (src/modules/response/host.ts,
 // handed in by compose); this file imports none of them, so nothing here can read the effect table or the pristine lake.
 import { frozenRefusal } from "../core/evidence";
-import { ACTION_LIMITS, actionPayloadProblem, EXECUTE_CONNECTOR, isEffectAction, nextRequestId, requestHashOf, targetSpellingProblem, TARGET_TYPE } from "../core/actions";
+import { ACTION_LIMITS, EXECUTE_CONNECTOR, isEffectAction, nextRequestId, targetSpellingProblem, TARGET_TYPE } from "../core/actions";
+import { fullPayloadProblem, requestHashOf, signHashOf } from "../core/actions-hash";
 import type { EffectAction, TargetStateName } from "../core/actions";
 import { ActionRefused } from "../core/actstore";
 import { eachSeatProblem, executeRule, ALL_SEATS, qualifies, signerKey, smallOrg, SMALL_ORG_ID } from "../core/org";
@@ -116,7 +117,7 @@ export function requestAction(session: CaseSession, host: ActionHost | null, dep
   }
   const id = nextRequestId(count);
   const payload = { id, kind, target, reason, request_hash: requestHashOf({ id, kind, target, reason }) };
-  const problem = actionPayloadProblem("action.requested", payload);
+  const problem = fullPayloadProblem("action.requested", payload);
   if (problem !== null) return fail(problem);
   session.commit(() => [{ type: "action.requested", actor, payload } as EntryInput]);
   const r = session.state.actions?.requests[id];
@@ -151,7 +152,7 @@ export function approveAction(session: CaseSession, host: ActionHost | null, dep
   const each = eachSeatProblem(org, rule, [...signs.map((x) => ({ signer: x.signer, seat: x.seat })), { signer: me, seat }]);
   if (each !== null) return fail(each);
   const payload = { id, seat, request_hash: req.request_hash, ...sim };
-  const bad = actionPayloadProblem("action.signed", payload);
+  const bad = fullPayloadProblem("action.signed", payload);
   if (bad !== null) return fail(bad);
   session.commit(() => [{ type: "action.signed", actor, payload } as EntryInput], { at });
   const now = session.state.actions?.signs[id] ?? [];
@@ -208,10 +209,10 @@ export async function executeAction(session: CaseSession, host: ActionHost | nul
   const at = session.now();
   const head = host.head();
   const payload = {
-    id, request_hash: req.request_hash, sign_hashes: signs.map((x) => x.hash), connector: EXECUTE_CONNECTOR, result: answer.result, reason: answer.reason,
+    id, request_hash: req.request_hash, sign_hashes: signs.map((x) => signHashOf(session.entries(x.seq - 1, 1)[0]!.payload)), connector: EXECUTE_CONNECTOR, result: answer.result, reason: answer.reason,
     before: answer.before, after: answer.after, world: { head },
   };
-  const bad = actionPayloadProblem("action.executed", payload);
+  const bad = fullPayloadProblem("action.executed", payload);
   if (bad !== null) return fail(bad);
   const wrote = session.commit(() => [{ type: "action.executed", actor, payload } as EntryInput], { at })[0]!;
   const fresh = answer.result === "accepted" ? host.enter({ case: session.id, seq: wrote.seq, hash: wrote.hash }, { kind: req.kind, target: req.target, at, actor: actor.id }).fresh : false;

@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { cpSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { requestHashOf, signHashOf } from "../../src/core/actions";
+import { requestHashOf, signHashOf } from "../../src/core/actions-hash";
 import { ActionStore } from "../../src/core/actstore";
 import { verifyLedger } from "../../src/core/verify";
 import { actionLines, verifyActions, verifyActionStore } from "../../src/core/verify-actions";
