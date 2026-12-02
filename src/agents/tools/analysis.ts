@@ -6,11 +6,11 @@ import type { Schema } from "../../core/schema";
 import { composeStatement, likelihoodMatches } from "../draft";
 import type { AssessmentFacts, ActionProposal, AfterActionProposal, DispositionProposal, DraftWork, OptionsProposal, TextSection, WarningProposal } from "../draft";
 import { EXPLANATION_MAX } from "../../core/status";
-import { AS_VARIANTS, ELEMENTS_MAX, EXHIBITS_CITED_MAX, ITEM_VERDICTS, TIMELINE_ITEMS_MAX, CATEGORIES, DECONFLICTIONS, INQUIRIES, NOTIFY_OUTCOMES, SR_HORIZON_MAX_HOURS, SR_INDICATORS_MAX, SR_LEVELS, SR_VARIANTS } from "../../core/envelope";
+import { AS_VARIANTS, ELEMENTS_MAX, EXHIBITS_CITED_MAX, ITEM_VERDICTS, TIMELINE_ITEMS_MAX, CATEGORIES, DECONFLICTIONS, EFFECT_LABELS, INQUIRIES, NOTIFY_OUTCOMES, SR_HORIZON_MAX_HOURS, SR_INDICATORS_MAX, SR_LEVELS, SR_VARIANTS } from "../../core/envelope";
 import { AA_CHANGES_MAX, AA_CHANGE_TYPES, AA_VARIANTS, AR_AFFECTED_MAX, AR_CHANGES_MAX, AR_VARIANTS, CAUSES, DR_IMPACTS, DR_OPTIONS_MAX, DR_OPTIONS_MIN, DR_RISKS_MAX, ENTITIES_MAX, ENTITY_ROLES, VERDICTS } from "../../core/envelope";
 import { CAUSE_MAX, DISPOSITIONS, ROUTES } from "../../core/triage";
 import type { Disposition, Route } from "../../core/triage";
-import type { AsVariant, AaChange, Category, ArChange, CrItem, Deconfliction, DrRisk, Entity, EntityRole, FactWindow, Inquiry, NotifyOutcome, Verdict } from "../../core/envelope";
+import type { AsVariant, AaChange, Category, ArChange, CrItem, Deconfliction, DrRisk, EffectLabel, Entity, EntityRole, FactWindow, Inquiry, NotifyOutcome, Verdict } from "../../core/envelope";
 import { escapeRe } from "../../modules/sqlguard";
 import type { ToolContext, ToolDef, ToolResult } from "./index";
 import { idArg, MAX_TEXT, params, str, ToolError } from "./kit";
@@ -109,6 +109,7 @@ async function proposeFacts(ctx: ToolContext, a: Record<string, Json>): Promise<
   if (typeof a.inquiry === "string") facts.inquiry = a.inquiry as Inquiry;
   if (typeof a.deconfliction === "string") facts.deconfliction = a.deconfliction as Deconfliction;
   if (typeof a.notify === "string") facts.notify = a.notify as NotifyOutcome;
+  if (typeof a.effect === "string") facts.effect = a.effect as EffectLabel;
   if (Array.isArray(a.entities)) {
     facts.entities = (a.entities as Record<string, Json>[]).map((e) => ({ role: str(e.role) as EntityRole, type: str(e.type), value: str(e.value), cites: strings(e.cites) }));
   }
@@ -446,9 +447,10 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
       verdict: { type: "string", enum: [...VERDICTS] }, category: { type: "string", enum: [...CATEGORIES], description: "where a connectivity fault lies; leave out for none" },
       inquiry: { type: "string", enum: [...INQUIRIES], description: "what an insider inquiry finds: violation, authorised or compromised; leave out for none" },
       deconfliction: { type: "string", enum: [...DECONFLICTIONS], description: "whether activity was a registered exercise's; leave out for none" },
+      effect: { type: "string", enum: [...EFFECT_LABELS], description: "what the later lookups show of an action's effect (a verification assessment): verified, partial, failed or side-effects; leave out for none" },
       notify: { type: "string", enum: [...NOTIFY_OUTCOMES], description: "whether a breach is to be notified; leave out for none" }, entities: { type: "array", items: entity, minItems: 1, maxItems: ENTITIES_MAX },
       window: { type: "object", additionalProperties: false, required: ["from", "to", "cites"], properties: { from: time, to: time, cites: citesOne } }, cites: citesOne,
-      variant: { type: "string", enum: [...AS_VARIANTS], description: "a matter's assessment: forensic (an examination of exhibits) or investigative (an offence's elements and actors); leave out for none" },
+      variant: { type: "string", enum: [...AS_VARIANTS, "verification"], description: "a matter's assessment: forensic (an examination of exhibits) or investigative (an offence's elements and actors); leave out for none" },
       timeline: { type: "array", maxItems: TIMELINE_ITEMS_MAX, items: { type: "object", additionalProperties: false, required: ["key", "at"], properties: { key: idArg, at: time } }, description: "events in order of time, each a key in lower case and an ISO UTC time" },
       exhibits: { type: "array", minItems: 1, maxItems: EXHIBITS_CITED_MAX, items: { type: "string", pattern: "^EX-[0-9]{4}$" }, description: "the exhibits a forensic assessment examined" },
       elements: { type: "array", minItems: 1, maxItems: ELEMENTS_MAX, items: { type: "object", additionalProperties: false, required: ["entity", "check", "expected", "observed", "verdict", "cites"], properties: { entity: idArg, check: text, expected: text, observed: text, verdict: { type: "string", enum: [...ITEM_VERDICTS] }, cites: citesOne } }, description: "the elements of the offence an investigative assessment states, each met (conform), not met (deviate) or unknown" },

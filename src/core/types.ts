@@ -9,7 +9,7 @@ import type { StartedPayload as DeadlineStarted, MetPayload as DeadlineMet, Laps
 import type { BoundPayload as StandingBound, DrewPayload as StandingDrew, GrantedPayload as StandingGranted, RevokedPayload as StandingRevoked, SettledPayload as StandingSettled } from "./standing";
 import type { Compartment } from "./compartments";
 import type { ScopeRecord } from "./scope";
-import type { AaChange, ArChange, Category, CrCoverage, CrItem, Deconfliction, DrOption, DrRisk, Entity, FactWindow, Inquiry, NotifyOutcome, PackageItem, SrState, StMetric, Verdict } from "./envelope";
+import type { AaChange, ArChange, Category, CrCoverage, CrItem, Deconfliction, DrOption, EffectLabel, DrRisk, Entity, FactWindow, Inquiry, NotifyOutcome, PackageItem, SrState, StMetric, Verdict } from "./envelope";
 import type { EffectiveRule, SignedBy, Signer, SodClause } from "./org";
 import type { AnswerPart } from "./parts";
 import type { Disposition, Route, TnCause } from "./triage";
@@ -155,7 +155,7 @@ export interface Product {
    * a conformance report must carry `items`, `coverage` and `method`.
    */
   kind?: "conformance-report" | "decision-record" | "triage-note" | "action-request" | "after-action" | "status-report" | "sitrep"; variant?: string;
-  verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome;
+  verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome; effect?: EffectLabel;
   items?: CrItem[]; coverage?: CrCoverage; method?: string;
   /** A matter's (slice 24): a forensic or investigative assessment's timeline of `{key, at}`, a forensic one's exhibits cited, a referral decision's label. */
   timeline?: { key: string; at: string }[]; exhibits?: string[]; referral?: "refer" | "hold" | "decline";

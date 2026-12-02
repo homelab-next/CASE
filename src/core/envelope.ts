@@ -34,6 +34,10 @@ export type AsVariant = (typeof AS_VARIANTS)[number];
 export const TIMELINE_ITEMS_MAX = 64;
 export const EXHIBITS_CITED_MAX = 16;
 export const ELEMENTS_MAX = 16;
+/** Slice 25: what a later look at the world says an action did, which an assessment of variant `verification` states (the workbench's own list; the Judge's in src/synth/effects-answer.ts is held equal by a test). */
+export const EFFECT_LABELS = ["verified", "partial", "failed", "side-effects"] as const;
+export type EffectLabel = (typeof EFFECT_LABELS)[number];
+export const VERIFICATION_VARIANT = "verification";
 export const DECONFLICTIONS = ["exercise", "not-exercise", "partial"] as const;
 export type Deconfliction = (typeof DECONFLICTIONS)[number];
 export const NOTIFY_OUTCOMES = ["notify", "no-notify"] as const;
@@ -127,7 +131,7 @@ export interface DrGate {
   card(id: string): { live: boolean; statement: boolean; sha256: string } | null;
 }
 
-const ASSESSMENT_FIELDS = ["verdict", "entities", "window", "category", "inquiry", "deconfliction", "notify"] as const;
+const ASSESSMENT_FIELDS = ["verdict", "entities", "window", "category", "inquiry", "deconfliction", "notify", "effect"] as const;
 const REPORT_FIELDS = ["items", "coverage", "method"] as const;
 /** A matter's own fields (slice 24): a forensic or investigative assessment's timeline, a forensic one's exhibits, a referral decision's label. */
 const EVIDENCE_FIELDS = ["timeline", "exhibits"] as const;
@@ -542,7 +546,16 @@ export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: P
   for (const key of TN_FIELDS) if (Object.hasOwn(x, key)) return `${name} may not hold "${key}": it is a triage note's`;
   if (kind === "assessment") {
     const as = x.variant === "forensic" || x.variant === "investigative" ? x.variant : null;
-    for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key) && !(as === "investigative" && key === "items")) return `an assessment may not hold "${key}": it is a conformance report's`;
+    const verification = x.variant === VERIFICATION_VARIANT;
+    for (const key of REPORT_FIELDS) if (Object.hasOwn(x, key) && !((as === "investigative" || verification) && key === "items")) return `an assessment may not hold "${key}": it is a conformance report's`;
+    if (verification !== Object.hasOwn(x, "effect")) return verification ? `a verification assessment needs "effect" (${EFFECT_LABELS.join(", ")})` : `an assessment may state "effect" only as a verification (variant "${VERIFICATION_VARIANT}")`;
+    if (Object.hasOwn(x, "effect") && !isOneOf(x.effect, EFFECT_LABELS)) return `an assessment's effect is one of ${EFFECT_LABELS.join(", ")}`;
+    if (verification && Object.hasOwn(x, "items")) {
+      const items = x.items;
+      if (!Array.isArray(items)) return "a verification assessment's items are a list";
+      if (items.length > ELEMENTS_MAX) return `a verification assessment holds at most ${ELEMENTS_MAX} items`;
+      for (const [i, it] of items.entries()) { const why = itemProblem(it, i); if (why !== null) return why; }
+    }
     if (as === null) { const e = ev("an assessment"); if (e !== null) return e; }
     else {
       const m = matterProblem(x, as);

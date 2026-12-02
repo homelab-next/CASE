@@ -7,7 +7,7 @@ import { sha256Hex } from "../core/hash";
 import { byItem } from "../core/compare";
 import type { CompareInputs } from "../core/compare";
 import { ITEMS_MAX, envelopeProblem } from "../core/envelope";
-import type { AsVariant, AaChange, Category, Deconfliction, Inquiry, NotifyOutcome, AaVariant, ArChange, ArVariant, CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, SrIndicator, SrLevel, SrVariant, StVariant, Verdict } from "../core/envelope";
+import type { AsVariant, AaChange, Category, Deconfliction, EffectLabel, Inquiry, NotifyOutcome, AaVariant, ArChange, ArVariant, CrCoverage, CrItem, DrGate, DrOption, DrRisk, DrVariant, Entity, FactWindow, PackageItem, ProductKind, SrIndicator, SrLevel, SrVariant, StVariant, Verdict } from "../core/envelope";
 import { EXPLANATION_MAX } from "../core/status";
 import type { ComputedMetric } from "../core/status";
 import type { Disposition, Route, TnCause } from "../core/triage";
@@ -153,9 +153,9 @@ export function composeChange(kind: string, detail: string, first: string): stri
 
 /** The facts an assessment may state (slice 16), each set by propose_facts, the latest proposal winning per field. */
 export interface AssessmentFacts {
-  verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome;
+  verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome; effect?: EffectLabel;
   /** Slice 24: a matter's assessment: its variant (forensic or investigative), its timeline, the exhibits a forensic one cites and the elements of the offence an investigative one states (written as `items`). */
-  variant?: AsVariant; timeline?: { key: string; at: string }[]; exhibits?: string[]; elements?: CrItem[];
+  variant?: AsVariant | "verification"; timeline?: { key: string; at: string }[]; exhibits?: string[]; elements?: CrItem[];
 }
 
 /**
@@ -357,10 +357,11 @@ export class DraftWork {
       if (previous.inquiry !== undefined) this.facts.inquiry = previous.inquiry;
       if (previous.deconfliction !== undefined) this.facts.deconfliction = previous.deconfliction;
       if (previous.notify !== undefined) this.facts.notify = previous.notify;
-      if (previous.variant === "forensic" || previous.variant === "investigative") this.facts.variant = previous.variant;
+      if (previous.variant === "forensic" || previous.variant === "investigative" || previous.variant === "verification") this.facts.variant = previous.variant;
+      if (previous.effect !== undefined) this.facts.effect = previous.effect;
       if (previous.timeline !== undefined) this.facts.timeline = previous.timeline.map((t) => ({ ...t }));
       if (previous.exhibits !== undefined) this.facts.exhibits = [...previous.exhibits];
-      if (previous.variant === "investigative" && previous.items !== undefined) this.facts.elements = previous.items.map(copyItem);
+      if ((previous.variant === "investigative" || previous.variant === "verification") && previous.items !== undefined) this.facts.elements = previous.items.map(copyItem);
       if (previous.window !== undefined) this.facts.window = { ...previous.window, cites: [...previous.window.cites] };
     }
     this.findings = [];
@@ -491,6 +492,7 @@ export class DraftWork {
     if (f.deconfliction !== undefined) this.facts.deconfliction = f.deconfliction;
     if (f.notify !== undefined) this.facts.notify = f.notify;
     if (f.variant !== undefined) this.facts.variant = f.variant;
+    if (f.effect !== undefined) this.facts.effect = f.effect;
     if (f.timeline !== undefined) this.facts.timeline = f.timeline.map((t) => ({ ...t }));
     if (f.exhibits !== undefined) this.facts.exhibits = [...f.exhibits];
     if (f.elements !== undefined) this.facts.elements = f.elements.map(copyItem);
@@ -683,6 +685,7 @@ export function buildProduct(work: DraftWork, facts: {
     if (work.facts.deconfliction !== undefined) product.deconfliction = work.facts.deconfliction;
     if (work.facts.notify !== undefined) product.notify = work.facts.notify;
     if (work.facts.variant !== undefined) product.variant = work.facts.variant;
+    if (work.facts.effect !== undefined) product.effect = work.facts.effect;
     if (work.facts.timeline !== undefined) product.timeline = work.facts.timeline.map((t) => ({ ...t }));
     if (work.facts.exhibits !== undefined) product.exhibits = [...work.facts.exhibits];
     if (work.facts.elements !== undefined) product.items = work.facts.elements.map(copyItem).sort(byItem);

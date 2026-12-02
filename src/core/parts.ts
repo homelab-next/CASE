@@ -2,7 +2,7 @@
 // disposition against the whole task. Each reads one field of the
 // product from a closed list and is scored in code alone: pure, browser-safe, integers only, every ratio through roundDiv. No model sees a
 // part. The JSON shape is pivot's TruthPart. An answer without parts is scored by the slice 14 code, unchanged (src/core/score.ts).
-import { CATEGORIES, DECONFLICTIONS, ENTITY_ROLES, INQUIRIES, NOTIFY_OUTCOMES, REFERRALS, VERDICTS, kindOf } from "./envelope";
+import { CATEGORIES, DECONFLICTIONS, EFFECT_LABELS, ENTITY_ROLES, INQUIRIES, NOTIFY_OUTCOMES, REFERRALS, VERDICTS, kindOf } from "./envelope";
 import { DISPOSITIONS, ROUTES } from "./triage";
 import type { Disposition } from "./triage";
 import type { CrItem, EntityRole, Interval } from "./envelope";
@@ -17,7 +17,7 @@ export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid", "co
 export const CASE_PART_SCORERS = [...PART_SCORERS, "lead"] as const;
 export type PartScorer = (typeof CASE_PART_SCORERS)[number];
 export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category", "inquiry", "deconfliction", "notify", "referral", "timeline"] as const;
-export const CASE_PART_FIELDS = [...PART_FIELDS, "metrics", "warned"] as const;
+export const CASE_PART_FIELDS = [...PART_FIELDS, "metrics", "warned", "effect"] as const;
 export type PartField = (typeof CASE_PART_FIELDS)[number];
 /** Fields a later slice defines; none now (slice 18 defined disposition and route). */
 export const RESERVED_PART_FIELDS: readonly string[] = [];
@@ -40,21 +40,21 @@ const SCORE_MAX = 1000;
 /** Which scorers may read each field. */
 const FIELD_SCORERS: Record<PartField, readonly PartScorer[]> = {
   verdict: ["label", "forbid"], entities: ["set", "forbid"], window: ["interval"], items: ["set", "metric", "forbid"], coverage: ["metric"],
-  disposition: ["cost", "forbid"], route: ["label", "forbid"], category: ["label", "forbid"], inquiry: ["label", "forbid"], deconfliction: ["label", "forbid"], notify: ["label", "forbid"], referral: ["label", "forbid"], timeline: ["timeline"], metrics: ["metric"], warned: ["lead"],
+  disposition: ["cost", "forbid"], route: ["label", "forbid"], category: ["label", "forbid"], inquiry: ["label", "forbid"], deconfliction: ["label", "forbid"], notify: ["label", "forbid"], referral: ["label", "forbid"], timeline: ["timeline"], metrics: ["metric"], warned: ["lead"], effect: ["label", "forbid"],
 };
 /** What each label field's truth, credit and forbid values are drawn from. */
-type LabelField = "verdict" | "route" | "disposition" | "category" | "inquiry" | "deconfliction" | "notify" | "referral";
-const LABELS: Record<LabelField, readonly string[]> = { verdict: VERDICTS, route: ROUTES, disposition: DISPOSITIONS, category: CATEGORIES, inquiry: INQUIRIES, deconfliction: DECONFLICTIONS, notify: NOTIFY_OUTCOMES, referral: REFERRALS };
+type LabelField = "verdict" | "route" | "disposition" | "category" | "inquiry" | "deconfliction" | "notify" | "referral" | "effect";
+const LABELS: Record<LabelField, readonly string[]> = { verdict: VERDICTS, route: ROUTES, disposition: DISPOSITIONS, category: CATEGORIES, inquiry: INQUIRIES, deconfliction: DECONFLICTIONS, notify: NOTIFY_OUTCOMES, referral: REFERRALS, effect: EFFECT_LABELS };
 const LABEL_FIELDS: readonly string[] = Object.keys(LABELS);
 
 export interface TimelineItem { key: string; at: string }
 export interface SetItem { key: string; interval?: Interval }
 export type AnswerPart =
-  | { id: string; scorer: "label"; field: "verdict" | "route" | "category" | "inquiry" | "deconfliction" | "notify" | "referral"; weight: number; truth: string; credit?: Record<string, number> }
+  | { id: string; scorer: "label"; field: "verdict" | "route" | "category" | "inquiry" | "deconfliction" | "notify" | "referral" | "effect"; weight: number; truth: string; credit?: Record<string, number> }
   | { id: string; scorer: "set"; field: "entities" | "items"; weight: number; truth: SetItem[]; role?: EntityRole; beta2?: 1 | 2 | 4; iou_min?: number }
   | { id: string; scorer: "interval"; field: "window"; weight: number; truth: Interval; slack_ms?: number }
   | { id: string; scorer: "metric"; field: "items" | "coverage"; weight: number; truth: number; tolerance: number; select?: string }
-  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route" | "category" | "inquiry" | "deconfliction" | "notify" | "referral"; values: string[]; role?: EntityRole }
+  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route" | "category" | "inquiry" | "deconfliction" | "notify" | "referral" | "effect"; values: string[]; role?: EntityRole }
   /** (slice 18) No weight: it multiplies the task. `costs` holds the cost, 0 to 1000, of each other disposition the product may state. */
   | { id: string; scorer: "cost"; field: "disposition"; truth: Disposition; costs: Record<string, number> }
   /** (slice 20) How long before the impact the warning was given: 0 when late or none, else 1000 * min(lead, full_ms) / full_ms. */
@@ -292,6 +292,8 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
       return kind === "assessment" && isOneOf(product.inquiry, INQUIRIES) ? { kind: "label", value: product.inquiry } : null;
     case "deconfliction":
       return kind === "assessment" && isOneOf(product.deconfliction, DECONFLICTIONS) ? { kind: "label", value: product.deconfliction } : null;
+    case "effect":
+      return kind === "assessment" && product.variant === "verification" && isOneOf(product.effect, EFFECT_LABELS) ? { kind: "label", value: product.effect } : null;
     case "notify":
       return kind === "assessment" && isOneOf(product.notify, NOTIFY_OUTCOMES) ? { kind: "label", value: product.notify } : null;
     case "referral":
@@ -319,7 +321,7 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
     }
     case "items": {
       // slice 24: an investigative assessment's items are the elements of the offence it states (and the weak link it discloses): their key is the lower-cased entity, the cause no part of it
-      if (kind === "assessment" && product.variant === "investigative" && Array.isArray(product.items)) {
+      if (kind === "assessment" && (product.variant === "investigative" || product.variant === "verification") && Array.isArray(product.items)) {
         return { kind: "set", items: once(product.items.filter((it) => it.verdict === "deviate").map((it) => ({ key: it.entity.trim().toLowerCase() }))) };
       }
       if (kind !== "conformance-report" || !Array.isArray(product.items)) return null;
