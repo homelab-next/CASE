@@ -6,6 +6,7 @@ import { SYNTH_SETUP_FILE } from "../modules/config";
 import { setupCheckOf } from "../modules/org";
 import { dirname, join, resolve } from "node:path";
 import { registerLines, verifyRegisterRequests, verifyRegisters } from "../core/verify-register";
+import { evidenceLines, verifyEvidence } from "../core/verify-evidence";
 import { compareLines, formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyGates, handoffLines, verifyHandoffs, verifyLedger, verifyLinks, verifyCompare, verifyCriterion, criterionLines, verifyStatus, statusLines, verifyClock, clockLines, verifyTriggers, triggerLines, verifyStanding, standingLines, verifyDeadlines, deadlineLines, verifyCompartments, compartmentLines, verifyScope, scopeLines, verifyMatch, matchLines, verifyCompute, computeLines, verifyProbes, verifyPublished, verifyScores, seatLines, verifySeats } from "../core/verify";
 
 const USAGE = [
@@ -109,6 +110,8 @@ try {
   const compartments = target.caseDir === null ? null : verifyCompartments(target.caseDir, dirname(resolve(target.caseDir)));
   // the scope of an inquiry (slice 23): each lookup rescanned against the signed record; nothing is printed for a case with none
   const scope = target.caseDir === null ? null : verifyScope(target.caseDir);
+  // evidence objects (slice 24): the frozen set, the exhibits, the transfers and the custody of evidence products, recomputed; nothing is printed for a case with none
+  const evidence = target.caseDir === null ? null : verifyEvidence(target.caseDir);
   // the exercise match of a deconfliction case (slice 23): its card checked and, with the setup's registry file, recomputed; nothing is printed for a case with none
   const match = target.caseDir === null ? null : verifyMatch(target.caseDir, registryOfCase(target.caseDir, target.config));
   // the breach counts of a breach assessment (slice 23), recomputed from the stored rows; nothing is printed for a case with none
@@ -124,8 +127,8 @@ try {
   const deadline = target.caseDir === null ? null : verifyDeadlines(target.caseDir);
   // register requests (slice 21): each recomputed from its commit; nothing is printed for a case with none
   const registers = target.caseDir === null ? null : verifyRegisterRequests(target.caseDir, registerStore, { strict: withStore.strict });
-  console.log([formatReport(report), ...(registers === null ? [] : registerLines(registers)), ...(clock === null ? [] : clockLines(clock)), ...(trigger === null ? [] : triggerLines(trigger)), ...(standing === null ? [] : standingLines(standing)), ...(deadline === null ? [] : deadlineLines(deadline)), ...(links === null ? [] : linkLines(links)), ...(handoffs === null ? [] : handoffLines(handoffs)), ...(probes === null ? [] : probeLines(probes)), ...(scores === null ? [] : scoreLines(scores)), ...(gates === null ? [] : gateLines(gates)), ...(seats === null ? [] : seatLines(seats)), ...(compare === null ? [] : compareLines(compare)), ...(criterion === null ? [] : criterionLines(criterion)), ...(status === null ? [] : statusLines(status)), ...(compartments === null ? [] : compartmentLines(compartments)), ...(scope === null ? [] : scopeLines(scope)), ...(match === null ? [] : matchLines(match)), ...(compute === null ? [] : computeLines(compute))].join("\n"));
-  process.exit(report.ok && (links?.ok ?? true) && (handoffs?.ok ?? true) && (probes?.ok ?? true) && (scores?.ok ?? true) && (gates?.ok ?? true) && (seats?.ok ?? true) && (compare?.ok ?? true) && (criterion?.ok ?? true) && (status?.ok ?? true) && (compartments?.ok ?? true) && (scope?.ok ?? true) && (match?.ok ?? true) && (compute?.ok ?? true) && (clock?.ok ?? true) && (trigger?.ok ?? true) && (standing?.ok ?? true) && (deadline?.ok ?? true) && (registers?.ok ?? true) ? 0 : 1);
+  console.log([formatReport(report), ...(registers === null ? [] : registerLines(registers)), ...(clock === null ? [] : clockLines(clock)), ...(trigger === null ? [] : triggerLines(trigger)), ...(standing === null ? [] : standingLines(standing)), ...(deadline === null ? [] : deadlineLines(deadline)), ...(links === null ? [] : linkLines(links)), ...(handoffs === null ? [] : handoffLines(handoffs)), ...(probes === null ? [] : probeLines(probes)), ...(scores === null ? [] : scoreLines(scores)), ...(gates === null ? [] : gateLines(gates)), ...(seats === null ? [] : seatLines(seats)), ...(compare === null ? [] : compareLines(compare)), ...(criterion === null ? [] : criterionLines(criterion)), ...(status === null ? [] : statusLines(status)), ...(compartments === null ? [] : compartmentLines(compartments)), ...(scope === null ? [] : scopeLines(scope)), ...(evidence === null ? [] : evidenceLines(evidence)), ...(match === null ? [] : matchLines(match)), ...(compute === null ? [] : computeLines(compute))].join("\n"));
+  process.exit(report.ok && (links?.ok ?? true) && (handoffs?.ok ?? true) && (probes?.ok ?? true) && (scores?.ok ?? true) && (gates?.ok ?? true) && (seats?.ok ?? true) && (compare?.ok ?? true) && (criterion?.ok ?? true) && (status?.ok ?? true) && (compartments?.ok ?? true) && (scope?.ok ?? true) && (evidence?.ok ?? true) && (match?.ok ?? true) && (compute?.ok ?? true) && (clock?.ok ?? true) && (trigger?.ok ?? true) && (standing?.ok ?? true) && (deadline?.ok ?? true) && (registers?.ok ?? true) ? 0 : 1);
 } catch (err) {
   if (!(err instanceof UnreadableLedgerError)) throw err;
   console.log(`ledger ${target.ledger}: UNREADABLE (${err.message})`);

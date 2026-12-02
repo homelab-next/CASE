@@ -16,6 +16,9 @@ test("a persona is an actor with exactly a kind, an id and a seat", () => {
 
 test("the three entries of seats are entry types, and org.bound's blob is a reference", () => {
   for (const t of ["org.bound", "gate.signed", "decision.recorded"]) expect(isEntryType(t)).toBe(true);
-  expect(ENTRY_TYPES.slice(-3)).toEqual(["org.bound", "gate.signed", "decision.recorded"]);
+  // slice 24 added four evidence entries after them
+  expect(ENTRY_TYPES.slice(-7, -4)).toEqual(["org.bound", "gate.signed", "decision.recorded"]);
+  expect(ENTRY_TYPES.slice(-4)).toEqual(["evidence.frozen", "exhibit.registered", "exhibit.verified", "exhibit.transferred"]);
+  expect(BLOB_FIELDS["evidence.frozen"]).toEqual(["blob"]);
   expect(BLOB_FIELDS["org.bound"]).toEqual(["blob"]);
 });

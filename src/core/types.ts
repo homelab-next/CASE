@@ -529,6 +529,15 @@ export interface Payloads {
   };
   /** What a decision gate's signers decided, computed by code from their sign-offs; written before product.published. */
   "decision.recorded": { stage: string; draft_hash: string; option: string; conditions: string[]; expiry: string | null; authority: string[]; signed_by: SignedBy[] };
+  // evidence objects (slice 24, src/core/evidence.ts): each is a sign-off or a record of one case; the signer is the entry's actor (a persona's is `simulated`, synthetic setups only)
+  /** One freeze seat's sign-off of the set of cards the case has read: the blob holds the set. The freeze is complete when both seats, two different signers, have signed the same set. */
+  "evidence.frozen": { set_hash: string; count: number; blob: BlobRef; seat: string; simulated?: true; played_by?: string };
+  /** An exhibit's copy registered from the lake's register: `card` holds the register's rows. */
+  "exhibit.registered": { exhibit: string; copy: number; host: string; claimed_hash: string; bytes: number; condition: "original" | "re-imaged" | "superseded"; card: string };
+  /** An exhibit's copy verified in code: `computed_hash` is PATH's exhibitHash over the host's artifact rows `card` holds (`rows` of them); `match` says it equals the claimed one. */
+  "exhibit.verified": { exhibit: string; copy: number; computed_hash: string; match: boolean; card: string; rows: number };
+  /** One seat's sign-off of transfer number `n` of an exhibit's copy, from one seat to another: complete when the giver and the receiver, two different signers, have signed it. */
+  "exhibit.transferred": { exhibit: string; copy: number; n: number; from: string; to: string; terms: string; seat: string; simulated?: true; played_by?: string };
 }
 /**
  * A candidate's row of a score sheet's summary: its score, how many of its outputs drafted, and how many tasks it was probed on. In a run of more
@@ -587,6 +596,7 @@ export const BLOB_FIELDS: { readonly [T in EntryType as BlobField<Payloads[T]> e
   "compose.chosen": ["contrasts"],
   "judge.scored": ["answers", "scores"],
   "org.bound": ["blob"],
+  "evidence.frozen": ["blob"],
 };
 
 /**
@@ -646,6 +656,7 @@ export const BLOB_NULLABLE: { readonly [T in keyof typeof BLOB_FIELDS]: { readon
   "compose.chosen": { contrasts: false },
   "judge.scored": { answers: false, scores: false },
   "org.bound": { blob: false },
+  "evidence.frozen": { blob: false },
 };
 
 /** True when the typed blob position `field` of entry type `type` may hold null (or is not a typed position at all). */
@@ -734,6 +745,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "standing.granted": true, "standing.bound": true, "standing.drew": true, "standing.settled": true, "standing.revoked": true,
   "register.requested": true, "register.settled": true, "register.bound": true, "register.opened": true, "register.entered": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
+  "evidence.frozen": true, "exhibit.registered": true, "exhibit.verified": true, "exhibit.transferred": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);
 export const isEntryType = (x: unknown): x is EntryType => typeof x === "string" && ENTRY_TYPE_SET.has(x);

@@ -1331,7 +1331,7 @@ const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  * pivots run on (sql, files, fakeathena, trino) need only the row limit, which is the count the query recorded. A result that does not read
  * back this way (an http source's) is null.
  */
-function rowsBack(caseDir: string, entries: readonly Entry[], q: CaseState["queries"][string]): { columns: string[]; rows: Json[][] } | null {
+export function rowsBack(caseDir: string, entries: readonly Entry[], q: CaseState["queries"][string]): { columns: string[]; rows: Json[][] } | null {
   const issued = entries.find((e) => e.seq === q.issued_seq);
   const bytes = blobOf(caseDir, q.result);
   if (issued === undefined || issued.type !== "query.issued" || bytes === null || q.rows === null || q.rows_hash === null) return null;
@@ -1877,7 +1877,7 @@ interface SeatWait {
  * read from its blob. A blob that is missing, is not JSON, whose sha256 is not the entry's hash, or that is not the org the entry names, is a
  * problem at that org.bound; so is an org.bound anywhere but a start commit.
  */
-function orgsOfRuns(caseDir: string, entries: readonly Entry[]): Map<number, Org> {
+export function orgsOfRuns(caseDir: string, entries: readonly Entry[]): Map<number, Org> {
   const out = new Map<number, Org>();
   const inStart = new Set<number>();
   const read = (b: Entry): Org => {

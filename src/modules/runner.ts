@@ -2,10 +2,11 @@ import type { Json } from "../core/canonical";
 import { canonical, isPlainObject } from "../core/canonical";
 import { clampWindow } from "../core/clock";
 import { withCompartments } from "../core/compartments";
+import { frozenRefusal } from "../core/evidence";
 import { sha256Hex } from "../core/hash";
 import { isCard, isCoverage } from "../core/state/shapes";
 import type { CaseSession } from "../core/session";
-import type { ProposalState } from "../core/state";
+import type { CaseState, ProposalState } from "../core/state";
 import type { Actor, Card, Coverage, Cost, EmptyMeans, EntryInput, ExtractedValue, QueryPurpose, TimeWindow } from "../core/types";
 import type { Bound, Connector, ConnectorPool, QueryOutcome, QueryRequest } from "./connectors";
 import { runnerScopeRefusal, scopeRequired } from "./scope";
@@ -119,6 +120,9 @@ function refusedBy(err: unknown): RunQueryResult {
 export async function runQuery(session: CaseSession, deps: RunnerDeps, input: RunQueryInput): Promise<RunQueryResult> {
   // A persona (slice 17) only signs a seat's gate: it never runs a query.
   if (input.actor.kind === "persona") return { status: "refused", reasons: ["a persona signs a seat's gate; it runs no query"] };
+  // slice 24: a case whose set of cards is being frozen asks nothing more, whatever the lookup is (what a case may ask, never who may see it)
+  const sealed = frozenRefusal(session.state as CaseState);
+  if (sealed !== null) return { status: "refused", reasons: [sealed] };
   // A probe child's lookups are capped before anything else is looked at.
   const capped = lookupCap(session);
   if (capped !== null) return capped;

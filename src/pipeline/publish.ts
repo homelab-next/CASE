@@ -1,4 +1,5 @@
 import { Refused } from "../core/refused";
+import { evidenceProblem } from "./evidence";
 import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -344,6 +345,9 @@ export function previewBundle(session: CaseSession, deps: EngineDeps, seal: Seal
   if (d === null) return { reasons: ["there is no draft to publish"] };
   const problem = draftProblem(d);
   if (problem !== null) return { reasons: [problem] };
+  // slice 24: a forensic or investigative product rests only on the frozen set and a custody chain that holds (lineageProblems, the one function verify and the scorer read)
+  const custody = evidenceProblem(session, d);
+  if (custody !== null) return { reasons: [custody] };
   const why = blockers(state, d.hash);
   if (why.length > 0) return { reasons: why };
   const low = markingProblem(session, d);

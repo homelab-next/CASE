@@ -193,6 +193,10 @@ const TABLE: Record<EntryType, [string | ((p: Loose) => string), Say]> = {
   "decision.recorded": ["decision recorded", (p) => join(str(p.stage), str(p.option),
     Array.isArray(p.conditions) && p.conditions.length > 0 ? plural(p.conditions.length, p.conditions.length === 1 ? "condition" : "conditions") : "",
     typeof p.expiry === "string" ? `expires ${p.expiry}` : "")],
+  "evidence.frozen": ["evidence frozen", (p) => join(str(p.seat), typeof p.count === "number" ? plural(p.count, p.count === 1 ? "card" : "cards") : "", p.simulated === true ? `simulated${str(p.played_by) === "" ? "" : `, played by ${str(p.played_by)}`}` : "")],
+  "exhibit.registered": ["exhibit registered", (p) => join(str(p.exhibit), typeof p.copy === "number" ? `copy ${p.copy}` : "", str(p.host), str(p.condition))],
+  "exhibit.verified": ["exhibit verified", (p) => join(str(p.exhibit), typeof p.copy === "number" ? `copy ${p.copy}` : "", p.match === true ? "the hash matches" : "the hash differs")],
+  "exhibit.transferred": ["exhibit transfer signed", (p) => join(str(p.exhibit), typeof p.copy === "number" ? `copy ${p.copy}` : "", `${str(p.from)} to ${str(p.to)}`, str(p.seat), p.simulated === true ? `simulated${str(p.played_by) === "" ? "" : `, played by ${str(p.played_by)}`}` : "")],
   "judge.scored": ["scored", (p) => (Array.isArray(p.summary) ? p.summary.map(loose).filter((r) => typeof r.score === "number").map((r) => `${str(r.candidate)} ${str(r.score)}`).join(", ") : "")],
 };
 

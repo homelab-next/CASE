@@ -11,6 +11,7 @@ import type { TriggerState } from "./trigger";
 import type { StandingState } from "./standing";
 import type { RegistersState } from "./register";
 import type { DeadlineState } from "./deadline";
+import type { EvidenceState } from "./evidence";
 
 export type IdKind = "card" | "lane" | "query" | "job" | "proposal" | "challenge" | "request" | "call" | "turn" | "run" | "plan" | "conflict" | "question" | "change" | "probe" | "memory";
 export const ID_PREFIX: Record<IdKind, string> = {
@@ -326,4 +327,6 @@ export interface CaseState {
   registers?: RegistersState;
   /** The deadline clocks this case started, met or lapsed (slice 20); absent until a deadline entry is applied. */
   deadline?: DeadlineState;
+  /** The set of cards the case froze and the exhibits it registered, verified and moved (slice 24); absent until an evidence entry is applied, so a ledger without one folds as it always did. */
+  evidence?: EvidenceState;
 }
