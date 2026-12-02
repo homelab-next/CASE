@@ -137,6 +137,8 @@ const TABLE: Record<EntryType, [string | ((p: Loose) => string), Say]> = {
   "register.settled": ["register entry mirrored", (p) => str(p.entry)],
   "register.opened": ["register store opened", (p) => (p.synthetic === true ? "synthetic" : "")],
   "register.entered": ["register entry made", (p) => str(p.id)],
+  "action.opened": ["action store opened", (p) => (p.synthetic === true ? "synthetic" : "")],
+  "action.entered": ["action entered", (p) => str(p.id)],
   "subloop.started": ["sub-loop started", (p) => (str(p.child) === "" ? str(p.loop) : `${str(p.loop)} as ${str(p.child)}`)],
   "subloop.finished": ["sub-loop finished", (p) => join(str(p.child), str(p.outcome))],
   "loop.recorded": ["loop recorded", (p) => (typeof p.version === "number" ? `${str(p.loop)} v${p.version}` : str(p.loop))],

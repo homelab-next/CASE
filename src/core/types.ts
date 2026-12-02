@@ -2,6 +2,7 @@ import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
 import type { CappedPayload, DecidedPayload, MadePayload, ReceivedPayload, SettledPayload } from "./handoff";
 import type { ClockBoundPayload } from "./clock";
+import type { EnteredPayload as ActionEntered, OpenedPayload as ActionOpened } from "./actguards";
 import type { EnteredPayload as RegisterEntered, OpenedPayload as RegisterOpened, RequestedPayload as RegisterRequested, BoundPayload as RegisterBound, SettledPayload as RegisterSettled } from "./registerguards";
 import type { FiredPayload, FollowedPayload, SkippedPayload } from "./trigger";
 import type { StartedPayload as DeadlineStarted, MetPayload as DeadlineMet, LapsedPayload as DeadlineLapsed } from "./deadline";
@@ -404,6 +405,8 @@ export interface Payloads {
   "register.bound": RegisterBound;
   /** The register store's ledger only (chain id registers): its first entry, the stamp. A case fold ignores it. */
   "register.opened": RegisterOpened;
+  "action.opened": ActionOpened;
+  "action.entered": ActionEntered;
   /** The register store's ledger only: one version of one key, by the engine, from a request. A case fold ignores it. */
   "register.entered": RegisterEntered;
   // workbench chain only; a case fold ignores them
@@ -748,7 +751,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "clock.bound": true, "trigger.fired": true, "trigger.followed": true, "trigger.skipped": true,
   "deadline.started": true, "deadline.met": true, "deadline.lapsed": true,
   "standing.granted": true, "standing.bound": true, "standing.drew": true, "standing.settled": true, "standing.revoked": true,
-  "register.requested": true, "register.settled": true, "register.bound": true, "register.opened": true, "register.entered": true,
+  "register.requested": true, "register.settled": true, "register.bound": true, "register.opened": true, "register.entered": true, "action.opened": true, "action.entered": true,
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
   "evidence.frozen": true, "exhibit.registered": true, "exhibit.verified": true, "exhibit.transferred": true,
   "hold.placed": true, "hold.released": true,
