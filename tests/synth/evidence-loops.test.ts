@@ -45,7 +45,8 @@ test("PIN: the loop and stage files of the stack, org and insider layouts are by
   }
   // CTI flow task 2 (deliberate): the stack gained loops/cti-rollup-2.yaml (a new file; every existing loop and stage file is byte for byte as it was): d5f9c17f... -> 2641fd48...
   // CTI flow task 3 (deliberate): the stack gained loops/cti-rollup-3.yaml and stages/loose-ends.yaml (new files; every existing loop and stage file is byte for byte as it was): 2641fd48... -> a109b719...
-  expect(h.digest("hex")).toBe("a109b7195308aa4537c64d13858fd577230bca2358c9d97ad772579af4f7248c");
+  // CTI flow task 4 (deliberate): new files only (cti-rollup-4 in the stack layout; the sample's opt-in checks 12-17, which a built root copies): a109b719... -> b36ce534...; no lake digest moved.
+  expect(h.digest("hex")).toBe("b36ce534a75c98c5b38e9dc4f282112363849761562af966581da5ff6381fd65");
 });
 
 test("an evidence setup holds the three loops and the raw-rows pivot; an insider setup holds none of them", () => {

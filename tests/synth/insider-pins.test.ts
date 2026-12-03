@@ -40,7 +40,8 @@ test("an org setup's built root and lake are byte-identical (the root since the 
   // moved by the building-loops skill text (flow block), 0.30.0
   // CTI flow task 3 (deliberate): the org root also holds the stack's new cti-rollup-3 loop, its loose-ends stage, profile and schema: 6f199be0... -> 8c963b6e...; the lake digest is unchanged.
   // moved by the building-loops skill text (loose-ends), 0.31.0
-  expect(hashDir(join(org.dir, "root"))).toBe("24b8ac6e41d0cb61644cb2fd25e89375413147c1b803a9646decdcc67adbc883");
+  // CTI flow task 4 (deliberate): new files only (cti-rollup-4 in the stack layout; the sample's opt-in checks 12-17, which a built root copies): 24b8ac6e... -> 86e0ad8b...; no lake digest moved.
+  expect(hashDir(join(org.dir, "root"))).toBe("86e0ad8bcf85e961529db14784ed3dc436cc967295ffccc8105acc2d0ec1fe24");
   expect(org.setup.digest).toBe("5afdf0a827c2617bb04ac6a71a426b498292770ff527b0118c751c6dd12a7825");
   expect(Object.keys(org.setup.params)).not.toContain("insider");
 });
