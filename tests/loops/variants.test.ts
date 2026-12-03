@@ -13,6 +13,7 @@ import { Workbench } from "../../src/core/workbench";
 import { loadConfig } from "../../src/modules/config";
 import { Engine } from "../../src/pipeline/engine";
 import { loopPlanProblem, TRIAGE_FIRST_PIVOT } from "../../src/pipeline/plans";
+import { writeLoopFile } from "../helpers/loop-files";
 import { human, layoutRoot, LAYOUT, liteRig, ofType } from "../helpers/lite-rig";
 import { call, calls, FRAME, G1, G2, planOut, say } from "../helpers/flow-rig";
 
@@ -95,4 +96,16 @@ test("the alert-detail-first plan rule holds for the flow variant as for intake-
   const registry = { pivot: (id: string) => (id === TRIAGE_FIRST_PIVOT ? {} : null) };
   expect(loopPlanProblem("intake-triage-flow", { steps: [{ pivot: "host_to_ci" }] }, registry)).toContain(TRIAGE_FIRST_PIVOT);
   expect(loopPlanProblem("intake-triage-flow", { steps: [{ pivot: TRIAGE_FIRST_PIVOT }] }, registry)).toBeNull();
+});
+
+test("structured lessons need a feedback stage that runs an agent", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lessons-load-"));
+  const sample = layoutRoot(dir, []);
+  writeLoopFile(sample.root, "mute", { stages: ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback"], flow: { lessons: "structured" } });
+  const base = loadConfig({ env: {}, home: dir, repoRoot: dir });
+  const config = { ...base, data_dir: join(dir, "wb"), roots: [{ path: sample.root, trusted: true, credentials: [] }], loops: { ...base.loops, store: join(dir, "wb", "loops"), imports: join(dir, "wb", "imported") } };
+  const wb = Workbench.open(config.data_dir, { onError: () => {} });
+  const composed = compose(config, wb);
+  open.push(() => { composed.close(); wb.close(); sample.close(); rmSync(dir, { recursive: true, force: true }); });
+  expect(composed.deps.loops!.problems("mute")).toContain("the loop's flow.lessons is structured, and the loop has no feedback stage that runs an agent with a schema");
 });

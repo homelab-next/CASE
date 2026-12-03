@@ -81,3 +81,10 @@ test("a stage that finished with no record, or passed a failure no person resume
   const skipped = edit((es) => es.filter((e) => !isV(e) && e.stage !== "validate"));
   expect(problems(skipped).join("\n")).toContain("the run finished as published, and publication 1 was never validated");
 });
+
+test("a record naming another stage, or written after the validate stage finished", () => {
+  const other = edit((es) => es.map((e) => (isV(e) ? ({ ...e, stage: "publish" } as Entry) : e)));
+  expect(problems(other).join("\n")).toContain("publish.validated names the stage publish, which is not the loop's validate stage (validate)");
+  const late = edit((es) => { const v = one(es); const rest = es.filter((e) => !isV(e)); const at = rest.findIndex((e) => e.type === "stage.finished" && e.payload.stage === "validate"); return [...rest.slice(0, at + 1), v, ...rest.slice(at + 1)]; });
+  expect(problems(late).join("\n")).toContain("publish.validated was written when the stage validate had no pass open");
+});
