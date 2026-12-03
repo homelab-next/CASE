@@ -130,6 +130,14 @@ function namedSectionsMarkdown(p: Draft["product"]): string[] {
   ];
 }
 
+/** An assessment's claims audit and judgments (CTI flow, task 6b); every value is a closed term or an id the envelope holds to its spelling. */
+function auditMarkdown(p: Draft["product"]): string[] {
+  return [
+    ...(p.claims === undefined ? [] : ["## Claims audited", "", ...p.claims.map((c) => `- ${plain(c.claim_id)}: ${c.verdict}`), ""]),
+    ...(p.judgments === undefined ? [] : ["## Judgments", "", ...p.judgments.map((j) => `- ${j.topic}: ${j.likelihood}`), ""]),
+  ];
+}
+
 /** The "Disposition" section of a triage note's product.md (slice 18): what was proposed, the seat kinds the route reaches, and what it rests on. */
 function dispositionMarkdown(p: Draft["product"]): string[] {
   if (p.kind !== "triage-note") return [];
@@ -223,6 +231,7 @@ function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<st
     p.marking, "", `# ${plain(title)}`, "",
     `Objective: ${p.objective}`, `Question: ${p.question}`, `Draft ${draft.n}, hash ${draft.hash}`, "",
     ...namedSectionsMarkdown(p),
+    ...auditMarkdown(p),
     "## Summary", "", p.summary, "",
     "## Key findings", "", findings.length === 0 ? "None." : findings.join("\n\n"), "",
     "## Assessment", "", p.assessment, "",

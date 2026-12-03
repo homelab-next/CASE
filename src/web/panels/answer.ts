@@ -51,6 +51,7 @@ export function partLine(p: AnswerPart): string {
       case "metric": return `one number, tolerance ${p.tolerance}`;
       case "lead": return "one impact time and a full lead";
       case "timeline": return `${count(p.truth.length, "event", "events")}, skew ${p.skew_ms} ms`;
+      case "calibration": return `${count(p.truth.length, "topic", "topics")}, each with its band of likelihood terms`;
       case "forbid": return count(p.values.length, "forbidden value", "forbidden values");
       case "cost": return `a cost for each of ${count(Object.keys(p.costs).length, "other disposition", "other dispositions")}`;
     }

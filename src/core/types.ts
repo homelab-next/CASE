@@ -188,6 +188,9 @@ export interface Product {
   /** An assessment's comparison of the accepted plan's hypotheses with its findings (CTI flow, task 2): each hypothesis once with a verdict, the findings and the cards it rests on; and an optional ACH matrix of hypothesis x card. */
   hypotheses?: { id: string; verdict: "supported" | "refuted" | "open"; finding_ids: string[]; cites: string[] }[];
   matrix?: Record<string, Record<string, "consistent" | "inconsistent" | "neutral">>;
+  /** An assessment's audit of the claims it relied on, by claim id, and its likelihood term for each named topic (CTI flow, task 6b): written only when stated, and only where the setup's schemas admit them. */
+  claims?: { claim_id: string; verdict: "accepted" | "rejected" | "unverified" }[];
+  judgments?: { topic: string; likelihood: string }[];
 }
 /** `hash` is sha256Hex(canonical(product)). */
 /**

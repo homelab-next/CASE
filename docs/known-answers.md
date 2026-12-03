@@ -45,6 +45,7 @@ Each part names one scorer and one field:
 | `set` | up to 64 items, each a key (200 characters at most) with an optional interval; an optional `role`, `beta2` (1, 2 or 4; default 1) and `iou_min` (thousandths; default 500) | `entities`, `items` |
 | `interval` | one interval, `[from, to)` in ISO UTC, with an optional `slack_ms` | `window` |
 | `metric` | one whole number and a `tolerance`; on `items`, a `select` key names the item whose amount is read | `items`, `coverage` |
+| `calibration` | 1 to 8 topics, each `{ topic, low, high, unknowable }`: a band of likelihood terms (0.35.0) | `judgments` |
 | `forbid` | up to 16 values the product must not state; an optional `role`. It has no weight: it is the one hard fail | `verdict`, `entities`, `items` |
 
 A field and a scorer that do not go together (an `interval` on `verdict`), a duplicate id, nine parts, `claims_weight` without parts and
@@ -61,6 +62,9 @@ Pure functions in `src/core/parts.ts`, integers only, every ratio through `round
 - `interval`: each produced end within `slack_ms` of the truth's same end is taken as the truth's; score = IoU; missing → 0.
 - `metric`: `|v − truth| ≤ tolerance` → 1000, else 0; missing → 0.
 - `forbid`: any produced value (the label, or any set key, with the role filter) in `values` → a hit.
+- `forbid` on `claims` (0.35.0): the produced values are the claim ids the product accepts.
+- `label` on `claims` (0.35.0): `select` names the claim; the produced label is that claim's verdict.
+- `calibration`: per truth topic, with `d` the likelihood terms between the product's term and the band `[low, high]`: `d = 0` → 1000, `d = 1` → 500, else 0; a topic not stated → 0; `almost certain` on an `unknowable` topic → 0. The part is `roundDiv(Σ, topics)`.
 - An output: not drafted → 0, every part row 0, `failed: []`. Drafted: any forbid hit → score 0, `failed` = the ids that hit, in part order. Otherwise `roundDiv(Σ wᵢ·sᵢ, Σ wᵢ)` over the claims (weight `claims_weight`, score the slice 14 number, skipped when null or the weight is 0) and the non-forbid parts; null when Σw = 0. The row keeps `claims` (the slice 14 number or null) and `parts: { id, score, hit? }[]`.
 - Summary rows, repeats and `repeatedRow` are unchanged: they read `OutputScore.score`.
 
@@ -85,6 +89,8 @@ A part reads one field from a closed list, never a free path into the product:
 | `coverage` | conformance-report | metric | `roundDiv(1000 * checked, in_scope)` (permille) | — |
 | `disposition` | triage-note (slice 18) | cost, forbid | `product.disposition` | the label |
 | `route` | triage-note (slice 18) | label, forbid | `product.route` | the label |
+| `claims` | assessment (0.35.0) | label, forbid | `product.claims` | the claim id, exactly as spelt |
+| `judgments` | assessment (0.35.0) | calibration | `product.judgments` | the topic, exactly as spelt |
 
 A metric's value is a whole number in the unit its field gives: `hours`, `minutes` or `permille`.
 

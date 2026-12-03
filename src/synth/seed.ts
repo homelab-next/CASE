@@ -21,7 +21,7 @@ import { answerFromTruth } from "./answer";
 import { SEED_SCRIPT } from "./seed-script";
 import { SynthRefused } from "./setup";
 import type { SynthContext } from "./setup";
-import { badLine, caseInput, isHealthId, onlyTruths, readIndex, readTruths, recordTruth, SOURCE_HEALTH_LOOP, truthLabel } from "./tasks";
+import { badLine, caseInput, isCtiId, isHealthId, onlyTruths, readIndex, readTruths, recordTruth, SOURCE_HEALTH_LOOP, truthLabel } from "./tasks";
 import { queueDispositions, queueOf, readTriageTruth, TRIAGE_LOOP, TRIAGE_TYPE } from "./triage";
 
 export const SEED_LOOP = "synth-seed";
@@ -93,7 +93,8 @@ export async function synthSeed(ctx: SynthContext, opts: { only: string[] | null
   let code = 0;
   for (const b of bad.filter((x) => asked(x.storyline))) { io.error(badLine(ctx.setup, b)); code = 1; }
   const seeded = new Set(readIndex(config).cases.filter((c) => c.made_by === "seed-tasks").map((c) => c.storyline));
-  const wanted = truths.filter((t) => asked(t.storyline) && !seeded.has(t.storyline));
+  // a rollup task (CTI flow, task 6b) has no seed script: it is not seeded
+  const wanted = truths.filter((t) => asked(t.storyline) && !seeded.has(t.storyline) && !isCtiId(t.storyline));
   if (wanted.length === 0) {
     io.log("no case seeded: every storyline asked for already has a seeded case");
     return code;

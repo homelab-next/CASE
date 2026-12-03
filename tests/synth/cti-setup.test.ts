@@ -1,0 +1,150 @@
+// CTI flow, task 6b: `synth build --cti` (PATH v0.14.0's opt-in build parameter, stack layout only): the setup records `cti: true`, has the cti-rollup case type and the product fields the cti truths score, and its tasks are made on a
+// named loop and may be started. A setup built without it is as it was. Built under the scratch folder. Synthetic only.
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { TINY_PARAMS } from "pivot/synth/params";
+import { readGroundTruth } from "pivot/synth/truth";
+import { partsProblem } from "../../src/core/parts";
+import { compose } from "../../src/cli/compose";
+import { Workbench } from "../../src/core/workbench";
+import { loadConfig } from "../../src/modules/config";
+import { buildSetup } from "../../src/synth/build";
+import type { Built } from "../../src/synth/build";
+import { setupOf, SynthRefused } from "../../src/synth/setup";
+import { cleanEnv } from "../helpers/clean-env";
+import { scratchDir } from "../helpers/scratch";
+
+const REPO = join(import.meta.dir, "..", "..");
+const CLI = join(REPO, "src", "cli", "synth.ts");
+const PARAMS = { ...TINY_PARAMS, layout: "stack" as const };
+let tmp: string;
+let cti: Built | null = null;
+let plain: Built;
+let failed: string | null = null;
+const run = (args: string[]): { code: number | null; out: string; err: string } => {
+  const r = Bun.spawnSync(["bun", "run", CLI, ...args], { cwd: REPO, timeout: 240_000, env: cleanEnv(join(tmp, "home")), stdout: "pipe", stderr: "pipe" });
+  return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+};
+const text = (b: Built, ...path: string[]): string => readFileSync(join(b.dir, "root", ...path), "utf8");
+const cfg = (): string[] => ["--config", cti!.config];
+
+beforeAll(() => {
+  tmp = scratchDir("cti-setup-");
+  plain = buildSetup(join(tmp, "plain"), { params: PARAMS, model: "scripted" }, null);
+  try { cti = buildSetup(join(tmp, "cti"), { params: { ...PARAMS, cti: true } as never, model: "scripted" }, null); } catch (e) { failed = (e as Error).message; }
+}, 600_000);
+afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
+
+test("a cti setup builds and loads, records cti true, and a plain stack setup records no such key", () => {
+  expect(failed).toBeNull();
+  expect(cti!.setup.params).toMatchObject({ layout: "stack", cti: true });
+  expect(Object.keys(plain.setup.params)).not.toContain("cti");
+  expect(setupOf(loadConfig({ path: cti!.config, env: {}, home: tmp })).setup.params.cti).toBe(true);
+});
+
+test("only the cti setup has the case type and the two product fields, its analyst states entities as every stack setup's does, and no seed script holds a rollup task", () => {
+  for (const [file, word] of [["case-types.yaml", "cti-rollup"], ["context/schemas/product.yaml", '"judgments"'], ["context/schemas/product.yaml", '"claims"'], ["context/schemas/assemble-output.yaml", '"judgments"'], ["context/schemas/assemble-output.yaml", '"claims"']] as const) {
+    expect(text(cti!, file), `${file} ${word}`).toContain(word);
+    expect(text(plain, file), `${file} ${word}`).not.toContain(word);
+  }
+  expect(text(cti!, "stages", "assemble.yaml")).toContain("propose_facts");
+  for (const f of readdirSync(join(cti!.dir, "root", "scripts"))) expect(text(cti!, "scripts", f)).not.toContain("Open-source rollup");
+});
+
+test("the build is refused unless the layout is stack, or when cti is not a boolean; a setup file with another cti is not a setup", () => {
+  for (const [name, params, want] of [["generic", { ...TINY_PARAMS, cti: true }, "cti needs the stack layout"], ["string", { ...PARAMS, cti: "yes" }, "cti must be true or false"]] as const) {
+    const dir = join(tmp, `refused-${name}`);
+    let thrown: unknown = null;
+    try { buildSetup(dir, { params: params as never, model: "scripted" }, null); } catch (e) { thrown = e; }
+    expect(thrown, name).toBeInstanceOf(SynthRefused);
+    expect((thrown as Error).message).toContain(want);
+    expect(existsSync(dir)).toBe(false);
+  }
+  const file = join(plain.dir, "synth.json");
+  const good = readFileSync(file, "utf8");
+  try {
+    writeFileSync(file, good.replace('"layout":"stack"', '"cti":false,"layout":"stack"'));
+    expect(() => setupOf(loadConfig({ path: plain.config, env: {}, home: tmp }))).toThrow(SynthRefused);
+  } finally {
+    writeFileSync(file, good);
+  }
+});
+
+test("the command line takes --cti on the stack layout only", () => {
+  const r = run(["build", join(tmp, "cli-generic"), "--scripted", "--cti", "--seed", "15", "--days", "4"]);
+  expect(r.code).toBe(2);
+  expect(r.err).toContain("--cti is for --layout stack");
+});
+
+test("synth tasks makes the four rollup tasks on the loop named, and --start starts each run", () => {
+  expect(failed).toBeNull();
+  const unknown = run(["tasks", "--only", "intel-actor", "--loop", "no-such-loop", ...cfg()]);
+  expect(unknown.code).toBe(1);
+  expect(unknown.err).toContain("no usable loop no-such-loop");
+  const r = run(["tasks", "--only", "intel-actor,intel-cve,intel-nation,intel-window", "--loop", "cti-lite", ...cfg()]);
+  expect(r.err).toBe("");
+  expect(r.out).toContain("intel-window (cti-rollup)");
+  const started = run(["tasks", "--only", "story-1", "--loop", "cti-rollup-5", "--start", ...cfg()]);
+  expect(started.code).toBe(0);
+  const config = loadConfig({ path: cti!.config, env: {}, home: tmp });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, memory: config.memory.store });
+  try {
+    const states = wb.listCases().map((c) => wb.session(c.id).state);
+    expect(states.map((s) => s.loop.id).sort()).toEqual(["cti-lite", "cti-lite", "cti-lite", "cti-lite", "cti-rollup-5"]);
+    expect(states.filter((s) => s.run.status !== "none").map((s) => s.loop.id)).toEqual(["cti-rollup-5"]);
+  } finally {
+    wb.close();
+  }
+}, 600_000);
+
+test("synth triage takes the loop, the items and --start", () => {
+  const items = (JSON.parse(readFileSync(join(plain.dir, "truth", "triage", "queue.json"), "utf8")) as { items: { item: string }[] }).items.map((i) => i.item);
+  const wrong = run(["triage", "--only", "q-20990101-0001", "--config", plain.config]);
+  expect(wrong.code).toBe(1);
+  expect(wrong.err).toContain("q-20990101-0001");
+  const r = run(["triage", "--loop", "intake-triage-flow", "--only", items[1]!, "--start", "--config", plain.config]);
+  expect(r.err).toBe("");
+  expect(r.out).toContain("made 1 triage cases");
+  const config = loadConfig({ path: plain.config, env: {}, home: tmp });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, memory: config.memory.store });
+  try {
+    const states = wb.listCases().map((c) => wb.session(c.id).state);
+    expect(states.map((s) => [s.loop.id, s.meta!.asked.includes(items[1]!), s.run.status !== "none"])).toEqual([["intake-triage-flow", true, true]]);
+  } finally {
+    wb.close();
+  }
+}, 600_000);
+
+test("each rollup truth of the build is an answer's parts here, and its cluster values are of types the setup's catalogue knows", () => {
+  expect(failed).toBeNull();
+  const config = loadConfig({ path: cti!.config, env: {}, home: tmp });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, memory: config.memory.store });
+  const composed = compose(config, wb);
+  try {
+  for (const kind of ["actor", "cve", "nation", "window"]) {
+    const truth = readGroundTruth(readFileSync(join(cti!.dir, "truth", `intel-${kind}.json`)))!;
+    expect(partsProblem(truth.parts, truth.claims_weight), kind).toBeNull();
+    const cluster = truth.parts!.find((p) => p.id === "cluster")!;
+    if (cluster.scorer !== "set") throw new Error("cluster is a set");
+    for (const item of cluster.truth) {
+      const at = item.key.indexOf(":");
+      expect(composed.deps.runner.observables.matches(item.key.slice(0, at), item.key.slice(at + 1)), item.key).toBe(true);
+    }
+  }
+  } finally {
+    composed.close();
+    wb.close();
+  }
+});
+
+test("synth discipline takes a cti setup and adds the flow loops' cases, from their ledgers", () => {
+  expect(failed).toBeNull();
+  const r = run(["discipline", ...cfg()]);
+  expect(r.err).toBe("");
+  expect(r.out).toMatch(/flow: [1-9][0-9]* cases; stage passes /);
+  const sheet = JSON.parse(readFileSync(join(cti!.dir, "score-discipline.json"), "utf8")) as { cases: unknown[]; flow: { cases: { loop: string }[] } };
+  expect(sheet.cases).toEqual([]);
+  expect(sheet.flow.cases.map((c) => c.loop)).toContain("cti-rollup-5");
+});

@@ -3,7 +3,7 @@
 import type { PublicTask } from "pivot/synth/truth";
 import { COMPARTMENTS } from "../core/compartments";
 import { exerciseRegistryFile } from "./registry";
-import { CATEGORIES, DECONFLICTIONS, EFFECT_LABELS, INQUIRIES, NOTIFY_OUTCOMES, REFERRALS } from "../core/envelope";
+import { CLAIMS_MAX, CLAIM_VERDICTS, JUDGMENT_LIMITS, LIKELIHOOD_TERMS, CATEGORIES, DECONFLICTIONS, EFFECT_LABELS, INQUIRIES, NOTIFY_OUTCOMES, REFERRALS } from "../core/envelope";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { buildSynth, SynthRefused as PivotRefused } from "pivot/synth/build";
@@ -176,6 +176,10 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
   if (effects !== undefined && typeof effects !== "boolean") throw new SynthRefused(`effects must be true or false, not ${JSON.stringify(effects)}`);
   if (effects === true && opts.params.layout !== "stack") throw new SynthRefused('effects needs the stack layout (layout: "stack"); only the stack storylines have effects');
   if (effects === true && opts.params.org === true) throw new SynthRefused("effects does not combine with org in this slice (the change gates' seats are the effects layout's own org)");
+  // pivot v0.14.0: cti is the stack layout's opt-in (CTI flow, task 6b); refused with a sentence before anything is made
+  const cti = (opts.params as Record<string, unknown>).cti;
+  if (cti !== undefined && typeof cti !== "boolean") throw new SynthRefused(`cti must be true or false, not ${JSON.stringify(cti)}`);
+  if (cti === true && opts.params.layout !== "stack") throw new SynthRefused('cti needs the stack layout (layout: "stack"); the open-source reporting is joined to the stack storylines');
   const port = opts.port ?? SYNTH_PORT;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new SynthRefused(`the port must be a whole number from 1 to 65535, not ${port}`);
   const sample = resolve(opts.sample ?? join(REPO, "sample"));
@@ -299,6 +303,19 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       if (!text.includes(NOTE_VARIANT_AFTER)) throw new SynthRefused(`${file}: the stack's product schema has no duplicate_of to place the effect label after`);
       writeFileSync(file, text.replace(NOTE_VARIANT_AFTER, `${NOTE_VARIANT_AFTER} ${EFFECT_PROP}`));
     }
+    // CTI flow, task 6b: a cti setup alone takes the rollup's case type, and the claims audit and judgments in its product and answer schemas (the analyst of a stack setup already states entities with propose_facts)
+    if (cti === true) {
+      const change = (rel: string, after: string, add: string): void => {
+        const file = join(root, rel);
+        const text = readFileSync(file, "utf8");
+        if (!text.includes(after)) throw new SynthRefused(`${file}: there is no place for what a cti setup adds to it`);
+        writeFileSync(file, text.replace(after, `${after}${add}`));
+      };
+      change("context/schemas/product.yaml", '"properties": {', `${AUDIT_PROPS}, `);
+      change("context/schemas/assemble-output.yaml", '"properties": {', `${AUDIT_PROPS}, `);
+      const types = join(root, "case-types.yaml");
+      writeFileSync(types, `${readFileSync(types, "utf8").trimEnd()}\n${CTI_CASE_TYPE}`);
+    }
     // slice 23: an insider setup's exercise registry, a static declared-state context file derived from PATH's exercise_registry table (the table stays the source); only the match stage reads it
     if (opts.params.insider === true) writeFileSync(join(root, "context", "exercise-registry.yaml"), exerciseRegistryFile(join(dir, "lake.sqlite")));
     // the seed script, from public tasks alone (never a ground truth): the storylines' on the loop synth-seed, and pivot v0.4.0's
@@ -309,7 +326,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     mkdirSync(join(root, "scripts"), { recursive: true });
     const placed = new Set(built.storylines.map((s) => s.id));
     const seed = healthSeedOf(pivots, root);
-    const health = seed === null ? null : { ...seed, tasks: built.tasks.filter((t) => !placed.has(t.storyline)) };
+    const health = seed === null ? null : { ...seed, tasks: built.tasks.filter((t) => !placed.has(t.storyline) && t.case_type !== CTI_TYPE) };
     // the review loops' packages, beside the root, and the review script made from them alone (slice 17)
     cpSync(documents, join(dir, DOCUMENTS), { recursive: true });
     const packages = REVIEWS.map((r) => ({ ...r, text: readFileSync(join(documents, `${r.document}.md`), "utf8") }));
@@ -331,7 +348,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     };
     writeFileSync(join(dir, SETUP_FILE), `${canonical(setup as unknown as Json)}\n`);
 
-    check(dir, config, opts.model === "scripted", opts.params.effects === true ? "effects" : opts.params.evidence === true ? "evidence" : opts.params.insider === true ? "insider" : opts.params.org === true ? "org" : layout === "stack" ? "stack" : "generic");
+    check(dir, config, opts.model === "scripted", opts.params.effects === true ? "effects" : opts.params.evidence === true ? "evidence" : opts.params.insider === true ? "insider" : opts.params.org === true ? "org" : layout === "stack" ? "stack" : "generic", cti === true);
     return { dir, config, setup, tables: built.tables, files: walk(root).length };
   } catch (err) {
     if (made) rmSync(dir, { recursive: true, force: true });
@@ -340,6 +357,10 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
   }
 }
 
+/** The case type of the rollup tasks (PATH v0.14.0's truths), what a cti setup's case types gain, and the two product fields the truths score (src/core/envelope.ts holds them to their shape). */
+export const CTI_TYPE = "cti-rollup";
+const CTI_CASE_TYPE = `  - id: ${CTI_TYPE}\n    title: CTI rollup\n    about: "What the open-source reporting holds about an operator, a vulnerability, a nation or a window, and how sure we are"\n`;
+const AUDIT_PROPS = `"claims": {"type": "array", "maxItems": ${CLAIMS_MAX}, "description": "your audit of the claims you rely on, each claim id once; only when the question asks for one", "items": {"type": "object", "additionalProperties": false, "required": ["claim_id", "verdict"], "properties": {"claim_id": {"type": "string", "minLength": 1, "maxLength": 64}, "verdict": {"type": "string", "enum": ${JSON.stringify([...CLAIM_VERDICTS])}}}}}, "judgments": {"type": "array", "maxItems": ${JUDGMENT_LIMITS.items}, "description": "a likelihood term for each topic the question names, each once and spelt as the question spells it", "items": {"type": "object", "additionalProperties": false, "required": ["topic", "likelihood"], "properties": {"topic": {"type": "string", "minLength": 1, "maxLength": 64}, "likelihood": {"type": "string", "enum": ${JSON.stringify([...LIKELIHOOD_TERMS])}}}}}`;
 /** Where the triage note's `unit` goes in the stack's product schema, and the property (0.25.0, org setups only). */
 const NOTE_UNIT_AFTER = '"duplicate_of": {"type": "string", "minLength": 1},';
 /** Slice 23: the three labels an insider setup's assessment may state (PATH's closed lists, which src/core/envelope.ts keeps equal). */
@@ -356,14 +377,14 @@ const NOTE_CATEGORY = `"category": {"type": "string", "enum": ${JSON.stringify([
 const NOTE_UNIT = '"unit": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},';
 
 /** The root loads clean, has its layout's case types (eleven; a stack setup's fifteen), and composes with no problem but, scripted, the ones that name the missing script. */
-function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack" | "effects" | "org" | "insider" | "evidence"): void {
+function check(dir: string, configFile: string, scripted: boolean, layout: "generic" | "stack" | "effects" | "org" | "insider" | "evidence", cti: boolean): void {
   const problems: string[] = [];
   const registry = loadRegistry([{ path: join(dir, "root"), trusted: true, credentials: [] }]);
   problems.push(...registry.problems.map((p) => `${p.path}: ${p.error}`));
   const types = loadCaseTypes(registry);
   problems.push(...types.problems);
   const ids = types.types.map((t) => t.id);
-  const wanted = CASE_TYPES_OF[layout];
+  const wanted = cti ? [...CASE_TYPES_OF[layout], CTI_TYPE].sort() : CASE_TYPES_OF[layout];
   if (ids.join(",") !== wanted.join(",")) problems.push(`the case types are ${ids.join(", ") || "none"}, not ${wanted.join(", ")}${wanted.filter((t) => !ids.includes(t)).map((t) => `; the case type ${t} is missing`).join("")}`);
   if (problems.length === 0) {
     // the setup's own configuration, read with nothing of the person's: no environment, the setup's folder as the home

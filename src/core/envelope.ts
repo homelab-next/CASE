@@ -488,6 +488,32 @@ function matterProblem(x: Record<string, unknown>, variant: "forensic" | "invest
   return null;
 }
 
+/** What a product says of a claim of a report, and the likelihood terms its judgments and a calibration part's bands are made of (PATH v0.14.0's own lists; a test holds them equal). */
+export const CLAIM_VERDICTS = ["accepted", "rejected", "unverified"] as const;
+export const LIKELIHOOD_TERMS = ["almost no chance", "very unlikely", "unlikely", "roughly even chance", "likely", "very likely", "almost certain"] as const;
+/** A `calibration` part holds at most `items` topics. */
+export const JUDGMENT_LIMITS = { items: 8 } as const;
+/** The most claims a product audits. */
+export const CLAIMS_MAX = 32;
+/** A claim id and a judgment topic as a product and a part write them: compared exactly, so no padding, case change or lookalike matches. */
+export const CLAIM_ID = /^[\x21-\x7e]{1,64}$/;
+export const TOPIC_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+/** Why a product's `claims` or `judgments` is not a list of 1 to `max` { name, value } pairs, each name once and every text as spelt, or null. */
+function auditProblem(list: unknown, key: string, name: string, value: string, id: RegExp, values: readonly string[], max: number): string | null {
+  if (!Array.isArray(list) || list.length === 0 || list.length > max) return `a product's ${key} are a list of 1 to ${max}`;
+  const seen = new Set<string>();
+  for (const [i, it] of list.entries()) {
+    const at = `a product's ${key} item ${i + 1}`;
+    if (!isObj(it) || Object.keys(it).length !== 2 || !Object.hasOwn(it, name) || !Object.hasOwn(it, value)) return `${at} is { ${name}, ${value} }`;
+    const n = it[name], v = it[value];
+    if (!isStr(n) || !id.test(n)) return `${at}'s ${name} is not written as one: no space, no other spelling, at most 64 characters`;
+    if (!isStr(v) || !values.includes(v)) return `${at}'s ${value} is one of ${values.join(", ")}`;
+    if (seen.has(n)) return `a product's ${key} name ${n} twice`;
+    seen.add(n);
+  }
+  return null;
+}
+
 /**
  * Why a product's envelope is not one this slice defines, or null. Each kind has its own fields: a conformance report needs items, coverage
  * and method, a decision record its options, recommendation, package and authority, and an assessment holds none of them; none holds
@@ -509,6 +535,9 @@ export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: P
   // a loop's named sections (src/core/sections.ts): their types here, so nothing that reads a draft trips on one; the rule against the loop's declaration is productSectionsProblem's
   if (Object.hasOwn(x, "sections") && !(Array.isArray(x.sections) && x.sections.every((s) => isObj(s) && isStr(s.id) && isStr(s.text) && Array.isArray(s.cites) && s.cites.every(isStr)))) return "a product's sections are a list of { id, text, cites }";
   if (Object.hasOwn(x, "sections_omitted") && !(Array.isArray(x.sections_omitted) && x.sections_omitted.every(isStr))) return "a product's sections_omitted is a list of section ids";
+  // CTI flow, task 6b: a claims audit and the judgments of named topics, an assessment's only
+  if (Object.hasOwn(x, "claims")) { const why = kind !== "assessment" ? `a ${kind} may not hold "claims": it is an assessment's` : auditProblem(x.claims, "claims", "claim_id", "verdict", CLAIM_ID, CLAIM_VERDICTS, CLAIMS_MAX); if (why !== null) return why; }
+  if (Object.hasOwn(x, "judgments")) { const why = kind !== "assessment" ? `a ${kind} may not hold "judgments": it is an assessment's` : auditProblem(x.judgments, "judgments", "topic", "likelihood", TOPIC_ID, LIKELIHOOD_TERMS, JUDGMENT_LIMITS.items); if (why !== null) return why; }
   // CTI flow, task 2: only an assessment compares hypotheses; its part is judged by the one rule verify uses (src/core/hypotheses.ts)
   if (kind !== "assessment") for (const key of ["hypotheses", "matrix", "sections", "sections_omitted"]) if (Object.hasOwn(x, key)) return `a ${kind} may not hold "${key}": it is an assessment's`;
   if (Object.hasOwn(x, "hypotheses") || Object.hasOwn(x, "matrix") || (kind === "assessment" && hypotheses !== null && hypotheses.length > 0)) {

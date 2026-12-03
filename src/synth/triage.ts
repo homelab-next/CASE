@@ -13,7 +13,7 @@ import { DISPOSITIONS } from "../core/triage";
 import type { Disposition } from "../core/triage";
 import { withWorkbench } from "./workbench";
 import type { SynthContext } from "./setup";
-import { caseInput, readIndex, recordTruth } from "./tasks";
+import { caseInput, readIndex, recordTruth, startRun } from "./tasks";
 
 /** The loop and the case type of the queue's cases (the stack layout's overlay). */
 export const TRIAGE_LOOP = "intake-triage";
@@ -74,24 +74,29 @@ export function queueOf(ctx: Pick<SynthContext, "dir" | "setup">): string[] | st
 }
 
 /**
- * `bun run synth triage [--all | --count N] [--marking M]`: a case on the loop intake-triage for each of the first N queue items by time that has none
+ * `bun run synth triage [--all | --count N | --only q-..,q-..] [--loop ID] [--start] [--marking M]`: a case on the loop intake-triage (or the one named) for each of the first N queue items by time that has none
  * yet (default 24), with the item's public title, question, starting values and window; its truth beside it. It takes items in time order and reads
  * no disposition: which item is which is the person's to find out, by working it.
  */
-export async function synthTriage(ctx: SynthContext, opts: { count: number | "all" | null; marking: Marking }): Promise<number> {
+export async function synthTriage(ctx: SynthContext, opts: { count: number | "all" | null; marking: Marking; loop?: string | null; only?: string[] | null; start?: boolean }): Promise<number> {
   const { config, io, human, dir } = ctx;
   const items = queueOf(ctx);
   if (typeof items === "string") { io.error(items); return 1; }
   const n = opts.count === "all" ? items.length : (opts.count ?? TRIAGE_DEFAULT);
   if (!Number.isInteger(n) || n < 1) { io.error("--count is a whole number of 1 or more"); return 1; }
   const made = new Set(readIndex(config).cases.filter((c) => c.made_by === "tasks").map((c) => c.storyline));
-  const wanted = items.slice(0, n).filter((item) => !made.has(item));
+  // CTI flow, task 6b: items named by id instead of the first N, the loop of the cases, and their start: two loops are measured on the same items
+  const loop = opts.loop ?? TRIAGE_LOOP;
+  const named = opts.only ?? null;
+  const unknown = (named ?? []).filter((i) => !items.includes(i));
+  if (unknown.length > 0) { io.error(`no queue item ${unknown.join(", ")} in this setup`); return 1; }
+  const wanted = (named === null ? items.slice(0, n) : items.filter((i) => named.includes(i))).filter((item) => !made.has(item));
   const ids: string[] = [];
   let code = 0;
   if (wanted.length > 0) {
-    code = await withWorkbench(ctx, "triage", async (wb, _host, deps) => {
-      if (deps.loops === undefined || deps.loops.current(TRIAGE_LOOP) === null) {
-        io.error(`there is no usable loop ${TRIAGE_LOOP}: ${deps.loops?.problems(TRIAGE_LOOP).join("; ") || "it is not loaded"}`);
+    code = await withWorkbench(ctx, "triage", async (wb, host, deps) => {
+      if (deps.loops === undefined || deps.loops.current(loop) === null) {
+        io.error(`there is no usable loop ${loop}: ${deps.loops?.problems(loop).join("; ") || "it is not loaded"}`);
         return 1;
       }
       if (!(deps.case_types ?? []).some((t) => t.id === TRIAGE_TYPE)) { io.error(`"${TRIAGE_TYPE}" is not a case type; this setup was built before slice 18 (rebuild it)`); return 1; }
@@ -101,9 +106,10 @@ export async function synthTriage(ctx: SynthContext, opts: { count: number | "al
         if (typeof truth === "string") { io.error(truth); bad = 1; continue; }
         const wrong = truth.task.starting.find((o) => !deps.runner.observables.matches(o.type, o.value));
         if (wrong !== undefined) { io.error(`${item}: ${wrong.value} is not a ${wrong.type}`); bad = 1; continue; }
-        const session = wb.createCase(caseInput(truth, opts.marking), human, { loop: TRIAGE_LOOP, type: truth.task.case_type });
+        const session = wb.createCase(caseInput(truth, opts.marking), human, { loop, type: truth.task.case_type });
         recordTruth(config, truth, session, "tasks");
         ids.push(session.id);
+        if (opts.start === true) io.log(await startRun(host, session, human));
       }
       return bad;
     });

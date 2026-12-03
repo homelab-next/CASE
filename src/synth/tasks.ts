@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { readGroundTruth } from "pivot/synth/truth";
 import type { GroundTruth } from "pivot/synth/truth";
 import { compose } from "../cli/compose";
+import { hostsFor } from "../cli/improve";
 import type { CaseSession } from "../core/session";
 import { isObj } from "../core/state/guards";
 import type { Marking } from "../core/types";
@@ -36,9 +37,18 @@ export const isHealthId = (id: string): boolean => HEALTH_ID.test(id);
 /** The id of a queue item (slice 18): a triage truth's id, public like the item's task; it is its own label. */
 const ITEM_ID = /^q-\d{8}-\d{4}$/;
 
+/** The ids of a cti setup's four rollup truths (PATH v0.14.0): the files <synth>/truth/intel-<kind>.json. An id says only what kind of rollup it is, which its public task says too, so it is its own label. */
+const CTI_ID = /^intel-(actor|cve|nation|window)$/;
+export const isCtiId = (id: string): boolean => CTI_ID.test(id);
+/** The ids of the setup's rollup truths; none for a setup not built with cti. */
+export function ctiIds(dir: string, setup: Pick<SynthContext["setup"], "params">): string[] {
+  if (setup.params.cti !== true) return [];
+  return ["actor", "cve", "nation", "window"].map((k) => `intel-${k}`).filter((id) => existsSync(join(dir, "truth", `${id}.json`)));
+}
+
 /** The label of a truth by id: a storyline's story-<n>, a source-health week's health-<k> (a week's number says nothing of what it holds), a queue item's own id. */
 export function truthLabel(setup: Pick<SynthContext["setup"], "params" | "storylines" | "left_out">, id: string): string {
-  if (ITEM_ID.test(id)) return id;
+  if (ITEM_ID.test(id) || CTI_ID.test(id)) return id;
   const m = HEALTH_ID.exec(id);
   return m === null ? labelOf(setup, id) : `health-${m[1]}`;
 }
@@ -56,10 +66,11 @@ export function healthIds(dir: string): string[] {
  * Only a label is taken: an id is refused in the sentence an unknown label gets, so no output but `show --reveal` says which ids a setup holds.
  */
 export function onlyTruths(ctx: Pick<SynthContext, "dir" | "setup">, only: string[] | null): { ids: string[] | null } | { error: string } {
+  const rest = (): string[] => [...healthIds(ctx.dir), ...ctiIds(ctx.dir, ctx.setup)];
   if (only === null) return { ids: null };
   const labels = storyLabels(ctx.setup);
   const placed = ctx.setup.storylines.map((s) => ({ id: s.id, label: labels.get(s.id)! })).sort((a, b) => Number(a.label.slice(6)) - Number(b.label.slice(6)));
-  const all = [...placed, ...healthIds(ctx.dir).map((id) => ({ id, label: truthLabel(ctx.setup, id) }))];
+  const all = [...placed, ...rest().map((id) => ({ id, label: truthLabel(ctx.setup, id) }))];
   const unknown = only.filter((l) => !all.some((p) => p.label === l));
   if (unknown.length > 0) return { error: `no storyline ${unknown.join(", ")} in this setup; name one by its label: ${all.map((p) => p.label).join(", ")}` };
   return { ids: all.filter((p) => only.includes(p.label)).map((p) => p.id) };
@@ -127,7 +138,7 @@ export function caseInput(truth: GroundTruth, marking: Marking): NewCase {
 export function readTruths(ctx: Pick<SynthContext, "dir" | "setup">): { truths: GroundTruth[]; bad: { storyline: string; why: string; file: string }[] } {
   const truths: GroundTruth[] = [];
   const bad: { storyline: string; why: string; file: string }[] = [];
-  const ids = [...ctx.setup.storylines.map((s) => s.id).sort(byText), ...healthIds(ctx.dir)];
+  const ids = [...ctx.setup.storylines.map((s) => s.id).sort(byText), ...healthIds(ctx.dir), ...ctiIds(ctx.dir, ctx.setup)];
   for (const id of ids) {
     const file = join(ctx.dir, "truth", `${id}.json`);
     let bytes: Uint8Array;
@@ -144,8 +155,19 @@ export function badLine(setup: SynthContext["setup"], b: { storyline: string; wh
   return `${truthLabel(setup, b.storyline)}: its truth file ${b.why}; synth show --reveal names the file`;
 }
 
-/** `opts.only` names storylines by their labels (story-1, ..., health-1, ...), as every output but show --reveal does. */
-export async function synthTasks(ctx: SynthContext, opts: { only: string[] | null; marking: Marking }): Promise<number> {
+/** Starts a case's run as the person and carries it to where it first waits, as a line a command prints. */
+export async function startRun(host: ReturnType<typeof hostsFor>, session: CaseSession, human: SynthContext["human"]): Promise<string> {
+  const engine = host.engine(session.id);
+  engine.start(human);
+  const run = await engine.advance();
+  return `${session.id} started: ${run.status}${run.waiting === null ? "" : ` waiting=${run.waiting}`}`;
+}
+
+/**
+ * `opts.only` names storylines by their labels (story-1, ..., health-1, ..., intel-actor, ...), as every output but show --reveal does. `loop` (CTI flow, task 6b) is the loop of each case made (a source-health week keeps its own),
+ * so that two loops can be measured on one task; `start` starts each case made.
+ */
+export async function synthTasks(ctx: SynthContext, opts: { only: string[] | null; marking: Marking; loop?: string | null; start?: boolean }): Promise<number> {
   const { config, io, human } = ctx;
   const only = onlyTruths(ctx, opts.only);
   if ("error" in only) { io.error(only.error); return 1; }
@@ -161,8 +183,14 @@ export async function synthTasks(ctx: SynthContext, opts: { only: string[] | nul
     const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, ...simOptions(config), onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
     try {
       const composed = compose(config, wb);
+      const host = opts.start === true ? hostsFor(wb, composed.deps, (e) => io.error(`tasks: ${e instanceof Error ? e.message : String(e)}`)) : null;
       try {
         const deps = composed.deps;
+        const loop = opts.loop ?? null;
+        if (loop !== null && (deps.loops === undefined || deps.loops.current(loop) === null)) {
+          io.error(`there is no usable loop ${loop}: ${deps.loops?.problems(loop).join("; ") || "it is not loaded"}`);
+          return 1;
+        }
         const types = (deps.case_types ?? []).map((t) => t.id);
         for (const truth of wanted) {
           const { task } = truth;
@@ -180,12 +208,14 @@ export async function synthTasks(ctx: SynthContext, opts: { only: string[] | nul
             code = 1;
             continue;
           }
-          const session = wb.createCase(caseInput(truth, opts.marking), human, { default_loop: health ? SOURCE_HEALTH_LOOP : config.loops.default, type: task.case_type });
+          const session = wb.createCase(caseInput(truth, opts.marking), human, { ...(health ? { default_loop: SOURCE_HEALTH_LOOP } : loop === null ? { default_loop: config.loops.default } : { loop }), type: task.case_type });
           recordTruth(config, truth, session, "tasks");
           count++;
           io.log(`${session.id} ${label(truth.storyline)} (${task.case_type}): ${task.question}`);
+          if (host !== null) io.log(await startRun(host, session, human));
         }
       } finally {
+        host?.close();
         composed.close();
       }
     } finally {

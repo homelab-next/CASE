@@ -23,7 +23,8 @@ import type { EngineDeps } from "../pipeline/engine";
 import { AnswerRefused, answerScale, setKnownAnswer } from "../pipeline/improve/answers";
 import { scoreMatter } from "../pipeline/evidence";
 import { isEvidenceProduct } from "../core/evidence";
-import type { AnswerCopy } from "../core/state/improve";
+import type { AnswerCopy, ProbeOutput } from "../core/state/improve";
+import { scoreOutput } from "../core/score";
 import { entityKey } from "../core/parts";
 import type { AnswerPart } from "../core/parts";
 import { FORBID_MAX, SET_TRUTH_MAX } from "../core/parts";
@@ -32,7 +33,7 @@ import { CONTROL_TRUTH, PLANTED_ENTITLEMENT, withControlIds } from "./org-map";
 import { readOrg } from "./org-truth";
 import { SynthRefused } from "./setup";
 import type { SynthContext } from "./setup";
-import { truthLabel, truthPath } from "./tasks";
+import { isCtiId, truthLabel, truthPath } from "./tasks";
 import type { TruthFile } from "./tasks";
 
 /** The truth file beside the case, checked to be a ground truth written for this very case. Throws SynthRefused with the sentence. */
@@ -98,6 +99,18 @@ function matterScoreOf(session: CaseSession, n: number, deps: Parameters<typeof 
   return `; score ${scored.score ?? 0}${scored.reason === undefined ? "" : ` (${scored.reason})`}`;
 }
 
+/** "; score N; parts <id>=<score> ..." (and "; failed <ids>") for a rollup's published product against the answer set for it (CTI flow, task 6b): each part scored in code, as the Judge scores it. */
+function rollupScoreOf(session: CaseSession, n: number, deps: Parameters<typeof answerScale>[0]): string {
+  const published = session.state.published.find((x) => x.n === n);
+  const draft = published === undefined ? undefined : session.state.drafts.find((d) => d.hash === published.draft_hash);
+  const known = session.state.answers[String(n)];
+  if (draft === undefined || known === undefined) return "";
+  const answer: AnswerCopy = { task: session.id, seq: known.seq, hash: known.hash, text: known.text, findings: known.findings, marking: known.marking, ...(known.parts === undefined ? {} : { parts: known.parts, claims_weight: known.claims_weight! }) };
+  const output: ProbeOutput = { format: 1, outcome: "drafted", reason: "", draft_hash: draft.hash, product: draft.product, stats: { lookups: 0, tokens: 0, model_calls: 0, stages: [] } };
+  const got = scoreOutput({ probe: session.id, candidate: "answer", task: session.id }, output, answer, answerScale(deps) ?? []);
+  return `; score ${got.score ?? 0}; parts ${(got.parts ?? []).map((p) => `${p.id}=${p.score}`).join(" ")}${(got.failed ?? []).length === 0 ? "" : `; failed ${got.failed!.join(" ")}`}`;
+}
+
 export async function synthAnswer(ctx: SynthContext, opts: { case: string; product: number | null }): Promise<number> {
   const { config, io, human } = ctx;
   const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, max_case_bytes: config.cases.max_bytes, memory: config.memory.store, ...simOptions(config), onError: (e) => io.error(`workbench: ${e instanceof Error ? e.message : String(e)}`) });
@@ -141,7 +154,7 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
       const score = truth.kind === "triage" ? queueCaseOf(session, "", answerScale(looking.bound))?.row.score ?? null : null;
       // slice 24: a matter's product also says what it scores, in code, against the answer just set; a custody break scores 0 (the ledger's lineage, never the truth)
       const matter = matterScoreOf(session, set.product, looking.bound);
-      io.log(`known answer set for product ${set.product} of ${session.id} from ${truthLabel(ctx.setup, truth.storyline)} (${set.marking})${score === null ? "" : `; score ${score}`}${matter}`);
+      io.log(`known answer set for product ${set.product} of ${session.id} from ${truthLabel(ctx.setup, truth.storyline)} (${set.marking})${score === null ? "" : `; score ${score}`}${matter}${isCtiId(truth.storyline) ? rollupScoreOf(session, set.product, looking.bound) : ""}`);
       return 0;
     } catch (err) {
       if (err instanceof SynthRefused) { io.error(err.message); return 1; }

@@ -50,6 +50,8 @@ function isSetup(x: unknown): x is SynthSetup {
   if (Object.hasOwn(x.params, "hardened") && (x.params.hardened !== true || x.params.layout !== "stack")) return false;
   // pivot v0.13.0: `effects` is recorded only when true, and only on the stack layout (slice 25: the world lake and the simulator; synthetic setups only)
   if (Object.hasOwn(x.params, "effects") && (x.params.effects !== true || x.params.layout !== "stack")) return false;
+  // pivot v0.14.0: `cti` is recorded only when true, and only on the stack layout (CTI flow, task 6b: the open-source reporting and its rollup tasks)
+  if (Object.hasOwn(x.params, "cti") && (x.params.cti !== true || x.params.layout !== "stack")) return false;
   if (typeof x.pivot !== "string" || typeof x.workbench !== "string" || typeof x.digest !== "string") return false;
   if (!Array.isArray(x.storylines) || !x.storylines.every((s) => isObj(s) && typeof s.id === "string" && typeof s.case_type === "string")) return false;
   if (!Array.isArray(x.left_out)) return false;

@@ -37,13 +37,13 @@ const USAGE = [
   "usage:",
   "  bun run synth build <dir> (--scripted | --base-url URL --model ID [--provider ID] [--where machine|network|hosted])",
   "                            [--seed N] [--start YYYY-MM-DD] [--days N] [--users N] [--hosts N] [--sites N] [--volume X] [--scale N] [--only id,id] [--port N]",
-  "                            [--layout generic|stack] [--org [--variants N]] [--insider] [--evidence] [--hardened] [--effects]",
+  "                            [--layout generic|stack] [--org [--variants N]] [--insider] [--evidence] [--hardened] [--effects] [--cti]",
   "  bun run synth show        --config <dir>/config.yaml [--reveal]",
-  "  bun run synth tasks       --config <dir>/config.yaml [--only story-N,story-N] [--marking M]",
+  "  bun run synth tasks       --config <dir>/config.yaml [--only story-N,story-N] [--marking M] [--loop ID] [--start]",
   "  bun run synth answer CASE-N --config <dir>/config.yaml [--product N]",
   "  bun run synth seed-tasks  --config <dir>/config.yaml [--only story-N,story-N] [--marking M]",
   "  bun run synth seed-tasks  --config <dir>/config.yaml --triage [--count N] [--marking M]",
-  "  bun run synth triage      --config <dir>/config.yaml [--all | --count N] [--marking M]",
+  "  bun run synth triage      --config <dir>/config.yaml [--all | --count N] [--marking M] [--only q-..,q-..] [--loop ID] [--start]",
   "  bun run synth queue       --config <dir>/config.yaml [--score]",
   "  bun run synth route-score --config <dir>/config.yaml                                    (an org setup's: the queue's routing and handoff edges against the build's truth)",
   "  bun run synth discriminate --capability CASE-N --config <dir>/config.yaml               (an org setup's: a capability case's fired accounts against the variants' truth)",
@@ -71,7 +71,7 @@ const USAGE = [
   "triage (a stack setup's) makes a case for each of the first N queue items by time, never choosing by what is true of them; seed-tasks --triage seeds a",
   "stratified blind sample of 1 to 64 queue items for an improve run; queue lists the triage cases and, with --score, the class-balanced score of the answered ones.",
   "--layout stack builds pivot's stack-shaped company (an archive, alerts, OCSF, a WAF, a honeypot); generic, the default, today's.",
-  "--org (stack only) adds the org: three units, their people, HR events, helpdesk tickets and entitlements (modelled, invented people, TLP:AMBER) and the org loops; --variants 2 to 4 places each storyline that many times. --insider (with --org) adds the modelled person-level tables (badge, file access, data inventory, exercise register; TLP:AMBER, invented people) and the seats counsel, privacy officer, HR partner and white cell. --evidence (with --org --insider) adds the modelled remote sessions, host artifacts and exhibits (TLP:AMBER, invented people), the seats custodian, examiner, second examiner and authorizer, and the case type cybercrime-matter. --hardened (--layout stack; with or without the layers above) builds the stack storylines to the org layers' standard: no query separates a storyline's rows from the background's but its intended signals; the seed script is larger, so give it a company of at least 10 users and 12 hosts. --effects (--layout stack; PATH v0.13.0) builds a world a simulated response can change: the lake is kept pristine in truth/ and a copy of it (the world lake) is the one the analyst queries, so the disk is twice the lake (a lake projected over 1.2 GB is refused); acting is only ever through the simulator, in a synthetic setup, by a person.",
+  "--org (stack only) adds the org: three units, their people, HR events, helpdesk tickets and entitlements (modelled, invented people, TLP:AMBER) and the org loops; --variants 2 to 4 places each storyline that many times. --insider (with --org) adds the modelled person-level tables (badge, file access, data inventory, exercise register; TLP:AMBER, invented people) and the seats counsel, privacy officer, HR partner and white cell. --evidence (with --org --insider) adds the modelled remote sessions, host artifacts and exhibits (TLP:AMBER, invented people), the seats custodian, examiner, second examiner and authorizer, and the case type cybercrime-matter. --hardened (--layout stack; with or without the layers above) builds the stack storylines to the org layers' standard: no query separates a storyline's rows from the background's but its intended signals; the seed script is larger, so give it a company of at least 10 users and 12 hosts. --effects (--layout stack; PATH v0.13.0) builds a world a simulated response can change: the lake is kept pristine in truth/ and a copy of it (the world lake) is the one the analyst queries, so the disk is twice the lake (a lake projected over 1.2 GB is refused); acting is only ever through the simulator, in a synthetic setup, by a person. --cti (--layout stack; PATH v0.14.0) adds invented open-source reporting joined to three stack storylines, the case type cti-rollup and four rollup tasks (intel-actor, intel-cve, intel-nation, intel-window).",
 ].join("\n");
 
 class UsageError extends Error {}
@@ -80,12 +80,12 @@ type Form = "build" | "show" | "route-score" | "discriminate" | "discipline" | "
 const INTS = ["seed", "days", "users", "hosts", "sites", "scale"] as const;
 interface Spec { values: string[]; flags: string[]; positional: "dir" | "case" | "word" | null; many?: string[]; more?: boolean }
 const SPECS: Record<Form, Spec> = {
-  build: { values: ["base-url", "model", "provider", "where", ...INTS, "start", "volume", "only", "port", "layout", "variants"], flags: ["scripted", "org", "insider", "evidence", "hardened", "effects"], positional: "dir" },
+  build: { values: ["base-url", "model", "provider", "where", ...INTS, "start", "volume", "only", "port", "layout", "variants"], flags: ["scripted", "org", "insider", "evidence", "hardened", "effects", "cti"], positional: "dir" },
   show: { values: ["config"], flags: ["reveal"], positional: null },
-  tasks: { values: ["config", "only", "marking"], flags: [], positional: null },
+  tasks: { values: ["config", "only", "marking", "loop"], flags: ["start"], positional: null },
   answer: { values: ["config", "product"], flags: [], positional: "case" },
   "seed-tasks": { values: ["config", "only", "marking", "count"], flags: ["triage"], positional: null },
-  triage: { values: ["config", "count", "marking"], flags: ["all"], positional: null },
+  triage: { values: ["config", "count", "marking", "loop", "only"], flags: ["all", "start"], positional: null },
   queue: { values: ["config"], flags: ["score"], positional: null },
   "route-score": { values: ["config"], flags: [], positional: null },
   discriminate: { values: ["config", "capability"], flags: [], positional: null },
@@ -176,6 +176,7 @@ function parseArgs(argv: string[]): Parsed {
   if (form === "seed-tasks" && out.one.count !== undefined && !out.flags.has("triage")) throw new UsageError("--count is for seed-tasks --triage");
   if (form === "seed-tasks" && out.flags.has("triage") && out.one.only !== undefined) throw new UsageError("seed-tasks --triage takes no --only: it samples the queue");
   if (form === "triage" && out.flags.has("all") && out.one.count !== undefined) throw new UsageError("triage takes --all or --count N, not both");
+  if (form === "triage" && out.one.only !== undefined && (out.flags.has("all") || out.one.count !== undefined)) throw new UsageError("triage takes --only or --all/--count, not both");
   if (out.one.count !== undefined && !WHOLE.test(out.one.count)) throw new UsageError(`--count wants a whole number, not ${out.one.count}`);
   if (form !== "build" && out.one.config === undefined) throw new UsageError(`${form} needs --config <dir>/config.yaml (the setup's own; no other configuration is used)`);
   return out;
@@ -225,11 +226,13 @@ function buildOptions(p: Parsed): BuildOptions {
   if (p.flags.has("evidence") && !(p.flags.has("org") && p.flags.has("insider"))) throw new UsageError("--evidence is for --org --insider");
   if (p.flags.has("hardened") && p.one.layout !== "stack") throw new UsageError("--hardened is for --layout stack");
   if (p.flags.has("effects") && p.one.layout !== "stack") throw new UsageError("--effects is for --layout stack");
+  if (p.flags.has("cti") && p.one.layout !== "stack") throw new UsageError("--cti is for --layout stack");
   if (p.flags.has("org")) params.org = true;
   if (p.flags.has("insider")) params.insider = true;
   if (p.flags.has("evidence")) params.evidence = true;
   if (p.flags.has("hardened")) params.hardened = true;
   if (p.flags.has("effects")) params.effects = true;
+  if (p.flags.has("cti")) params.cti = true;
   if (p.one.variants !== undefined) {
     if (!/^[2-4]$/.test(p.one.variants)) throw new UsageError(`--variants wants a whole number from 2 to 4, not ${p.one.variants}`);
     params.variants = Number(p.one.variants) as 2 | 3 | 4;
@@ -432,12 +435,12 @@ async function main(argv: string[]): Promise<number> {
       const cmd: ClockCommand = { sub: p.positional as ClockCommand["sub"], ...(p.one.at === undefined ? {} : { at: p.one.at }), ...(p.one.to === undefined ? {} : { to: p.one.to }), ...(p.one.by === undefined ? {} : { by: p.one.by }) };
       return synthClock(ctx, cmd);
     }
-    if (p.form === "tasks") return await synthTasks(ctx, { only: onlyOf(p.one.only), marking: markingOf(p.one.marking) });
+    if (p.form === "tasks") return await synthTasks(ctx, { only: onlyOf(p.one.only), marking: markingOf(p.one.marking), loop: p.one.loop ?? null, start: p.flags.has("start") });
     if (p.form === "seed-tasks") {
       if (p.flags.has("triage")) return await synthSeedTriage(ctx, { count: p.one.count === undefined ? null : Number(p.one.count), marking: markingOf(p.one.marking) });
       return await synthSeed(ctx, { only: onlyOf(p.one.only), marking: markingOf(p.one.marking) });
     }
-    if (p.form === "triage") return await synthTriage(ctx, { count: p.flags.has("all") ? "all" : p.one.count === undefined ? null : Number(p.one.count), marking: markingOf(p.one.marking) });
+    if (p.form === "triage") return await synthTriage(ctx, { count: p.flags.has("all") ? "all" : p.one.count === undefined ? null : Number(p.one.count), marking: markingOf(p.one.marking), loop: p.one.loop ?? null, only: onlyOf(p.one.only), start: p.flags.has("start") });
     if (p.form === "queue") return await synthQueue(ctx, { score: p.flags.has("score") });
     if (p.form === "route-score") return await synthRouteScore(ctx);
     if (p.form === "discriminate") return await synthDiscriminate(ctx, { capability: p.one.capability! });

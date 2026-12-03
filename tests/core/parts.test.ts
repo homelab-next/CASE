@@ -363,8 +363,8 @@ const note = (disposition: Disposition | undefined, route: string | undefined, e
 }) as unknown as Product;
 
 test("the vocabularies gain the triage parts: cost, disposition, route, and no reserved field", () => {
-  expect([...PART_SCORERS]).toEqual(["label", "set", "interval", "metric", "forbid", "cost", "timeline"]);
-  expect([...PART_FIELDS]).toEqual(["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category", "inquiry", "deconfliction", "notify", "referral", "timeline"]);
+  expect([...PART_SCORERS]).toEqual(["label", "set", "interval", "metric", "forbid", "cost", "timeline", "calibration"]);
+  expect([...PART_FIELDS]).toEqual(["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category", "inquiry", "deconfliction", "notify", "referral", "timeline", "claims", "judgments"]);
   expect([...RESERVED_PART_FIELDS]).toEqual([]);
 });
 

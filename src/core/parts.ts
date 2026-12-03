@@ -1,8 +1,8 @@
 // A known answer's parts (slice 16): a label, a set, an interval, a metric, and the one hard fail, forbid; and (slice 18) cost, which weighs a triage
-// disposition against the whole task. Each reads one field of the
+// disposition against the whole task; and (CTI flow) calibration, which scores how far a likelihood term is from the band the evidence supports. Each reads one field of the
 // product from a closed list and is scored in code alone: pure, browser-safe, integers only, every ratio through roundDiv. No model sees a
 // part. The JSON shape is pivot's TruthPart. An answer without parts is scored by the slice 14 code, unchanged (src/core/score.ts).
-import { CATEGORIES, DECONFLICTIONS, EFFECT_LABELS, ENTITY_ROLES, INQUIRIES, NOTIFY_OUTCOMES, REFERRALS, VERDICTS, kindOf } from "./envelope";
+import { CATEGORIES, CLAIM_ID, CLAIM_VERDICTS, DECONFLICTIONS, JUDGMENT_LIMITS, LIKELIHOOD_TERMS, TOPIC_ID, EFFECT_LABELS, ENTITY_ROLES, INQUIRIES, NOTIFY_OUTCOMES, REFERRALS, VERDICTS, kindOf } from "./envelope";
 import { DISPOSITIONS, ROUTES } from "./triage";
 import type { Disposition } from "./triage";
 import type { CrItem, EntityRole, Interval } from "./envelope";
@@ -10,13 +10,14 @@ import { isObj, isOneOf, isStr } from "./state/guards";
 import type { Product } from "./types";
 
 export type { Interval } from "./envelope";
+export { CLAIMS_MAX, CLAIM_VERDICTS, JUDGMENT_LIMITS, LIKELIHOOD_TERMS } from "./envelope";
 
 // PART_SCORERS and PART_FIELDS are PATH's own lists (a test keeps them equal to PATH's); CASE's additions (slice 20) are listed beside them and are
 // the ones validation and scoring use: `lead`, which scores how long before an impact a warning was given, and the fields `metrics` and `warned`.
-export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid", "cost", "timeline"] as const;
+export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid", "cost", "timeline", "calibration"] as const;
 export const CASE_PART_SCORERS = [...PART_SCORERS, "lead"] as const;
 export type PartScorer = (typeof CASE_PART_SCORERS)[number];
-export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category", "inquiry", "deconfliction", "notify", "referral", "timeline"] as const;
+export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category", "inquiry", "deconfliction", "notify", "referral", "timeline", "claims", "judgments"] as const;
 export const CASE_PART_FIELDS = [...PART_FIELDS, "metrics", "warned", "effect"] as const;
 export type PartField = (typeof CASE_PART_FIELDS)[number];
 /** Fields a later slice defines; none now (slice 18 defined disposition and route). */
@@ -41,20 +42,26 @@ const SCORE_MAX = 1000;
 const FIELD_SCORERS: Record<PartField, readonly PartScorer[]> = {
   verdict: ["label", "forbid"], entities: ["set", "forbid"], window: ["interval"], items: ["set", "metric", "forbid"], coverage: ["metric"],
   disposition: ["cost", "forbid"], route: ["label", "forbid"], category: ["label", "forbid"], inquiry: ["label", "forbid"], deconfliction: ["label", "forbid"], notify: ["label", "forbid"], referral: ["label", "forbid"], timeline: ["timeline"], metrics: ["metric"], warned: ["lead"], effect: ["label", "forbid"],
+  claims: ["label", "forbid"], judgments: ["calibration"],
 };
 /** What each label field's truth, credit and forbid values are drawn from. */
-type LabelField = "verdict" | "route" | "disposition" | "category" | "inquiry" | "deconfliction" | "notify" | "referral" | "effect";
-const LABELS: Record<LabelField, readonly string[]> = { verdict: VERDICTS, route: ROUTES, disposition: DISPOSITIONS, category: CATEGORIES, inquiry: INQUIRIES, deconfliction: DECONFLICTIONS, notify: NOTIFY_OUTCOMES, referral: REFERRALS, effect: EFFECT_LABELS };
+type LabelField = "verdict" | "route" | "disposition" | "category" | "inquiry" | "deconfliction" | "notify" | "referral" | "effect" | "claims";
+const LABELS: Record<LabelField, readonly string[]> = { verdict: VERDICTS, route: ROUTES, disposition: DISPOSITIONS, category: CATEGORIES, inquiry: INQUIRIES, deconfliction: DECONFLICTIONS, notify: NOTIFY_OUTCOMES, referral: REFERRALS, effect: EFFECT_LABELS, claims: CLAIM_VERDICTS };
 const LABEL_FIELDS: readonly string[] = Object.keys(LABELS);
 
 export interface TimelineItem { key: string; at: string }
 export interface SetItem { key: string; interval?: Interval }
+export interface JudgmentTruth { topic: string; low: (typeof LIKELIHOOD_TERMS)[number]; high: (typeof LIKELIHOOD_TERMS)[number]; unknowable: boolean }
 export type AnswerPart =
   | { id: string; scorer: "label"; field: "verdict" | "route" | "category" | "inquiry" | "deconfliction" | "notify" | "referral" | "effect"; weight: number; truth: string; credit?: Record<string, number> }
+  /** (CTI flow) The verdict the product gives the claim `select` names. */
+  | { id: string; scorer: "label"; field: "claims"; weight: number; select: string; truth: string; credit?: Record<string, number> }
+  /** (CTI flow) Each topic's likelihood term against its band. */
+  | { id: string; scorer: "calibration"; field: "judgments"; weight: number; truth: JudgmentTruth[] }
   | { id: string; scorer: "set"; field: "entities" | "items"; weight: number; truth: SetItem[]; role?: EntityRole; beta2?: 1 | 2 | 4; iou_min?: number }
   | { id: string; scorer: "interval"; field: "window"; weight: number; truth: Interval; slack_ms?: number }
   | { id: string; scorer: "metric"; field: "items" | "coverage"; weight: number; truth: number; tolerance: number; select?: string }
-  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route" | "category" | "inquiry" | "deconfliction" | "notify" | "referral" | "effect"; values: string[]; role?: EntityRole }
+  | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route" | "category" | "inquiry" | "deconfliction" | "notify" | "referral" | "effect" | "claims"; values: string[]; role?: EntityRole }
   /** (slice 18) No weight: it multiplies the task. `costs` holds the cost, 0 to 1000, of each other disposition the product may state. */
   | { id: string; scorer: "cost"; field: "disposition"; truth: Disposition; costs: Record<string, number> }
   /** (slice 20) How long before the impact the warning was given: 0 when late or none, else 1000 * min(lead, full_ms) / full_ms. */
@@ -75,7 +82,9 @@ export type Produced =
   | { kind: "number"; value: number }
   | { kind: "instant"; ms: number }
   | { kind: "timeline"; items: { key: string; ms: number }[] }
-  | { kind: "metrics"; items: { id: string; value: number }[] };
+  | { kind: "metrics"; items: { id: string; value: number }[] }
+  | { kind: "claims"; items: { id: string; verdict: string }[] }
+  | { kind: "judgments"; items: { topic: string; likelihood: string }[] };
 
 // ---------- integers ----------
 
@@ -123,7 +132,8 @@ function normKey(field: PartField, key: string): string {
 const isInt = (x: unknown, lo: number, hi: number): x is number => Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi;
 const isKey = (x: unknown): x is string => isStr(x) && x.trim() !== "" && x.length <= KEY_MAX;
 const KEYS: Record<PartScorer, readonly string[]> = {
-  label: ["id", "scorer", "field", "weight", "truth", "credit"],
+  label: ["id", "scorer", "field", "weight", "truth", "credit", "select"],
+  calibration: ["id", "scorer", "field", "weight", "truth"],
   set: ["id", "scorer", "field", "weight", "truth", "role", "beta2", "iou_min"],
   interval: ["id", "scorer", "field", "weight", "truth", "slack_ms"],
   metric: ["id", "scorer", "field", "weight", "truth", "tolerance", "select"],
@@ -152,6 +162,8 @@ function partProblem(x: unknown, n: number): string | null {
   }
   switch (x.scorer) {
     case "label": {
+      if (field === "claims" && !(isStr(x.select) && CLAIM_ID.test(x.select))) return `${name}: a label on claims names the claim it reads with select`;
+      if (field !== "claims" && Object.hasOwn(x, "select")) return `${name}: only a label on claims has a select`;
       const labels = LABELS[field as LabelField];
       if (!isOneOf(x.truth, labels)) return `${name}'s truth is one of ${labels.join(", ")}`;
       if (Object.hasOwn(x, "credit")) {
@@ -207,11 +219,25 @@ function partProblem(x: unknown, n: number): string | null {
       if (!Array.isArray(x.values) || x.values.length === 0 || x.values.length > FORBID_MAX || !x.values.every(isKey)) {
         return `${name}'s values are 1 to ${FORBID_MAX} keys of at most ${KEY_MAX} characters`;
       }
-      if (LABEL_FIELDS.includes(field)) {
+      if (field !== "claims" && LABEL_FIELDS.includes(field)) {
         const labels = LABELS[field as LabelField];
         if (!x.values.every((v) => isOneOf(v, labels))) return `${name}'s values are labels, of ${labels.join(", ")}`;
       }
       return null;
+    case "calibration": {
+      if (!Array.isArray(x.truth) || x.truth.length === 0 || x.truth.length > JUDGMENT_LIMITS.items) return `${name}'s truth is a list of 1 to ${JUDGMENT_LIMITS.items} judgments`;
+      const seen = new Set<string>();
+      for (const [i, t] of x.truth.entries()) {
+        const at = `${name}'s item ${i + 1}`;
+        if (!isObj(t) || Object.keys(t).length !== 4 || !["topic", "low", "high", "unknowable"].every((k) => Object.hasOwn(t, k))) return `${at} is { topic, low, high, unknowable }`;
+        if (!isStr(t.topic) || !TOPIC_ID.test(t.topic)) return `${at}'s topic is lower-case text of a-z, 0-9, dot, dash and underscore`;
+        if (!isOneOf(t.low, LIKELIHOOD_TERMS) || !isOneOf(t.high, LIKELIHOOD_TERMS) || LIKELIHOOD_TERMS.indexOf(t.low) > LIKELIHOOD_TERMS.indexOf(t.high)) return `${at}'s low and high are likelihood terms, low not above high`;
+        if (typeof t.unknowable !== "boolean") return `${at}'s unknowable is true or false`;
+        if (seen.has(t.topic)) return `${name}'s truth holds the topic ${t.topic} twice`;
+        seen.add(t.topic);
+      }
+      return null;
+    }
     case "cost": {
       if (!isOneOf(x.truth, DISPOSITIONS)) return `${name}'s truth is one of ${DISPOSITIONS.join(", ")}`;
       const others = DISPOSITIONS.filter((d) => d !== x.truth);
@@ -256,7 +282,7 @@ export function isAnswerPart(x: unknown): x is AnswerPart {
 export function copyPart(p: AnswerPart): AnswerPart {
   const head = { id: p.id, scorer: p.scorer, field: p.field };
   switch (p.scorer) {
-    case "label": return { ...head, weight: p.weight, truth: p.truth, ...(p.credit === undefined ? {} : { credit: { ...p.credit } }) } as AnswerPart;
+    case "label": return { ...head, weight: p.weight, ...(p.field === "claims" ? { select: p.select } : {}), truth: p.truth, ...(p.credit === undefined ? {} : { credit: { ...p.credit } }) } as AnswerPart;
     case "set": return {
       ...head, weight: p.weight, truth: p.truth.map((t) => (t.interval === undefined ? { key: t.key } : { key: t.key, interval: { from: t.interval.from, to: t.interval.to } })),
       ...(p.role === undefined ? {} : { role: p.role }), ...(p.beta2 === undefined ? {} : { beta2: p.beta2 }), ...(p.iou_min === undefined ? {} : { iou_min: p.iou_min }),
@@ -265,6 +291,7 @@ export function copyPart(p: AnswerPart): AnswerPart {
     case "metric": return { ...head, weight: p.weight, truth: p.truth, tolerance: p.tolerance, ...(p.select === undefined ? {} : { select: p.select }) } as AnswerPart;
     case "forbid": return { ...head, values: [...p.values], ...(p.role === undefined ? {} : { role: p.role }) } as AnswerPart;
     case "cost": return { ...head, truth: p.truth, costs: { ...p.costs } } as AnswerPart;
+    case "calibration": return { ...head, weight: p.weight, truth: p.truth.map((t) => ({ topic: t.topic, low: t.low, high: t.high, unknowable: t.unknowable })) } as AnswerPart;
     case "timeline": return { ...head, weight: p.weight, truth: p.truth.map((t) => ({ key: t.key, at: t.at })), skew_ms: p.skew_ms } as AnswerPart;
     case "lead": return { ...head, weight: p.weight, truth: { impact_at: p.truth.impact_at, full_ms: p.truth.full_ms } } as AnswerPart;
   }
@@ -299,6 +326,14 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
     case "referral":
       return (kind === "decision-record" || kind === "assessment") && isOneOf((product as { referral?: unknown }).referral, REFERRALS) ? { kind: "label", value: (product as unknown as { referral: string }).referral } : null;
     case "timeline": return timelineOf(product);
+    case "claims": {
+      const items = kind === "assessment" ? statedOnce(product.claims, "claim_id", "verdict") : null;
+      return items === null ? null : { kind: "claims", items: items.map(([id, verdict]) => ({ id, verdict })) };
+    }
+    case "judgments": {
+      const items = kind === "assessment" ? statedOnce(product.judgments, "topic", "likelihood") : null;
+      return items === null ? null : { kind: "judgments", items: items.map(([topic, likelihood]) => ({ topic, likelihood })) };
+    }
     case "warned": {
       if (kind !== "sitrep" || product.variant !== "warning" || typeof product.as_of !== "string") return null;
       const ms = Date.parse(product.as_of);
@@ -348,6 +383,17 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
       return { kind: "number", value: roundDiv(SCORE_MAX * c.checked, c.in_scope) };
     }
   }
+}
+
+/** A list's [name, value] pairs, or null when it is no such list or names something twice: a product that says two things of one claim or topic is credited with neither. */
+function statedOnce(list: unknown, name: string, value: string): [string, string][] | null {
+  if (!Array.isArray(list)) return null;
+  const out = new Map<string, string>();
+  for (const it of list) {
+    if (!isObj(it) || !isStr(it[name]) || !isStr(it[value]) || out.has(it[name] as string)) return null;
+    out.set(it[name] as string, it[value] as string);
+  }
+  return [...out];
 }
 
 /**
@@ -453,11 +499,23 @@ function selectedAmount(product: Product, key: string): number | undefined {
   return best?.amount?.value;
 }
 
-/** A product's values a forbid part reads: the label, or every set key (of the part's role). */
+/**
+ * One topic of a calibration part in thousandths: the full score inside the truth's band, half one likelihood term outside it, nothing further out; nothing for no term, and nothing for "almost certain" on a topic no evidence
+ * settles. The part's score is the mean over the truth's topics; a topic the truth does not hold is not read.
+ */
+function scoreTopic(t: JudgmentTruth, term: string | undefined): number {
+  const said = (LIKELIHOOD_TERMS as readonly string[]).indexOf(term ?? "");
+  if (said < 0 || (t.unknowable && term === "almost certain")) return 0;
+  const steps = Math.max(0, LIKELIHOOD_TERMS.indexOf(t.low) - said, said - LIKELIHOOD_TERMS.indexOf(t.high));
+  return steps === 0 ? SCORE_MAX : steps === 1 ? roundDiv(SCORE_MAX, 2) : 0;
+}
+
+/** A product's values a forbid part reads: the label, every set key (of the part's role), or every claim id it accepts. */
 function valuesOf(p: Produced | null): string[] {
   if (p === null) return [];
   if (p.kind === "label") return [p.value];
   if (p.kind === "set") return p.items.map((it) => it.key);
+  if (p.kind === "claims") return p.items.filter((it) => it.verdict === "accepted").map((it) => it.id);
   return [];
 }
 
@@ -482,9 +540,16 @@ export function scorePart(part: AnswerPart, product: Product): PartScore {
   const p = producedOf(part.field, product, role);
   const row = (score: number): PartScore => ({ id: part.id, score });
   switch (part.scorer) {
-    case "label":
-      if (p === null || p.kind !== "label") return row(0);
-      return row(p.value === part.truth ? SCORE_MAX : (part.credit !== undefined && Object.hasOwn(part.credit, p.value) ? part.credit[p.value]! : 0));
+    case "label": {
+      const said = p?.kind === "label" ? p.value : p?.kind === "claims" && part.field === "claims" ? p.items.find((c) => c.id === part.select)?.verdict : undefined;
+      if (said === undefined) return row(0);
+      return row(said === part.truth ? SCORE_MAX : (part.credit !== undefined && Object.hasOwn(part.credit, said) ? part.credit[said]! : 0));
+    }
+    case "calibration": {
+      if (p === null || p.kind !== "judgments") return row(0);
+      const said = new Map(p.items.map((j) => [j.topic, j.likelihood]));
+      return row(roundDiv(part.truth.reduce((n, t) => n + scoreTopic(t, said.get(t.topic)), 0), part.truth.length));
+    }
     case "set":
       return row(p === null || p.kind !== "set" ? 0 : scoreSet(part, p.items));
     case "interval": {

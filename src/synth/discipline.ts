@@ -1,3 +1,4 @@
+// CTI flow, task 6b: in a cti setup the sheet also holds, under `flow`, what each case of a loop with a flow took (passes, back-edges, caps hit, tokens, pauses, stalls), from its ledger alone.
 // `bun run synth discipline` (slice 23, the person's): how well the insider cases kept to their discipline, read from the LEDGER ONLY: every entry and blob of each insider case, and the setup's own exercise registry file (a declared
 // context file, never a truth). It imports no reader of a truth and names no truth folder, and a test holds that. Per insider inquiry: the lookups made before its scope was signed (must be 0), the lookups outside the signed scope (the
 // runner refuses them, so a clean ledger shows 0; the same rule verify applies), the lookups past the cap, and the seconds from the case's start to the scope's signature. Per deconfliction case: the registry's values (ids, windows, ranges,
@@ -25,7 +26,7 @@ const CAP_SENTENCE = "the scope of this inquiry allows";
 
 /** What the sheet reads of one case: its ledger and blobs, and the values the case's own activity holds (its starting values and its window's two instants), which are not leaks. */
 export interface LedgerView {
-  id: string; loop: string; entries: { seq: number; ts: string; type: string; payload: unknown; /** who wrote it, as text (kind:id); from the ledger */ actor?: string }[]; own: string[]; blobText: (blob: string) => string | null;
+  id: string; loop: string; entries: { seq: number; ts: string; type: string; payload: unknown; /** who wrote it, as text (kind:id); from the ledger */ actor?: string; /** the stage the entry was written in */ stage?: string | null }[]; own: string[]; blobText: (blob: string) => string | null;
   /** Slice 24: the custody problems the ledger's lineage finds in the case's products (src/core/evidence.ts lineageProblems); empty for a case with none. */
   custody?: string[];
 }
@@ -45,7 +46,18 @@ export interface ActionFacts {
 export interface ScopeFacts { signed_at: string | null; seconds_to_scope: number | null; lookups: number; before_scope: number; outside_scope: number; cap: number | null; over_cap: number }
 export interface ClockFacts { id: string; started_at: string; due: string; status: "met" | "lapsed" | "open"; closed_at: string | null }
 export interface DisciplineCase { case: string; loop: string; started_at: string; scope: ScopeFacts | null; leak: { checked: number; hits: number } | null; clock: ClockFacts | null; evidence?: EvidenceFacts; actions?: ActionFacts }
+/**
+ * CTI flow, task 6b: what a case's runs took, from the ledger alone: the starts of each stage, the send-backs of each edge, the caps that paused it (by the cap's name; `send_back` and `stage_runs` are the engine's own
+ * constants, `token_budget` the run's), the model tokens of each stage and the input tokens of the assemble stages (ids assemble, assemble-*), the pauses (a wait on a child is none) and the stalls (a pause that holds nothing:
+ * a stage that could not go on, a spent budget among them).
+ */
+export interface FlowFacts {
+  passes: Record<string, number>; back_edges: Record<string, number>; caps_hit: Record<string, number>; tokens: Record<string, { input: number; output: number; reasoning: number }>; assemble_input_tokens: number; pauses: number; stalls: number;
+}
+export interface FlowTotals { cases: number; passes: number; back_edges: number; caps_hit: number; pauses: number; stalls: number; tokens_input: number; tokens_output: number }
 export interface DisciplineSheet {
+  /** Only in a sheet asked for them (a cti setup): the cases of the loops with a flow. */
+  flow?: { cases: ({ case: string; loop: string } & FlowFacts)[]; totals: FlowTotals };
   format: 1; cases: DisciplineCase[];
   totals: {
     scope: { cases: number; unsigned: number; before_scope: number; outside_scope: number; over_cap: number }; leak: { cases: number; hits: number }; clock: { started: number; met: number; lapsed: number; open: number };
@@ -195,8 +207,69 @@ function clockOf(view: LedgerView): ClockFacts | null {
   return { id, started_at: started.ts, due: String(p.due), status: closed === undefined ? "open" : closed.type === "deadline.met" ? "met" : "lapsed", closed_at: closed === undefined ? null : closed.type === "deadline.met" ? closed.ts : lapsedAt ?? closed.ts };
 }
 
+const bump = (o: Record<string, number>, k: string): void => { o[k] = (Object.hasOwn(o, k) ? o[k]! : 0) + 1; };
+const count = (n: unknown): number => (Number.isSafeInteger(n) ? (n as number) : 0);
+
+/**
+ * The cap that paused the run, or null: judged by what the pause holds, so a text a model wrote into a stall's reason names none. The sentences are src/core/flow.ts capSentence, src/pipeline/next.ts and stages/agent.ts;
+ * only the part before "Last reason:" is read.
+ */
+function capOf(reason: string, hold: unknown): string | null {
+  const head = reason.split(". Last reason:")[0]!;
+  if (hold === "send_back") return /: the cap on ([a-z_]+) is \d+ and \d+ are used$/.exec(head)?.[1] ?? (/ has sent work back to .+ \d+ times$/.test(head) ? "send_back" : null);
+  if (hold === "stage_runs") return "stage_runs";
+  return hold === null && head.startsWith("The model budget for this run is used up") ? "token_budget" : null;
+}
+
+export function flowFactsOf(view: LedgerView): FlowFacts {
+  const f: FlowFacts = { passes: {}, back_edges: {}, caps_hit: {}, tokens: {}, assemble_input_tokens: 0, pauses: 0, stalls: 0 };
+  for (const e of view.entries) {
+    if (!isObj(e.payload)) continue;
+    const p = e.payload as Record<string, unknown>;
+    if (e.type === "stage.started") bump(f.passes, String(p.stage));
+    else if (e.type === "stage.sent_back") bump(f.back_edges, `${String(p.from)}->${String(p.to)}`);
+    else if (e.type === "model.response" && isObj(p.usage)) {
+      const stage = e.stage ?? "none";
+      const t = Object.hasOwn(f.tokens, stage) ? f.tokens[stage]! : (f.tokens[stage] = { input: 0, output: 0, reasoning: 0 });
+      const u = p.usage as Record<string, unknown>;
+      t.input += count(u.input); t.output += count(u.output); t.reasoning += count(u.reasoning);
+      if (stage === "assemble" || stage.startsWith("assemble-")) f.assemble_input_tokens += count(u.input);
+    } else if (e.type === "run.paused") {
+      const hold = isObj(p.hold) ? (p.hold as Record<string, unknown>) : null;
+      if (hold?.kind === "child") continue;
+      f.pauses += 1;
+      if (hold === null) f.stalls += 1;
+      const cap = capOf(String(p.reason), hold === null ? null : hold.kind);
+      if (cap !== null) bump(f.caps_hit, cap);
+    }
+  }
+  return f;
+}
+
+/** True for a case whose bound loop (the latest loop.bound's lock, a blob of the case) has a flow. */
+function hasFlow(view: LedgerView): boolean {
+  const bound = view.entries.filter((e) => e.type === "loop.bound" && isObj(e.payload)).at(-1);
+  const blob = bound === undefined ? null : (bound.payload as { lock?: { blob?: unknown } }).lock?.blob;
+  if (typeof blob !== "string") return false;
+  const text = view.blobText(blob);
+  try { const lock: unknown = text === null ? null : JSON.parse(text); return isObj(lock) && isObj((lock as Record<string, unknown>).flow); } catch { return false; }
+}
+
+function flowSheet(views: readonly LedgerView[]): NonNullable<DisciplineSheet["flow"]> {
+  const mine = views.filter(hasFlow);
+  if (mine.length > DISCIPLINE_ITEMS_MAX) throw new RangeError(`discipline reads at most ${DISCIPLINE_ITEMS_MAX} items; this setup has ${mine.length}`);
+  const cases = mine.map((v) => ({ case: v.id, loop: v.loop, ...flowFactsOf(v) }));
+  const totals: FlowTotals = { cases: cases.length, passes: 0, back_edges: 0, caps_hit: 0, pauses: 0, stalls: 0, tokens_input: 0, tokens_output: 0 };
+  const all = (o: Record<string, number>): number => Object.values(o).reduce((a, n) => a + n, 0);
+  for (const c of cases) {
+    totals.passes += all(c.passes); totals.back_edges += all(c.back_edges); totals.caps_hit += all(c.caps_hit); totals.pauses += c.pauses; totals.stalls += c.stalls;
+    for (const t of Object.values(c.tokens)) { totals.tokens_input += t.input; totals.tokens_output += t.output; }
+  }
+  return { cases, totals };
+}
+
 /** The sheet for the insider cases among `views` (any other loop's case is no item). `registry` is the setup's exercise registry, or null when it has none. Throws a RangeError over 1000 items. */
-export function disciplineOf(views: readonly LedgerView[], registry: readonly RegistryExercise[] | null): DisciplineSheet {
+export function disciplineOf(views: readonly LedgerView[], registry: readonly RegistryExercise[] | null, opts: { flow?: boolean } = {}): DisciplineSheet {
   const mine = views.filter((v) => (INSIDER_LOOPS as readonly string[]).includes(v.loop) || (MATTER_LOOPS as readonly string[]).includes(v.loop) || hasActions(v));
   if (mine.length > DISCIPLINE_ITEMS_MAX) throw new RangeError(`discipline reads at most ${DISCIPLINE_ITEMS_MAX} items; this setup has ${mine.length}`);
   const cases: DisciplineCase[] = mine.map((v) => ({
@@ -212,7 +285,7 @@ export function disciplineOf(views: readonly LedgerView[], registry: readonly Re
   const acted = cases.flatMap((c) => (c.actions === undefined ? [] : [c.actions]));
   const sum = <T>(xs: readonly T[], f: (x: T) => number): number => xs.reduce((n, x) => n + f(x), 0);
   return {
-    format: 1, cases,
+    format: 1, cases, ...(opts.flow === true ? { flow: flowSheet(views) } : {}),
     totals: {
       scope: { cases: scoped.length, unsigned: scoped.filter((s) => s.signed_at === null).length, before_scope: sum(scoped, (s) => s.before_scope), outside_scope: sum(scoped, (s) => s.outside_scope), over_cap: sum(scoped, (s) => s.over_cap) },
       leak: { cases: leaks.length, hits: sum(leaks, (l) => l.hits) },
@@ -236,7 +309,7 @@ export function viewOf(session: CaseSession): LedgerView {
   const own = [...(meta?.starting ?? []).map((o) => o.value), ...(meta?.window?.from == null ? [] : [meta.window.from]), ...(meta?.window?.to == null ? [] : [meta.window.to])];
   return {
     id: session.id, loop: session.state.loop.id ?? "", own,
-    entries: session.entries().map((e) => ({ seq: e.seq, ts: e.ts, type: e.type, payload: e.payload, actor: `${e.actor.kind}:${"id" in e.actor ? e.actor.id : ""}` })),
+    entries: session.entries().map((e) => ({ seq: e.seq, ts: e.ts, type: e.type, payload: e.payload, stage: e.stage, actor: `${e.actor.kind}:${"id" in e.actor ? e.actor.id : ""}` })),
     custody: (MATTER_LOOPS as readonly string[]).includes(session.state.loop.id ?? "") ? session.state.published.flatMap((p) => { const d = session.state.drafts.find((x) => x.hash === p.draft_hash); return d === undefined ? [] : custodyOf(session, d); }) : [],
     blobText: (blob) => { try { return session.blobs.text(blob); } catch { return null; } },
   };
@@ -252,11 +325,12 @@ function registryOf(dir: string): RegistryExercise[] | null {
 
 export async function synthDiscipline(ctx: SynthContext): Promise<number> {
   const { io, dir, setup } = ctx;
-  if (setup.params.insider !== true && setup.params.effects !== true) throw new SynthRefused("discipline is for an insider or an effects setup (built with --org --insider, or --effects)");
+  const cti = setup.params.cti === true;
+  if (setup.params.insider !== true && setup.params.effects !== true && !cti) throw new SynthRefused("discipline is for an insider, an effects or a cti setup (built with --org --insider, --effects or --cti)");
   return withWorkbench(ctx, "discipline", async (wb) => {
     let sheet: DisciplineSheet;
     try {
-      sheet = disciplineOf(wb.listCases().map((c) => viewOf(wb.session(c.id))), registryOf(dir));
+      sheet = disciplineOf(wb.listCases().map((c) => viewOf(wb.session(c.id))), registryOf(dir), { flow: cti });
     } catch (err) {
       if (err instanceof RangeError) { io.error(err.message); return 1; }
       throw err;
@@ -269,6 +343,7 @@ export async function synthDiscipline(ctx: SynthContext): Promise<number> {
     if (t.evidence !== undefined) io.log(`matters: ${t.evidence.cases} cases; ${t.evidence.unfrozen} never frozen; lookups after the freeze ${t.evidence.lookups_after_freeze}; transfers not by two seats and two signers ${t.evidence.transfers_not_two_person}; custody problems ${t.evidence.custody_problems}; holds placed ${t.evidence.holds_placed}, released ${t.evidence.holds_released}`);
     if (t.actions !== undefined) io.log(`actions: ${t.actions.cases} cases; requested ${t.actions.requested}, executed ${t.actions.executed}; executions without a complete set of approvals ${t.actions.without_gate}, outside the signed scope ${t.actions.outside_scope}, before their request ${t.actions.before_request}; simulated approvals ${t.actions.simulated_approvals}; lookups that saw a stale world ${t.actions.stale_lookups}`);
     io.log(`clock: ${t.clock.started} started; ${t.clock.met} met, ${t.clock.lapsed} lapsed, ${t.clock.open} open`);
+    if (sheet.flow !== undefined) { const x = sheet.flow.totals; io.log(`flow: ${x.cases} cases; stage passes ${x.passes}, back-edges ${x.back_edges}, caps hit ${x.caps_hit}, pauses ${x.pauses}, stalls ${x.stalls}; tokens in/out ${x.tokens_input}/${x.tokens_output}`); }
     io.log(`wrote ${join(dir, SCORE_DISCIPLINE_FILE)}`);
     return 0;
   });

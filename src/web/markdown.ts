@@ -47,6 +47,8 @@ export function narrativeMarkdown(state: CaseState, ref: Reference): string {
     if (s.id !== SOURCES_SECTION && s.cites.length > 0) out.push(`Citations: ${s.cites.map((c) => `[${c}]`).join(", ")}`, "");
   }
   if (p.sections_omitted !== undefined) out.push(omittedLine(p.sections_omitted), "");
+  if (p.claims !== undefined) out.push("## Claims audited", "", ...p.claims.map((c) => `- ${plain(c.claim_id)}: ${c.verdict}`), "");
+  if (p.judgments !== undefined) out.push("## Judgments", "", ...p.judgments.map((j) => `- ${j.topic}: ${j.likelihood}`), "");
   for (const { id, title } of SECTION_TITLES) {
     out.push(`## ${title}`, "");
     if (id !== "key_findings") { out.push(p[id], ""); continue; }

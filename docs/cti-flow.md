@@ -103,3 +103,21 @@ A person may edit a draft that holds the flow's fields. The section rules apply 
 6. Check it with `validate_manifest`, then measure it on the same case set as its parent before adopting it. A new file moves the pins of the stack overlay and built roots that carry it; the tests under `tests/synth/` hold those pins.
 
 The loop and stage refusals are sentences from `src/core/flow.ts` and the loop parser. `tests/loops/variants.test.ts` checks that the two variants resolve and run to the publish gate on the scripted provider.
+
+## Measuring (0.35.0)
+
+PATH v0.14.0's `cti` option (`bun run synth build <synth> --scripted --layout stack --cti`) adds invented open-source reporting and four rollup tasks: `intel-actor`, `intel-cve`, `intel-nation` and `intel-window`. A cti setup also has the case type `cti-rollup`, and its product and answer schemas admit two fields of an assessment. A setup built without the option is as it was.
+
+- `claims`: the claims the analyst audited, `{ claim_id, verdict }`, verdicts `accepted`, `rejected` or `unverified`; 1 to 32, each id once.
+- `judgments`: `{ topic, likelihood }`, the likelihood one of the seven terms; 1 to 8, each topic once.
+
+Both are written only when the answer holds them, compared exactly as spelt, and shown in `product.md`. A person's edit of a draft cannot hold them (nor the entities an assessment states).
+
+Parts score them in code ([docs/known-answers.md](docs/known-answers.md)); no model sees a part:
+
+- a `label` on `claims` reads the verdict of the claim its `select` names, with its credit; an id the truth does not hold is not read.
+- a `forbid` on `claims` is hit by accepting any of its claim ids.
+- `calibration` on `judgments`: for each topic of the truth, 1000 inside its band, 500 one likelihood term outside it, 0 further or when the topic is not stated, and 0 for `almost certain` on a topic marked `unknowable`; the part is the mean, rounded by `roundDiv`.
+
+`synth tasks --only intel-actor --loop cti-lite --start` makes a task case on a named loop and starts it; `synth triage` takes `--loop`, `--only q-...` and `--start` the same way, so two loops are measured on the same items, each with its own data folder over one lake. `synth answer` prints each part's score for a rollup. `synth discipline` takes a cti setup and writes, under `flow` in `score-discipline.json`, what each case of a loop with a flow took, from its ledger alone: stage passes, back-edges, caps hit, tokens by stage, pauses and stalls.
+

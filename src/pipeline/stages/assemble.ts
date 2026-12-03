@@ -1,7 +1,7 @@
 import type { Json } from "../../core/canonical";
 import { isPlainObject } from "../../core/canonical";
 import { activeOverrules, latestDraft, loopOf, openMustAddress, openQuestions, caseLabels } from "../../core/state";
-import type { Actor, Draft, Entry, EntryInput } from "../../core/types";
+import type { Actor, Draft, Entry, EntryInput, Product } from "../../core/types";
 import type { Schema } from "../../core/schema";
 import type { CaseSession } from "../../core/session";
 import { ContextError, packPart } from "../../agents/context";
@@ -383,7 +383,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   };
   const end = await stageAgent(env, { actor_id: actorId, task, extras, draft: work, draft_hash: latest?.hash ?? null, lacking, lackingAsk, force: forcedProposal, ...narrowing });
   if (end.kind !== "output") return end;
-  const output = end.output as { change_kind?: string; change_detail?: string; assumptions?: string[]; hypotheses?: HypComparison[]; matrix?: HypMatrix; sections?: ProductSection[] };
+  const output = end.output as { change_kind?: string; change_detail?: string; assumptions?: string[]; hypotheses?: HypComparison[]; matrix?: HypMatrix; sections?: ProductSection[]; claims?: Product["claims"]; judgments?: Product["judgments"] };
   // the cards the comparison cites are cited like the facts' are: they take part in the product's marking, compartments, sources and recorded citations
   if (hypIds.length > 0 && (output.hypotheses !== undefined || output.matrix !== undefined)) {
     const cites = [...(output.hypotheses ?? []).flatMap((h) => h.cites), ...Object.values(output.matrix ?? {}).flatMap((row) => Object.keys(row))];
@@ -452,6 +452,11 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   if (hypIds.length > 0) {
     if (output.hypotheses !== undefined) product.hypotheses = output.hypotheses.map((h) => ({ id: h.id, verdict: h.verdict, finding_ids: [...h.finding_ids], cites: [...h.cites] }));
     if (output.matrix !== undefined) product.matrix = Object.fromEntries(Object.entries(output.matrix).map(([id, row]) => [id, { ...row }]));
+  }
+  // CTI flow, task 6b: an assessment's claims audit and judgments, where the setup's answer schema admits them; as given, and written only when they hold something
+  if (product.kind === undefined) {
+    if ((output.claims?.length ?? 0) > 0) product.claims = output.claims!.map((c) => ({ claim_id: c.claim_id, verdict: c.verdict }));
+    if ((output.judgments?.length ?? 0) > 0) product.judgments = output.judgments!.map((j) => ({ topic: j.topic, likelihood: j.likelihood }));
   }
   const shape = envelopeProblem(product, gate, cardsNow, status === null && asOf === null ? null : {
     ...(status === null ? {} : { period: status.basis.period, metrics: status.basis.metrics }), ...(asOf === null ? {} : { as_of: asOf }),
