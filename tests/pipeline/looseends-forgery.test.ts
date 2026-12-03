@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { BlobStore } from "../../src/core/blobs";
 import { Ledger } from "../../src/core/ledger";
 import { looseEnds, LOOSE_PREFIX } from "../../src/core/looseends";
-import type { LooseInput, LooseStep, LooseValue } from "../../src/core/looseends";
+import type { CatPivot, LooseInput, LooseStep, LooseValue } from "../../src/core/looseends";
 import type { Plan } from "../../src/core/types";
 import { verifyCase, verifyFlow, verifyLooseEnds } from "../../src/core/verify";
 import { card } from "../helpers/entries";
@@ -57,14 +57,20 @@ function make(entries: Item[], opts: { flow?: unknown | null } = {}): string {
 }
 const problems = (dir: string): string[] => verifyLooseEnds(dir).problems;
 
-const val = (value: string, over: Partial<LooseValue> = {}): LooseValue => ({ type: "address", value, card: "c1", visited: false, discarded: false, starting: false, route: ["p3"], weight: 0, grade: 1, bears: ["H2"], ...over });
+const val = (value: string, over: Partial<LooseValue> = {}): LooseValue => ({ type: "address", value, card: "c1", visited: false, discarded: false, starting: false, route: ["p3"], weight: 0, grade: 1, bears: ["H2"], reaches: ["g2"], ...over });
 const stp = (id: string, subgoal: string, status: string, over: Partial<LooseStep> = {}): LooseStep => ({ id, subgoal, status, empty_means: "not-seen", route: ["p1"], weight: 0, grade: 0, bears: [], ...over });
+/** The registry's pivots as the pass recorded them: p1 and p2 are the plan's own (the ledger holds their weight and types); p3 is the value's route (address to asset, which g2 wants), weight 0, grade 1. */
+const CAT = (): CatPivot[] => [
+  { id: "p1", hash: "a".repeat(64), from: "address", to: "asset", weight: 0, grade: 0 },
+  { id: "p2", hash: "b".repeat(64), from: "address", to: "asset", weight: 5, grade: 0 },
+  { id: "p3", hash: "c".repeat(64), from: "address", to: "asset", weight: 0, grade: 1 },
+];
 /** What the honest case below folds to: c1 gave 192.0.2.50, s1 answered, s2 (the costly one) blocked; g2 is open and tests H2. */
 const INPUT = (over: Partial<LooseInput> = {}): LooseInput => ({
   format: 1, values: [val("192.0.2.50")],
   steps: [stp("s1", "g1", "answered"), stp("s2", "g2", "blocked", { route: ["p2"], weight: 5, bears: ["H2"] })],
   goals: [{ id: "g1", answered: true, reached: true, route: ["p1"], weight: 0, grade: 0, bears: [] }, { id: "g2", answered: false, reached: true, route: ["p2"], weight: 5, grade: 0, bears: ["H2"] }],
-  remaining: { weight: null, tokens: 100000 }, ...over,
+  catalogue: CAT(), remaining: { weight: null, tokens: 100000 }, ...over,
 });
 const B = "blocked:s2";
 const V = "value:address:192.0.2.50";
@@ -217,4 +223,20 @@ test("a send-back from loose-ends past the loop's loose_ends_passes is named by 
   expect(verifyFlow(over).problems).toEqual([`entry ${AT + 3}: the send-back loose-ends>plan is the 2nd on loose_ends_passes, and the loop this run bound caps it at 1`]);
   const carried = make([...HONEST(), { type: "stage.sent_back", payload: { from: "loose-ends", to: "plan", reason: "r", count: 1, cap: 9 } }]);
   expect(verifyFlow(carried).problems[0]).toContain('carries "cap"');
+});
+
+test("a value's registry data is re-derived from the recorded catalogue and the fold: a forged weight, route, grade or bears is named (the hashes recompute, so only verify can)", () => {
+  const forge = (v: Partial<LooseValue>, cat?: CatPivot[]) => problems(make(HONEST(payloadOf(INPUT({ values: [val("192.0.2.50", v)], ...(cat === undefined ? {} : { catalogue: cat }) })))));
+  expect(forge({})).toEqual([]);
+  expect(forge({ weight: 3 })).toEqual([`entry ${AT}: its inputs' value address 192.0.2.50: its weight is 3, and its route weighs 0`]);
+  expect(forge({ route: ["p9"] })).toEqual([`entry ${AT}: its inputs' value address 192.0.2.50: its route names "p9", which the recorded catalogue does not hold`]);
+  expect(forge({ route: ["p2"], weight: 5 })).toEqual([`entry ${AT}: its inputs' value address 192.0.2.50: its grade is 1, and its route's is 0`]);
+  expect(forge({ grade: 0 })).toEqual([`entry ${AT}: its inputs' value address 192.0.2.50: its grade is 0, and its route's is 1`]);
+  expect(forge({ bears: ["H1"] })).toEqual([`entry ${AT}: its inputs' value address 192.0.2.50: it bears on H1, and the sub-goals it reaches test H2`]);
+  expect(forge({ bears: [], reaches: ["g1"] })).toEqual([`entry ${AT}: its inputs' value address 192.0.2.50: it reaches "g1", which is no open sub-goal`]);
+  expect(forge({ route: [], weight: 0, grade: 0 })).toEqual([`entry ${AT}: its inputs' value address 192.0.2.50: its route does not end at the type a sub-goal it reaches wants`]);
+  // a catalogue that contradicts the plan's own step (p2 ran at weight 5), and a step grade the slice does not give
+  expect(forge({}, CAT().map((c) => (c.id === "p2" ? { ...c, weight: 0 } : c)))[0]).toContain("the recorded pivot p2 (address to asset, weight 0) is not the pivot the plan's step s2 ran");
+  const g = problems(make(HONEST(payloadOf(INPUT({ steps: [stp("s1", "g1", "answered", { grade: 3 }), stp("s2", "g2", "blocked", { route: ["p2"], weight: 5, bears: ["H2"] })] })))));
+  expect(g).toEqual([`entry ${AT}: its inputs' step s1's grade is 3, and its route's is 0`]);
 });

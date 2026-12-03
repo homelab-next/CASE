@@ -20,7 +20,7 @@ import { isFired, isFiredRegister, isFollowed, isSkipped, occurrences, registerO
 import { baseOf, foldRegister } from "./register";
 import { isClockBound, isInstant } from "./clock";
 import { capHit, overCapSentence, overConstantSentence } from "./flow";
-import { assessedProblem, factsOfInput, LOOSE_PER_PASS_DEFAULT, LOOSE_PREFIX, looseEnds, looseFacts, maxWeightOf, passesUsed, pursuedProblem, skipReason, tokensLeft, usedTokens } from "./looseends";
+import { assessedProblem, catalogueProblem, factsOfInput, gradeProblem, valueProblem, LOOSE_PER_PASS_DEFAULT, LOOSE_PREFIX, looseEnds, looseFacts, maxWeightOf, passesUsed, pursuedProblem, skipReason, tokensLeft, usedTokens } from "./looseends";
 import type { LooseInput } from "./looseends";
 import type { FlowRuntime } from "./flow";
 import { withinMs } from "./deadline";
@@ -3070,6 +3070,12 @@ export function verifyLooseEnds(caseDir: string): FlowReport {
       for (const part of ["values", "steps", "goals"] as const) {
         if (canonical(had[part] as unknown as Json) !== canonical(now[part] as unknown as Json)) problems.push(`${at}: its inputs' ${part} are not the case's at the start of the pass`);
       }
+      // the registry's part: each value's route, weight, grade and bears re-derived from the recorded catalogue slice and the fold, and every step's and goal's grade from the same slice
+      const cat = catalogueProblem(input.catalogue, before);
+      if (cat !== null) problems.push(`${at}: its inputs' catalogue: ${cat}`);
+      for (const v of input.values) { const why = valueProblem(v, input.catalogue, before); if (why !== null) problems.push(`${at}: its inputs' value ${v.type} ${v.value}: ${why}`); }
+      for (const st of input.steps) { const why = gradeProblem(`its inputs' step ${st.id}`, st.route, st.grade, input.catalogue); if (why !== null) problems.push(`${at}: ${why}`); }
+      for (const g of input.goals) { const why = gradeProblem(`its inputs' goal ${g.id}`, g.route, g.grade, input.catalogue); if (why !== null) problems.push(`${at}: ${why}`); }
       let limit: number | null = null;
       const frame = first === null ? undefined : entries.findLast((x) => x.seq < cur.start && x.type === "stage.finished" && isObj(x.payload) && x.payload.stage === first && x.payload.outcome === "pass" && isObj(x.payload.output));
       const bytes = frame === undefined || !isObj(frame.payload) ? null : blobOf(caseDir, (frame.payload as Record<string, unknown>).output);

@@ -4,10 +4,9 @@ export * from "../core/looseends";
 import { GRADES } from "pivot/plan/explorer-types";
 import { gradeOf } from "pivot/plan/grade";
 import { catalogueOf } from "pivot/catalogue/views";
-import { bearsOf, looseEnds, looseFacts, LOOSE_PREFIX, tokensLeft } from "../core/looseends";
-import type { Candidate, LooseGoal, LooseInput, LooseStep, LooseValue } from "../core/looseends";
+import { bearsOf, gradeOfRoute, looseEnds, looseFacts, LOOSE_PREFIX, openWants, tokensLeft, weightOfRoute } from "../core/looseends";
+import type { Candidate, CatPivot, LooseGoal, LooseInput, LooseStep, LooseValue } from "../core/looseends";
 import type { CaseSession } from "../core/session";
-import { subgoalAnswered } from "../core/state";
 import type { CaseState } from "../core/state";
 import { strictest } from "../core/types";
 import type { Marking } from "../core/types";
@@ -16,48 +15,41 @@ import type { PackPart } from "../agents/context";
 import type { Registry } from "../modules/registry";
 import type { Seeker, SeekLimits } from "../modules/seeker";
 
-const WEAKEST = GRADES.length - 1;
 const lt = (a: string, b: string): number => (a < b ? -1 : b < a ? 1 : 0);
-
-/** The grade (0 strongest) of the weakest pivot of a route; a route of no pivot, or of an id the registry does not know as a pivot (a playbook), is as weak as a grade goes in the second case and 0 in the first. */
-function gradeOfRoute(registry: Registry, route: readonly string[]): number {
-  let worst = 0;
-  for (const id of route) {
-    const p = registry.pivot(id);
-    worst = Math.max(worst, p === null ? WEAKEST : GRADES.indexOf(gradeOf(registry, p).evidence));
-  }
-  return worst;
-}
 
 /**
  * What one pass reads, built from the fold and the registry: the facts (`looseFacts`, which verify recomputes from the ledger) and, for each, what the registry says of its route. A value's route is the cheapest route the seeker offers
- * from its type to the want of an open sub-goal (and the value bears on the hypotheses those sub-goals test), else the cheapest pivot that starts from its type; with none, no route (it is not a candidate).
+ * from its type to the want of an open sub-goal, else the cheapest pivot that starts from its type; with none, no route (it is not a candidate). The pivots every route uses are recorded as a catalogue slice (id, manifest hash, types,
+ * weight, grade), and weight, grade and bears are then DERIVED from the route, the slice and the fold by the same functions verify uses (src/core/looseends.ts: valueProblem, weightOfRoute, gradeOfRoute, bearsOf).
  */
 export function looseInputOf(state: Readonly<CaseState>, deps: { registry: Registry; seeker: Seeker }, limits: SeekLimits, maxWeight: number | null): LooseInput {
   const facts = looseFacts(state);
-  const plan = state.plan.current;
-  const open = plan === null ? [] : plan.subgoals.filter((g) => !subgoalAnswered(state as CaseState, g)).flatMap((g) => {
-    const last = plan.steps.find((s) => s.id === g.steps[g.steps.length - 1]);
-    return last === undefined ? [] : [{ id: g.id, want: last.to }];
-  });
-  const pivots = catalogueOf(deps.registry).pivots;
-  const values = facts.values.map((f): LooseValue => {
-    const reaching = open.flatMap((g) => { const r = deps.seeker.routes([f.type], g.want, limits)[0]; return r === undefined ? [] : [{ goal: g.id, route: r.hops.map((h) => h.pivot), weight: r.weight }]; });
+  const wants = openWants(state);
+  const views = catalogueOf(deps.registry).pivots;
+  const slice = new Map<string, CatPivot>();
+  const note = (id: string): void => {
+    const p = views.find((x) => x.id === id);
+    const m = deps.registry.pivot(id);
+    if (p === undefined || m === null || slice.has(id)) return;
+    slice.set(id, { id, hash: p.hash, from: p.from, to: p.to, weight: p.free ? 0 : p.weight, grade: GRADES.indexOf(gradeOf(deps.registry, m).evidence) });
+  };
+  const rows = facts.values.map((f) => {
+    const reaching = wants.flatMap((g) => { const r = deps.seeker.routes([f.type], g.want, limits)[0]; return r === undefined ? [] : [{ goal: g.id, route: r.hops.map((h) => h.pivot), weight: r.weight }]; });
     let route: string[] = [];
-    let weight = 0;
-    if (reaching.length > 0) {
-      const best = reaching.reduce((a, b) => (b.weight < a.weight ? b : a));
-      route = best.route;
-      weight = best.weight;
-    } else {
-      const lead = pivots.filter((p) => p.from === f.type).map((p) => ({ id: p.id, weight: p.free ? 0 : p.weight })).sort((a, b) => a.weight - b.weight || lt(a.id, b.id))[0];
-      if (lead !== undefined) { route = [lead.id]; weight = lead.weight; }
+    if (reaching.length > 0) route = reaching.reduce((a, b) => (b.weight < a.weight ? b : a)).route;
+    else {
+      const lead = views.filter((p) => p.from === f.type).map((p) => ({ id: p.id, weight: p.free ? 0 : p.weight })).sort((a, b) => a.weight - b.weight || lt(a.id, b.id))[0];
+      if (lead !== undefined) route = [lead.id];
     }
-    return { ...f, route, weight, grade: gradeOfRoute(deps.registry, route), bears: bearsOf(state, reaching.map((r) => r.goal)) };
+    for (const id of route) note(id);
+    return { f, route, reaches: reaching.map((r) => r.goal) };
   });
-  const steps = facts.steps.map((s): LooseStep => ({ ...s, grade: gradeOfRoute(deps.registry, s.route) }));
-  const goals = facts.goals.map((g): LooseGoal => ({ ...g, grade: gradeOfRoute(deps.registry, g.route) }));
-  return { format: 1, values, steps, goals, remaining: { weight: maxWeight, tokens: tokensLeft(state) } };
+  for (const x of [...facts.steps, ...facts.goals]) for (const id of x.route) note(id);
+  const catalogue = [...slice.values()].sort((a, b) => lt(a.id, b.id));
+  const values = rows.map(({ f, route, reaches }): LooseValue => ({ ...f, route, reaches, weight: weightOfRoute(route, catalogue), grade: gradeOfRoute(route, catalogue), bears: bearsOf(state, reaches) }));
+  const steps = facts.steps.map((s): LooseStep => ({ ...s, grade: gradeOfRoute(s.route, catalogue) }));
+  const goals = facts.goals.map((g): LooseGoal => ({ ...g, grade: gradeOfRoute(g.route, catalogue) }));
+  return { format: 1, values, steps, goals, catalogue, remaining: { weight: maxWeight, tokens: tokensLeft(state) } };
 }
 
 /** The type and value a value candidate's ref holds ("value:<type>:<value>"). */

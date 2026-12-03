@@ -31,18 +31,24 @@ export type Skip = (typeof SKIPS)[number];
 
 const STEP_STATUSES = ["pending", "running", "answered", "empty", "partial", "blocked", "failed"] as const;
 const EMPTY_MEANS_VALUES = ["proven-negative", "not-seen"] as const;
-const VALUE_KEYS = ["type", "value", "card", "visited", "discarded", "starting", "route", "weight", "grade", "bears"] as const;
+const VALUE_KEYS = ["type", "value", "card", "visited", "discarded", "starting", "route", "weight", "grade", "bears", "reaches"] as const;
+const CAT_KEYS = ["id", "hash", "from", "to", "weight", "grade"] as const;
+/** At most this many pivots the recorded catalogue slice holds. */
+export const LOOSE_CATALOGUE_MAX = 400;
 const STEP_KEYS = ["id", "subgoal", "status", "empty_means", "route", "weight", "grade", "bears"] as const;
 const GOAL_KEYS = ["id", "answered", "reached", "route", "weight", "grade", "bears"] as const;
-const INPUT_KEYS = ["format", "values", "steps", "goals", "remaining"] as const;
+const INPUT_KEYS = ["format", "values", "steps", "goals", "catalogue", "remaining"] as const;
 const ASSESSED_KEYS = ["candidates", "pursued", "dropped", "inputs", "skipped", "refused"] as const;
 const GRADE_MAX = 3;
 
-export interface LooseValue { type: string; value: string; card: string; visited: boolean; discarded: boolean; starting: boolean; route: string[]; weight: number; grade: number; bears: string[] }
+export interface LooseValue { type: string; value: string; card: string; visited: boolean; discarded: boolean; starting: boolean; route: string[]; weight: number; grade: number; bears: string[];
+  /** The open sub-goals the route reaches (ids): what `bears` is derived from. */ reaches: string[] }
 export interface LooseStep { id: string; subgoal: string; status: string; empty_means: string; route: string[]; weight: number; grade: number; bears: string[] }
 export interface LooseGoal { id: string; answered: boolean; reached: boolean; route: string[]; weight: number; grade: number; bears: string[] }
 /** `remaining.weight`: the frame's limit on a route's weight (null: none); `remaining.tokens`: the tokens the run's budget has left (null: no budget). */
-export interface LooseInput { format: 1; values: LooseValue[]; steps: LooseStep[]; goals: LooseGoal[]; remaining: { weight: number | null; tokens: number | null } }
+/** A pivot of the registry as a pass read it: its manifest hash, the types it takes and gives, its weight (0 when free) and evidence grade (0 strongest). Recorded in the input so a route can be re-derived from it. */
+export interface CatPivot { id: string; hash: string; from: string; to: string; weight: number; grade: number }
+export interface LooseInput { format: 1; values: LooseValue[]; steps: LooseStep[]; goals: LooseGoal[]; catalogue: CatPivot[]; remaining: { weight: number | null; tokens: number | null } }
 export interface Candidate { ref: string; kind: LooseKind; route: string[]; weight: number; grade: number; bears: string[]; card?: string; subgoal?: string }
 export interface Dropped { ref: string; reason: DropReason }
 
@@ -153,6 +159,7 @@ export function looseInputProblem(x: unknown): string | null {
         if (typeof it.value !== "string" || it.value === "") return `${at}.value must be a text`;
         if (typeof it.card !== "string") return `${at}.card must be a card id`;
         for (const f of ["visited", "discarded", "starting"] as const) if (typeof it[f] !== "boolean") return `${at}.${f} must be true or false`;
+        if (!isStrList(it.reaches)) return `${at}.reaches must be a list of sub-goal ids`;
         id = `${it.type}|${it.value}`;
       } else if (name === "steps") {
         if (typeof it.id !== "string" || it.id === "" || typeof it.subgoal !== "string") return `${at}.id and ${at}.subgoal must be ids`;
@@ -167,6 +174,20 @@ export function looseInputProblem(x: unknown): string | null {
       if (seen.has(id)) return `a loose-ends input holds the ${name.slice(0, -1)} ${shown(id)} twice`;
       seen.add(id);
     }
+  }
+  if (!Array.isArray(o.catalogue)) return "a loose-ends input's catalogue must be a list";
+  if (o.catalogue.length > LOOSE_CATALOGUE_MAX) return `a loose-ends input's catalogue holds at most ${LOOSE_CATALOGUE_MAX} pivots, not ${o.catalogue.length}`;
+  const ids = new Set<string>();
+  for (const [i, c] of (o.catalogue as unknown[]).entries()) {
+    const at = `catalogue[${i}]`;
+    if (!isPlainObject(c)) return `${at} must be a mapping`;
+    const cc = c as Record<string, unknown>;
+    const b = unknownKey(at, cc, CAT_KEYS) ?? missingKey(at, cc, CAT_KEYS);
+    if (b !== null) return b;
+    if (typeof cc.id !== "string" || cc.id === "" || typeof cc.hash !== "string" || typeof cc.from !== "string" || typeof cc.to !== "string") return `${at}.id, hash, from and to must be texts`;
+    if (!isCount(cc.weight) || !(typeof cc.grade === "number" && Number.isInteger(cc.grade) && cc.grade >= 0 && cc.grade <= GRADE_MAX)) return `${at}.weight and ${at}.grade must be numbers in range`;
+    if (ids.has(cc.id)) return `a loose-ends input's catalogue holds the pivot ${shown(cc.id)} twice`;
+    ids.add(cc.id);
   }
   const r = o.remaining;
   if (!isPlainObject(r)) return "a loose-ends input's remaining must be a mapping";
@@ -313,3 +334,63 @@ export function pursuedProblem(candidates: readonly string[], pursued: readonly 
   if (why !== null) return why.replace(/^the pick/, "pursued");
   return pursued.length > perPass ? `pursued lists ${pursued.length} refs, and the loop this run bound allows ${perPass} a pass (flow.caps.loose_ends_per_pass)` : null;
 }
+
+// ---------- the registry's part, re-derived from a recorded catalogue slice ----------
+
+/** The open sub-goals of the plan and the type each wants (the `to` of its last accepted step). */
+export function openWants(state: Readonly<CaseState>): { id: string; want: string }[] {
+  const plan = state.plan.current;
+  if (plan === null) return [];
+  return plan.subgoals.filter((g) => !subgoalAnswered(state, g)).flatMap((g) => {
+    const last = plan.steps.find((s) => s.id === g.steps[g.steps.length - 1]);
+    return last === undefined ? [] : [{ id: g.id, want: last.to }];
+  });
+}
+
+/** The weight of a route over the recorded catalogue: the sum of its pivots' weights (an unknown pivot counts 0; valueProblem refuses it). */
+export const weightOfRoute = (route: readonly string[], cat: readonly CatPivot[]): number => route.reduce((n, id) => n + (cat.find((c) => c.id === id)?.weight ?? 0), 0);
+/** The grade of a route: its weakest pivot's; a route with no pivot is 0, and an id the catalogue does not hold (a playbook) is as weak as a grade goes. */
+export const gradeOfRoute = (route: readonly string[], cat: readonly CatPivot[]): number => route.reduce((n, id) => Math.max(n, cat.find((c) => c.id === id)?.grade ?? GRADE_MAX), 0);
+
+/**
+ * Why a value's route, weight, grade and bears are not what the recorded catalogue and the fold make of them, or null: the route is a chain of catalogue pivots from the value's type; it ends at the want of a sub-goal the value
+ * reaches (an open one); a value that reaches none has at most one pivot, from its type; weight and grade are the route's; bears are the hypotheses the reached sub-goals test. The cheapest-ness of the route is not judged.
+ */
+export function valueProblem(v: LooseValue, cat: readonly CatPivot[], state: Readonly<CaseState>): string | null {
+  const wants = openWants(state);
+  const hops = v.route.map((id) => cat.find((c) => c.id === id));
+  const miss = v.route.find((_, i) => hops[i] === undefined);
+  if (miss !== undefined) return `its route names ${shown(miss)}, which the recorded catalogue does not hold`;
+  const chain = hops as CatPivot[];
+  for (const [i, h] of chain.entries()) if (h.from !== (i === 0 ? v.type : chain[i - 1]!.to)) return `its route breaks at ${h.id}: it takes ${h.from}`;
+  for (const g of v.reaches) if (!wants.some((w) => w.id === g)) return `it reaches ${shown(g)}, which is no open sub-goal`;
+  if (v.reaches.length > 0) {
+    if (chain.length === 0 || !v.reaches.some((g) => wants.find((w) => w.id === g)!.want === chain[chain.length - 1]!.to)) return "its route does not end at the type a sub-goal it reaches wants";
+  } else if (chain.length > 1) return "it reaches no sub-goal, and its route has more than one pivot";
+  const w = weightOfRoute(v.route, cat);
+  if (v.weight !== w) return `its weight is ${v.weight}, and its route weighs ${w}`;
+  const g = gradeOfRoute(v.route, cat);
+  if (v.grade !== g) return `its grade is ${v.grade}, and its route's is ${g}`;
+  const b = bearsOf(state, v.reaches);
+  if (canonicalList(v.bears) !== canonicalList(b)) return `it bears on ${noneOr(v.bears)}, and the sub-goals it reaches test ${noneOr(b)}`;
+  return null;
+}
+const canonicalList = (xs: readonly string[]): string => JSON.stringify(xs);
+const noneOr = (xs: readonly string[]): string => (xs.length === 0 ? "none" : xs.join(", "));
+
+/** Why the recorded catalogue contradicts the plan the ledger holds: a pivot a plan step runs, recorded with another weight or other types than the step's. Null when it does not. */
+export function catalogueProblem(cat: readonly CatPivot[], state: Readonly<CaseState>): string | null {
+  const plan = state.plan.current;
+  if (plan === null) return null;
+  for (const c of cat) {
+    const st = plan.steps.find((s) => s.pivot === c.id);
+    if (st !== undefined && (st.weight !== c.weight || st.from.type !== c.from || st.to !== c.to)) return `the recorded pivot ${c.id} (${c.from} to ${c.to}, weight ${c.weight}) is not the pivot the plan's step ${st.id} ran (${st.from.type} to ${st.to}, weight ${st.weight})`;
+  }
+  return null;
+}
+
+/** Why a step's or goal's grade is not its route's over the recorded catalogue, or null. */
+export const gradeProblem = (what: string, route: readonly string[], grade: number, cat: readonly CatPivot[]): string | null => {
+  const g = gradeOfRoute(route, cat);
+  return grade === g ? null : `${what}'s grade is ${grade}, and its route's is ${g}`;
+};

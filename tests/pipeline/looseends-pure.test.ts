@@ -7,10 +7,10 @@ import {
 } from "../../src/core/looseends";
 import type { LooseGoal, LooseInput, LooseStep, LooseValue } from "../../src/core/looseends";
 
-const val = (value: string, over: Partial<LooseValue> = {}): LooseValue => ({ type: "address", value, card: "c1", visited: false, discarded: false, starting: false, route: ["address_to_asset"], weight: 0, grade: 1, bears: [], ...over });
+const val = (value: string, over: Partial<LooseValue> = {}): LooseValue => ({ type: "address", value, card: "c1", visited: false, discarded: false, starting: false, route: ["address_to_asset"], weight: 0, grade: 1, bears: [], reaches: [], ...over });
 const step = (id: string, status: string, over: Partial<LooseStep> = {}): LooseStep => ({ id, subgoal: "g1", status, empty_means: "not-seen", route: ["p1"], weight: 0, grade: 0, bears: [], ...over });
 const goal = (id: string, over: Partial<LooseGoal> = {}): LooseGoal => ({ id, answered: false, reached: false, route: [], weight: 0, grade: 0, bears: [], ...over });
-const input = (over: Partial<LooseInput> = {}): LooseInput => ({ format: 1, values: [], steps: [], goals: [], remaining: { weight: null, tokens: null }, ...over });
+const input = (over: Partial<LooseInput> = {}): LooseInput => ({ format: 1, values: [], steps: [], goals: [], catalogue: [], remaining: { weight: null, tokens: null }, ...over });
 const refs = (i: LooseInput): string[] => looseEnds(i).candidates.map((c) => c.ref);
 
 /** One fixture holding every kind: ranked by bears-on-open-hypotheses (most first), then evidence grade (strongest first), then weight (cheapest first), then ref. */
