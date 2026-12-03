@@ -134,3 +134,17 @@ A loop with a `loose-ends` stage (role `loose-ends`) looks at the dead ends of t
 ## Pin moves
 
 Adding a flow moves the pins of the stack overlay and the built stack, and of the generic, org, insider and hardened roots that carry the new loop files. Every existing lake digest and loop hash is unchanged. The pins are held by the tests under `tests/synth/` (`org-pins`, `insider-pins`, `evidence-loops`, `hardened.acceptance`); the workbench does not keep a separate pins table.
+
+## Validate stage (CTI flow, task 5)
+
+A loop that publishes may end its publish gate with a `validate` stage (`runs: script`, `role: validate`), then `feedback`. The stage calls `checkPublication` (`src/core/validate.ts`), the one rule `verify` also uses, and recomputes what landed from the bytes: the bundle blob hashes to its name, its manifest to the files it holds, `product.json` to the published draft, each cite is a live card, and `published/<n>/` holds exactly the bundle's bytes. It checks only the case's own `published/<n>/`, since no delivery targets are configured. Problems are capped at 16 of 300 characters. The result is one `publish.validated` entry with `ok` and `problems`.
+
+A failed validation pauses the run with the problems as its reason. Nothing is published again or sent back. A person may resume past it, and then the run is marked **FAILED VALIDATION** with who resumed (`src/core/state/validation-mark.ts`), shown by `verify` and the case lists.
+
+**Known gap.** The mark is shown but does not act: anchor, bundle, handoffs, `deadline.met`, triggers and the measure values ignore it, and handoffs can fire while the run is paused.
+
+## Measures and lessons (CTI flow, task 5)
+
+The five flow measures are `back_edges_total`, `passes_by_stage`, `loose_ends_pursued`, `challenges_blocking` and `tokens_by_stage` (`FLOW_MOP_IDS`, `src/core/mops.ts`). They are recorded only when the case's objective lists them, beside the seven base measures.
+
+A loop with `flow.lessons: structured` writes code's gap sentence, `<measure> <value> vs target <target>`, after any measure past the target the run was bound with. Its feedback stage asks for structured lessons only when code finds a reason: a measure missed its target, work was sent back, a blocking challenge was raised, a person rejected, or the validation failed (`REASONS`, `src/core/lessons-structured.ts`). Each lesson has `root_cause` (300 characters), up to four `contributing_factors` (200 each), `lesson` (200) and `fix` (300), and a lesson may explain only a measure code listed a gap for. The whole CTI flow is in [docs/cti-flow.md](docs/cti-flow.md).

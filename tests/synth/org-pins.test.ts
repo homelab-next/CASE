@@ -43,13 +43,15 @@ test("a stack setup's and a generic setup's built roots and lakes are byte-ident
   // CTI flow task 4 (deliberate): new files only (cti-rollup-4 in the stack layout; the sample's opt-in checks 12-17, which a built root copies): 78618f74... -> d6d0f97c...; no lake digest moved.
   // moved by the building-loops skill text (checks), 0.32.0
   // CTI flow task 5 (deliberate): the stack layout gained new files only (loops cti-lite and intake-triage-flow, their profiles, the lessons-structured-output schema, cti-objective): 8844dce4... -> 17239d61...; no lake digest moved.
-  expect(hashDir(join(stack.dir, "root"))).toBe("17239d6197195086b1467ea7cf15528a398dd4ed6e6ffdeb49fa9f75c65e7705");
+  // moved by the building-loops skill text (validate), 0.33.0
+  expect(hashDir(join(stack.dir, "root"))).toBe("43bcf0c941fa6a373ad5ad4a89713bd91564b76be585593d5cbb3638194ec3e4");
   expect(stack.setup.digest).toBe("67534651272c46b011b46b477236adcb402b9be66a7f3850ceef7f059da7c082");
   // moved by the building-loops skill text (flow block), 0.30.0
   // moved by the building-loops skill text (loose-ends), 0.31.0
   // CTI flow task 4 (deliberate): new files only (cti-rollup-4 in the stack layout; the sample's opt-in checks 12-17, which a built root copies): 5f259c72... -> 07710414...; no lake digest moved.
   // moved by the building-loops skill text (checks), 0.32.0
-  expect(hashDir(join(generic.dir, "root"))).toBe("f91260a938281b1cbf0beaed4272d88a0083d8efbcb4ae6111db7c864b2d831f");
+  // moved by the building-loops skill text (validate), 0.33.0
+  expect(hashDir(join(generic.dir, "root"))).toBe("4a10f691ddc3b6081dd54ea813e6ed82baf96d92ee850507e9cb7bf23d526aed");
   expect(generic.setup.digest).toBe("ed5ba20f7baf2b5e87d3ca6b32419addf090976547fa0a21293a948e5744d851");
 });
 

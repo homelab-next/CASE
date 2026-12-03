@@ -57,8 +57,9 @@ test("pins: a small hardened org build's root and lake digest (the phase-2c hard
   // moved by the building-loops skill text (flow block), 0.30.0
   // moved by the building-loops skill text (loose-ends), 0.31.0
   // moved by the building-loops skill text (checks), 0.32.0
+  // moved by the building-loops skill text (validate), 0.33.0
   // CTI flow task 5 (deliberate): root ef0012b4... -> 2a74627c... (the stack's two flow variants, their profiles, the lessons-structured-output schema and cti-objective; new files only); the lake digest did not move
-  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "2a74627c701a402d568108177e72b1d3245218bf93109c18a10e531335fb3b51", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
+  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "fd76d2e2d3a8d2c441fd1c07fb7554ab8785532b43d55e166965f684e76e797b", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
 });
 
 test("synth tasks, then answer on a published task case, on a hardened org setup", async () => {

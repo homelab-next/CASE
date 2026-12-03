@@ -1,0 +1,77 @@
+# The CTI flow
+
+The CTI flow is the stack layout's threat-intelligence rollup run as a loop with a `flow` block (see [docs/flow.md](docs/flow.md) for the rules of the block). It answers one threat question from the sources: frame it, plan the lookups, run them, assemble ICD 203 findings, check and evaluate them, publish at a person's gate, check what landed, and record feedback. The files are in `synth/layouts/stack/loops/` (`cti-rollup-4.yaml` is the full flow; `cti-lite.yaml` and `intake-triage-flow.yaml` are variants) and the profiles in `synth/layouts/stack/context/`. Loop files are immutable data: a new version or a variant is a new file, so an older file keeps its bytes and its hash.
+
+## Stages
+
+`cti-rollup-4` (version 4) runs these stages, in order:
+
+| Stage | What it does |
+| --- | --- |
+| `frame` | Starts the case from the question, the observables and the window. |
+| `plan` | Writes the plan: up to six hypotheses (H1 to H6), sub-goals and the skills and personas it needs. A person signs the plan gate. |
+| `research` | Runs the plan's steps and pivots, with `read_card` and `ask_person`. A blocked sub-goal goes back to plan while `replans` is above 0. An evidence challenge comes back here. |
+| `loose-ends` | Optional. Lists the case's dead ends by code and may send the work back to plan (see the loose-ends section of [docs/flow.md](docs/flow.md)). |
+| `assemble` | Writes the draft: findings with their cites, the hypotheses part and the ACH matrix. |
+| `checks` | Runs every check of the root and the opt-in checks the loop lists under `flow.checks`. |
+| `evaluate` | Reviews the draft before the publish gate. |
+| `challenge` | Raises challenges by class (`evidence`, `reasoning`, `bias`, `fallacy`), routed by `flow.routes_back`. |
+| `publish` | The publish gate. A person passes it; the product is written to `published/<n>/` with a bundle. |
+| `validate` | Script, after the publish gate. Recomputes what landed (see below). |
+| `feedback` | Records the run's measures of performance and asks for lessons (see below). |
+
+`cti-rollup-4` is the full flow. It reuses version 3's profile; its own loop file lists the six opt-in checks under `flow.checks` and the routes of version 4 (`evidence` to research; `reasoning`, `bias` and `fallacy` to assemble). The earlier versions `cti-rollup`, `-2` and `-3` keep their bytes.
+
+## Caps
+
+The `flow.caps` of `cti-rollup-4` are `replans` 2, `loose_ends_passes` 1, `loose_ends_per_pass` 3, `senior_data_requests` 1, `adversarial_routebacks` 3, `total_backedges` 7, `parallel_analysts` 2, `token_budget` 600000 and `soft_budget_fraction` 0.8. Each is held to the person's ceiling in `loops.flow_ceiling` (defaults: `replans` 3, `loose_ends_passes` 2, `loose_ends_per_pass` 3, `senior_data_requests` 2, `adversarial_routebacks` 3, `total_backedges` 8, `parallel_analysts` 3, `token_budget` 2000000). The rules of the caps, the groups and the pauses are in [docs/flow.md](docs/flow.md#caps).
+
+Code also bounds the loose-ends pass: at most 20 candidates are ranked and kept (`LOOSE_MAX`), and a pass with fewer than 4000 tokens left in the run's budget pursues nothing (`LOOSE_TOKEN_COST`).
+
+## The validate stage
+
+The validate stage runs after the publish gate. It is code, in `src/pipeline/stages/validate.ts`, and calls `checkPublication` in `src/core/validate.ts`, which is the one rule shared with `verify`.
+
+- It recomputes from the bytes, and trusts no recorded hash. The bundle blob must hash to its name, and its manifest to the files it holds. `product.json` must hash to the published draft's hash, and that draft's product must hash to its recorded hash. Each cite of the draft must be a live card.
+- It checks only `published/<n>/`, the case's own folder of publication `n`. No delivery targets are configured, so there is no other target to check. A link is refused, never followed.
+- It writes one `publish.validated` entry (`ok` and `problems`, at most 16 problems of 300 characters each) and records the result. A validation that is already recorded for the publication is not written again.
+- A failed validation pauses the run with the problems as the reason. Nothing is published again and nothing is sent back. The person may resume past the failure, or end the run.
+- A resume past it marks the run **FAILED VALIDATION**, with the person who resumed. The mark is derived from the ledger (`src/core/state/validation-mark.ts`) and shown by `verify`, the case lists and the run's record.
+
+**Known gap.** The mark is shown; it does not act. Anchor, bundle, handoffs, `deadline.met`, triggers and the measure values do not act on it, and handoffs can fire while the run is paused. A person who resumes past a failed validation should expect those to carry on as if it had passed.
+
+## Measures of performance
+
+Each run's feedback stage records measures once each, into `feedback.recorded`. The seven base measures (`elapsed_seconds`, `queries_run`, `query_cost`, `model_tokens`, `steps_blocked`, `send_backs`, `checks_failed`) are recorded when the case has no objective, and otherwise only those the objective lists.
+
+The five flow measures, computed from the entries of the current run by `computeFlowMops` in `src/core/mops.ts`, are recorded only when the objective lists them:
+
+- `back_edges_total`: the back edges the run took.
+- `passes_by_stage`: the starts of each stage, as `stage count` pairs.
+- `loose_ends_pursued`: the loose ends the loose-ends stage chose to follow.
+- `challenges_blocking`: the challenges raised that had to be addressed.
+- `tokens_by_stage`: the input and output tokens of each stage, as `stage count` pairs.
+
+## Gap sentences and structured lessons
+
+A loop with `flow.lessons: structured` gets two more things.
+
+- **Gap sentences.** Code compares each measure with the target the run was bound with (`loop.bound`, the lock's `objective_targets`), never with the objective file as it reads now. A value past its target gets the note `<measure> <value> vs target <target>` (`gapSentence`, `src/core/mops.ts`), appended to the measure's note. Gaps are recomputed from the ledger, not from a stored value.
+- **Structured lessons.** The feedback stage asks for lessons only when code finds a reason. The reasons, in order, are `a measure missed its target`, `work was sent back`, `a blocking challenge was raised`, `a person rejected` and `the validation failed` (`REASONS`, `src/core/lessons-structured.ts`). A clean run asks for none. A lesson has `root_cause` (at most 300 characters), `contributing_factors` (at most 4, each at most 200), `lesson` (at most 200) and `fix` (at most 300), each one line with no control characters. The rendered text is at most 1200 characters. A lesson may explain only a measure code listed a gap for. The schema is `lessons-structured-output` (at most 3 lessons). A lesson whose parts break a cap is dropped, not the whole answer.
+
+## Variants
+
+`cti-lite` is the cost control for routine rollups. It keeps frame, plan, research, assemble, checks, evaluate, publish, validate and feedback. It has no loose-ends stage and no challenge stage, caps `replans` at 2, `senior_data_requests` at 1, `total_backedges` at 3, and sets `flow.lessons: structured`. Its profile is `cti-lite`.
+
+`intake-triage-flow` is the flow variant of intake triage, to be measured against `intake-triage` before anything adopts it. It keeps the intake-triage stages, adds a challenge stage whose route-back is for evidence only (`routes_back: { evidence: research }`), has one replan and one analyst at a time (`parallel_analysts` 1), and has no loose-ends stage and no senior beside the assembler. It has no trigger and no handoff, so a measurement run starts and hands off nothing by itself. Its profile is `intake-triage-flow`.
+
+### Making a variant
+
+1. Copy the closest loop file to a new file with a new `id` and `version: 1`. Never edit an existing loop file: its hash is pinned.
+2. Remove the stages you do not want, and repoint every `on_pass` and `on_fail` to a stage that remains. Every stage must still be reached from `entry`, and a gate has at most one stage.
+3. Keep the `validate` stage after `publish` if the loop publishes, with `runs: script` and `role: validate`, and `feedback` after it.
+4. Set `flow.caps` lower than the ceilings where you can, and list only the `flow.checks` you want. Keep `flow.routes_back` to stages the loop has.
+5. Give it a profile (a copy of the parent's, under a new id) or reuse one that is immutable and already pinned.
+6. Check it with `validate_manifest`, then measure it on the same case set as its parent before adopting it. A new file moves the pins of the stack overlay and built roots that carry it; the tests under `tests/synth/` hold those pins.
+
+The loop and stage refusals are sentences from `src/core/flow.ts` and the loop parser. `tests/loops/variants.test.ts` checks that the two variants resolve and run to the publish gate on the scripted provider.
