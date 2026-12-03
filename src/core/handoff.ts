@@ -10,6 +10,8 @@ import type { RegisterSubject } from "./registerguards";
 import type { SodClause } from "./org";
 import { isBool, isObj, isOneOf, isStr, isStrList } from "./state/guards";
 import { isBlobRefShape, isCount } from "./state/shapes";
+import { isFailedValidation } from "./state/validation-mark";
+import type { FailedValidation } from "./state/validation-mark";
 import { isMarking } from "./types";
 import type { BlobRef, Marking } from "./types";
 
@@ -112,12 +114,16 @@ export type HandoffOutcome = "accepted" | "declined";
 export interface MadePayload {
   id: string; edge: HandoffEdge; loop: string | null; slot: number; to: HandoffTo | null; from: HandoffFrom; input_hash: string; inputs: BlobRef;
   depth: number; floor: Marking; compartments?: Compartment[]; receiver: { case: string; origin: string } | null; rule?: HandoffRuleRecord;
+  /** Only for a handoff of a publication that failed validation and a person resumed past (src/core/state/publication-hold.ts). */
+  failed_validation?: FailedValidation;
 }
 export interface ReceivedPayload {
   id: string; edge: HandoffEdge; sender: { case: string; run: string; stage: string }; product_hash: string; input_hash: string; floor: Marking; compartments?: Compartment[];
   requested: boolean; requested_by: { person: string } | { persona: string } | null; delivered: BlobRef; rule?: HandoffRuleRecord;
   /** Slice 21, only on the child of a fan-out per controls: the item it was handed (the control and its entities), which the register gate reads its subject from. */
   item?: RegisterSubject;
+  /** The sender's mark, as its handoff.made carries it. */
+  failed_validation?: FailedValidation;
 }
 export interface DecidedPayload { id: string; seat: string; note?: string; simulated?: true; played_by?: string; by_policy?: SodClause[] }
 export interface SettledPayload { id: string; outcome: HandoffOutcome; head: { seq: number; hash: string } }
@@ -132,11 +138,11 @@ const isFrom = (x: unknown): boolean => isObj(x) && isId(x.run) && isId(x.stage)
 export const isMade = (x: unknown): x is MadePayload =>
   isObj(x) && isId(x.id) && isOneOf(x.edge, HANDOFF_EDGES) && (x.loop === null || isId(x.loop)) && isCount(x.slot) && (x.to === null || isTo(x.to)) && isFrom(x.from)
   && isStr(x.input_hash) && isBlobRefShape(x.inputs) && isCount(x.depth) && isMarking(x.floor) && (x.compartments === undefined || isCompartments(x.compartments))
-  && (x.receiver === null || (isObj(x.receiver) && isId(x.receiver.case) && isStr(x.receiver.origin))) && (x.rule === undefined || isRule(x.rule));
+  && (x.receiver === null || (isObj(x.receiver) && isId(x.receiver.case) && isStr(x.receiver.origin))) && (x.rule === undefined || isRule(x.rule)) && (x.failed_validation === undefined || isFailedValidation(x.failed_validation));
 export const isReceived = (x: unknown): x is ReceivedPayload =>
   isObj(x) && isId(x.id) && isOneOf(x.edge, HANDOFF_EDGES) && isObj(x.sender) && isId(x.sender.case) && isId(x.sender.run) && isId(x.sender.stage)
   && isStr(x.product_hash) && isStr(x.input_hash) && isMarking(x.floor) && (x.compartments === undefined || isCompartments(x.compartments)) && isBool(x.requested) && (x.requested_by === null || isSigner(x.requested_by))
-  && isBlobRefShape(x.delivered) && (x.rule === undefined || isRule(x.rule)) && (x.item === undefined || isSubject(x.item));
+  && isBlobRefShape(x.delivered) && (x.rule === undefined || isRule(x.rule)) && (x.item === undefined || isSubject(x.item)) && (x.failed_validation === undefined || isFailedValidation(x.failed_validation));
 export const isDecided = (x: unknown): x is DecidedPayload =>
   isObj(x) && isId(x.id) && isId(x.seat) && (x.note === undefined || (isStr(x.note) && x.note.length <= HANDOFF_LIMITS.note_chars))
   && (x.simulated === undefined || x.simulated === true) && (x.played_by === undefined || isId(x.played_by))

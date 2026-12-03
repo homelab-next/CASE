@@ -118,3 +118,13 @@ test("a case a trigger fired shows its recurrence link in words, with the previo
   expect(li.textContent).toContain("recurrence from");
   expect(li.textContent).toContain("CASE-1");
 });
+
+test("a publication held shows on the page, with no link at all", async () => {
+  const m = mount({ links: [], awaiting: null, problems: [], held: ["publication 1 held: failed validation"] });
+  const b = new EntryBuilder("CASE-1");
+  b.add("case.created", { id: "CASE-1", title: "T", asked: "Q?", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:GREEN" }, { actor: { kind: "human", id: "alex" } });
+  m.update({ ...fold(b.entries), run: { ...fold(b.entries).run, failed_validation: { publication: 1, entry: 2, resumed_by: null, held: true } } });
+  await flush();
+  expect(m.el.hidden).toBe(false);
+  expect(m.q(".links-held")!.textContent).toBe("Handoffs and triggers: publication 1 held: failed validation");
+});

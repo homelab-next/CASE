@@ -5,6 +5,7 @@ import { isCapped, isDecided, isMade, isReceived, isSettled } from "../handoff";
 import type { HandoffEdge, HandoffRuleRecord, HandoffTo, HandoffFrom, LinkRecord } from "../handoff";
 import type { Compartment } from "../compartments";
 import type { Signer } from "../org";
+import type { FailedValidation } from "./validation-mark";
 import type { BlobRef, Entry, Marking } from "../types";
 import { recordSkip, malformed } from "./guards";
 import { signerOf } from "./org";
@@ -15,6 +16,7 @@ export type HandoffStatus = "made" | "requested" | "received" | "accepted" | "de
 export interface MadeState {
   id: string; edge: HandoffEdge; loop: string | null; slot: number; to: HandoffTo | null; from: HandoffFrom; input_hash: string; inputs: BlobRef; depth: number; floor: Marking; compartments?: Compartment[];
   receiver: { case: string; origin: string } | null; rule: HandoffRuleRecord | null; status: HandoffStatus; seq: number;
+  failed_validation?: FailedValidation;
 }
 export interface DecisionRecord { seq: number; outcome: "accepted" | "declined"; seat: string; signer: Signer; simulated: boolean; played_by: string | null; by_policy: string[]; note: string | null }
 export interface ReceivedState {
@@ -22,6 +24,7 @@ export interface ReceivedState {
   requested_by: Signer | null; delivered: BlobRef; rule: HandoffRuleRecord | null; status: HandoffStatus; decided: DecisionRecord | null; seq: number;
   /** Slice 21: the item a fan-out per controls handed this child; absent on every other receiver. */
   item?: { control: string; entities: string[] };
+  failed_validation?: FailedValidation;
 }
 export interface HandoffsState {
   made: Record<string, MadeState>;
@@ -45,7 +48,7 @@ export function applyHandoffs(s: CaseState, entry: Entry): CaseState {
       const made: MadeState = {
         id: p.id, edge: p.edge, loop: p.loop, slot: p.slot, to: p.to === null ? null : { ...p.to }, from: { ...p.from }, input_hash: p.input_hash, inputs: copyRef(p.inputs),
         depth: p.depth, floor: p.floor, ...(p.compartments === undefined ? {} : { compartments: [...p.compartments] }), receiver: p.receiver === null ? null : { ...p.receiver }, rule: p.rule === undefined ? null : { seats: [...p.rule.seats], sod: [...p.rule.sod] },
-        status: p.edge === "escalate" ? "requested" : "made", seq: entry.seq,
+        status: p.edge === "escalate" ? "requested" : "made", seq: entry.seq, ...(p.failed_validation === undefined ? {} : { failed_validation: { ...p.failed_validation } }),
       };
       return withH(s, { ...h, made: { ...h.made, [p.id]: made } });
     }
@@ -60,6 +63,7 @@ export function applyHandoffs(s: CaseState, entry: Entry): CaseState {
         requested_by: p.requested_by === null ? null : { ...p.requested_by } as Signer, delivered: copyRef(p.delivered),
         rule: p.rule === undefined ? null : { seats: [...p.rule.seats], sod: [...p.rule.sod] }, status: p.requested ? "requested" : "received", decided: null, seq: entry.seq,
         ...(p.item === undefined ? {} : { item: { control: p.item.control, entities: [...p.item.entities] } }),
+        ...(p.failed_validation === undefined ? {} : { failed_validation: { ...p.failed_validation } }),
       };
       return withH(s, { ...h, received });
     }

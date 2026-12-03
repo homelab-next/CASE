@@ -1,5 +1,5 @@
 // CTI flow, task 5: a workbench on the sample root with the stack layout's cti-lite files, whose scripted sample run reaches the publish gate; the person signs, and the validate stage runs after it.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect } from "bun:test";
@@ -35,9 +35,11 @@ function readingScript(file: string): Script {
   return { ...script, turns };
 }
 
-export function liteRig() {
+/** `loop`: more YAML appended to the cti-lite loop file of this rig only. */
+export function liteRig(opts: { loop?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "cti-lite-"));
   const sample = layoutRoot(dir, LITE_FILES);
+  if (opts.loop !== undefined) appendFileSync(join(sample.root, "loops", "cti-lite.yaml"), opts.loop);
   const base = loadConfig({ env: {}, home: dir, repoRoot: dir });
   const config = { ...base, data_dir: join(dir, "wb"), roots: [{ path: sample.root, trusted: true, credentials: [] }], research: { parallel: 1 }, loops: { ...base.loops, store: join(dir, "wb", "loops"), imports: join(dir, "wb", "imported") } };
   const wb = Workbench.open(config.data_dir, { onError: () => {} });
@@ -59,6 +61,6 @@ export function liteRig() {
     expect(await engine.advance()).toMatchObject({ status: "waiting", waiting: "publish" });
     return { s, engine };
   };
-  return { dir, wb, composed, sample, toPublishGate, close };
+  return { dir, config, wb, composed, sample, toPublishGate, close };
 }
 export const ofType = <T extends Entry["type"]>(s: CaseSession, t: T): Extract<Entry, { type: T }>[] => s.entries().filter((e): e is Extract<Entry, { type: T }> => e.type === t);

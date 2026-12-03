@@ -2,12 +2,14 @@
 // does nothing else: the store is the same after a tick. A pure function of the store's ledger and the clock; a second tick fires nothing; a renewal before the expiry
 // means none fires. Synthetic only: a sim workbench with a clock the test moves, entries made in the store with invented sources.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { keyOf } from "../../src/core/register";
 import type { RegisterBody, RegisterName, RegisterOp } from "../../src/core/register";
 import { linksOf } from "../../src/core/state";
+import { verifyTriggers } from "../../src/core/verify";
+import { rewrite } from "../helpers/signed-case";
 import type { TriggerDecl } from "../../src/core/trigger";
 import { Workbench } from "../../src/core/workbench";
 import { CLAIMS_MAX, claimsProblem, composeSources, registerClaimSource, registerExpirySource } from "../../src/pipeline/register-events";
@@ -269,4 +271,43 @@ test("the source-side write stop: a stop after the fired case is made and before
   expect(tick(exp, expiry(), iso(T0 + 15 * DAY)).made).toEqual([]);
   expect(wb.listCases().map((c) => c.id).sort()).toEqual([src.id, fired].sort());
   expect(src.state.skipped).toEqual([]);
+});
+
+test("an expiry of an entry whose publication is held fires nothing and is not consumed; once the verdict is ok it fires once", () => {
+  clock = iso(T0);
+  const src = wb.createCase({ title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:GREEN" }, { kind: "human", id: "analyst" });
+  const engine = { kind: "system" as const, id: "engine" };
+  src.commit(() => [{ type: "loop.bound", actor: engine, payload: { loop: "x", hash: "h", lock: src.blobs.put('{"validate":"validate"}') }, run: "run-1" } as never]);
+  // the request's commit is just before the publication it was signed with
+  const request = src.head().seq;
+  src.commit(() => [{ type: "product.published", actor: { kind: "human", id: "analyst" }, payload: { n: 1, draft_hash: "h", head_hash: "h", dir: "published/1", bundle: src.blobs.put("{}") }, run: "run-1", stage: "publish" }]);
+  const sub = subject(1);
+  wb.registers.enter({ case: src.id, seq: request, hash: "a".repeat(64) }, { id: "run-1/decl/0", decl: "decl", register: "exceptions", op: "grant", option: "opt", key: keyOf(sub), body: { subject: sub, owner: ["ao"], reason: "because", expiry: iso(T0 + 14 * DAY), conditions: [], at: iso(T0) } });
+  const r = tick(exp, expiry(), iso(T0 + 14 * DAY));
+  expect(r.made).toEqual([]);
+  expect(r.held).toEqual([`${src.id} publication 1 held: awaiting validation`]);
+  src.commit(() => [{ type: "publish.validated", actor: engine, payload: { ok: true, problems: [] }, run: "run-1", stage: "validate" }]);
+  expect(tick(exp, expiry(), iso(T0 + 15 * DAY)).made).toHaveLength(1);
+  expect(tick(exp, expiry(), iso(T0 + 16 * DAY)).made).toEqual([]);
+});
+
+test("verify flags a register firing made while its source publication was held", () => {
+  clock = iso(T0);
+  const src = wb.createCase({ title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:GREEN" }, { kind: "human", id: "analyst" });
+  const engine = { kind: "system" as const, id: "engine" };
+  src.commit(() => [{ type: "loop.bound", actor: engine, payload: { loop: "x", hash: "h", lock: src.blobs.put('{"validate":"validate"}') }, run: "run-1" } as never]);
+  const request = src.head().seq;
+  src.commit(() => [{ type: "product.published", actor: { kind: "human", id: "analyst" }, payload: { n: 1, draft_hash: "h", head_hash: "h", dir: "published/1", bundle: src.blobs.put("{}") }, run: "run-1", stage: "publish" }]);
+  src.commit(() => [{ type: "publish.validated", actor: engine, payload: { ok: true, problems: [] }, run: "run-1", stage: "validate" }]);
+  const sub = subject(1);
+  wb.registers.enter({ case: src.id, seq: request, hash: "a".repeat(64) }, { id: "run-1/decl/0", decl: "decl", register: "exceptions", op: "grant", option: "opt", key: keyOf(sub), body: { subject: sub, owner: ["ao"], reason: "because", expiry: iso(T0 + 14 * DAY), conditions: [], at: iso(T0) } });
+  const two = tick(exp, expiry(), iso(T0 + 14 * DAY)).made[0]!.case;
+  const cases = join(dir, "wb", "cases");
+  const check = (from: string): string => verifyTriggers(join(from, two), from, null, { store: join(dir, "wb", "registers") }).problems.join("\n");
+  expect(check(cases)).not.toContain("held");
+  wb.close();
+  const forged = join(dir, "forged");
+  cpSync(cases, forged, { recursive: true });
+  rewrite(join(forged, src.id), (es) => es.filter((e) => e.type !== "publish.validated"));
+  expect(check(forged)).toContain(`was fired from ${src.id} while publication 1 was held: awaiting validation`);
 });

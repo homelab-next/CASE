@@ -12,6 +12,10 @@ import { strictest } from "../core/types";
 import type { Actor, BlobRef, Marking, Payloads, Product, TimeWindow } from "../core/types";
 import type { Workbench } from "../core/workbench";
 import { bindingFor } from "./standing";
+import { standingOf } from "./held";
+import { holdWords, publicationOfRequest } from "../core/state/publication-hold";
+import type { PublicationStanding } from "../core/state/publication-hold";
+import type { FailedValidation } from "../core/state/validation-mark";
 
 /** A trigger and the loop that declares it. */
 export interface TriggerRef { loop: string; decl: TriggerDecl }
@@ -90,7 +94,7 @@ const DEFAULT_QUESTION = "What has changed since the last run?";
 const DEFAULT_MARKING: Marking = "TLP:GREEN";
 
 export interface FireOptions { now: string; since: string; cap: number; source: EventSource | null; mode: "sim" | "wall" }
-export interface FireResult { made: { id: string; case: string }[]; skipped: string[]; refused: { id: string; reason: string }[] }
+export interface FireResult { made: { id: string; case: string }[]; skipped: string[]; refused: { id: string; reason: string }[]; /** Only when there are some: the events not fired because their source publication is held. */ held?: string[] }
 
 /** A trigger as the loaded loops declare it, with the loop's own case type (recorded as the case's type, by the engine). */
 export interface FiringRef extends TriggerRef { case_type?: string; title?: string; deadlines?: DeadlineDecl[] }
@@ -112,16 +116,46 @@ export function historyOf(wb: Workbench): (key: string) => TriggerHistory {
   return (key) => by.get(key) ?? { fired: [], skipped: [] };
 }
 
-/** The last product the trigger's cases published, newest case first: its case, its product and the hash both name; null when none has published. */
-function lastPublished(wb: Workbench, h: TriggerHistory): { case: string; product: Product; hash: string } | null {
+/**
+ * The last product the trigger's cases published, newest case first: its case, its product, the hash both name and the mark it carries; null when none has
+ * published. A case whose last publication is held (src/core/state/publication-hold.ts) is no previous case: nothing is made from what it published.
+ */
+function lastPublished(wb: Workbench, h: TriggerHistory): { case: string; product: Product; hash: string; mark: FailedValidation | null } | null {
   for (const f of [...h.fired].reverse()) {
-    const st = wb.session(f.case).state;
+    const session = wb.session(f.case);
+    const st = session.state;
     const pub = st.published.at(-1);
     if (pub === undefined) continue;
     const draft = st.drafts.findLast((d) => d.hash === pub.draft_hash);
-    if (draft !== undefined) return { case: f.case, product: draft.product, hash: pub.draft_hash };
+    if (draft === undefined) continue;
+    const entries = session.entries();
+    const standing = standingOf(session, entries.find((e) => e.seq === pub.seq)!, entries);
+    if (standing.hold !== null) continue;
+    return { case: f.case, product: draft.product, hash: pub.draft_hash, mark: standing.mark };
   }
   return null;
+}
+
+/** Where the publication a register entry came from stands; null when it cannot be told (no store entry, no source case here, or no publication). */
+function registerStanding(wb: Workbench, r: FiredRegister): PublicationStanding | null {
+  const entry = wb.registerState()?.byKey[`${r.register}/${r.key}`]?.find((v) => v.n === r.n);
+  if (entry === undefined || !wb.listCases().some((c) => c.id === entry.source.case)) return null;
+  const session = wb.session(entry.source.case);
+  const entries = session.entries();
+  const pub = publicationOfRequest(entries, entry.source.seq);
+  return pub === null ? null : standingOf(session, pub, entries);
+}
+
+/** The source without the register events whose source publication is held: they are not consumed, so a later tick finds them once released. `held` is told of each. */
+function unheld(wb: Workbench, source: EventSource | null, held: Set<string>): EventSource | null {
+  if (source === null) return null;
+  return {
+    due: (subject, after, until) => source.due(subject, after, until).filter((e) => {
+      const hold = e.register === undefined ? null : registerStanding(wb, e.register)?.hold ?? null;
+      if (hold !== null) held.add(`${e.register!.source_case} ${holdWords(hold)}`);
+      return hold === null;
+    }),
+  };
 }
 
 function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mode: "sim" | "wall" }): string {
@@ -129,6 +163,8 @@ function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mod
   // slice 21: a register event is its own subject: no previous case, no baseline
   const prev = d.event?.register !== undefined ? null : lastPublished(wb, h);
   const wantsBaseline = decl.link?.baseline === "previous" && prev !== null;
+  // what the firing is made from failed validation and a person resumed past it: the firing says so
+  const mark = d.event?.register !== undefined ? registerStanding(wb, d.event.register)?.mark ?? null : prev?.mark ?? null;
   const floor = strictest(decl.marking ?? DEFAULT_MARKING, prev?.product.marking ?? DEFAULT_MARKING);
   const span = decl.window === undefined ? null : spanMs(decl.window.last);
   const to = d.kind === "event" ? d.event!.window.to : d.occurrence;
@@ -152,6 +188,7 @@ function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mod
       build: (baseline: BlobRef | null, at: string): Payloads["trigger.fired"] => ({
         id: d.id, loop: d.loop, trigger: decl.id, kind: d.kind, occurrence: d.occurrence, at, mode: o.mode, oncalendar,
         previous: prev === null ? null : { case: prev.case, product_hash: prev.hash }, baseline, coalesced: d.coalesced,
+        ...(mark === null ? {} : { failed_validation: mark }),
         ...(d.event?.register === undefined ? {} : { register: JSON.parse(JSON.stringify(d.event.register)) as FiredRegister }),
       }),
     },
@@ -192,7 +229,9 @@ export function reconcileTriggers(wb: Workbench): number {
 export function fireTriggers(wb: Workbench, refs: readonly FiringRef[], o: FireOptions): FireResult {
   const result: FireResult = { made: [], skipped: [], refused: [] };
   const history = historyOf(wb);
-  const plan = dueTriggers({ triggers: refs, history, now: o.now, since: o.since, cap: o.cap, source: o.source });
+  const held = new Set<string>();
+  const plan = dueTriggers({ triggers: refs, history, now: o.now, since: o.since, cap: o.cap, source: unheld(wb, o.source, held) });
+  if (held.size > 0) result.held = [...held];
   for (const k of plan.skip) {
     const s = wb.session(k.case);
     if (s.state.trigger?.skipped.some((x) => x.id === k.id)) continue;
@@ -241,7 +280,7 @@ export function triggerRefs(loops: LoopCatalog | undefined): FiringRef[] {
   return out;
 }
 
-export interface TickReport { made: { id: string; case: string }[]; started: string[]; skipped: string[]; refused: { id: string; reason: string }[]; deadlines?: PassReport }
+export interface TickReport { made: { id: string; case: string }[]; started: string[]; skipped: string[]; refused: { id: string; reason: string }[]; deadlines?: PassReport; held?: string[] }
 
 /**
  * A host with no hub (the synth commands, the hub's tick): fires what is due, then starts the run of each case it made, to its first gate. It passes none: the run
@@ -267,5 +306,5 @@ export async function tickCases(
   // slice 20: the deadline pass over every loaded case: signed starts, met, lapsed and the notifications a lapse names; a lapse that could not notify is said
   const deadlines = passDeadlines(wb, deps, { now: o.now });
   refused.push(...deadlines.refused);
-  return { made: fired.made, started, skipped: fired.skipped, refused, deadlines };
+  return { made: fired.made, started, skipped: fired.skipped, refused, deadlines, ...(fired.held === undefined ? {} : { held: fired.held }) };
 }

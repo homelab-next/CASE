@@ -245,4 +245,5 @@ export interface AwaitingView {
   /** Whether the person using this workbench may accept or decline it now; when not, why. */
   may: boolean; why: string | null;
 }
-export interface LinksView { links: LinkRecord[]; awaiting: AwaitingView | null; problems: string[] }
+/** `held` only when the current run has a publication whose handoffs and triggers are held. */
+export interface LinksView { links: LinkRecord[]; awaiting: AwaitingView | null; problems: string[]; held?: string[] }

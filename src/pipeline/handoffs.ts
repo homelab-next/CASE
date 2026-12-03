@@ -2,6 +2,7 @@
 // file, a clock or a store: the workbench puts the blobs and writes the entries. A handoff never signs, accepts or publishes for anyone.
 import { unionCompartments, withCompartments } from "../core/compartments";
 import type { Compartment } from "../core/compartments";
+import type { FailedValidation } from "../core/state/validation-mark";
 import type { Json } from "../core/canonical";
 import { canonical } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
@@ -35,6 +36,8 @@ export interface MakeInput {
   requested_by: Signer | null;
   /** The seat a notify or an escalate names. */
   to: HandoffTo | null;
+  /** The publication failed validation and a person resumed past it: both sides carry the mark. */
+  failed_validation?: FailedValidation;
 }
 
 /** A handoff as entries: the blob texts to store first, and the payloads built from the blobs' references. */
@@ -78,11 +81,12 @@ export function makeHandoff(i: MakeInput): MadeHandoff {
   const labels = unionCompartments(caseLabels(i.state), i.product.compartments);
   const rule = i.rule === null ? undefined : { seats: [...i.rule.seats], sod: [...i.rule.sod] as SodClause[] };
   const to = i.to === null ? null : { ...i.to };
+  const marked = i.failed_validation === undefined ? {} : { failed_validation: { ...i.failed_validation } };
   return {
     id, edge: decl.edge, inputs_text: canonical({ inputs: i.inputs, item: i.item } as unknown as Json), delivered_text, floor, compartments: labels,
     made: (inputs, receiver) => ({
       id, edge: decl.edge, loop: decl.loop ?? null, slot: i.slot, to, from: { run: i.run, stage: i.stage, draft_hash: i.draft.hash, n: i.draft.n }, input_hash, inputs,
-      depth: depthOf(i.state) + 1, floor, ...withCompartments(labels), receiver, ...(rule === undefined ? {} : { rule }),
+      depth: depthOf(i.state) + 1, floor, ...withCompartments(labels), receiver, ...(rule === undefined ? {} : { rule }), ...marked,
     }),
     received: (delivered) => (decl.edge === "spawn" || decl.edge === "request"
       ? {
@@ -90,6 +94,7 @@ export function makeHandoff(i: MakeInput): MadeHandoff {
         requested_by: decl.edge === "request" ? i.requested_by : null, delivered, ...(rule === undefined ? {} : { rule }),
         // slice 21: the child of a fan-out per controls is handed its item (control and entities), the subject a register gate of its loop writes about
         ...(decl.fan_out?.per === "controls" && isSubject(i.item) ? { item: { control: i.item.control, entities: [...i.item.entities] } } : {}),
+        ...marked,
       }
       : null),
   };

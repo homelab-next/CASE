@@ -22,6 +22,8 @@ import { capHit, overCapSentence, overConstantSentence } from "./flow";
 import { checkPublication, citedByDraft, plainBytes, publishedFolder, validatedProblem } from "./validate";
 import { explainProblem, lessonReasons, NO_REASON } from "./lessons-structured";
 import { boundTargets, gapSentence, gapsRecorded, recomputedMops } from "./mops";
+import { publicationOfRequest, publicationStanding, whileWords } from "./state/publication-hold";
+import type { LockText, PublicationStanding } from "./state/publication-hold";
 import { markOf, markStep, markWords } from "./state/validation-mark";
 import type { ValidationMark } from "./state/validation-mark";
 import { assessedProblem, catalogueProblem, factsOfInput, gradeProblem, valueProblem, LOOSE_PER_PASS_DEFAULT, LOOSE_PREFIX, looseEnds, looseFacts, maxWeightOf, passesUsed, pursuedProblem, skipReason, tokensLeft, usedTokens } from "./looseends";
@@ -447,6 +449,22 @@ export function clockLines(r: ClockReport): string[] {
   return [`clock sim: ${r.queries} ${r.queries === 1 ? "query" : "queries"}, ${r.clamped} clamped`, ...r.problems.map((p) => `clock BROKEN: ${p}`), ...r.warnings.map((w) => `WARNING ${w}`)];
 }
 
+// ---------- held publications ----------
+const lockTextIn = (caseDir: string): LockText => (ref) => {
+  const bytes = blobOf(caseDir, ref);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
+};
+
+/** Where a publication of another case stood at the instant `ts` something was made from it: the same answer the host asked, over that case's entries as of then. */
+const standingAt = (caseDir: string, entries: readonly Entry[], published: Entry, ts: string): PublicationStanding =>
+  publicationStanding(entries.filter((e) => e.seq <= published.seq || e.ts <= ts), published, lockTextIn(caseDir));
+
+/** What is wrong with the failed-validation mark a firing carries against the one the ledger makes, or null. */
+function markProblem(got: unknown, want: PublicationStanding["mark"]): string | null {
+  if (want === null) return got === undefined ? null : "carries a mark of a failed validation, and the ledger makes none";
+  return got !== undefined && canonical(got as Json) === canonical(want as unknown as Json) ? null : `does not carry the mark the ledger makes (${markWords(want)})`;
+}
+
 // ---------- triggers (slice 20) ----------
 export interface TriggerReport { ok: boolean; checked: boolean; id: string | null; previous: string | null; previous_status: "none" | "matches" | "not_loaded"; problems: string[]; warnings: string[]; /** Slice 21: register facts the check could not reach (the store or the source case not loaded here); a failure under `strict`. */ not_checked: string[]; /** Slice 21: lines about a register event firing. */ register_lines: string[] }
 
@@ -522,10 +540,19 @@ export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCh
         const published = other.rows.filter((r) => r.type === "product.published" && isObj(r.payload)).map((r) => String((r.payload as Record<string, unknown>).draft_hash));
         if (!published.includes(prev.hash)) problems.push(`${name}: ${prev.case} published no product with hash ${prev.hash.slice(0, 8)}`);
         else if (published.at(-1) !== prev.hash) problems.push(`${name}: the product ${prev.hash.slice(0, 8)} is not the last product ${prev.case} published`);
+        // a firing made from a publication that was held then, or without (or with an invented) mark of a failed validation resumed past
+        const entries = entriesOf(path);
+        const from = entries.findLast((e) => e.type === "product.published" && isObj(e.payload) && (e.payload as Record<string, unknown>).draft_hash === prev.hash);
+        if (from !== undefined) {
+          const standing = standingAt(join(casesDir, prev.case), entries, from, row.ts);
+          if (standing.hold !== null) problems.push(`${name}: it was fired from ${prev.case} ${whileWords(standing.hold)}`);
+          else { const bad = markProblem(p.failed_validation, standing.mark); if (bad !== null) problems.push(`${name} ${bad}`); }
+        }
         if (!other.rows.some((r) => r.type === "trigger.followed" && isObj(r.payload) && r.payload.id === p.id && r.payload.next === me.case)) problems.push(`${name}: ${prev.case} does not record that it was followed by this case`);
       }
     }
   }
+  if (prev === null && p.register === undefined && p.failed_validation !== undefined) problems.push(`${name} carries a mark of a failed validation, and is made from no publication`);
   // slice 21: a firing a register event made, recomputed from the register store and the case that wrote the entry
   const not_checked: string[] = [];
   const register_lines: string[] = [];
@@ -594,6 +621,18 @@ function firedRegister(me: { case: string; rows: FullRow[] }, row: FullRow, case
     const entry = versions.find((v) => v.n === reg.n);
     if (entry === undefined) say(`the firing names ${id}, which the register store does not hold`);
     else {
+      const sourceDir = join(casesDir, entry.source.case);
+      if (CHILD_ID.test(entry.source.case) && existsSync(join(sourceDir, "ledger.sqlite"))) {
+        try {
+          const entries = entriesOf(join(sourceDir, "ledger.sqlite"));
+          const from = publicationOfRequest(entries, entry.source.seq);
+          if (from !== null) {
+            const standing = standingAt(sourceDir, entries, from, row.ts);
+            const bad = standing.hold !== null ? `was fired from ${entry.source.case} ${whileWords(standing.hold)}` : markProblem((row.payload as Record<string, unknown>).failed_validation, standing.mark);
+            if (bad !== null) say(`the firing ${bad}`);
+          }
+        } catch { /* an unreadable source case is said below */ }
+      }
       if (entry.source.case !== reg.source_case) say(`the firing reopens ${reg.source_case}, and the entry was written by ${entry.source.case}`);
       if (canonical({ control: entry.body.subject.control, entities: [...entry.body.subject.entities].sort() } as unknown as Json) !== canonical({ control: reg.subject.control, entities: [...reg.subject.entities].sort() } as unknown as Json)) say("its subject is not the entry's");
       // what stood at the firing: the versions decided by then, not this case's own (what this case decides follows its firing, even in a simulated clock that has not moved)
@@ -923,7 +962,7 @@ export function verifyDeadlines(caseDir: string): DeadlineReport {
 export const deadlineLines = (r: DeadlineReport): string[] => (r.checked ? r.lines : []);
 
 // ---------- handoffs (slice 19) ----------
-export type HandoffLinkStatus = "matches" | "not_loaded" | "not_its_receiver" | "not_its_sender" | "head_differs" | "product_differs" | "accepted_by_wrong_seat" | "simulated_outside_synthetic" | "accepted_by_requester" | "org_binding_forged" | "org_not_the_setups";
+export type HandoffLinkStatus = "matches" | "not_loaded" | "not_its_receiver" | "not_its_sender" | "head_differs" | "product_differs" | "accepted_by_wrong_seat" | "simulated_outside_synthetic" | "accepted_by_requester" | "org_binding_forged" | "org_not_the_setups" | "mark_differs";
 export interface HandoffReport { ok: boolean; links: { id: string; edge: string; direction: "out" | "in"; case: string; status: HandoffLinkStatus; note?: string }[]; warnings: string[] }
 /** What verify can take from the setup the case ran in: whether it is a synthetic setup's, and the content hash of each org file it holds. Null: not available. */
 export interface SetupCheck { synthetic: boolean; orgHashes: ReadonlySet<string> }
@@ -984,6 +1023,7 @@ export function verifyHandoffs(caseDir: string, casesDir: string, setup: SetupCh
       const from = isObj(p.from) ? p.from : {};
       if (other.case !== p.receiver.case || !isObj(got) || got.id !== p.id || !isObj(got.sender) || got.sender.case !== me.case || other.rows[0]?.hash !== p.receiver.origin) { push(p.id, edge, "out", p.receiver.case, "not_its_receiver"); continue; }
       if (got.product_hash !== from.draft_hash || got.input_hash !== p.input_hash) { push(p.id, edge, "out", p.receiver.case, "product_differs"); continue; }
+      if (canonical((p.failed_validation ?? null) as Json) !== canonical((got.failed_validation ?? null) as Json)) { push(p.id, edge, "out", p.receiver.case, "mark_differs"); continue; }
       const settled = me.rows.find((x) => x.type === "handoff.settled" && isObj(x.payload) && x.payload.id === p.id)?.payload;
       if (isObj(settled) && isObj(settled.head)) {
         const decision = other.rows.find((x) => (x.type === "handoff.accepted" || x.type === "handoff.declined") && isObj(x.payload) && x.payload.id === p.id);
@@ -1008,6 +1048,7 @@ export function verifyHandoffs(caseDir: string, casesDir: string, setup: SetupCh
       const made = other.rows.find((x) => x.type === "handoff.made" && isObj(x.payload) && x.payload.id === rec.id)?.payload;
       if (!isObj(made) || !isObj(made.receiver) || made.receiver.case !== me.case || made.receiver.origin !== me.rows[0]?.hash) return "not_its_sender";
       if (!isObj(made.from) || made.from.draft_hash !== rec.product_hash) return "product_differs";
+      if (canonical((made.failed_validation ?? null) as Json) !== canonical((rec.failed_validation ?? null) as Json)) return "mark_differs";
       // slice 21: the item a fan-out per controls handed this child is the one its sender recorded: the sender's inputs blob is the text its input hash covers
       if (rec.item !== undefined) {
         const bytes = isObj(made.inputs) ? blobOf(join(casesDir, rec.sender.case as string), made.inputs) : null;
@@ -1087,6 +1128,7 @@ export function handoffLines(r: HandoffReport): string[] {
     accepted_by_wrong_seat: "BROKEN: accepted by a seat the handoff does not name", simulated_outside_synthetic: "BROKEN: a simulated acceptance outside a synthetic setup",
     accepted_by_requester: "BROKEN: decided by the person who asked, which the request's not-requester rule forbids",
     org_binding_forged: "BROKEN: the org binding is not the engine's, or not in the decision's own commit", org_not_the_setups: "BROKEN: the bound org is not one of the synthetic setup's own",
+    mark_differs: "BROKEN: the two sides differ on whether the publication failed validation",
   };
   return [...r.links.map((l) => `handoff ${l.id}: ${l.direction === "out" ? "to" : "from"} ${l.case === "" ? "no case" : l.case} ${l.status === "not_loaded" ? `${l.direction === "out" ? "receiver" : "sender"} not available here, its ledger not checked` : said[l.status]}${l.note === undefined ? "" : ` (${l.note})`}`), ...r.warnings.map((w) => `WARNING ${w}`)];
 }
@@ -3244,6 +3286,17 @@ export function verifyValidation(caseDir: string): FlowReport & { marks?: string
     if (e.type === "run.started") { flush(); published = null; validated = null; open = false; mark = null; continue; }
     if (e.type === "run.resumed" && mark !== null && open && e.actor?.kind !== "human") problems.push(`${at}: the resume after a failed validation was written by the ${whoIs(e.actor)}; only a person may resume past a failed validation`);
     mark = markStep(mark, e, n());
+    if (e.type === "handoff.made" && isObj(p?.from)) {
+      const from = p!.from as Record<string, unknown>;
+      // a handoff a lapsed deadline made names no publication
+      const of = (x: Entry): boolean => x.type === "product.published" && x.run === from.run && (x.payload as { draft_hash?: unknown }).draft_hash === from.draft_hash;
+      const source = entries.findLast((x) => x.seq < e.seq && of(x)) ?? entries.find(of);
+      if (source !== undefined) {
+        const standing = publicationStanding(entries.filter((x) => x.seq < e.seq), source, lockTextIn(caseDir));
+        const bad = standing.hold !== null ? `was made ${whileWords(standing.hold)}` : markProblem(p!.failed_validation, standing.mark);
+        if (bad !== null) { checked = true; problems.push(`${at}: handoff.made ${String(p!.id)} ${bad}`); }
+      }
+    }
     if (e.type === "loop.bound") stage = lockedStageId(caseDir, p?.lock, "validate");
     else if (e.type === "product.published") { published = e; validated = null; }
     else if (e.type === "stage.started" && stage !== null && p?.stage === stage) open = true;

@@ -1,7 +1,7 @@
 // Slice 20, Task 2: firing triggers into new cases linked to the previous one, each with a bound baseline, in ONE commit, passing no gate.
 // A sim workbench with a clock the test moves; the cases are made by the engine and never run here. Synthetic only.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonical } from "../../src/core/canonical";
@@ -10,7 +10,9 @@ import { sha256Hex } from "../../src/core/hash";
 import { Ledger } from "../../src/core/ledger";
 import { linksOf } from "../../src/core/state";
 import type { TriggerDecl } from "../../src/core/trigger";
-import type { Draft, Product } from "../../src/core/types";
+import type { Draft, Entry, Product } from "../../src/core/types";
+import { verifyTriggers } from "../../src/core/verify";
+import { rewrite } from "../helpers/signed-case";
 import { Workbench } from "../../src/core/workbench";
 import { fireManual, fireTriggers } from "../../src/pipeline/triggers";
 import type { TriggerRef } from "../../src/pipeline/triggers";
@@ -149,4 +151,49 @@ test("a trigger's objective is the case's objective (a registry id); with none t
   expect(wb.session(withObjective.made[0]!.case).state.meta!.objective).toBe("synth-objective");
   const without = tick(decl({ id: "other" }), "2026-12-14T09:00:00.000Z");
   expect(wb.session(without.made[0]!.case).state.meta!.objective).toBeNull();
+});
+
+/** What a loop with a validate stage leaves: the bound lock naming it, then the publication. */
+function publishUnder(caseId: string, n: number): { hash: string; validated(ok: boolean): void; resumed(): number } {
+  const s = wb.session(caseId);
+  s.commit(() => [{ type: "loop.bound", actor: { kind: "system", id: "engine" }, payload: { loop: "posture", hash: "h", lock: s.blobs.put(canonical({ validate: "validate" } as unknown as Json)) }, run: "run-1" } as never]);
+  const hash = publish(caseId, n);
+  let seq = 0;
+  return {
+    hash,
+    validated: (ok) => { s.commit(() => [{ type: "publish.validated", actor: { kind: "system", id: "engine" }, payload: { ok, problems: ok ? [] : ["p"] }, run: "run-1", stage: "validate" }]); seq = s.head().seq; },
+    resumed: () => { s.commit(() => [{ type: "run.paused", actor: { kind: "system", id: "engine" }, payload: { reason: "r" }, run: "run-1" } as never, { type: "run.resumed", actor: { kind: "human", id: "alex" }, payload: {}, run: "run-1" } as never]); return seq; },
+  };
+}
+
+test("a publication not validated, or failed and not resumed past, is no baseline; resumed past it is, and the firing carries the mark", () => {
+  const one = tick(decl(), "2026-12-07T09:00:00.000Z").made[0]!.case;
+  const p = publishUnder(one, 1);
+  const fired = (now: string) => wb.session(tick(decl(), now).made[0]!.case).state.trigger!.fired! as unknown as { previous: unknown; baseline: unknown; failed_validation?: unknown };
+  expect(fired("2026-12-14T09:00:00.000Z")).toMatchObject({ previous: null, baseline: null });
+  p.validated(false);
+  expect(fired("2026-12-21T09:00:00.000Z")).toMatchObject({ previous: null, baseline: null });
+  const entry = p.resumed();
+  const f = fired("2026-12-28T09:00:00.000Z");
+  expect(f.previous).toEqual({ case: one, product_hash: p.hash });
+  expect(f.failed_validation).toEqual({ publication: 1, entry, resumed_by: "alex" });
+});
+
+test("verify flags a firing made from a publication that was held, and one that dropped the mark", () => {
+  const one = tick(decl(), "2026-12-07T09:00:00.000Z").made[0]!.case;
+  const p = publishUnder(one, 1);
+  p.validated(false);
+  p.resumed();
+  const two = tick(decl(), "2026-12-14T09:00:00.000Z").made[0]!.case;
+  const cases = join(dir, "wb", "cases");
+  expect(verifyTriggers(join(cases, two), cases).problems).toEqual([]);
+  wb.close();
+  const forge = (id: string, edit: (es: Entry[]) => Entry[]): string => {
+    const forged = mkdtempSync(join(dir, "forged-"));
+    cpSync(cases, forged, { recursive: true });
+    rewrite(join(forged, id), edit);
+    return verifyTriggers(join(forged, two), forged).problems.join("\n");
+  };
+  expect(forge(one, (es) => es.filter((e) => e.type !== "run.resumed"))).toContain(`was fired from ${one} while publication 1 was held: failed validation`);
+  expect(forge(two, (es) => es.map((e) => { if (e.type !== "trigger.fired") return e; const { failed_validation: _gone, ...rest } = e.payload as unknown as Record<string, unknown>; return { ...e, payload: rest } as unknown as Entry; }))).toContain("does not carry the mark");
 });

@@ -37,4 +37,4 @@ export function failedValidationOf(entries: readonly Entry[]): FailedValidation 
 
 /** The mark in words. */
 export const markWords = (m: FailedValidation): string =>
-  `publication ${m.publication} FAILED VALIDATION (entry ${m.entry}) and ${m.resumed_by === null ? "nobody has resumed past it" : `${m.resumed_by} resumed past it`}`;
+  `publication ${m.publication} FAILED VALIDATION (entry ${m.entry}) and ${m.resumed_by === null ? "nobody has resumed past it (handoffs and triggers held: failed validation)" : `${m.resumed_by} resumed past it`}`;

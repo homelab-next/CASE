@@ -34,8 +34,9 @@ export function makeLinks(ui: Pick<Ui, "h" | "api" | "toast">, id: string, go: (
   const banner = h("div", { class: "handoff-request", hidden: true });
   const note = h("input", { type: "text", class: "handoff-note", name: "Note on the request", placeholder: "A note (optional)" }) as HTMLInputElement;
   const problems = h("p", { class: "links-problems say", role: "status" });
+  const holding = h("p", { class: "links-held say", role: "status" });
   const say = h("p", { class: "load-error say", role: "alert" });
-  const el = h("section", { class: "links", name: "Links", hidden: true }, h("h3", null, "Links"), banner, list, clocks, problems, say);
+  const el = h("section", { class: "links", name: "Links", hidden: true }, h("h3", null, "Links"), banner, holding, list, clocks, problems, say);
 
   const decide = (accepted: boolean): void => {
     say.textContent = "";
@@ -50,7 +51,8 @@ export function makeLinks(ui: Pick<Ui, "h" | "api" | "toast">, id: string, go: (
   const render = (state: CaseState): void => {
     const links = linksOf(state);
     const started = state.deadline?.started ?? [];
-    el.hidden = links.length === 0 && view?.awaiting == null && started.length === 0;
+    const held = view?.held ?? [];
+    el.hidden = links.length === 0 && view?.awaiting == null && started.length === 0 && held.length === 0;
     clear(list);
     clear(clocks);
     // a deadline clock (slice 20), as plain text: its due time and where it stands; the time left only on a wall clock (a simulated case has its own)
@@ -82,6 +84,7 @@ export function makeLinks(ui: Pick<Ui, "h" | "api" | "toast">, id: string, go: (
         if (!a.may && a.why !== null) banner.append(h("span", { class: "muted why" }, ` ${a.why}`));
       }
     }
+    holding.textContent = held.length > 0 ? `Handoffs and triggers: ${held.join("; ")}` : "";
     problems.textContent = view !== null && view.problems.length > 0 ? `A handoff could not be made: ${view.problems.join("; ")}` : "";
   };
   let last: CaseState | null = null;
@@ -96,9 +99,11 @@ export function makeLinks(ui: Pick<Ui, "h" | "api" | "toast">, id: string, go: (
       readOnly = ro;
       const r = state.handoffs?.received ?? null;
       const links = linksOf(state);
-      const next = JSON.stringify([links, r?.status ?? null]);
-      // a case with no link asks nothing of the server
-      if (next !== sig) { sig = next; if (links.length > 0) load(); else view = null; }
+      // a failed validation nobody resumed past holds what the publication would hand on
+      const failed = state.run.failed_validation !== undefined && state.run.failed_validation.resumed_by === null;
+      const next = JSON.stringify([links, r?.status ?? null, state.run.failed_validation?.resumed_by ?? null, failed]);
+      // a case with no link and nothing held asks nothing of the server
+      if (next !== sig) { sig = next; if (links.length > 0 || failed) load(); else view = null; }
       render(state);
     },
     destroy() { destroyed = true; },

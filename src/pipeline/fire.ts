@@ -4,6 +4,9 @@
 // `handOff`), so there is never a receiver the sender does not name and never two. Nothing here passes a gate, signs, accepts or publishes for anyone.
 import { unionCompartments, withCompartments } from "../core/compartments";
 import { canonical } from "../core/canonical";
+import { holdWords } from "../core/state/publication-hold";
+import type { FailedValidation } from "../core/state/validation-mark";
+import { standingOf } from "./held";
 import type { Json } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
 import type { HandoffDecl } from "../core/handoff";
@@ -35,6 +38,8 @@ export interface FireReport {
   made: string[];
   capped: string[];
   refused: { handoff: string; reason: string }[];
+  /** Only when there are some: the publications whose declared handoffs are held (src/core/state/publication-hold.ts). */
+  held?: string[];
 }
 
 /** The handoffs the case's loop declares, from the version its run bound (the current one for a case with no run); none for a loop with none. */
@@ -120,6 +125,12 @@ export function fireHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "co
     const draft = state.drafts.findLast((d) => d.hash === pub.payload.draft_hash);
     if (draft === undefined) continue;
     const product = draft.product;
+    // in a loop with a validate stage nothing fires until the verdict, or a person's resume past a failed one
+    const standing = standingOf(session, pub, entries);
+    if (standing.hold !== null) {
+      if (decls.some((d) => matches(d, product))) (report.held ??= []).push(holdWords(standing.hold));
+      continue;
+    }
     const sender = loopOf(state, deps.config.loops.default);
     const publisher = publisherOf(entries, pub);
     for (const decl of decls) {
@@ -140,7 +151,7 @@ export function fireHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "co
         const id = handoffId(runId, decl.id, slot);
         if (session.state.handoffs?.made[id] !== undefined) continue;
         try {
-          fireOne(wb, deps, session, { decl, slot, item, product, draft, run: runId, stage: pub.stage ?? "publish", sender, publisher });
+          fireOne(wb, deps, session, { decl, slot, item, product, draft, run: runId, stage: pub.stage ?? "publish", sender, publisher, ...(standing.mark === null ? {} : { failed_validation: standing.mark }) });
           report.made.push(id);
         } catch (err) {
           if (!(err instanceof Refused || err instanceof TypeError)) throw err;
@@ -157,7 +168,7 @@ export function unitOwnerKind(org: { seats: readonly { id: string; acts_as: read
   return org.seats.find((s) => s.id === `owner-${unit}`)?.acts_as.find((k) => k !== REQUESTER) ?? null;
 }
 
-interface One { decl: HandoffDecl; slot: number; item: FanItem | null; product: Product; draft: { hash: string; n: number }; run: string; stage: string; sender: string; publisher: Signer | null }
+interface One { decl: HandoffDecl; slot: number; item: FanItem | null; product: Product; draft: { hash: string; n: number }; run: string; stage: string; sender: string; publisher: Signer | null; failed_validation?: FailedValidation }
 
 function fireOne(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org">, session: CaseSession, o: One): void {
   const { decl, slot, item } = o;
@@ -195,7 +206,7 @@ function fireOne(wb: Workbench, deps: Pick<EngineDeps, "loops" | "config" | "org
   if (to !== null && to.seat === "") throw new Refused(`handoff ${decl.id}: it names no seat`);
   const mk = makeHandoff({
     sender: session.id, state, decl, run: o.run, stage: o.stage, product: o.product, draft: o.draft, slot, item: item === null ? null : item.key, inputs,
-    rule: rule === null || "problem" in rule ? null : rule, requested_by: decl.edge === "request" ? o.publisher : null, to,
+    rule: rule === null || "problem" in rule ? null : rule, requested_by: decl.edge === "request" ? o.publisher : null, to, ...(o.failed_validation === undefined ? {} : { failed_validation: o.failed_validation }),
   });
   if (made !== null) {
     const meta = state.meta!;

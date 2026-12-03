@@ -7,6 +7,8 @@ import { signerId } from "../core/org";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
 import { linksOf, signerOf } from "../core/state";
+import { heldOf } from "../core/state/publication-hold";
+import { lockTextOf } from "../pipeline/held";
 import type { Actor } from "../core/types";
 import type { AwaitingView, LinksView } from "../core/wire";
 import type { EngineDeps } from "../pipeline/engine";
@@ -45,7 +47,8 @@ export function awaitingOf(session: CaseSession, deps: EngineDeps, user: string,
 /** The links read of a case. */
 export function linksView(hub: CaseHub, id: string, deps: EngineDeps, user: string, at: string): LinksView {
   const session = hub.read(id);
-  return { links: linksOf(session.state), awaiting: awaitingOf(session, deps, user, at), problems: hub.handoffProblems(id) };
+  const held = heldOf(session.entries(), session.state.run.id, lockTextOf(session));
+  return { links: linksOf(session.state), awaiting: awaitingOf(session, deps, user, at), problems: hub.handoffProblems(id), ...(held.length === 0 ? {} : { held }) };
 }
 
 const KEYS = ["note", "seat", "persona"];

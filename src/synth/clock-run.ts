@@ -80,6 +80,7 @@ export async function synthClockRun(ctx: SynthContext, opts: { until: string }):
       for (const d of r.deadlines?.lapsed ?? []) io.log(`deadline ${d} lapsed: nothing is signed or published, the declared handoffs notify`);
       for (const k of r.skipped) io.log(`skipped ${k}: the previous run is still open`);
       for (const x of r.refused) { io.error(`refused ${x.id}: ${x.reason}`); code = 1; }
+      for (const x of r.held ?? []) if (!said.has(x)) { said.add(x); io.log(`held ${x}: its register event waits`); }
       for (const m of r.made) {
         const st = wb.session(m.case).state;
         if (st.run.status !== "none" && !waiting.has(m.case)) { waiting.add(m.case); io.log(`${m.case} waits at its ${st.run.waiting ?? st.run.status} gate`); }
