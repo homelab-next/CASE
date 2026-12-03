@@ -2907,7 +2907,11 @@ export function verifyHypotheses(caseDir: string): FlowReport {
     } else if (e.type === "draft.revised" && isObj(p.draft) && isObj((p.draft as Record<string, unknown>).product)) {
       const draft = p.draft as Record<string, unknown>;
       const product = draft.product as Record<string, unknown>;
-      if (!Object.hasOwn(product, "hypotheses") && !Object.hasOwn(product, "matrix")) continue;
+      const holds = Object.hasOwn(product, "hypotheses") || Object.hasOwn(product, "matrix");
+      // a draft the assemble agent wrote with no part is judged too (the plan accepted before it may state hypotheses); a person's edit is not held to state one
+      const byAgent = isObj(e.actor) && (e.actor as { kind?: unknown }).kind === "agent";
+      if (!holds && !(byAgent && lock.allow !== undefined)) continue;
+      if (!holds && (product.kind !== undefined)) continue;
       checked = true;
       const before = fold(entries, e.seq - 1);
       // the plan accepted before this draft, by its entries (the latest plan.accepted names it; the latest plan.proposed of that id is what was accepted)
@@ -2925,7 +2929,7 @@ export function verifyHypotheses(caseDir: string): FlowReport {
       // the part is the assemble stage's agent's to state: a part that is new or changed in a draft by another actor is named; a person's edit that keeps it is not
       const was = before.drafts.length === 0 ? null : before.drafts[before.drafts.length - 1]!.product;
       const same = was !== null && canonical({ h: (was.hypotheses ?? null) as unknown as Json, m: (was.matrix ?? null) as unknown as Json }) === canonical({ h: (product.hypotheses ?? null) as unknown as Json, m: (product.matrix ?? null) as unknown as Json });
-      if (!same) {
+      if (holds && !same) {
         const a = e.actor as { kind?: unknown; stage?: unknown } | null;
         const stage = typeof e.stage === "string" ? e.stage : null;
         const isSenior = lock.senior === null ? stage !== null && stages.some((s) => s.id === stage && s.runs === "agent" && s.reviews !== true && s.gate === null) : stage === lock.senior;

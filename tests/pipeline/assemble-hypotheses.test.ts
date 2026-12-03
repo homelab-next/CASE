@@ -55,14 +55,23 @@ test("a comparison the shared rule refuses (refuted with no cite; a finding the 
   expect(gone.pause_reason).toBe("Assemble: hypothesis H1 names the finding f9, which is not a finding of this draft");
 });
 
-test("a comparison that leaves a hypothesis of the accepted plan out is refused; one that leaves the part out entirely is the product it always was", async () => {
+test("a comparison that leaves a hypothesis of the accepted plan out is refused; one that leaves the part out entirely is refused when the plan states hypotheses, and needs none when it states none", async () => {
   const left = await toAssemble([...BODY, out({ hypotheses: [H[0]!] })]);
   expect(left.pause_reason).toBe("Assemble: the accepted plan's hypothesis H2 is not compared: each appears exactly once");
   rig!.close();
   rig = null;
-  await toAssemble([...BODY, out({})]);
+  const none = await toAssemble([...BODY, out({})]);
+  expect(none.pause_reason).toBe("Assemble: the accepted plan states hypotheses (H1, H2), and this draft compares none: compare each once");
+  expect(latestDraft(rig!.s.state)).toBeNull();
+  rig!.close();
+  rig = null;
+  const matrixOnly = await toAssemble([...BODY, out({ matrix: { H1: { c1: "neutral" } } })]);
+  expect(matrixOnly.pause_reason).toBe("Assemble: a product's matrix needs its hypotheses part");
+  rig!.close();
+  rig = null;
+  // a plan with no hypotheses needs none
+  await toAssemble([...BODY, out({})], FLOW, planOut());
   expect(Object.hasOwn(latestDraft(rig!.s.state)!.product, "hypotheses")).toBe(false);
-  expect(Object.hasOwn(latestDraft(rig!.s.state)!.product, "matrix")).toBe(false);
 });
 
 test("a plan with no hypotheses, and a loop with no flow, give the answer schema it always had: a hypotheses part is refused there", async () => {

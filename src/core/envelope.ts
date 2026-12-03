@@ -508,7 +508,7 @@ export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: P
   const kind = kindOf(p);
   // CTI flow, task 2: only an assessment compares hypotheses; its part is judged by the one rule verify uses (src/core/hypotheses.ts)
   if (kind !== "assessment") for (const key of ["hypotheses", "matrix"]) if (Object.hasOwn(x, key)) return `a ${kind} may not hold "${key}": it is an assessment's`;
-  if (Object.hasOwn(x, "hypotheses") || Object.hasOwn(x, "matrix")) {
+  if (Object.hasOwn(x, "hypotheses") || Object.hasOwn(x, "matrix") || (kind === "assessment" && hypotheses !== null && hypotheses.length > 0)) {
     const known = (cards ?? gate)?.card;
     const why = productHypothesesProblem(x, { ids: hypotheses, ...(known === undefined ? {} : { card: (id: string) => { const c = known(id); return c === null ? null : { live: c.live }; } }) });
     if (why !== null) return why;

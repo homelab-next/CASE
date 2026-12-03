@@ -14,10 +14,13 @@ const CARDS = { card: (id: string) => (/^c\d+$/.test(id) ? { live: id !== "c99",
 const PLAN = ["H1", "H2"];
 const problem = (p: Product, ids: readonly string[] | null = PLAN): string | null => envelopeProblem(p, null, CARDS, null, ids);
 
-test("a product without the part is unchanged: judged as before whether or not the plan held hypotheses", () => {
-  expect(problem(base())).toBeNull();
+test("a product without the part is unchanged where the plan states no hypotheses", () => {
   expect(problem(base(), null)).toBeNull();
   expect(envelopeProblem(base())).toBeNull();
+  // but a plan that states hypotheses wants them compared: a draft that omits the part is refused, and a plan with none wants none
+  expect(problem(base())).toBe("the accepted plan states hypotheses (H1, H2), and this draft compares none: compare each once");
+  expect(problem(base(), [])).toBeNull();
+  expect(envelopeProblem(base({ kind: "triage-note" }), null, CARDS, null, PLAN)).not.toBe("the accepted plan states hypotheses (H1, H2), and this draft compares none: compare each once");
 });
 
 test("every accepted-plan hypothesis appears exactly once: both compared is accepted; one left out is refused with its sentence", () => {

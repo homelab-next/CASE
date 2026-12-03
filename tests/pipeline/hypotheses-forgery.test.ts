@@ -180,3 +180,13 @@ test("an unmet send-back from a loop that declares no replans, or with no blocke
   expect(problems(withResearch([sub({ outcome: "blocked" })], null, reason, "fail"))).toEqual(["entry 7: the stage research sent the work back as unmet, and the loop this run bound declares no replans"]);
   expect(problems(withResearch([sub({ outcome: "answered" })], FLOW, reason, "fail"))).toEqual(["entry 7: the stage research sent the work back as unmet, and its output holds no blocked sub-goal"]);
 });
+
+test("a draft by the assemble agent that omits the part, under an accepted plan that states hypotheses, is named; a person's edit, a plan with none and a loop with no flow are not", () => {
+  const bare = productOf({});
+  const dir = make([...HONEST(), draftItem(bare)], { flow: FLOW });
+  expect(verifyCase(dir).ok).toBe(true);
+  expect(problems(dir)).toEqual([`entry 7: draft 1: the accepted plan states hypotheses (H1, H2), and this draft compares none: compare each once; the plan accepted before it is plan-1, hash ${P1_HASH}`]);
+  expect(problems(make([...HONEST(), draftItem(bare, person)], { flow: FLOW }))).toEqual([]);
+  expect(problems(make([proposed(planOf("plan-1")), accepted("plan-1"), cardItem("c1"), draftItem(bare)], { flow: FLOW }))).toEqual([]);
+  expect(problems(make([...HONEST(), draftItem(bare)]))).toEqual([]);
+});

@@ -142,7 +142,10 @@ function matrixProblem(matrix: unknown, compared: readonly string[], ctx: HypCtx
 export function productHypothesesProblem(product: Record<string, unknown>, ctx: HypCtx): string | null {
   const holds = Object.hasOwn(product, "hypotheses");
   if (Object.hasOwn(product, "matrix") && !holds) return "a product's matrix needs its hypotheses part";
-  if (!holds) return null;
+  if (!holds) {
+    // an accepted plan that states hypotheses wants each compared: a draft that omits the part is refused (a plan with none wants none)
+    return ctx.ids !== null && ctx.ids.length > 0 ? `the accepted plan states hypotheses (${ctx.ids.join(", ")}), and this draft compares none: compare each once` : null;
+  }
   const hs = product.hypotheses;
   if (!Array.isArray(hs)) return "a product's hypotheses must be a list";
   if (hs.length === 0) return "a product that compares hypotheses compares at least one";
