@@ -1,6 +1,9 @@
 // CTI flow, task 4: the senior's draft cites only cards it read: in its pack in full, or with read_card, in this stage's pass. A digest line is not a reading.
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { unreadCited } from "../../src/core/senior";
+import { verifyCase, verifyReview } from "../../src/core/verify";
+import { call, calls, flowRig, FRAME, G1, G2, human, planOut, say } from "../helpers/flow-rig";
+import type { FlowRig } from "../helpers/flow-rig";
 import type { Entry } from "../../src/core/types";
 
 const analyst = { kind: "agent", id: "analyst", stage: "assemble", profile: "p", model: "m", effort: null, where: "machine" } as const;
@@ -39,4 +42,36 @@ test("a revision code wrote answers from the analyst's pass behind it; a person'
 test("a finding the person has overruled keeps its cards without the analyst having read them", () => {
   const e = make([started(), packed(), { type: "finding.overruled", actor: person, payload: { finding: "f1", likelihood: "unlikely", confidence: null, stays: null, note: "n", draft_hash: "g" } }, drafted("h", ["c1"])]);
   expect(unreadCited(e, "h")).toEqual([]);
+});
+
+let rig: FlowRig | null = null;
+afterEach(() => { rig?.close(); rig = null; });
+
+async function assembled(reads: string[]) {
+  const finding = call("propose_assessment", { claim: "it is internal", likelihood: "likely", confidence: "high", confidence_basis: "the record", cites: ["c1"], assumptions: [], reasoning: "matches" });
+  const section = (x: string) => call("propose_narrative", { section: x, text: "stated", cites: [] });
+  const analyst = [
+    ...(reads.length === 0 ? [] : [calls(...reads.map((card) => call("read_card", { card })))]),
+    calls(finding, ...["summary", "gaps_and_limits", "alternatives", "assessment"].map(section)),
+    say({ done: true, change_kind: "first judgment", change_detail: "first", assumptions: ["current"], note: "n" }),
+  ];
+  rig = flowRig({ orchestrator: [say(FRAME)], planner: [say(planOut())], "researcher-g1": G1, "researcher-g2": G2, analyst }, { caps: { token_budget: 600000 }, pack: "digest", checks: ["read-before-cite"] });
+  rig.engine.start(human);
+  await rig.engine.advance();
+  rig.engine.acceptPlan({ actor: human, budgets: { s3: 1 } });
+  await rig.engine.advance();
+  return rig.ofType("check.run").find((e) => e.payload.check === "read-before-cite")!.payload;
+}
+
+test("on the engine, in digest mode: a card cited from its digest line fails the check; the same card read with read_card passes", async () => {
+  const unread = await assembled([]);
+  expect(unread.pass).toBe(false);
+  expect(unread.findings).toEqual([{ check: "read-before-cite", where: "cites", message: SAY("c1") }]);
+  expect(verifyCase(rig!.s.dir).ok).toBe(true);
+  expect(verifyReview(rig!.s.dir).problems).toEqual([]);
+  rig!.close();
+  rig = null;
+  const read = await assembled(["c1"]);
+  expect([read.pass, read.findings]).toEqual([true, []]);
+  expect(verifyReview(rig!.s.dir).problems).toEqual([]);
 });

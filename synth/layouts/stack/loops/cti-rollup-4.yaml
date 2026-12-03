@@ -1,0 +1,60 @@
+# Synthetic, the stack layout: version 4 of the CTI rollup (CTI flow, task 4). Version 3's stages and flow with the senior analyst's checks on (flow.checks: six opt-in checks; the first three hold SAMPLE rules the owner replaces) and
+# route-backs by challenge class (flow.routes_back): an evidence challenge asks research a question code writes, the others go back to Assemble; bias and fallacy block only with a quote of a finding. A loop file is immutable data, so the v0 to
+# v3 files keep their bytes and their hashes; this is a new file. It reuses version 3's profile.
+kind: loop
+id: cti-rollup-4
+title: CTI rollup, version 4
+about: >-
+  What do the sources hold about one threat question, and how sure are we? Frame the question, plan and run the lookups, look at the dead ends once, assemble ICD 203 findings, check, evaluate and challenge them,
+  and publish at a person's gate.
+version: 4
+profile: cti-rollup-3
+entry: frame
+stages:
+  - frame
+  - plan
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, run_query, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: loose-ends
+    on_fail: plan
+  - loose-ends
+  - assemble
+  - checks
+  - evaluate
+  - challenge
+  - publish
+  - feedback
+flow:
+  caps:
+    replans: 2
+    loose_ends_passes: 1
+    loose_ends_per_pass: 3
+    senior_data_requests: 1
+    adversarial_routebacks: 3
+    total_backedges: 7
+    parallel_analysts: 2
+    token_budget: 600000
+    soft_budget_fraction: 0.8
+  pack: digest
+  routes_back: { evidence: research, reasoning: assemble, bias: assemble, fallacy: assemble }
+  checks: [bluf, banned-phrases, section-lengths, hypothesis-comparison, ach, read-before-cite]
+  personas: [analyst, osint-analyst]
+  skills: [writing-guide, sat-ach]
+  optional: [loose-ends]
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }
