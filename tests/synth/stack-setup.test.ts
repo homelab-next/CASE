@@ -451,6 +451,8 @@ test("a stack setup built before the queue (no triage files, eleven case types, 
   const old = join(tmp, "old-setup");
   cpSync(built.dir, old, { recursive: true });
   for (const f of ["loops/intake-triage.yaml", "stages/assemble-triage.yaml", "context/intake-triage-profile.yaml"]) rmSync(join(old, "root", f));
+  // nor its flow variant (CTI flow, task 5), which stands on the same stage and case type
+  for (const f of ["loops/intake-triage-flow.yaml", "context/intake-triage-flow-profile.yaml"]) rmSync(join(old, "root", f));
   // nor slice 19's loops, stages and profiles, which a setup built before it has none of
   for (const f of ["loops/incident-response.yaml", "loops/after-action.yaml", "loops/action-request.yaml", "stages/assemble-incident.yaml", "stages/assemble-after-action.yaml", "stages/assemble-action-request.yaml",
     "context/incident-response-profile.yaml", "context/after-action-profile.yaml", "context/action-request-profile.yaml"]) rmSync(join(old, "root", f));
