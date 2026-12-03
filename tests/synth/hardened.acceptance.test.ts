@@ -49,13 +49,14 @@ afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
 test("pins: a small hardened org build's root and lake digest (the phase-2c hardened build of PATH v0.12.0); the recorded params hold hardened true", () => {
   expect(built.setup.params).toMatchObject({ layout: "stack", org: true, hardened: true });
+  // CTI flow task 4 (deliberate): root 044dee51... -> d83dd19a... (the stack's new cti-rollup-4 loop and the sample's opt-in checks 12-17); the lake digest did not move
   // CTI flow task 3 (deliberate): root da4fdb2b... -> 8558c311... (the stack's new cti-rollup-3 loop, its loose-ends stage, profile and schema); the lake digest did not move
   // CTI flow task 2 (deliberate): root 5092aef3... -> 7c236f58... (the stack's new loops/cti-rollup-2.yaml); the lake digest did not move
   // CTI flow task 1 (deliberate): root 52c1dc6b... -> 5092aef3... (the cti-rollup loop and profile, three new sample context files); the lake digest did not move
   // root moved with the triage loop change (intake-triage v4/5/6: plan reads the alert detail first; new assemble guidance); the lake digest did not move
   // moved by the building-loops skill text (flow block), 0.30.0
   // moved by the building-loops skill text (loose-ends), 0.31.0
-  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "044dee51ca76d941d751598da3dd691165f3f2b27dbd0aba117bc98e1e8a43a5", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
+  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "d83dd19a3471a1c77bef8846c06408b8835ec4b610cb1e003e2474b94a3db665", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
 });
 
 test("synth tasks, then answer on a published task case, on a hardened org setup", async () => {
