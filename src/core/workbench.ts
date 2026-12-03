@@ -1,4 +1,6 @@
 import { Database } from "bun:sqlite";
+import { markOf } from "./validation-mark";
+import type { FailedValidation } from "./validation-mark";
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -85,7 +87,9 @@ export interface CaseSummary { id: string; title: string; marking: Marking; crea
   /** The child a pause of this case's run waits on (a `child` hold); null otherwise. */
   waiting_on: string | null;
   /** The case's type (state.memory.type); null for a case with none. */
-  type: string | null }
+  type: string | null;
+  /** CTI flow, task 5: only for a case whose latest run's publication failed validation. */
+  failed_validation?: FailedValidation }
 /** What a child case's first commit names of the stage that made it: subloop.child's payload. */
 export interface ChildLink { parent: string; run: string; stage: string; attempt: number; loop: string; input_hash: string; depth: number; floor: Marking; compartments?: Compartment[] }
 /** A probe child's mark (slice 14): probe.child's payload, and the token budget recorded as budget.set in the same commit. */
@@ -660,6 +664,7 @@ export class Workbench {
           parent: s.loop.parent?.case ?? null,
           waiting_on: waitingOn(s),
           type: s.memory.type,
+          ...(s.run.failed_validation === undefined ? {} : { failed_validation: markOf(s.run.failed_validation) }),
         });
       } catch (err) {
         this.reportError(new Error(`case ${id} could not be loaded: ${err instanceof Error ? err.message : String(err)}`, { cause: err }));
@@ -1441,6 +1446,7 @@ export class Workbench {
       title: meta.title, asked: meta.asked, marking: meta.marking, starting: meta.starting,
       status: state.run.status, outcome: state.run.outcome, published: state.published.map((p) => ({ n: p.n, draft_hash: p.draft_hash })),
       head: { seq: entry.seq, hash: entry.hash }, entries: entry.seq, unloaded_ts: entry.ts,
+      ...(state.run.failed_validation === undefined ? {} : { failed_validation: markOf(state.run.failed_validation) }),
     };
     const file = caseFileName(id, meta.marking);
     const dest = join(store.dir, file);

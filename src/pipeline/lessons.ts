@@ -10,6 +10,7 @@ import type { Compartment } from "../core/compartments";
 import { draftProblem, namesOfCase } from "../core/lessons";
 import { explainProblem, FACTOR_MAX, FACTORS_MAX, FIX_MAX, gapsRecorded, LESSON_LINE_MAX, lessonReasons, NO_REASON, renderLesson, ROOT_CAUSE_MAX, structuredProblem } from "../core/lessons-structured";
 import type { StructuredLesson } from "../core/lessons-structured";
+import { boundTargets } from "../core/mops";
 import type { LessonDraft } from "../core/lessons";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
@@ -104,8 +105,9 @@ export async function proposeLessons(env: StageEnv): Promise<{ output: Json; rea
   // CTI flow, task 5: with structured lessons the model is asked only when code finds a reason, and only to explain what code listed
   const structured = deps.pipeline.flow?.lessons === "structured";
   const entries = session.entries();
-  const reasons = structured ? lessonReasons(entries) : [];
-  const gaps = structured ? gapsRecorded(entries) : [];
+  const targets = structured ? boundTargets(entries, (hash) => session.blobs.text(hash)) : {};
+  const reasons = structured ? lessonReasons(entries, targets) : [];
+  const gaps = structured ? gapsRecorded(entries, targets) : [];
   if (structured && reasons.length === 0) return { output: { reasons: [], lessons: [], dropped: [] }, reason: `no lessons were asked: ${NO_REASON}`, stopped: false };
   const title = deps.case_types?.find((t) => t.id === caseType)?.title ?? caseType;
   // the head when the stage started: a resumed stage files the same origin, and the store answers that it is filed already

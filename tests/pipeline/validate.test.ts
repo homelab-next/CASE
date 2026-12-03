@@ -43,7 +43,8 @@ test("a bundle file changed on disk after publication: ok false naming it, the r
   expect(s.entries().filter((e) => String(e.type) === "publish.validated")).toHaveLength(1);
   expect(ofType(s, "product.published")).toHaveLength(1);
   expect(ofType(s, "stage.finished").find((e) => e.payload.stage === "validate")!.payload.reason).toContain("the person resumed");
-  expect(verifyValidation(s.dir)).toEqual({ ok: true, checked: true, problems: [] });
+  // the record holds, and says it was resumed past
+  expect(verifyValidation(s.dir)).toMatchObject({ ok: true, checked: true, problems: [], marks: [expect.stringContaining("FAILED VALIDATION")] });
 });
 
 test("the missing delivery target (the case's published folder, the one place this configuration delivers to): ok false and a pause", async () => {

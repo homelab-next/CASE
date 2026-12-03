@@ -1,3 +1,4 @@
+import { markStep } from "../validation-mark";
 import { EMPTY_MEANS, isMarking, GATES, JOB_KINDS, JOB_OUTCOMES, QUERY_PURPOSES, ROUTE_OUTCOMES, RUN_OUTCOMES, SECTIONS, STAGE_RUNS, STEP_OUTCOMES, VERIFY_OUTCOMES } from "../types";
 import { isScopeRecord } from "../scope";
 import type { ScopeRecord } from "../scope";
@@ -402,7 +403,15 @@ export function runUsage(s: CaseState): { usage: Usage; model_calls: number } {
 
 /** Run, plan, queries, jobs and proposals. A payload of the wrong shape is recorded in `skipped`; one pointing at something missing changes nothing. */
 export function applyRun(s: CaseState, entry: Entry): CaseState {
-  return applyPipeline(applyPlan(applyQuery(applyJobsAndProposals(s, entry), entry), entry), entry);
+  return applyValidation(applyPipeline(applyPlan(applyQuery(applyJobsAndProposals(s, entry), entry), entry), entry), entry);
+}
+
+/** CTI flow, task 5: the run's failed validation and who resumed past it; a new run's state starts without one. */
+function applyValidation(s: CaseState, entry: Entry): CaseState {
+  if (entry.type !== "publish.validated" && entry.type !== "run.paused" && entry.type !== "run.resumed") return s;
+  const was = s.run.failed_validation ?? null;
+  const now = markStep(was, entry, s.published.at(-1)?.n ?? 0);
+  return now === was || now === null ? s : { ...s, run: { ...s.run, failed_validation: now } };
 }
 
 /**

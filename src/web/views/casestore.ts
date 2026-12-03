@@ -1,3 +1,4 @@
+import { markWords } from "../../core/validation-mark";
 import type { StoredCaseView, StoreView } from "../../core/wire";
 import { clear } from "../dom";
 import { markingChip } from "../chips";
@@ -101,6 +102,7 @@ export function caseStoreView(shell: Shell): Screen {
       h("div", { class: "stored-facts" },
         h("span", { class: "status chip" }, c.status),
         c.outcome === null ? null : h("span", { class: "outcome chip" }, c.outcome),
+        c.failed_validation === undefined ? null : h("span", { class: "outcome chip" }, markWords(c.failed_validation)),
         h("span", { class: "entries chip" }, `${c.entries} entries`),
         h("span", { class: "when" }, "unloaded ", timeEl(ui, c.unloaded_ts, "local"))),
       actions,

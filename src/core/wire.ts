@@ -1,6 +1,7 @@
 /**
  * What crosses between the server and the browser besides entries. Types and one constant, browser-safe: the server and src/web/ both import from here.
  */
+import type { FailedValidation } from "./validation-mark";
 import type { Json } from "./canonical";
 import type { Compartment } from "./compartments";
 import type { LinkRecord } from "./handoff";
@@ -45,13 +46,17 @@ export interface CaseSummaryView { id: string; title: string; marking: Marking; 
   /** The loop the case is for (the default loop when its ledger names none); the case that made it, for a child; the child its paused run waits on. */
   loop: string; parent: string | null; waiting_on: string | null;
   /** The case's type; null for a case with none. */
-  type: string | null }
+  type: string | null;
+  /** CTI flow, task 5: only for a case whose latest run's publication failed validation. */
+  failed_validation?: FailedValidation }
 /** A case file in the store, as its case.json describes it. */
 export interface StoredCaseView {
   file: string; bytes: number; id: string; title: string; asked: string; marking: Marking; starting: Observable[]; status: string;
   outcome: "published" | "completed" | "stopped" | null; published: number; head: string; entries: number; unloaded_ts: string; workbench: string;
   /** This case is in the working set now. */
   loaded: boolean;
+  /** CTI flow, task 5: only for a case whose latest run's publication failed validation. */
+  failed_validation?: FailedValidation;
 }
 /** The case store: its folder, the files in it newest first, the files named like case files that could not be read, and how many temporary files a stopped unload left. */
 export interface StoreView { store: string; cases: StoredCaseView[]; unreadable: { file: string; reason: string }[]; leftovers: number }

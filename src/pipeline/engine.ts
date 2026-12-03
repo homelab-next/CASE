@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import type { LoadedOrg } from "../modules/org";
 import { Refused } from "../core/refused";
 import type { Json } from "../core/canonical";
+import { markOf } from "../core/validation-mark";
+import type { FailedValidation } from "../core/validation-mark";
 import { canonical } from "../core/canonical";
 import type { CaseSession } from "../core/session";
 import type { CaseState, RunState } from "../core/state";
@@ -48,7 +50,7 @@ import { approve, reject, removeTempBundles } from "./publish";
 import type { Approved, ApproveInput } from "./publish";
 import { boundOrg, gateRule, NO_SEATS, ruleOfStage, rulesProblem, SignRefused } from "./signoff";
 import type { SignInput } from "./signoff";
-import { recordFeedback } from "./feedback";
+import { objectiveTargets, recordFeedback } from "./feedback";
 import { feedbackRunner } from "./stages/feedback";
 import { publishRunner } from "./stages/publish";
 import { subloopRunner } from "./stages/subloop";
@@ -73,6 +75,10 @@ import { improveOf } from "./improve/host";
 import type { ImproveHost } from "./improve/host";
 import { IMPROVE_RUNNERS } from "./improve/runners";
 
+/** CTI flow, task 5: what a finished run says of a failed validation: nothing for any other run. */
+const failedMark = (s: Readonly<CaseState>): { failed_validation?: FailedValidation } =>
+  s.run.failed_validation === undefined ? {} : { failed_validation: markOf(s.run.failed_validation) };
+
 export interface EngineDeps {
   config: Config; registry: Registry; runner: RunnerDeps; seeker: Seeker; providers: Providers; pipeline: Pipeline; profile: Profile;
   /** Every loop of the roots, resolved; the components of the default loop; the content store (the workbench chain's blobs). Set by compose. */
@@ -81,7 +87,7 @@ export interface EngineDeps {
   onError?: (error: unknown) => void;
   anchor?: (a: { case: string; seq: number; hash: string; why: "published" | "closed" }) => void;
   /** Called once when a run ends published or completed, with the outputs its loop declares (outputsOf the case's state at its end). */
-  onOutputs?: (o: { case: string; loop: string; run: string; head: { seq: number; hash: string }; outcome: "published" | "completed"; marking: Marking; compartments?: Compartment[]; outputs: Record<string, Json> }) => void;
+  onOutputs?: (o: { case: string; loop: string; run: string; head: { seq: number; hash: string }; outcome: "published" | "completed"; marking: Marking; compartments?: Compartment[]; outputs: Record<string, Json>; failed_validation?: FailedValidation }) => void;
   /**
    * Keeps what this deps' runner uses (its connector pool) open until the returned release is called, even after a reload has replaced it.
    * Set by compose. A bound run holds it from the time it binds until it ends, so a query in flight across a reload completes.
@@ -328,6 +334,8 @@ export class Engine {
         }
         lockBody.pivot_catalogue = [...files].sort();
       }
+      // CTI flow, task 5: a loop with structured lessons binds the numeric targets of the case's objective, so a gap is judged against what the run started with
+      if (loop.manifest.flow?.lessons !== undefined) lockBody.objective_targets = objectiveTargets(this.deps.registry, state.meta?.objective ?? null);
       const lock = this.session.blobs.put(canonical(lockBody as unknown as Json));
       // what the run is given from the shared store, chosen in code and locked into the case: read once, here
       const memory = bindEntry(this.session, state, loop, this.deps, actor);
@@ -537,7 +545,7 @@ export class Engine {
     const written = this.session.commit((state) => {
       const { status } = state.run;
       if (status === "none" || status === "finished") throw new RunRefused("there is no run in progress to stop");
-      return [{ type: "run.finished", actor, run: state.run.id, payload: { outcome: "stopped", reason } }];
+      return [{ type: "run.finished", actor, run: state.run.id, payload: { outcome: "stopped", reason, ...failedMark(state) } }];
     });
     this.anchorCase("closed");
     this.improveEnded(written[0]?.run ?? null, pipeline);
@@ -1024,7 +1032,7 @@ export class Engine {
     // the outputs the run's loop declares: its bound version's, else the current version's
     const declared = this.deps.loops === undefined ? {} : (this.held?.loop ?? this.current())?.manifest.outputs ?? {};
     const loop = this.deps.loops === undefined ? d.pipeline.id : loopOf(before, this.deps.config.loops.default);
-    const written = this.session.commit((s) => [{ type: "run.finished", actor: ENGINE, payload: { outcome }, run: s.run.id }]);
+    const written = this.session.commit((s) => [{ type: "run.finished", actor: ENGINE, payload: { outcome, ...failedMark(s) }, run: s.run.id }]);
     // a published run was anchored when the person approved the product; only a run that ends without one is anchored here
     if (outcome === "stopped") this.anchorCase("closed");
     else if (written.length > 0) this.outputs(d, loop, written[0]!.run ?? before.run.id ?? "", outcome, declared);
@@ -1038,7 +1046,7 @@ export class Engine {
     // a probe child's output is its improve case's to read, of a version no one adopted: it never reaches the workbench chain
     if (d.onOutputs === undefined || marking === undefined || this.session.state.improve.probe_of !== null) return;
     try {
-      d.onOutputs({ case: this.session.id, loop, run, head: this.session.head(), outcome, marking, ...withCompartments(caseLabels(this.session.state)), outputs: outputsOf(this.session.state, declared) });
+      d.onOutputs({ case: this.session.id, loop, run, head: this.session.head(), outcome, marking, ...withCompartments(caseLabels(this.session.state)), outputs: outputsOf(this.session.state, declared), ...failedMark(this.session.state) });
     } catch (err) {
       (d.onError ?? logToStderr("outputs"))(err);
     }

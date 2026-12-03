@@ -53,6 +53,7 @@ function viewOf(wb: Workbench, c: StoredCase): StoredCaseView {
     file: c.file, bytes: c.bytes, id: m.id, title: m.title, asked: m.asked, marking: m.marking, starting: m.starting, status: m.status,
     outcome: m.outcome, published: m.published.length, head: m.head.hash, entries: m.entries, unloaded_ts: m.unloaded_ts, workbench: m.workbench,
     loaded: loadedNow(wb, c),
+    ...(m.failed_validation === undefined ? {} : { failed_validation: m.failed_validation }),
   };
 }
 

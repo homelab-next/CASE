@@ -1,6 +1,8 @@
 // The case file: one case folder packed as a ustar archive inside gzip, case.json first. Server-side core (like workbench.ts): never imported by
 // src/web or src/core/state. A case file is untrusted input; the reader writes nothing it has not checked against case.json. The packer and the
 // reader are packfile.ts's, shared with the memory file: this file holds only the manifest and its words.
+import { isFailedValidation } from "./validation-mark";
+import type { FailedValidation } from "./validation-mark";
 import { extractPackFile, isPackEntry, listPackFolder, packFilesWellFormed, readPackFile, writePackFile } from "./packfile";
 import type { Destination, PackKind } from "./packfile";
 import { Refused } from "./refused";
@@ -35,6 +37,8 @@ export interface CaseManifest {
   published: { n: number; draft_hash: string }[];
   head: { seq: number; hash: string }; entries: number;
   workbench: string; unloaded_ts: string;
+  /** CTI flow, task 5: only for a case whose latest run's publication failed validation. */
+  failed_validation?: FailedValidation;
   /** Every file of the case folder but case.json itself, sorted by path with `<`. */
   files: CaseFileEntry[];
 }
@@ -62,6 +66,7 @@ export const isCaseManifest = (x: unknown): x is CaseManifest =>
   && Array.isArray(x.published) && x.published.every((p) => isObj(p) && isCount(p.n, 1) && isHash(p.draft_hash))
   && isObj(x.head) && isCount(x.head.seq, 1) && isHash(x.head.hash) && isCount(x.entries, 1)
   && isStr(x.workbench) && isStr(x.unloaded_ts)
+  && (x.failed_validation === undefined || isFailedValidation(x.failed_validation))
   && Array.isArray(x.files) && x.files.every(isFileEntry) && packFilesWellFormed(x.files);
 
 /** "CASE-12" + "TLP:AMBER" → "CASE-12.TLP-AMBER.tar.gz": every character of the marking outside [A-Za-z0-9+_-] becomes "-". */
@@ -102,6 +107,7 @@ export async function writeCaseFile(caseDir: string, dest: string, header: Manif
     format: CASE_FILE_FORMAT, id: header.id, chain: header.chain, origin: header.origin, title: header.title, asked: header.asked,
     marking: header.marking, starting: header.starting, status: header.status, outcome: header.outcome, published: header.published,
     head: header.head, entries: header.entries, workbench: WORKBENCH_VERSION, unloaded_ts: header.unloaded_ts, files,
+    ...(header.failed_validation === undefined ? {} : { failed_validation: header.failed_validation }),
   }), "the case's details do not make a case manifest");
 }
 

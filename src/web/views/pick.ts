@@ -1,3 +1,4 @@
+import { markWords } from "../../core/validation-mark";
 import type { CaseSummaryView } from "../../core/wire";
 import { clear, syncList } from "../dom";
 import { markingChip } from "../chips";
@@ -29,7 +30,7 @@ export function pickView(shell: Shell): Screen {
   const { ui, nav } = shell;
   const h = ui.h;
   const phaseTitle = (c: CaseSummaryView): string => (c.phase === null ? "not started" : (ui.ref.phases.find((p) => p.id === c.phase)?.title ?? c.phase));
-  const descriptor = (c: CaseSummaryView): string => `${c.id} · ${phaseTitle(c)} · ${runWords(c.run_status)}`;
+  const descriptor = (c: CaseSummaryView): string => `${c.id} · ${phaseTitle(c)} · ${runWords(c.run_status)}${c.failed_validation === undefined ? "" : ` · ${markWords(c.failed_validation)}`}`;
   const fullName = (c: CaseSummaryView): string => `${c.title} · ${descriptor(c)} · ${c.marking} · ${c.incoming} incoming · ${c.kept} kept`;
   const matches = (c: CaseSummaryView, q: string): boolean => {
     const needle = q.trim().toLowerCase();

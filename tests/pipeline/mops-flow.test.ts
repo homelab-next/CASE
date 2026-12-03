@@ -62,6 +62,9 @@ test("recorded once, only what the objective lists, with the gap in the note whe
   try {
     const person = { kind: "human" as const, id: "analyst" };
     const s = wb.createCase({ title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: "sample-objective", marking: "TLP:GREEN" }, person);
+    const targets = { queries_run: 20, back_edges_total: 0, challenges_blocking: 0 };
+    const lock = s.blobs.put(JSON.stringify({ loop: "l", items: [], objective_targets: targets }));
+    s.commit(() => [{ type: "loop.bound", actor: person, payload: { loop: "investigation", version: 1, hash: "b".repeat(64), lock } }]);
     s.commit((_st, ids) => [{ type: "run.started", actor: person, payload: { ...START, run: ids.next("run") } }]);
     s.commit((st) => [{ type: "stage.sent_back", actor: person, run: st.run.id, payload: { from: "checks", to: "assemble", reason: "r", count: 1 } }]);
     recordMops(s, registry, () => {}, { gaps: true });
@@ -72,7 +75,7 @@ test("recorded once, only what the objective lists, with the gap in the note whe
     expect(mops[1]!.note).toEndWith("; back_edges_total 1 vs target 0");
     expect(mops[2]!.note).not.toContain("vs target");
     expect(mops[3]!.note).not.toContain("vs target");
-    expect(gapsRecorded(s.entries())).toEqual([{ measure: "back_edges_total", sentence: "back_edges_total 1 vs target 0" }]);
+    expect(gapsRecorded(s.entries(), targets)).toEqual([{ measure: "back_edges_total", sentence: "back_edges_total 1 vs target 0" }]);
   } finally {
     wb.close();
     sample.close();

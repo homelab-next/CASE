@@ -1,3 +1,4 @@
+import { isFailedValidation, markWords } from "../core/validation-mark";
 import type { Actor, Entry, EntryType } from "../core/types";
 import type { Reference } from "../core/wire";
 
@@ -25,7 +26,7 @@ const TABLE: Record<EntryType, [string | ((p: Loose) => string), Say]> = {
   "run.paused": ["run paused", (p) => str(p.reason)],
   "run.resumed": ["run resumed", none],
   "run.interrupted": ["run interrupted", none],
-  "run.finished": ["run finished", (p) => join(str(p.outcome), str(p.reason))],
+  "run.finished": ["run finished", (p) => join(join(str(p.outcome), str(p.reason)), isFailedValidation(p.failed_validation) ? markWords(p.failed_validation) : "")],
   "stage.model_set": ["model chosen", (p) => { const c = loose(p.choice); return join(str(p.stage), join(str(c.provider), str(c.model))); }],
   "stage.pack_limit_set": ["pack limit set", (p) => join(str(p.stage), p.max_marking === null ? "no limit" : str(p.max_marking))],
   "stage.started": ["stage started", (p) => join(str(p.stage), typeof p.attempt === "number" ? `attempt ${p.attempt}` : "")],

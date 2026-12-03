@@ -1,3 +1,4 @@
+import type { ValidationMark } from "../validation-mark";
 import type { Compartment } from "../compartments";
 import type { ScopeState } from "../scope";
 import type {
@@ -44,6 +45,8 @@ export interface RunState {
   pause_reason: string | null;
   waiting: "plan" | "publish" | "adopt" | null;
   stages: StageState[];
+  /** CTI flow, task 5: set only once the run's publication failed validation (src/core/validation-mark.ts). */
+  failed_validation?: ValidationMark;
   current: string | null;
   /** Keyed "from>to". */
   sendbacks: Record<string, number>;

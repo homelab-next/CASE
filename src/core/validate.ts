@@ -39,6 +39,24 @@ function bundleOf(caseDir: string, ref: unknown): { manifest: Record<string, unk
   return body as unknown as { manifest: Record<string, unknown> & { files: unknown[] }; files: Record<string, unknown> };
 }
 
+/** The case's folder of publication `n`, if `published` and it are real folders: a link is refused, never followed. `why` says what is there instead (null: nothing). */
+export function publishedFolder(caseDir: string, n: number): { dir: string; names: string[] } | { why: string | null } {
+  for (const rel of ["published", `published/${n}`]) {
+    try {
+      if (!lstatSync(join(caseDir, rel)).isDirectory()) return { why: `${rel} is a link or not a folder` };
+    } catch {
+      return { why: null };
+    }
+  }
+  const dir = join(caseDir, "published", String(n));
+  try { return { dir, names: readdirSync(dir).sort() }; } catch { return { why: `published/${n} cannot be read` }; }
+}
+
+/** The bytes of a regular file: null when it is missing, unreadable, a link or anything else. */
+export function plainBytes(path: string): Uint8Array | null {
+  try { return lstatSync(path).isFile() ? new Uint8Array(readFileSync(path)) : null; } catch { return null; }
+}
+
 /** At most 16 problems of at most 300 characters; past the cap the last line counts the rest. */
 function capped(problems: readonly string[]): string[] {
   const clipped = problems.map((p) => p.slice(0, VALIDATE_PROBLEM_CHARS));
@@ -84,17 +102,10 @@ export function checkPublication(caseDir: string, entries: readonly Entry[], pub
     }
   }
 
-  const dir = join(caseDir, "published", String(n));
-  let present: string[];
-  try {
-    if (!lstatSync(dir).isDirectory()) throw new Error("not a folder");
-    present = readdirSync(dir).sort();
-  } catch {
-    return capped([...out, `the delivery target ${rel} is missing`]);
-  }
-  const bytesAt = (name: string): string | null => {
-    try { return lstatSync(join(dir, name)).isFile() ? sha256Hex(new Uint8Array(readFileSync(join(dir, name)))) : null; } catch { return null; }
-  };
+  const folder = publishedFolder(caseDir, n);
+  if ("why" in folder) return capped([...out, `the delivery target ${folder.why ?? `${rel} is missing`}`]);
+  const { dir, names: present } = folder;
+  const bytesAt = (name: string): string | null => { const bytes = plainBytes(join(dir, name)); return bytes === null ? null : sha256Hex(bytes); };
   for (const name of names) {
     const text = files[name];
     if (!present.includes(name)) out.push(`${rel}/${name} is missing`);
@@ -116,15 +127,4 @@ export function validatedProblem(payload: unknown): string | null {
   if (problems.length > VALIDATE_PROBLEMS_MAX) return `a publish.validated lists at most ${VALIDATE_PROBLEMS_MAX} problems, not ${problems.length}`;
   if (!problems.every((x) => typeof x === "string" && x !== "" && x.length <= VALIDATE_PROBLEM_CHARS)) return `a publish.validated problem is text of 1 to ${VALIDATE_PROBLEM_CHARS} characters`;
   return ok === (problems.length === 0) ? null : "a publish.validated is ok exactly when it lists no problem";
-}
-
-/** True when a person resumed a pause made after entry `seq` (and before `upto`): what lets a validate stage go on past a failure it recorded. */
-export function resumedAfter(entries: readonly Entry[], seq: number, upto = Number.MAX_SAFE_INTEGER): boolean {
-  let paused = false;
-  for (const e of entries) {
-    if (e.seq <= seq || e.seq >= upto) continue;
-    if (e.type === "run.paused") paused = true;
-    else if (e.type === "run.resumed" && paused && e.actor?.kind === "human") return true;
-  }
-  return false;
 }

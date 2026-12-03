@@ -2,6 +2,7 @@
 // no random draw. Every typed value is compared exactly.
 import { isPlainObject } from "./canonical";
 import { LESSON_TEXT_MAX } from "./lessons";
+import { gapsRecorded, runEntries } from "./mops";
 import type { Entry } from "./types";
 
 export const ROOT_CAUSE_MAX = 300;
@@ -18,39 +19,14 @@ export interface StructuredLesson { root_cause: string; contributing_factors: st
 export const NO_REASON = "this run has no gap, send-back, blocking challenge, rejection or failed validation";
 export const REASONS = { gap: "a measure missed its target", sentBack: "work was sent back", challenge: "a blocking challenge was raised", rejected: "a person rejected", validation: "the validation failed" } as const;
 
-/** The entries of the current run: from the last run.started. */
-export function runEntries(entries: readonly Entry[]): readonly Entry[] {
-  let from = 0;
-  entries.forEach((e, i) => { if (e.type === "run.started") from = i; });
-  return entries.slice(from);
-}
-
-/** Code's gap sentence for a measure past its target (a target is the most the measure should be); null at or under it, or when either is not a number. */
-export function gapSentence(measure: string, value: unknown, target: unknown): string | null {
-  return typeof value === "number" && typeof target === "number" && value > target ? `${measure} ${value} vs target ${target}` : null;
-}
-
-/** The gaps the current run's recorded measures of performance carry: the note ends with the sentence gapSentence writes. */
-export function gapsRecorded(entries: readonly Entry[]): { measure: string; sentence: string }[] {
-  return runEntries(entries).flatMap((e) => {
-    if (e.type !== "feedback.recorded" || e.payload.kind !== "mop" || typeof e.payload.note !== "string") return [];
-    const { measure, value, note } = e.payload;
-    const at = note.lastIndexOf("; ");
-    if (at < 0) return [];
-    const sentence = note.slice(at + 2);
-    const head = `${measure} ${value} vs target `;
-    if (!sentence.startsWith(head)) return [];
-    const target = Number(sentence.slice(head.length));
-    return gapSentence(measure, value, target) === sentence ? [{ measure, sentence }] : [];
-  });
-}
+export { gapSentence, gapsRecorded, runEntries } from "./mops";
 
 /** Why the current run is worth a lessons call, in a fixed order; empty for a clean run. */
-export function lessonReasons(entries: readonly Entry[]): string[] {
+export function lessonReasons(entries: readonly Entry[], targets: Readonly<Record<string, number>>): string[] {
   const run = runEntries(entries);
   const any = (pick: (e: Entry) => boolean): boolean => run.some(pick);
   const found: [string, boolean][] = [
-    [REASONS.gap, gapsRecorded(entries).length > 0],
+    [REASONS.gap, gapsRecorded(entries, targets).length > 0],
     [REASONS.sentBack, any((e) => e.type === "stage.sent_back")],
     [REASONS.challenge, any((e) => e.type === "challenge.raised" && isPlainObject(e.payload.challenge) && e.payload.challenge.severity === "must_address")],
     [REASONS.rejected, any((e) => (e.type === "publish.rejected" || e.type === "plan.denied") && e.actor?.kind === "human")],

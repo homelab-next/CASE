@@ -1,4 +1,5 @@
 import { isPlainObject } from "./canonical";
+import type { FailedValidation } from "./validation-mark";
 import type { Json } from "./canonical";
 import type { CappedPayload, DecidedPayload, MadePayload, ReceivedPayload, SettledPayload } from "./handoff";
 import type { ClockBoundPayload } from "./clock";
@@ -254,7 +255,9 @@ export interface Payloads {
   "run.resumed": Record<string, never>;
   "run.interrupted": Record<string, never>;
   /** `reason` is a person's, when they stopped the run with Engine.stop. `completed`: a loop with no publish gate reached its end (slice 12). */
-  "run.finished": { outcome: "published" | "stopped" | "completed"; reason?: string };
+  "run.finished": { outcome: "published" | "stopped" | "completed"; reason?: string;
+    /** CTI flow, task 5: written only when the run's publication failed validation; derived from the ledger (src/core/validation-mark.ts), never trusted by verify. */
+    failed_validation?: FailedValidation };
   "stage.model_set": { stage: string; choice: ModelChoice };
   "stage.pack_limit_set": { stage: string; max_marking: Marking | null };
   "stage.started": { stage: string; attempt: number };
@@ -428,6 +431,8 @@ export interface Payloads {
   "loop.output": {
     loop: string; output: string; case: string; run: string; head: { seq: number; hash: string };
     outcome: "published" | "completed"; marking: Marking; hash: string; value: BlobRef;
+    /** CTI flow, task 5: written only when the run's publication failed validation and a person resumed past it. */
+    failed_validation?: FailedValidation;
     /** Slice 23: the labels of the case that ran and of the value, written only when there are some (an unlabelled case's record is what it was). */
     compartments?: Compartment[];
   };

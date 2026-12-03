@@ -74,7 +74,7 @@ export class CaseHub {
         const text = canonical(value);
         inputs.push({
           type: "loop.output", actor: ENGINE,
-          payload: { loop: o.loop, output, case: o.case, run: o.run, head: o.head, outcome: o.outcome, marking: markingOf(value, o.marking), hash: sha256Hex(text), value: wb.chainBlobs.put(text), ...outputLabelFields(o, value) },
+          payload: { loop: o.loop, output, case: o.case, run: o.run, head: o.head, outcome: o.outcome, marking: markingOf(value, o.marking), hash: sha256Hex(text), value: wb.chainBlobs.put(text), ...outputLabelFields(o, value), ...(o.failed_validation === undefined ? {} : { failed_validation: o.failed_validation }) },
         });
       }
       if (inputs.length > 0) wb.chain.appendMany(inputs);

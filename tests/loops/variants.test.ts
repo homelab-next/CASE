@@ -51,6 +51,9 @@ test("cti-lite resolves with no problem and no loose-ends or adversary stage, an
   expect(roles).toEqual(["frame", "plan", "research", "assemble", "checks", "evaluate", "publish", "validate", "feedback"]);
   expect(rig.composed.deps.loops!.current("cti-lite")!.lock).toMatchObject({ validate: "validate", lessons_stage: "feedback" });
   expect(ofType(s, "draft.revised").length).toBeGreaterThan(0);
+  // the objective's targets are bound with the loop at the run's start: the gaps are judged against these, never the file as it reads later
+  const bound = JSON.parse(s.blobs.text(ofType(s, "loop.bound")[0]!.payload.lock.blob)) as { objective_targets?: Record<string, number> };
+  expect(bound.objective_targets).toMatchObject({ send_backs: 2, checks_failed: 0, back_edges_total: 2 });
 });
 
 const FILES = [

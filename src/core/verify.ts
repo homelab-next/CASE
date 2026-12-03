@@ -19,8 +19,11 @@ import { isFired, isFiredRegister, isFollowed, isSkipped, occurrences, registerO
 import { baseOf, foldRegister } from "./register";
 import { isClockBound, isInstant } from "./clock";
 import { capHit, overCapSentence, overConstantSentence } from "./flow";
-import { checkPublication, citedByDraft, resumedAfter, validatedProblem } from "./validate";
-import { explainProblem, gapsRecorded, lessonReasons, NO_REASON } from "./lessons-structured";
+import { checkPublication, citedByDraft, plainBytes, publishedFolder, validatedProblem } from "./validate";
+import { explainProblem, lessonReasons, NO_REASON } from "./lessons-structured";
+import { boundTargets, gapSentence, gapsRecorded, recomputedMops } from "./mops";
+import { markOf, markStep, markWords } from "./validation-mark";
+import type { ValidationMark } from "./validation-mark";
 import { assessedProblem, catalogueProblem, factsOfInput, gradeProblem, valueProblem, LOOSE_PER_PASS_DEFAULT, LOOSE_PREFIX, looseEnds, looseFacts, maxWeightOf, passesUsed, pursuedProblem, skipReason, tokensLeft, usedTokens } from "./looseends";
 import type { LooseInput } from "./looseends";
 import type { FlowRuntime } from "./flow";
@@ -275,19 +278,14 @@ export function verifyPublished(caseDir: string): PublishedReport {
     } catch (err) {
       return out("bad_blob", `the bundle blob is ${err instanceof Error && err.name === "BlobMissingError" ? "missing" : "corrupt or unreadable"}`);
     }
-    const folder = join(root, String(r.n));
-    let names: string[];
-    try {
-      if (!statSync(folder).isDirectory()) return out("missing", `published/${r.n} is not a folder`);
-      names = readdirSync(folder);
-    } catch {
-      return out("missing", `there is no folder published/${r.n}; the bundle is still in the ledger's blob`);
-    }
+    const found = publishedFolder(caseDir, r.n);
+    if ("why" in found) return out("missing", found.why ?? `there is no folder published/${r.n}; the bundle is still in the ledger's blob`);
+    const { dir: folder, names } = found;
     const head = headProblem(manifest.head, hashes) ?? (isHead(manifest.head) && manifest.head.hash !== r.head_hash ? "the head hash the manifest names is not the one the entry records" : null);
     if (head !== null) return out("bad_head", head);
-    let onDisk: string | null = null;
-    try { onDisk = readFileSync(join(folder, "manifest.json"), "utf8"); } catch { /* reported below */ }
-    if (onDisk === null) return out("differs", "manifest.json is missing");
+    const manifestOnDisk = plainBytes(join(folder, "manifest.json"));
+    if (manifestOnDisk === null) return out("differs", names.includes("manifest.json") ? "manifest.json is a link or not a regular file" : "manifest.json is missing");
+    const onDisk = new TextDecoder().decode(manifestOnDisk);
     const shown = parseJson(onDisk)?.value;
     if (isObj(shown) && isObj(shown.head)) {
       const shownHead = headProblem(shown.head, hashes) ?? (isHead(shown.head) && shown.head.hash !== r.head_hash ? "the head hash the folder's manifest names is not the one the entry records" : null);
@@ -299,12 +297,13 @@ export function verifyPublished(caseDir: string): PublishedReport {
     for (const f of manifest.files) {
       if (typeof f.name !== "string" || f.name !== f.name.split(/[\\/]/).pop() || f.name === "") return out("differs", "the manifest lists a file name that is not a plain name");
       if (!names.includes(f.name)) return out("differs", `${f.name} is missing`);
-      let bytes: Buffer;
-      try { bytes = readFileSync(join(folder, f.name)); } catch { return out("differs", `${f.name} cannot be read`); }
+      const bytes = plainBytes(join(folder, f.name));
+      if (bytes === null) return out("differs", `${f.name} is a link or not a regular file`);
       if (sha256Hex(bytes) !== f.sha256) return out("differs", `${f.name} is not what the manifest lists`);
     }
     if (!listed.includes("product.json")) return out("differs", "the bundle has no product.json");
-    if (sha256Hex(readFileSync(join(folder, "product.json"))) !== r.draft_hash) return out("differs", "product.json is not the draft the entry names");
+    const productBytes = plainBytes(join(folder, "product.json"));
+    if (productBytes === null || sha256Hex(productBytes) !== r.draft_hash) return out("differs", "product.json is not the draft the entry names");
     return out("ok", "");
   });
   let unrecorded: string[] = [];
@@ -3224,21 +3223,28 @@ function lockedStageId(caseDir: string, ref: unknown, key: "validate" | "lessons
 /**
  * The publish.validated entries of a case, judged by the functions the stage used (src/core/validate.ts): written by the engine; the bound loop declares a validate stage, it is that stage and its pass is open; exactly ok and
  * problems within their caps; after a publication of its run, once a publication; an ok one reproduced by recomputing the publication from the bytes now (no recorded hash is trusted). A validate stage that passed has the
- * record of its publication, and passed a failed one only after a person's resume; a run that finished as published validated it. A recorded failure is a true record and fails nothing.
+ * record of its publication, and passed a failed one only after a person's resume. A person may overrule a failure: run.finished must then say so exactly as the ledger makes it (src/core/validation-mark.ts), a published run
+ * has a person's resume between, only a person resumes, and `marks` names each such run. A publication never validated is refused, but for a run a person stopped, which is marked. A recorded failure fails nothing by itself.
  */
-export function verifyValidation(caseDir: string): FlowReport {
+export function verifyValidation(caseDir: string): FlowReport & { marks?: string[] } {
   const entries = entriesOf(join(caseDir, "ledger.sqlite"));
   const problems: string[] = [];
+  const marks: string[] = [];
   let stage: string | null = null;
   let checked = false;
   let open = false;
   let published: Entry | null = null;
   let validated: { seq: number; ok: boolean } | null = null;
+  let mark: ValidationMark | null = null;
+  const n = (): number => (published === null ? 0 : (published.payload as { n: number }).n);
+  const flush = (): void => { if (mark !== null) marks.push(markWords(mark)); };
   for (const e of entries) {
     const p = isObj(e.payload) ? (e.payload as Record<string, unknown>) : null;
     const at = `entry ${e.seq}`;
+    if (e.type === "run.started") { flush(); published = null; validated = null; open = false; mark = null; continue; }
+    if (e.type === "run.resumed" && mark !== null && open && e.actor?.kind !== "human") problems.push(`${at}: the resume after a failed validation was written by the ${whoIs(e.actor)}; only a person may resume past a failed validation`);
+    mark = markStep(mark, e, n());
     if (e.type === "loop.bound") stage = lockedStageId(caseDir, p?.lock, "validate");
-    else if (e.type === "run.started") { published = null; validated = null; open = false; }
     else if (e.type === "product.published") { published = e; validated = null; }
     else if (e.type === "stage.started" && stage !== null && p?.stage === stage) open = true;
     else if (e.type === "stage.finished" && stage !== null && p?.stage === stage) {
@@ -3246,11 +3252,23 @@ export function verifyValidation(caseDir: string): FlowReport {
       open = false;
       if (p.outcome !== "pass") continue;
       if (validated === null) problems.push(`${at}: the stage ${stage} finished without a publish.validated`);
-      else if (!validated.ok && !resumedAfter(entries, validated.seq, e.seq)) problems.push(`${at}: the stage ${stage} passed a failed validation that no person resumed`);
-    } else if (e.type === "run.finished" && stage !== null && p?.outcome === "published" && published !== null && validated === null) {
-      checked = true;
-      const pub = published.payload as { n?: unknown };
-      problems.push(`${at}: the run finished as published, and publication ${String(pub.n)} was never validated`);
+      else if (!validated.ok && (mark?.resumed_by ?? null) === null) problems.push(`${at}: the stage ${stage} passed a failed validation that no person resumed`);
+    } else if (e.type === "run.finished") {
+      const want = mark === null ? null : markOf(mark);
+      const got = p?.failed_validation;
+      if (want === null) {
+        if (got !== undefined) { checked = true; problems.push(`${at}: the run.finished says a validation failed, and none did`); }
+      } else {
+        checked = true;
+        if (got === undefined) problems.push(`${at}: the run.finished does not say that publication ${want.publication} failed validation`);
+        else if (!isObj(got) || canonical(got as Json) !== canonical(want as unknown as Json)) problems.push(`${at}: the run.finished's failed_validation is not what the ledger makes (${markWords(want)})`);
+        if (p?.outcome !== "stopped" && want.resumed_by === null) problems.push(`${at}: the run finished as ${String(p?.outcome)} after publication ${want.publication} failed validation, with no person's resume between them`);
+      }
+      if (stage !== null && published !== null && validated === null) {
+        checked = true;
+        if (p?.outcome === "stopped" && e.actor?.kind === "human") marks.push(`publication ${n()} was NEVER VALIDATED: ${e.actor.id} stopped the run first`);
+        else problems.push(`${at}: the run finished as ${String(p?.outcome)}, and publication ${n()} was never validated`);
+      }
     } else if (e.type === "publish.validated") {
       checked = true;
       const a = e.actor as { kind?: unknown; id?: unknown } | null;
@@ -3260,8 +3278,7 @@ export function verifyValidation(caseDir: string): FlowReport {
       if (shape !== null) { problems.push(`${at}: ${shape}`); continue; }
       if (e.stage !== stage) { problems.push(`${at}: publish.validated names the stage ${String(e.stage)}, which is not the loop's validate stage (${stage})`); continue; }
       if (published === null) { problems.push(`${at}: publish.validated comes before any publication of its run`); continue; }
-      const n = String((published.payload as { n?: unknown }).n);
-      if (validated !== null) { problems.push(`${at}: publication ${n} was already validated (entry ${validated.seq})`); continue; }
+      if (validated !== null) { problems.push(`${at}: publication ${n()} was already validated (entry ${validated.seq})`); continue; }
       if (!open) { problems.push(`${at}: publish.validated was written when the stage ${stage} had no pass open`); continue; }
       const ok = p!.ok as boolean;
       validated = { seq: e.seq, ok };
@@ -3270,31 +3287,49 @@ export function verifyValidation(caseDir: string): FlowReport {
       if (found.length > 0) problems.push(`${at}: it says the publication is as recorded, and recomputed from the bytes it is not: ${found[0]}`);
     }
   }
-  return { ok: problems.length === 0, checked, problems };
+  flush();
+  return { ok: problems.length === 0, checked, problems, ...(marks.length === 0 ? {} : { marks }) };
 }
 
-/** No line for a case with nothing to check; else `validation: ok` or `validation: BROKEN: <the first difference>`. */
-export function validationLines(r: FlowReport): string[] {
-  if (r.ok && !r.checked) return [];
-  return [r.ok ? "validation: ok, every record of what landed holds (an ok one is reproduced from the bytes)" : `validation: BROKEN: ${r.problems[0] ?? "it differs"}`];
+/** No line for a case with nothing to check; a line for each failed or missing validation, never an unqualified ok beside one; else `validation: ok`, or `validation: BROKEN: <the first difference>`. */
+export function validationLines(r: FlowReport & { marks?: string[] }): string[] {
+  const marks = (r.marks ?? []).map((m) => `validation: ${m}`);
+  if (!r.ok) return [`validation: BROKEN: ${r.problems[0] ?? "it differs"}`, ...marks];
+  if (marks.length > 0) return marks;
+  return r.checked ? ["validation: ok, every record of what landed holds (an ok one is reproduced from the bytes)"] : [];
 }
 
 /**
  * The lessons passes of a loop with structured lessons, judged by the functions the stage used (src/core/lessons-structured.ts): a model is asked only in a run with a reason; the reasons the pass recorded are the run's;
- * and a lesson explains only a measure code listed a gap for.
+ * a lesson explains only a measure code listed a gap for; and every recorded measure of performance, value and gap note, is what the ledger before it and the bound objective's target make.
  */
 export function verifyLessonRuns(caseDir: string): FlowReport {
   const entries = entriesOf(join(caseDir, "ledger.sqlite"));
   const problems: string[] = [];
   let stage: string | null = null;
   let checked = false;
+  let targets: Record<string, number> = {};
+  const mops = new Map(recomputedMops(entries).map((m) => [m.entry.seq, m]));
+  const text = (hash: string): string | null => { const bytes = blobOf(caseDir, { blob: hash }); return bytes === null ? null : new TextDecoder().decode(bytes); };
   for (const [i, e] of entries.entries()) {
     const p = isObj(e.payload) ? (e.payload as Record<string, unknown>) : null;
-    if (e.type === "loop.bound") stage = lockedStageId(caseDir, p?.lock, "lessons_stage");
+    if (e.type === "loop.bound") { stage = lockedStageId(caseDir, p?.lock, "lessons_stage"); targets = boundTargets(entries.slice(0, i + 1), text); }
     if (stage === null) continue;
+    const mop = mops.get(e.seq);
+    if (mop !== undefined) {
+      checked = true;
+      const { measure, value, note } = mop.entry.payload;
+      if (e.actor?.kind !== "system" || e.actor.id !== "feedback") problems.push(`entry ${e.seq}: the measure of performance ${String(measure)} was recorded by the ${whoIs(e.actor)}; only the workbench records one`);
+      if (mop.made === null) problems.push(`entry ${e.seq}: records the measure ${String(measure)}, which code does not compute`);
+      else if (value !== mop.made.value) problems.push(`entry ${e.seq}: records the measure ${measure} as ${String(value)}, and the ledger makes it ${mop.made.value}`);
+      else {
+        const gap = gapSentence(measure, mop.made.value, Object.hasOwn(targets, measure) ? targets[measure] : undefined);
+        if (note !== (gap === null ? mop.made.note : `${mop.made.note}; ${gap}`)) problems.push(`entry ${e.seq}: its note of the measure ${measure} is not the one the ledger and the bound objective's target make`);
+      }
+    }
     if (e.type === "model.request" && e.stage === stage) {
       checked = true;
-      if (lessonReasons(entries.slice(0, i)).length === 0) problems.push(`entry ${e.seq}: the lessons were asked in a run with ${NO_REASON.replace("this run has ", "")}`);
+      if (lessonReasons(entries.slice(0, i), targets).length === 0) problems.push(`entry ${e.seq}: the lessons were asked in a run with ${NO_REASON.replace("this run has ", "")}`);
     } else if (e.type === "stage.finished" && p?.stage === stage && p.output !== null && p.output !== undefined) {
       checked = true;
       const bytes = blobOf(caseDir, p.output);
@@ -3303,9 +3338,9 @@ export function verifyLessonRuns(caseDir: string): FlowReport {
       if (!isObj(out) || !Array.isArray(out.reasons)) { problems.push(`entry ${e.seq}: its output records no reasons`); continue; }
       const before = entries.slice(0, i);
       // the reasons are what the pass found when it began asking: a request it made is not among them
-      const now = lessonReasons(before);
+      const now = lessonReasons(before, targets);
       if (JSON.stringify(out.reasons) !== JSON.stringify(now)) problems.push(`entry ${e.seq}: its reasons (${out.reasons.join(", ") || "none"}) are not the run's (${now.join(", ") || "none"})`);
-      const gaps = gapsRecorded(before);
+      const gaps = gapsRecorded(before, targets);
       for (const l of Array.isArray(out.lessons) ? out.lessons : []) {
         const why = explainProblem(isObj(l) ? l.measure : undefined, gaps);
         if (why !== null) problems.push(`entry ${e.seq}: a lesson of its output: ${why}`);

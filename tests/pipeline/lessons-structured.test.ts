@@ -12,7 +12,7 @@ import { BlobStore } from "../../src/core/blobs";
 import { flowProblem } from "../../src/core/flow";
 import { sha256Hex } from "../../src/core/hash";
 import { draftProblem, lessonHash, shared } from "../../src/core/lessons";
-import { explainProblem, lessonReasons, renderLesson, structuredProblem } from "../../src/core/lessons-structured";
+import { explainProblem, gapsRecorded, lessonReasons, renderLesson, structuredProblem } from "../../src/core/lessons-structured";
 import type { CaseSession } from "../../src/core/session";
 import { latestDraft } from "../../src/core/state";
 import type { Actor, Entry, Product } from "../../src/core/types";
@@ -31,7 +31,7 @@ import { publishRunner } from "../../src/pipeline/stages/publish";
 import { EntryBuilder } from "../helpers/entries";
 import { LAYOUT } from "../helpers/lite-rig";
 import { sampleRoot } from "../helpers/sample-root";
-import { rewrite } from "../helpers/signed-case";
+import { readEntries, rewrite } from "../helpers/signed-case";
 import { PLAN, START, WINDOW, person } from "../helpers/tools-fixture";
 
 const GOOD = { root_cause: "The lease table was read last.", contributing_factors: ["No procedure names it."], lesson: "Read the lease table first.", fix: "Add it as the first step of the plan." };
@@ -83,10 +83,13 @@ test("each reason is found alone; a clean run has none", () => {
     b.add("run.started", { run: "run-1", pipeline: "p", pipeline_hash: "h", stages: [] });
     b.add("feedback.recorded", { measure: "send_backs", kind: "mop", value: 0, note: "times work was sent back" });
     add(b);
-    return lessonReasons(b.entries);
+    return lessonReasons(b.entries, { queries_run: 2 });
   };
   expect(run(() => {})).toEqual([]);
-  expect(run((b) => b.add("feedback.recorded", { measure: "queries_run", kind: "mop", value: 3, note: "q; queries_run 3 vs target 2" }))).toEqual(["a measure missed its target"]);
+  const three = (b: EntryBuilder): void => { for (const q of ["q1", "q2", "q3"]) b.add("query.issued", { query: q } as never); };
+  expect(run((b) => { three(b); b.add("feedback.recorded", { measure: "queries_run", kind: "mop", value: 3, note: "q; queries_run 3 vs target 2" }, { actor: { kind: "system", id: "feedback" } }); })).toEqual(["a measure missed its target"]);
+  // a row's own figure makes no gap: the ledger holds no query
+  expect(run((b) => b.add("feedback.recorded", { measure: "queries_run", kind: "mop", value: 999, note: "q; queries_run 999 vs target 2" }, { actor: { kind: "system", id: "feedback" } }))).toEqual([]);
   expect(run((b) => b.add("stage.sent_back", { from: "checks", to: "assemble", reason: "r", count: 1 }, { actor: sys }))).toEqual(["work was sent back"]);
   expect(run((b) => b.add("challenge.raised", { challenge: { severity: "must_address" } } as never))).toEqual(["a blocking challenge was raised"]);
   expect(run((b) => b.add("challenge.raised", { challenge: { severity: "consider" } } as never))).toEqual([]);
@@ -150,6 +153,8 @@ async function run(lessons: Record<string, unknown>[], before: (s: CaseSession) 
   };
   deps.memory = storeHost(() => wb.memory, { secrets: () => [], case_types: () => TYPES.map((t) => t.id), observables: () => registry.types().map((t) => t.id) });
   const pass = (): StageEnd => ({ ...PASS, draft_hash: latestDraft(s.state)?.hash ?? null });
+  const lock = s.blobs.put(JSON.stringify({ loop: "l", items: [], lessons_stage: "feedback", objective_targets: { queries_run: 20, send_backs: 0 } }));
+  s.commit(() => [{ type: "loop.bound", actor: person, payload: { loop: "investigation", version: 1, hash: "b".repeat(64), lock } }]);
   const runners: Partial<Record<Role, StageRunner>> = {
     frame: async () => PASS,
     plan: async () => { s.commit((_st, ids) => [{ type: "plan.proposed", actor: planner, payload: { plan: PLAN(ids.next("plan")) } }]); return PASS; },
@@ -196,13 +201,12 @@ test("with a reason the answer is rendered, filed as a proposal and not accepted
   expect(verifyLessonRuns(bound(r.s.dir, (es) => es))).toEqual({ ok: true, checked: true, problems: [] });
 });
 
-/** A copy of a case with a loop.bound entry whose lock names the feedback stage as the one with structured lessons (this rig binds no loop file), then edited and re-chained. */
+/** A copy of a case, edited and re-chained. */
 function bound(caseDir: string, edit: (es: Entry[], blobs: BlobStore) => Entry[]): string {
   const d = join(dir, `copy-${n++}`);
   cpSync(caseDir, d, { recursive: true });
   const blobs = new BlobStore(join(d, "blobs"));
-  const lock = blobs.put(JSON.stringify({ loop: "l", items: [], lessons_stage: "feedback" }));
-  rewrite(d, (es) => edit([es[0]!, { ...es[0]!, type: "loop.bound", payload: { loop: "l", version: 1, hash: "b".repeat(64), lock } } as Entry, ...es.slice(1)], blobs));
+  rewrite(d, (es) => edit(es, blobs));
   return d;
 }
 
@@ -214,4 +218,15 @@ test("verify names a call made with no reason, reasons that are not the run's, a
   expect(at((es) => es.filter((e) => e.type !== "stage.sent_back" && !(e.type === "feedback.recorded" && e.payload.measure === "send_backs"))).join("\n")).toContain("the lessons were asked in a run with no gap, send-back, blocking challenge, rejection or failed validation");
   expect(at(output((o) => ({ ...(o as object), reasons: ["a person rejected"] }))).join("\n")).toContain("its reasons (a person rejected) are not the run's");
   expect(at(output((o) => ({ ...(o as object), lessons: [{ lesson: "LESSON-1", title: "t", fresh: true, measure: "queries_run" }] }))).join("\n")).toContain('it explains the measure "queries_run", for which code listed no gap');
+});
+
+test("a forged measure row makes no gap, and verify names the value or the target that differs", async () => {
+  const r = await run([answer({ measure: "send_backs" })], sentBack);
+  const targets = { queries_run: 20, send_backs: 0 };
+  const mop = (change: (p: { measure: string; value: unknown; note: string }) => object) => (es: Entry[]): Entry[] => es.map((e) => (e.type === "feedback.recorded" && e.payload.measure === "queries_run" ? ({ ...e, payload: change(e.payload) } as unknown as Entry) : e));
+  const forgedValue = bound(r.s.dir, mop((p) => ({ ...p, value: 999, note: "queries issued in this run; queries_run 999 vs target 20" })));
+  expect(gapsRecorded(readEntries(forgedValue), targets).map((g) => g.sentence)).toEqual(["send_backs 1 vs target 0"]);
+  expect(verifyLessonRuns(forgedValue).problems.join("\n")).toContain("records the measure queries_run as 999, and the ledger makes it 0");
+  const forgedTarget = bound(r.s.dir, mop((p) => ({ ...p, note: "queries issued in this run; queries_run 0 vs target -1" })));
+  expect(verifyLessonRuns(forgedTarget).problems.join("\n")).toContain("its note of the measure queries_run is not the one the ledger and the bound objective's target make");
 });
