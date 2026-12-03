@@ -9,7 +9,8 @@ import type { Actor, Draft, EntryInput, Product } from "../core/types";
 import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import { carriedCites, citedBy, draftOf } from "../agents/draft";
-import { productSectionsProblem, sectionCards, SOURCES_SECTION, sourcesCited, withSections } from "../core/sections";
+import { hypothesisIds, productHypothesesProblem } from "../core/hypotheses";
+import { namedCards, productSectionsProblem, sectionCards, SOURCES_SECTION, sourcesCited, withSections } from "../core/sections";
 import type { ProductSection } from "../core/sections";
 import type { Pipeline } from "./manifests";
 
@@ -28,10 +29,13 @@ const FINDING_KEYS = ["id", "statement", "likelihood", "confidence", "confidence
 /** What a loop with named sections lets a person's edit hold besides (src/core/sections.ts). */
 const SECTION_KEYS = ["sections", "sections_omitted"];
 
-/** The shape the fold requires of a product. */
-function shapeProblem(p: unknown, sectioned: boolean): string | null {
+/** What a loop with a flow lets its analyst state besides (src/core/hypotheses.ts): an edit may hold them, as they were. */
+const COMPARED_KEYS = ["hypotheses", "matrix"];
+
+/** The shape the fold requires of a product; `flow` is the loop's, which says what else a product may hold. */
+function shapeProblem(p: unknown, flow: Pipeline["flow"]): string | null {
   if (!isObj(p)) return "the product is not an object";
-  const extra = Object.keys(p).find((k) => !PRODUCT_KEYS.includes(k) && !(sectioned && SECTION_KEYS.includes(k)));
+  const extra = Object.keys(p).find((k) => !PRODUCT_KEYS.includes(k) && !(flow?.sections !== undefined && SECTION_KEYS.includes(k)) && !(flow !== undefined && COMPARED_KEYS.includes(k)));
   if (extra !== undefined) return `the product has a field it should not have: ${extra}`;
   for (const k of ["objective", "question", "summary", "gaps_and_limits", "alternatives", "assessment", "change"]) if (!isStr(p[k])) return `the product's ${k} must be text`;
   if (!isMarking(p.marking)) return "the product's marking is not a known marking";
@@ -55,7 +59,7 @@ function shapeProblem(p: unknown, sectioned: boolean): string | null {
 export function reviseDraft(session: CaseSession, pipeline: Pipeline, input: { product: Product; reason: string; actor: Actor }): Draft {
   const { product, reason, actor } = input;
   if (actor.kind !== "human") throw new ReviseRefused("only a person may edit the draft");
-  const problem = shapeProblem(product, pipeline.flow?.sections !== undefined);
+  const problem = shapeProblem(product, pipeline.flow);
   if (problem !== null) throw new ReviseRefused(problem);
   if (!isStr(reason) || reason.trim() === "") throw new ReviseRefused("an edit needs a reason");
   try {
@@ -86,13 +90,26 @@ export function revisionEntries(state: Readonly<CaseState>, pipeline: Pipeline, 
   // a person's edit cannot lower the marking below the previous draft's
   // ...nor below the case's, nor below any card the edited draft cites
   const carried = carriedCites(latest, product, state.cards);
+  // the analyst's comparison: only the assemble stage's agent states one, so an edit keeps it as it is, and it must still hold to the one rule over the edited findings and the cards as they are
+  const comparison = (p: Product | null | undefined): string => canonical({ h: (p?.hypotheses ?? null) as unknown as Json, m: (p?.matrix ?? null) as unknown as Json });
+  if (comparison(product) !== comparison(latest?.product)) throw new ReviseRefused("the hypotheses part and the matrix are the analyst's: an edit keeps them as they are");
+  if (product.hypotheses !== undefined) {
+    const why = productHypothesesProblem(product as unknown as Record<string, unknown>, {
+      ids: state.plan.status === "accepted" && state.plan.current !== null ? hypothesisIds(state.plan.current) : null,
+      card: (id) => (Object.hasOwn(state.cards, id) ? { live: state.cards[id]!.place !== "discarded" } : null),
+    });
+    if (why !== null) throw new ReviseRefused(why);
+    // the cards the comparison weighs stay cited, as the assemble stage records them
+    for (const id of [...product.hypotheses.flatMap((h) => h.cites), ...Object.values(product.matrix ?? {}).flatMap((row) => Object.keys(row))]) if (!carried.includes(id)) carried.push(id);
+  }
   // a loop's named sections: code rebuilds `sources` and the omitted list over the edit, and the edit holds to the rule the assemble stage and verify hold a draft to
   const decl = pipeline.flow?.sections;
   if (decl !== undefined) {
     const given: unknown = product.sections ?? [];
     if (!Array.isArray(given) || !given.every((s) => isObj(s) && isStr(s.id) && isStr(s.text) && isStrList(s.cites))) throw new ReviseRefused("a section must be a mapping of id, text and cites");
     const card = sectionCards(state.cards);
-    const recorded = citedBy({ ...product, sections: (given as ProductSection[]).filter((s) => s.id !== SOURCES_SECTION) }, carried);
+    const mine = { ...product, sections: (given as ProductSection[]).filter((s) => s.id !== SOURCES_SECTION) };
+    const recorded = citedBy(mine, [...carried, ...namedCards(mine as unknown as Record<string, unknown>)]);
     product = withSections(product, decl, given as ProductSection[], recorded, card);
     const why = productSectionsProblem(product as unknown as Record<string, unknown>, decl, { cited: sourcesCited(product as unknown as Record<string, unknown>, recorded), card });
     if (why !== null) throw new ReviseRefused(why);

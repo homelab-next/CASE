@@ -80,10 +80,12 @@ sections:
 ```
 
 - **Declaration.** Ids are lower snake case, at most 40 characters, each once and never in both lists, at most 16 in all. The loop needs an assemble stage whose agent writes an assessment. The improve loop may not change a loop's sections.
-- **Product.** The assemble answer gives `sections`, each `{ id, text, cites }`; the product holds them in the declared order (required, then optional). A required one that is missing is refused: `the loop requires the sections narrative, sources, and this draft lacks narrative`. So is an undeclared or repeated id, any other key, an empty or whitespace-only text, a text over 4000 characters, more than 24 cites and a cite of a card that is not a live card of the case. The rule is one function, `productSectionsProblem` (`src/core/sections.ts`), used by the assemble stage, a person's edit and `verify`.
+- **Product.** The assemble answer gives `sections`, each `{ id, text, cites }`; the product holds them in the declared order (required, then optional). A required one that is missing is refused: `the loop requires the sections narrative, sources, and this draft lacks narrative`. So is an undeclared or repeated id, any other key, a text with no visible letter or digit, a text over 4000 characters, more than 24 cites and a cite of a card that is not a live card of the case. So is a card that a finding or any text only names (`[c9]`) and that is not live, and a product marked under a card it cites or names; assemble and an edit raise the marking for a named card as for a cited one. The rule is one function, `productSectionsProblem` (`src/core/sections.ts`), used by the assemble stage, a person's edit and `verify`.
 - **`sources`.** Code builds it from the cards the draft cites, one line a source; neither a model nor a person writes it, and it can only be required. A draft that cites no card is refused.
 - **Omissions.** An optional section may be left out, never silently: code records `sections_omitted` in the product, and `verify`, the product's page, `product.md` and the case list say `sections omitted: ...`. `verify` derives the list again from the bound lock. The case store's rows (unloaded cases) do not show it.
 - **Checks.** The checks are given the product schema with the two fields admitted, in code, only for a loop that declares sections. A loop with a flow whose draft holds a `hypotheses` part or a `matrix` has those two admitted the same way.
+
+A person may edit a draft that holds the flow's fields. The section rules apply to the edit, `sources` is rebuilt, and the `hypotheses` part and `matrix` stay as the analyst stated them (an edit that changes or removes them is refused).
 
 ## Variants
 

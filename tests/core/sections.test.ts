@@ -1,8 +1,8 @@
 // Named product sections (flow.sections): the declaration, the one shared rule for a product's sections, and the sources section code builds from the cited cards. Caps are held at the cap and one over.
 import { expect, test } from "bun:test";
 import { flowProblem, flowSaveProblem } from "../../src/core/flow";
-import { productSectionsProblem, SECTION_CITES_MAX, SECTION_TEXT_MAX, sectionsDeclProblem, SECTIONS_MAX, sourcesSection } from "../../src/core/sections";
-import type { ProductSection, SectionCard, SectionsDecl } from "../../src/core/sections";
+import { productSectionsProblem, SECTION_CITES_MAX, SECTION_TEXT_MAX, sectionsDeclProblem, SECTIONS_MAX, sourcesCited, sourcesSection } from "../../src/core/sections";
+import type { ProductSection, SectionCard, SectionsCtx, SectionsDecl } from "../../src/core/sections";
 import { envelopeProblem } from "../../src/core/envelope";
 
 const refusal = (raw: unknown): string => { const r = sectionsDeclProblem(raw); return typeof r === "string" ? r : "accepted"; };
@@ -112,4 +112,37 @@ test("a candidate may not change a loop's sections; the envelope takes them only
   expect(of({ sections: [{ id: "narrative", text: "t", cites: "c1" }] })).toBe("a product's sections are a list of { id, text, cites }");
   expect(of({ sections_omitted: [1] })).toBe("a product's sections_omitted is a list of section ids");
   expect(of({ kind: "triage-note", sections: [] })).toContain('may not hold "sections"');
+});
+
+const marked = (m: string) => (id: string): SectionCard | null => { const c = card(id); return c === null ? null : { ...c, marking: id === "c2" ? m : "TLP:GREEN" }; };
+const base = (more: Record<string, unknown> = {}) => ({ sections: full, ...more });
+const judged = (product: Record<string, unknown>, cited: readonly string[] = CITED, of: SectionsCtx["card"] = card): string | null => productSectionsProblem(product, DECL, { cited, card: of });
+const finding = (more: Record<string, unknown>) => ({ id: "f1", statement: "s", confidence_basis: "b", reasoning: "r", assumptions: [], cites: ["c1"], ...more });
+
+test("every card a section's text or a finding names must be a live card of the case, whether or not it is in cites", () => {
+  const rest = [SOURCES(), extra("outlook"), extra("ransomware")];
+  const with_ = (text: string) => base({ sections: [nar({ text, cites: [] }), ...rest] });
+  expect(judged(with_("see [c9]"))).toBe('section "narrative" names c9, which is not a card of this case');
+  expect(judged(with_("see [c3]"))).toBe('section "narrative" names c3, which was discarded');
+  expect(judged(with_("see [c1], [c99]"))).toBe('section "narrative" names c99, which is not a card of this case');
+  expect(judged(base({ summary: "as [c9] shows" }))).toBe("summary names c9, which is not a card of this case");
+  expect(judged(base({ gaps_and_limits: "as [c3] shows" }))).toBe("gaps_and_limits names c3, which was discarded");
+  for (const key of ["statement", "confidence_basis", "reasoning"]) expect(judged(base({ key_findings: [finding({ [key]: "see c9" })] }))).toBe("finding f1 names c9, which is not a card of this case");
+  expect(judged(base({ key_findings: [finding({ assumptions: ["c3 holds"] })] }))).toBe("finding f1 names c3, which was discarded");
+  expect(judged(base({ key_findings: [finding({ cites: ["c9"] })] }))).toBe("finding f1 cites c9, which is not a card of this case");
+  expect(judged(base({ key_findings: [finding({ cites: ["c3"] })] }))).toBe("finding f1 cites c3, which was discarded");
+  expect(sourcesCited({ key_findings: [finding({ statement: "see [c10]" })] })).toEqual(["c1", "c10"]);
+});
+
+test("the product is marked no lower than any card it cites or names", () => {
+  expect(judged(base({ marking: "TLP:AMBER" }), CITED, marked("TLP:AMBER"))).toBeNull();
+  expect(judged(base({ marking: "TLP:GREEN" }), CITED, marked("TLP:AMBER"))).toBe("the product is marked TLP:GREEN, which is less restrictive than c2 (TLP:AMBER)");
+});
+
+test("a text with no visible letter or digit is no text", () => {
+  const rest = [SOURCES(), extra("outlook"), extra("ransomware")];
+  for (const text of ["​", "​⁠﻿", "ㅤᅟ", "\u0007‎", "--- ...", "⠀"]) {
+    expect(judged(base({ sections: [nar({ text, cites: [] }), ...rest] }))).toBe('section "narrative" has no text');
+  }
+  for (const text of ["​a", "7", "é"]) expect(judged(base({ sections: [nar({ text, cites: [] }), ...rest] }))).toBeNull();
 });

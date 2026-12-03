@@ -12,7 +12,7 @@ import type { DecisionBasis, HandoffBasis, ReportBasis, TriageBasis } from "../.
 import type { CompareInputs } from "../../core/compare";
 import { envelopeProblem } from "../../core/envelope";
 import { hypothesesSchema, hypothesisIds } from "../../core/hypotheses";
-import { productSectionsProblem, sectionCards, SECTION_CITES_MAX, sectionsAskSentence, SOURCES_SECTION, sourcesCited, withSections, writtenSections } from "../../core/sections";
+import { namedCards, productSectionsProblem, sectionCards, SECTION_CITES_MAX, sectionsAskSentence, SOURCES_SECTION, sourcesCited, withSections, writtenSections } from "../../core/sections";
 import type { ProductSection, SectionsDecl } from "../../core/sections";
 import type { HypComparison, HypMatrix } from "../../core/hypotheses";
 import type { DrGate } from "../../core/envelope";
@@ -26,7 +26,6 @@ import { ToolError } from "../../agents/tools/kit";
 import type { StageEnd, StageEnv } from "../engine";
 import { overruledFindings } from "../overrule";
 import { digestParts } from "../digest";
-import { cardRefs } from "../../core/state/cites";
 import { questionMarking, withOpenQuestions } from "../questions";
 import { pendingSendBack, reviewPointsPart } from "../review-points";
 import { agentActor, lastPass, noSchema, requestsOfPass, stageAgent, stageOfRole, titleOf } from "./agent";
@@ -391,10 +390,8 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     work.factCites = [...new Set([...work.factCites, ...cites])];
   }
 
-  // the cards the named sections cite or name are cited like the facts' are: marking, compartments, sources and recorded citations
   const given = declared === null ? [] : (output.sections ?? []).map((s) => ({ id: s.id, text: s.text, cites: [...s.cites] }));
   if (given.some((s) => s.id === SOURCES_SECTION)) return { kind: "stalled", reason: `${titleOf(env)}: ${typedSources}` };
-  if (declared !== null) work.factCites = [...new Set([...work.factCites, ...given.flatMap((s) => [...s.cites, ...cardRefs(s.text)]).filter((id) => Object.hasOwn(session.state.cards, id) && session.state.cards[id]!.place !== "discarded")])];
 
   if (work.research.length > 0) {
     return { kind: "finished", outcome: "fail", draft_hash: null, output: end.output, reason: `more research is needed: ${work.research.map((r) => r.question).join("; ")}` };
@@ -426,6 +423,11 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   // a sitrep's as_of is the time of its own draft entry: read now, after the analyst's turns, and the commit below is made at it
   const asOf = work.sitrep === null ? null : session.now();
   if (work.sitrep !== null && asOf !== null) work.sitrep.as_of = asOf;
+  // the cards the named sections cite, and every card a finding's or a section's text names, are cited like the facts' are: they raise the marking and the compartments as a cite does (read here, with the findings as they will be written)
+  if (declared !== null) {
+    const named = namedCards({ ...work.sections, key_findings: work.findings, sections: given });
+    work.factCites = [...new Set([...work.factCites, ...[...given.flatMap((s) => s.cites), ...named].filter((id) => Object.hasOwn(now.cards, id) && now.cards[id]!.place !== "discarded")])];
+  }
   let product;
   try {
     product = buildProduct(work, {

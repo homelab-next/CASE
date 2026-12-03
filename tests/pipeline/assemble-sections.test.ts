@@ -141,3 +141,28 @@ test("verify names sections in a product of a loop that declares none", async ()
   const v = verifySections(forged((p) => { p.sections = [NAR]; }));
   expect(v.problems[0]).toContain("this loop declares no sections");
 });
+
+test("a card a text names but does not cite is refused live and in a person's edit", async () => {
+  const at = await toAssemble([...BODY, out({ sections: [{ id: "narrative", text: "see [c99]", cites: [] }] })]);
+  expect(at.pause_reason).toBe('Assemble: section "narrative" names c99, which is not a card of this case');
+  expect(latestDraft(rig!.s.state)).toBeNull();
+  await toAssemble([...BODY, out({ sections: [NAR] })]);
+  const d = latestDraft(rig!.s.state)!;
+  const edit = (product: Product) => reviseDraft(rig!.s, rig!.deps.loops!.current("flowed")!.pipeline, { product, reason: "edit", actor: human });
+  expect(() => edit({ ...d.product, summary: "as [c99] shows" })).toThrow("summary names c99, which is not a card of this case");
+  expect(() => edit({ ...d.product, sections: d.product.sections!.map((x) => (x.id === "narrative" ? { ...x, text: "\u200b" } : x)) })).toThrow('section "narrative" has no text');
+});
+
+test("verify names a card named and not cited, a lowered marking and an invisible text over recomputed hashes", async () => {
+  await toAssemble([...BODY, out({ sections: [NAR] })]);
+  const first = (change: (p: Record<string, unknown>) => void): string => {
+    const dir = forged(change);
+    expect(verifyCase(dir).ok).toBe(true);
+    return (verifySections(dir).problems[0] ?? "ok").replace(/^entry \d+: draft \d+: /, "");
+  };
+  const narrative = (p: Record<string, unknown>) => (p.sections as { text: string }[])[0]!;
+  expect(first((p) => { narrative(p).text = "see [c99]"; })).toBe('section "narrative" names c99, which is not a card of this case');
+  expect(first((p) => { p.summary = "see [c99]"; })).toBe("summary names c99, which is not a card of this case");
+  expect(first((p) => { p.marking = "TLP:CLEAR"; })).toContain("the product is marked TLP:CLEAR, which is less restrictive than c");
+  expect(first((p) => { narrative(p).text = "\u200b"; })).toBe('section "narrative" has no text');
+});

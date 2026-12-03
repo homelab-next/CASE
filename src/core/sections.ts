@@ -5,7 +5,7 @@ import type { Schema } from "./schema";
 import { cardRefs } from "./state/cites";
 import { SOURCES_SECTION } from "./state/section-words";
 import { isObj } from "./state/guards";
-import { SECTIONS } from "./types";
+import { isMarking, SECTIONS, strictest } from "./types";
 
 /** The most section ids a loop declares, required and optional together. */
 export const SECTIONS_MAX = 16;
@@ -21,7 +21,7 @@ const LISTS = ["required", "optional"] as const;
 export interface SectionsDecl { required: string[]; optional: string[] }
 export interface ProductSection { id: string; text: string; cites: string[] }
 /** What the rule reads of a card of the case: null from SectionsCtx.card when it is not one. */
-export interface SectionCard { live: boolean; source: string | null; person: boolean }
+export interface SectionCard { live: boolean; source: string | null; person: boolean; marking?: string }
 export interface SectionsCtx {
   /** The cards the product cites apart from its sources section (sourcesCited). */
   cited: readonly string[];
@@ -62,21 +62,53 @@ export function sectionsDeclProblem(raw: unknown): { sections: SectionsDecl } | 
   return { sections: out };
 }
 
+/** A text a reader can see: at least one letter or digit once control, format and default-ignorable characters (invisible fillers among them) are taken out. */
+const visible = (t: string): boolean => /[\p{L}\p{N}]/u.test(t.replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, ""));
+
+/** The cards each text of a product names (cardRefs, the product's one notion of a reference), by where: its text sections, its findings' words and its named sections apart from `sources`. */
+function namedIn(product: Record<string, unknown>): { where: string; ids: string[] }[] {
+  const out: { where: string; ids: string[] }[] = [];
+  const add = (where: string, t: unknown): void => { if (typeof t === "string") out.push({ where, ids: cardRefs(t) }); };
+  for (const k of SECTIONS) add(k, product[k]);
+  for (const f of Array.isArray(product.key_findings) ? product.key_findings : []) {
+    if (!isObj(f)) continue;
+    const where = `finding ${String(f.id)}`;
+    for (const t of [f.statement, f.confidence_basis, f.reasoning, ...(Array.isArray(f.assumptions) ? f.assumptions : [])]) add(where, t);
+  }
+  for (const s of Array.isArray(product.sections) ? product.sections : []) if (isObj(s) && s.id !== SOURCES_SECTION) add(`section ${shown(s.id)}`, s.text);
+  return out;
+}
+
+/** Every card id the texts of a product name. */
+export const namedCards = (product: Record<string, unknown>): string[] => [...new Set(namedIn(product).flatMap((x) => x.ids))];
+
+/** Why a card a finding cites or any text names is not a live card of the case, or why the product's marking is under one it cites or names; null when neither. */
+function cardsProblem(product: Record<string, unknown>, ctx: SectionsCtx): string | null {
+  const why = (where: string, verb: string, id: string): string | null => {
+    const c = ctx.card(id);
+    return c === null ? `${where} ${verb} ${id}, which is not a card of this case` : c.live ? null : `${where} ${verb} ${id}, which was discarded`;
+  };
+  const findings = Array.isArray(product.key_findings) ? product.key_findings : [];
+  for (const f of findings) if (isObj(f) && Array.isArray(f.cites)) for (const id of f.cites) { const w = why(`finding ${String(f.id)}`, "cites", String(id)); if (w !== null) return w; }
+  for (const x of namedIn(product)) for (const id of x.ids) { const w = why(x.where, "names", id); if (w !== null) return w; }
+  if (!isMarking(product.marking)) return null;
+  for (const id of [...new Set([...ctx.cited, ...namedCards(product)])].sort(byNumber)) {
+    const m = ctx.card(id)?.marking;
+    if (m !== undefined && strictest(product.marking, m) !== product.marking) return `the product is marked ${product.marking}, which is less restrictive than ${id} (${m})`;
+  }
+  return null;
+}
+
 /**
- * The cards a product cites apart from its sources section: its findings', the cards its narrative text names, the cards its other sections name or cite, and those the draft records (`recorded`).
+ * The cards a product cites apart from its sources section: its findings', the cards any of its texts names, the cards its other sections cite, and those the draft records (`recorded`).
  * The sources section is left out, so that it can never be what puts a card on its own list.
  */
 export function sourcesCited(product: Record<string, unknown>, recorded: readonly string[] = []): string[] {
-  const ids = new Set<string>(recorded);
-  const own = new Set<string>();
-  for (const f of Array.isArray(product.key_findings) ? product.key_findings : []) if (isObj(f) && Array.isArray(f.cites)) for (const c of f.cites) if (typeof c === "string") ids.add(c);
-  for (const k of SECTIONS) if (typeof product[k] === "string") for (const id of cardRefs(product[k] as string)) ids.add(id);
-  for (const s of Array.isArray(product.sections) ? product.sections : []) {
-    if (!isObj(s) || s.id === SOURCES_SECTION) continue;
-    if (Array.isArray(s.cites)) for (const c of s.cites) if (typeof c === "string") own.add(c);
-    if (typeof s.text === "string") for (const id of cardRefs(s.text)) own.add(id);
+  const ids = new Set<string>([...recorded, ...namedCards(product)]);
+  for (const list of [product.key_findings, product.sections]) {
+    for (const x of Array.isArray(list) ? list : []) if (isObj(x) && x.id !== SOURCES_SECTION && Array.isArray(x.cites)) for (const c of x.cites) if (typeof c === "string") ids.add(c);
   }
-  return [...new Set([...ids, ...own])].sort(byNumber);
+  return [...ids].sort(byNumber);
 }
 
 /** The `sources` section code builds: one line for each source of the cited cards, then the person's statements and the cards the workbench derived. Null when no card of the case is cited. */
@@ -137,7 +169,7 @@ export function productSectionsProblem(product: Record<string, unknown>, decl: S
     seen.push(o.id);
     for (const k of Object.keys(o)) if (!(KEYS as readonly string[]).includes(k)) return `${name} holds ${shown(k)}, which is no part of a section (${KEYS.join(", ")})`;
     for (const k of KEYS) if (!Object.hasOwn(o, k)) return `${name} lacks ${shown(k)}`;
-    if (typeof o.text !== "string" || o.text.trim() === "") return `${name} has no text`;
+    if (typeof o.text !== "string" || !visible(o.text)) return `${name} has no text`;
     if (!Array.isArray(o.cites) || !o.cites.every((c) => typeof c === "string")) return `${name}'s cites must be a list of card ids`;
     if (o.id === SOURCES_SECTION) continue;
     if (o.text.length > SECTION_TEXT_MAX) return `${name} is ${o.text.length} characters; the most is ${SECTION_TEXT_MAX}`;
@@ -158,6 +190,8 @@ export function productSectionsProblem(product: Record<string, unknown>, decl: S
     const held = sections.find((s) => s.id === SOURCES_SECTION)!;
     if (held.text !== sources.text || held.cites.length !== sources.cites.length || held.cites.some((c, i) => c !== sources.cites[i])) return "the sources section is not the list code builds from the cards the product cites";
   }
+  const bad = cardsProblem(product, ctx);
+  if (bad !== null) return bad;
   const omitted = omittedSections(decl, sections);
   const recorded = product.sections_omitted;
   if (omitted.length === 0) {
@@ -188,10 +222,10 @@ export function sectionedSchema(schema: Schema, decl: SectionsDecl): Schema {
 }
 
 /** The cards of a case as the rule reads them. */
-export const sectionCards = (cards: Readonly<Record<string, { place: string; source: string | null; person?: unknown }>>) => (id: string): SectionCard | null => {
+export const sectionCards = (cards: Readonly<Record<string, { place: string; source: string | null; person?: unknown; marking: string }>>) => (id: string): SectionCard | null => {
   if (!Object.hasOwn(cards, id)) return null;
   const c = cards[id]!;
-  return { live: c.place !== "discarded", source: c.source, person: c.person !== undefined };
+  return { live: c.place !== "discarded", source: c.source, person: c.person !== undefined, marking: c.marking };
 };
 
 /**
