@@ -12,6 +12,9 @@ import type { CheckFinding, Coverage, Draft, EmptyMeans, Marking, PersonBasis } 
 import { citedOf } from "../agents/draft";
 import type { Profile } from "../agents/context";
 import { schemaOf } from "../agents/context";
+import type { Schema } from "../core/schema";
+import { sectionedSchema } from "../core/sections";
+import type { SectionsDecl } from "../core/sections";
 import type { Registry } from "../modules/registry";
 import { CHECK_SCRIPT } from "./components";
 import type { Components } from "./components";
@@ -45,7 +48,7 @@ export const CHECK_MAX_OUTPUT = 1048576;
  * or the schema is missing. The standard and the schema are read from `from` (a bound run's components, for its checks `stage`); the sources
  * and the objective are the registry's.
  */
-export function checkInput(check: string, state: Readonly<CaseState>, draft: Draft, registry: Registry, profile: Profile, from: Components | Registry = registry, stage = "*"): CheckInput {
+export function checkInput(check: string, state: Readonly<CaseState>, draft: Draft, registry: Registry, profile: Profile, from: Components | Registry = registry, stage = "*", sections: SectionsDecl | null = null): CheckInput {
   const cards: CheckInput["cards"] = {};
   const sources: CheckInput["sources"] = {};
   const cited = citedOf(draft);
@@ -72,7 +75,8 @@ export function checkInput(check: string, state: Readonly<CaseState>, draft: Dra
     check,
     draft: { n: draft.n, hash: draft.hash, product: draft.product },
     cards, sources,
-    schema: schemaOf(from, "product", stage) as unknown as Json,
+    // a loop with named sections admits its two fields, added in code as the hypotheses part is to the answer schema (the schema file every loop shares is not changed)
+    schema: (sections === null ? schemaOf(from, "product", stage) : sectionedSchema(schemaOf(from, "product", stage) as Schema, sections)) as unknown as Json,
     standard: standard.body as Json,
     markings: [...MARKINGS],
     objective: objective === null ? null : { id: objective, title: objectiveManifest?.title ?? objective },

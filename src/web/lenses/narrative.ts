@@ -7,6 +7,7 @@ import type { Open } from "../app";
 import { cardChip, markingChip, tag } from "../chips";
 import type { Child } from "../dom";
 import { clear, fileLink } from "../dom";
+import { omittedLine, sectionTitle } from "../../core/state/section-words";
 import { narrativeMarkdown, SECTION_TITLES, TEXT_SECTIONS } from "../markdown";
 import type { TextSection } from "../markdown";
 import { AT_GATE, REPLAY_REFUSAL, typingIn } from "../ui";
@@ -330,7 +331,13 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
   };
   /** Whether the publication of product `n` was completed by a persona's sign-off (`simulated`, synthetic setups only). */
   const simulatedPub = (n: number): boolean => store.entries.some((e) => e.type === "product.published" && e.payload.n === n && e.payload.simulated === true);
+  /** A loop's named sections in the declared order, and what the draft left out. */
+  const namedSections = (d: Draft): HTMLElement[] => [
+    ...(d.product.sections ?? []).map((x) => h("section", { class: "narr-section", data: { declared: x.id } }, h("h3", { class: "section-title" }, sectionTitle(x.id)), paragraphs(x.text))),
+    ...(d.product.sections_omitted === undefined ? [] : [h("p", { class: "note", data: { omitted: d.product.sections_omitted.join(" ") } }, omittedLine(d.product.sections_omitted))]),
+  ];
   const readBody = (s: CaseState, d: Draft): Node[] => [
+    ...namedSections(d),
     ...SECTION_TITLES.map(({ id, title }) => {
       const kids: Child[] = [h("h3", { class: "section-title" }, title)];
       if (id === "key_findings") kids.push(d.product.key_findings.length === 0 ? h("p", { class: "empty" }, "No findings.") : d.product.key_findings.map((f) => finding(s, d, f)), droppedView(s, d));

@@ -741,7 +741,8 @@ const TEXT_SECTIONS = SECTIONS.filter((k): k is TextSection => k !== "key_findin
  */
 export function carriedCites(latest: Draft | null, product: Product, cards: Readonly<Record<string, CardState>>): string[] {
   if (latest === null || !TEXT_SECTIONS.some((k) => product[k] === latest.product[k])) return [];
-  const byFindings = new Set(latest.product.key_findings.flatMap((x) => x.cites));
+  // a named section stores its own cites, as a finding does (the code-built `sources` section lists every cited card, so it says nothing here)
+  const byFindings = new Set([...latest.product.key_findings.flatMap((x) => x.cites), ...(latest.product.sections ?? []).flatMap((x) => (x.id === "sources" ? [] : x.cites))]);
   return (latest.cited ?? []).filter((id) => !byFindings.has(id) && Object.hasOwn(cards, id) && cards[id]!.place !== "discarded");
 }
 
@@ -749,5 +750,7 @@ export function carriedCites(latest: Draft | null, product: Product, cards: Read
 export function citedBy(product: Product, narrativeCites: readonly string[] = []): string[] {
   const ids = new Set<string>([...product.key_findings.flatMap((f) => f.cites), ...narrativeCites]);
   for (const k of TEXT_SECTIONS) for (const id of cardRefs(product[k])) ids.add(id);
+  // a loop's named sections (src/core/sections.ts) cite cards too, by their cites and by the cards their text names
+  for (const s of product.sections ?? []) for (const id of [...s.cites, ...cardRefs(s.text)]) ids.add(id);
   return [...ids].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 }

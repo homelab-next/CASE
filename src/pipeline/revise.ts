@@ -9,6 +9,8 @@ import type { Actor, Draft, EntryInput, Product } from "../core/types";
 import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import { carriedCites, citedBy, draftOf } from "../agents/draft";
+import { productSectionsProblem, sectionCards, SOURCES_SECTION, sourcesCited, withSections } from "../core/sections";
+import type { ProductSection } from "../core/sections";
 import type { Pipeline } from "./manifests";
 
 export class ReviseRefused extends Refused {
@@ -23,10 +25,13 @@ const ENGINE: Actor = { kind: "system", id: "engine" };
 const PRODUCT_KEYS = ["objective", "question", "marking", "summary", "key_findings", "gaps_and_limits", "alternatives", "assessment", "sources", "assumptions", "change"];
 const FINDING_KEYS = ["id", "statement", "likelihood", "confidence", "confidence_basis", "cites", "assumptions", "reasoning"];
 
+/** What a loop with named sections lets a person's edit hold besides (src/core/sections.ts). */
+const SECTION_KEYS = ["sections", "sections_omitted"];
+
 /** The shape the fold requires of a product. */
-function shapeProblem(p: unknown): string | null {
+function shapeProblem(p: unknown, sectioned: boolean): string | null {
   if (!isObj(p)) return "the product is not an object";
-  const extra = Object.keys(p).find((k) => !PRODUCT_KEYS.includes(k));
+  const extra = Object.keys(p).find((k) => !PRODUCT_KEYS.includes(k) && !(sectioned && SECTION_KEYS.includes(k)));
   if (extra !== undefined) return `the product has a field it should not have: ${extra}`;
   for (const k of ["objective", "question", "summary", "gaps_and_limits", "alternatives", "assessment", "change"]) if (!isStr(p[k])) return `the product's ${k} must be text`;
   if (!isMarking(p.marking)) return "the product's marking is not a known marking";
@@ -50,7 +55,7 @@ function shapeProblem(p: unknown): string | null {
 export function reviseDraft(session: CaseSession, pipeline: Pipeline, input: { product: Product; reason: string; actor: Actor }): Draft {
   const { product, reason, actor } = input;
   if (actor.kind !== "human") throw new ReviseRefused("only a person may edit the draft");
-  const problem = shapeProblem(product);
+  const problem = shapeProblem(product, pipeline.flow?.sections !== undefined);
   if (problem !== null) throw new ReviseRefused(problem);
   if (!isStr(reason) || reason.trim() === "") throw new ReviseRefused("an edit needs a reason");
   try {
@@ -69,7 +74,8 @@ export function reviseDraft(session: CaseSession, pipeline: Pipeline, input: { p
 
 /** What reviseDraft commits, built from one state: the revision and, at the gate or on a stopped stage, the review stage it starts. Throws ReviseRefused. */
 export function revisionEntries(state: Readonly<CaseState>, pipeline: Pipeline, input: { product: Product; reason: string; actor: Actor }, overrules: readonly Overrule[] = activeOverrules(state)): { draft: Draft; entries: EntryInput[] } {
-  const { product, reason, actor } = input;
+  const { reason, actor } = input;
+  let { product } = input;
   const { run } = state;
   if (run.status === "none" || run.status === "finished") throw new ReviseRefused("there is no run in progress to edit a draft in");
   // the person's overrules hold against their own edit too: they overrule again, or withdraw, to change the finding
@@ -80,6 +86,18 @@ export function revisionEntries(state: Readonly<CaseState>, pipeline: Pipeline, 
   // a person's edit cannot lower the marking below the previous draft's
   // ...nor below the case's, nor below any card the edited draft cites
   const carried = carriedCites(latest, product, state.cards);
+  // a loop's named sections: code rebuilds `sources` and the omitted list over the edit, and the edit holds to the rule the assemble stage and verify hold a draft to
+  const decl = pipeline.flow?.sections;
+  if (decl !== undefined) {
+    const given: unknown = product.sections ?? [];
+    if (!Array.isArray(given) || !given.every((s) => isObj(s) && isStr(s.id) && isStr(s.text) && isStrList(s.cites))) throw new ReviseRefused("a section must be a mapping of id, text and cites");
+    const card = sectionCards(state.cards);
+    const recorded = citedBy({ ...product, sections: (given as ProductSection[]).filter((s) => s.id !== SOURCES_SECTION) }, carried);
+    product = withSections(product, decl, given as ProductSection[], recorded, card);
+    const why = productSectionsProblem(product as unknown as Record<string, unknown>, decl, { cited: sourcesCited(product as unknown as Record<string, unknown>, recorded), card });
+    if (why !== null) throw new ReviseRefused(why);
+    carried.splice(0, carried.length, ...recorded);
+  }
   const cited = citedBy(product, carried).filter((id) => Object.hasOwn(state.cards, id));
   const lowest = strictest(...(latest === null ? [] : [latest.product.marking]), ...(state.meta === null ? [] : [state.meta.marking]), ...cited.map((id) => state.cards[id]!.marking));
   const marking = strictest(product.marking, lowest);

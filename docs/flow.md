@@ -25,7 +25,7 @@ flow:
   optional: [checks]
 ```
 
-Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional)`. A key written twice is refused too, even where YAML would keep the last one silently.
+Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections)`. A key written twice is refused too, even where YAML would keep the last one silently.
 
 ## Caps
 
@@ -75,6 +75,10 @@ The `evidence` target must name a research-role stage (`... which is not a resea
 | `read-before-cite` | A cited card was not read. |
 
 The BLUF rule, the banned-phrase list and the section caps are SAMPLE content, for the owner to replace. There is no passive-voice check yet. The last three checks take their facts from `src/core/senior.ts`, which `verify` recomputes. The sample's assemble guidance tells the analyst to read each card it cites that is not in its context in full, where the loop lists `read-before-cite`.
+
+## Named sections (`flow.sections`)
+
+`flow.sections` names the product's `required` and `optional` sections. The rules and refusal sentences are in [docs/cti-flow.md](cti-flow.md#named-sections-cti-rollup-5).
 
 ## Pack
 

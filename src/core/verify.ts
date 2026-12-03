@@ -32,6 +32,8 @@ import type { FlowRuntime } from "./flow";
 import { withinMs } from "./deadline";
 import { PRODUCT_KINDS, envelopeProblem } from "./envelope";
 import { planHypothesesProblem, productHypothesesProblem } from "./hypotheses";
+import { omittedLine, omittedSections, productSectionsProblem, sectionCards, sectionsDeclProblem, sourcesCited } from "./sections";
+import type { SectionsDecl } from "./sections";
 import { issuesProblem, UNMET_PREFIX } from "./issues";
 import { baselineValues, computeMetrics, isStatusInputs, STATUS_COLUMNS, statusRow } from "./status";
 import type { ResultRows, StatusInputs } from "./status";
@@ -3447,4 +3449,56 @@ export function verifyLessonRuns(caseDir: string): FlowReport {
 export function lessonRunLines(r: FlowReport): string[] {
   if (r.ok && !r.checked) return [];
   return [r.ok ? "lesson runs: ok, each lessons call has a reason the ledger holds" : `lesson runs: BROKEN: ${r.problems[0] ?? "it differs"}`];
+}
+
+// ---------- named product sections (flow.sections) ----------
+
+export interface SectionsReport extends FlowReport {
+  /** The declared optional sections the latest draft leaves out, as code derives them; none when it leaves none. */
+  omitted: string[];
+}
+
+/** The declaration a bound lock records (`flow.sections`), or null when it records none that reads as one. */
+function lockSectionsOf(lock: unknown): SectionsDecl | null {
+  if (!isObj(lock) || !isObj(lock.flow) || !Object.hasOwn(lock.flow, "sections")) return null;
+  const read = sectionsDeclProblem((lock.flow as Record<string, unknown>).sections);
+  return typeof read === "string" ? null : read.sections;
+}
+
+/**
+ * Every draft's sections held to the declaration of the loop version the run bound, by the one rule the assemble stage and a person's edit use (src/core/sections.ts), each against the cards folded from the
+ * entries before it and the cards the draft records as cited. A loop that declares none: a draft that holds sections is named. What was omitted is derived here, never read from the draft.
+ */
+export function verifySections(caseDir: string): SectionsReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let decl: SectionsDecl | null = null;
+  let checked = false;
+  let omitted: string[] = [];
+  for (const e of entries) {
+    const p = isObj(e.payload) ? (e.payload as Record<string, unknown>) : null;
+    if (p === null) continue;
+    if (e.type === "loop.bound") {
+      const bytes = blobOf(caseDir, p.lock);
+      decl = null;
+      if (bytes !== null) try { decl = lockSectionsOf(JSON.parse(new TextDecoder().decode(bytes))); } catch { /* an unreadable lock declares none */ }
+    } else if (e.type === "draft.revised" && isObj(p.draft) && isObj((p.draft as Record<string, unknown>).product)) {
+      const draft = p.draft as Record<string, unknown>;
+      const product = draft.product as Record<string, unknown>;
+      if (decl === null && !Object.hasOwn(product, "sections") && !Object.hasOwn(product, "sections_omitted")) continue;
+      checked = true;
+      const card = sectionCards(fold(entries, e.seq - 1).cards);
+      const recorded = Array.isArray(draft.cited) ? (draft.cited as unknown[]).filter((c): c is string => typeof c === "string") : [];
+      const why = productSectionsProblem(product, decl, { cited: sourcesCited(product, recorded), card });
+      if (why !== null) problems.push(`entry ${e.seq}: draft ${String(draft.n)}: ${why}`);
+      omitted = decl === null ? [] : omittedSections(decl, Array.isArray(product.sections) ? (product.sections as unknown[]).filter(isObj) as { id: unknown }[] : []);
+    }
+  }
+  return { ok: problems.length === 0, checked, problems, omitted };
+}
+
+/** No line for a case with nothing to check; else `sections: ok` or `sections: BROKEN: <the first difference>`, and what the latest draft omits. */
+export function sectionsLines(r: SectionsReport): string[] {
+  if (r.ok && !r.checked) return [];
+  return [r.ok ? "sections: ok, every draft holds the sections the loop this run bound declares" : `sections: BROKEN: ${r.problems[0] ?? "it differs"}`, ...(r.omitted.length === 0 ? [] : [omittedLine(r.omitted)])];
 }

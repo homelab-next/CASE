@@ -1,3 +1,4 @@
+import { omittedLine } from "../../core/state/section-words";
 import { markWords } from "../../core/state/validation-mark";
 import type { CaseSummaryView } from "../../core/wire";
 import { clear, syncList } from "../dom";
@@ -30,7 +31,7 @@ export function pickView(shell: Shell): Screen {
   const { ui, nav } = shell;
   const h = ui.h;
   const phaseTitle = (c: CaseSummaryView): string => (c.phase === null ? "not started" : (ui.ref.phases.find((p) => p.id === c.phase)?.title ?? c.phase));
-  const descriptor = (c: CaseSummaryView): string => `${c.id} · ${phaseTitle(c)} · ${runWords(c.run_status)}${c.failed_validation === undefined ? "" : ` · ${markWords(c.failed_validation)}`}`;
+  const descriptor = (c: CaseSummaryView): string => `${c.id} · ${phaseTitle(c)} · ${runWords(c.run_status)}${c.failed_validation === undefined ? "" : ` · ${markWords(c.failed_validation)}`}${c.sections_omitted === undefined ? "" : ` · ${omittedLine(c.sections_omitted)}`}`;
   const fullName = (c: CaseSummaryView): string => `${c.title} · ${descriptor(c)} · ${c.marking} · ${c.incoming} incoming · ${c.kept} kept`;
   const matches = (c: CaseSummaryView, q: string): boolean => {
     const needle = q.trim().toLowerCase();

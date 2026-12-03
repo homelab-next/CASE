@@ -48,7 +48,9 @@ export interface CaseSummaryView { id: string; title: string; marking: Marking; 
   /** The case's type; null for a case with none. */
   type: string | null;
   /** CTI flow, task 5: only for a case whose latest run's publication failed validation. */
-  failed_validation?: FailedValidation }
+  failed_validation?: FailedValidation;
+  /** Only for a case whose latest draft leaves out optional sections its loop declares. */
+  sections_omitted?: string[] }
 /** A case file in the store, as its case.json describes it. */
 export interface StoredCaseView {
   file: string; bytes: number; id: string; title: string; asked: string; marking: Marking; starting: Observable[]; status: string;

@@ -34,7 +34,8 @@ test("the generic overlay and the stack overlay are byte-identical", () => {
   expect(hashDir(join(REPO, "synth", "root"))).toBe("66caa07394b642e77650a15d75f503d645261b187ec27bc877e61c13ca383ff4");
   // CTI flow task 4 (deliberate): new files only (cti-rollup-4 in the stack layout; the sample's opt-in checks 12-17, which a built root copies): bfb30d7f... -> a751c69b...; no lake digest moved.
   // CTI flow task 5 (deliberate): the stack layout gained new files only (loops cti-lite and intake-triage-flow, their profiles, the lessons-structured-output schema, cti-objective): a751c69b... -> aeb2169e...; no lake digest moved.
-  expect(hashDir(join(REPO, "synth", "layouts", "stack"))).toBe("aeb2169eb6b875d564561011fc75af94980dde9c6e207755e14186d3187cc1fc");
+  // moved by the new stack loop file cti-rollup-5 (flow.sections), 0.34.0: a new file only; no lake digest moved
+  expect(hashDir(join(REPO, "synth", "layouts", "stack"))).toBe("0688b353ec6757c98ec824f19b0db1b9034f53fe3b9a7d56c66584a850fc73dd");
 });
 
 test("a stack setup's and a generic setup's built roots and lakes are byte-identical", () => {
@@ -44,7 +45,8 @@ test("a stack setup's and a generic setup's built roots and lakes are byte-ident
   // moved by the building-loops skill text (checks), 0.32.0
   // CTI flow task 5 (deliberate): the stack layout gained new files only (loops cti-lite and intake-triage-flow, their profiles, the lessons-structured-output schema, cti-objective): 8844dce4... -> 17239d61...; no lake digest moved.
   // moved by the building-loops skill text (validate), 0.33.0
-  expect(hashDir(join(stack.dir, "root"))).toBe("43bcf0c941fa6a373ad5ad4a89713bd91564b76be585593d5cbb3638194ec3e4");
+  // moved by the new stack loop file cti-rollup-5 (flow.sections), 0.34.0: a new file only; no lake digest moved
+  expect(hashDir(join(stack.dir, "root"))).toBe("3bf9c59fbeefbc37f8762cbff1aedf821b455372bef04538f7141b7273bd5698");
   expect(stack.setup.digest).toBe("67534651272c46b011b46b477236adcb402b9be66a7f3850ceef7f059da7c082");
   // moved by the building-loops skill text (flow block), 0.30.0
   // moved by the building-loops skill text (loose-ends), 0.31.0

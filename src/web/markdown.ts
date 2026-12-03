@@ -1,5 +1,6 @@
 import { BASIS_TEXT, cardRefs, latestDraft } from "../core/state";
 import type { CaseState } from "../core/state";
+import { omittedLine, sectionTitle, SOURCES_SECTION } from "../core/state/section-words";
 import { SECTIONS, strictest } from "../core/types";
 import type { Draft, Product } from "../core/types";
 import type { Reference } from "../core/wire";
@@ -17,6 +18,7 @@ export function citedIds(draft: Draft): string[] {
   const p: Product = draft.product;
   const ids = new Set<string>([...p.key_findings.flatMap((f) => f.cites), ...(draft.cited ?? [])]);
   for (const k of TEXT_SECTIONS) for (const id of cardRefs(p[k])) ids.add(id);
+  for (const s of p.sections ?? []) for (const id of [...s.cites, ...cardRefs(s.text)]) ids.add(id);
   return [...ids].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 }
 
@@ -40,6 +42,11 @@ export function narrativeMarkdown(state: CaseState, ref: Reference): string {
   const cited = citedIds(d);
   const banner = strictest(p.marking, ...cited.filter((id) => Object.hasOwn(state.cards, id)).map((id) => state.cards[id]!.marking));
   const out: string[] = [banner, "", `# ${plain(state.meta?.title ?? "Case")}`, ""];
+  for (const s of p.sections ?? []) {
+    out.push(`## ${sectionTitle(s.id)}`, "", s.text, "");
+    if (s.id !== SOURCES_SECTION && s.cites.length > 0) out.push(`Citations: ${s.cites.map((c) => `[${c}]`).join(", ")}`, "");
+  }
+  if (p.sections_omitted !== undefined) out.push(omittedLine(p.sections_omitted), "");
   for (const { id, title } of SECTION_TITLES) {
     out.push(`## ${title}`, "");
     if (id !== "key_findings") { out.push(p[id], ""); continue; }

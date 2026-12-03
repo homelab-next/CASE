@@ -3,6 +3,8 @@
 // holds in the ledger. Every typed value is compared EXACTLY (no coercion, no case folding, no trimming); each refusal is a sentence. Pure: no clock, no model, no random draw.
 import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
+import { sectionsDeclProblem } from "./sections";
+import type { SectionsDecl } from "./sections";
 
 /** The constant ceiling of one edge's send-backs (the engine's SEND_BACK_CAP): a manifest cap can only be lower. */
 export const FLOW_EDGE_CONSTANT = 3;
@@ -14,7 +16,7 @@ export const FLOW_GROUPS = ["replans", "loose_ends_passes", "senior_data_request
 export type FlowGroup = (typeof FLOW_GROUPS)[number];
 export const FLOW_CLASSES = ["evidence", "reasoning", "bias", "fallacy"] as const;
 export type FlowClass = (typeof FLOW_CLASSES)[number];
-export const FLOW_KEYS = ["caps", "routes_back", "pack", "personas", "skills", "optional", "checks", "lessons"] as const;
+export const FLOW_KEYS = ["caps", "routes_back", "pack", "personas", "skills", "optional", "checks", "lessons", "sections"] as const;
 export const FLOW_PACKS = ["digest", "full"] as const;
 
 /** The `flow` block as a manifest declares it. */
@@ -29,6 +31,8 @@ export interface FlowDecl {
   checks?: string[];
   /** Task 5: the lessons of the loop's feedback stage are structured: asked only when code finds a reason, and each measure past its target carries code's gap sentence. */
   lessons?: "structured";
+  /** Named product sections (src/core/sections.ts): the ids the assemble product must hold and may hold. */
+  sections?: SectionsDecl;
 }
 /** What the engine needs of a flow while it runs: the caps and, for every edge the loop can take, the group it counts against (null: only the total and the constant). */
 export interface FlowRuntime {
@@ -41,6 +45,8 @@ export interface FlowRuntime {
   routes_back?: Partial<Record<FlowClass, string>>;
   /** Task 5: see FlowDecl.lessons. Written only when declared. */
   lessons?: "structured";
+  /** See FlowDecl.sections. Written only when declared. */
+  sections?: SectionsDecl;
 }
 /** The flow as a loop's lock records it: the declaration and the edges, for verify to hold a ledger to without the stage files. */
 export type FlowLock = FlowDecl & {
@@ -280,6 +286,13 @@ export function flowProblem(raw: unknown, ids: readonly string[], entry: string,
     flow.checks = [...(list as string[])];
   }
 
+  if (Object.hasOwn(given, "sections")) {
+    const checked = sectionsDeclProblem(given.sections);
+    if (typeof checked === "string") return checked;
+    if (stageOf !== undefined && !ids.some((id) => stageOf(id)?.role === "assemble")) return "the loop's flow.sections needs an assemble stage, and the loop has none";
+    flow.sections = checked.sections;
+  }
+
   if (Object.hasOwn(given, "lessons")) {
     const l = given.lessons;
     if (l !== "structured") return `the loop's flow.lessons is ${shown(l)}; it is structured or left out`;
@@ -416,7 +429,7 @@ export function flowSaveProblem(base: FlowDecl | undefined, candidate: FlowDecl 
       if (!had.includes(id) && !listed.includes(id)) return `a candidate may add only a ${kind} the configuration allows (loops.flow_allow.${key}): ${shown(id)} is not listed`;
     }
   }
-  for (const key of ["routes_back", "pack", "optional", "checks", "lessons"] as const) {
+  for (const key of ["routes_back", "pack", "optional", "checks", "lessons", "sections"] as const) {
     if (JSON.stringify(base[key] ?? null) !== JSON.stringify(candidate[key] ?? null)) return `a candidate changes the caps, personas and skills of a flow only (lower caps, fewer personas and skills): not its ${key}`;
   }
   return null;

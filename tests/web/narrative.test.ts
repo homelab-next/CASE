@@ -1144,3 +1144,18 @@ test("a triage note with no seats says so, and a product of today shows no triag
   expect(p.q(".lens-narrative .triage-note .tn-route").textContent).toBe("Route: close · seat kinds: none");
   expect(p.all(".lens-narrative .triage-note .tn-entities").length).toBe(0);
 });
+
+test("a draft's named sections show in their order with the omitted ones named, on the page and on the case's tile", async () => {
+  await atGate();
+  const d = latest();
+  const product: Product = { ...d.product, sections: [{ id: "narrative", text: "What happened.", cites: [] }, { id: "sources", text: "- dns: [c1]", cites: ["c1"] }], sections_omitted: ["outlook", "supply_chain"] };
+  const hash = sha256Hex(canonical(product as never));
+  p.s.app.hub.read("CASE-1").commit(() => [{ type: "draft.revised", actor: d.author, payload: { draft: { ...d, n: d.n + 1, hash, product, reason: "sections" } as Draft } }]);
+  await settled();
+  expect(p.all(".lens .draft [data-declared]").map((e) => e.dataset.declared)).toEqual(["narrative", "sources"]);
+  expect(p.q(".lens .draft [data-declared=sources] .card-chip").textContent).toBe("c1");
+  expect(p.q(".lens .draft [data-omitted]").textContent).toBe("sections omitted: outlook, supply_chain");
+  p.win.location.hash = "#/investigate";
+  await settled();
+  expect(p.q(".grid").textContent).toContain("sections omitted: outlook, supply_chain");
+});

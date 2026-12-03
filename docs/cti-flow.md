@@ -69,6 +69,22 @@ A loop with `flow.lessons: structured` gets two more things.
 - **Gap sentences.** Code compares each measure with the target the run was bound with (`loop.bound`, the lock's `objective_targets`), never with the objective file as it reads now. A value past its target gets the note `<measure> <value> vs target <target>` (`gapSentence`, `src/core/mops.ts`), appended to the measure's note. Gaps are recomputed from the ledger, not from a stored value.
 - **Structured lessons.** The feedback stage asks for lessons only when code finds a reason. The reasons, in order, are `a measure missed its target`, `work was sent back`, `a blocking challenge was raised`, `a person rejected` and `the validation failed` (`REASONS`, `src/core/lessons-structured.ts`). A clean run asks for none. A lesson has `root_cause` (at most 300 characters), `contributing_factors` (at most 4, each at most 200), `lesson` (at most 200) and `fix` (at most 300), each one line with no control characters. The rendered text is at most 1200 characters. A lesson may explain only a measure code listed a gap for. The schema is `lessons-structured-output` (at most 3 lessons). A lesson whose parts break a cap is dropped, not the whole answer.
 
+## Named sections (`cti-rollup-5`)
+
+`cti-rollup-5` is version 4 with `flow.sections` and the validate stage after the publish gate, so a failed validation holds handoffs and triggers. It reuses version 3's profile; the earlier files keep their bytes.
+
+```yaml
+sections:
+  required: [narrative, sources]
+  optional: [executive_summary, active_exploitation, vulnerabilities, ransomware, supply_chain, outlook]
+```
+
+- **Declaration.** Ids are lower snake case, at most 40 characters, each once and never in both lists, at most 16 in all. The loop needs an assemble stage whose agent writes an assessment. The improve loop may not change a loop's sections.
+- **Product.** The assemble answer gives `sections`, each `{ id, text, cites }`; the product holds them in the declared order (required, then optional). A required one that is missing is refused: `the loop requires the sections narrative, sources, and this draft lacks narrative`. So is an undeclared or repeated id, any other key, an empty or whitespace-only text, a text over 4000 characters, more than 24 cites and a cite of a card that is not a live card of the case. The rule is one function, `productSectionsProblem` (`src/core/sections.ts`), used by the assemble stage, a person's edit and `verify`.
+- **`sources`.** Code builds it from the cards the draft cites, one line a source; neither a model nor a person writes it, and it can only be required. A draft that cites no card is refused.
+- **Omissions.** An optional section may be left out, never silently: code records `sections_omitted` in the product, and `verify`, the product's page, `product.md` and the case list say `sections omitted: ...`. `verify` derives the list again from the bound lock. The case store's rows (unloaded cases) do not show it.
+- **Checks.** The checks are given the product schema with the two fields admitted, in code, only for a loop that declares sections.
+
 ## Variants
 
 `cti-lite` is the cost control for routine rollups. It keeps frame, plan, research, assemble, checks, evaluate, publish, validate and feedback. It has no loose-ends stage and no challenge stage, caps `replans` at 2, `senior_data_requests` at 1, `total_backedges` at 3, and sets `flow.lessons: structured`. Its profile is `cti-lite`.

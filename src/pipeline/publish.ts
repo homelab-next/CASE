@@ -13,6 +13,7 @@ import type { Actor, Draft, Entry, EntryInput, Marking, Observable, Payloads, Pe
 import { strictest } from "../core/types";
 import { logToStderr } from "../core/deliver";
 import { citedOf } from "../agents/draft";
+import { omittedLine, sectionTitle, SOURCES_SECTION } from "../core/sections";
 import type { EngineDeps } from "./engine";
 import type { Pipeline } from "./manifests";
 import type { Decision, EffectiveRule } from "../core/org";
@@ -120,6 +121,15 @@ function heldOverrules(state: Readonly<CaseState>, draft: Draft): OverruleState[
 /** The line under a finding whose value the person set: "Set by the person (likelihood almost certain): <note>". */
 const setBy = (o: Overrule | undefined): string[] => (o === undefined || o.stays === false ? [] : [`Set by the person (${overruleSays(o)}): ${o.note.trim()}`]);
 
+/** A loop's named sections in the declared order, and what the draft left out (src/core/sections.ts). */
+function namedSectionsMarkdown(p: Draft["product"]): string[] {
+  if (p.sections === undefined) return [];
+  return [
+    ...p.sections.flatMap((s) => [`## ${sectionTitle(s.id)}`, "", s.text, "", ...(s.id === SOURCES_SECTION || s.cites.length === 0 ? [] : [`Citations: ${s.cites.map((c) => `[${c}]`).join(" ")}.`, ""])]),
+    ...(p.sections_omitted === undefined ? [] : [omittedLine(p.sections_omitted), ""]),
+  ];
+}
+
 /** The "Disposition" section of a triage note's product.md (slice 18): what was proposed, the seat kinds the route reaches, and what it rests on. */
 function dispositionMarkdown(p: Draft["product"]): string[] {
   if (p.kind !== "triage-note") return [];
@@ -212,6 +222,7 @@ function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<st
   return [
     p.marking, "", `# ${plain(title)}`, "",
     `Objective: ${p.objective}`, `Question: ${p.question}`, `Draft ${draft.n}, hash ${draft.hash}`, "",
+    ...namedSectionsMarkdown(p),
     "## Summary", "", p.summary, "",
     "## Key findings", "", findings.length === 0 ? "None." : findings.join("\n\n"), "",
     "## Assessment", "", p.assessment, "",

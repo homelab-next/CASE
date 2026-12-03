@@ -44,7 +44,8 @@ test("an org setup's built root and lake are byte-identical (the root since the 
   // moved by the building-loops skill text (checks), 0.32.0
   // CTI flow task 5 (deliberate): the stack layout gained new files only (loops cti-lite and intake-triage-flow, their profiles, the lessons-structured-output schema, cti-objective): c68bfae6... -> 16f69c57...; no lake digest moved.
   // moved by the building-loops skill text (validate), 0.33.0
-  expect(hashDir(join(org.dir, "root"))).toBe("3ca8602e31c659016f5577eb12c853f97db8f42896a0f138eed933a20b163861");
+  // moved by the new stack loop file cti-rollup-5 (flow.sections), 0.34.0: a new file only; no lake digest moved
+  expect(hashDir(join(org.dir, "root"))).toBe("7f8484969293673191b34d2ee384ce6fb4ef0f89683cc78bec0757d7d134bd7d");
   expect(org.setup.digest).toBe("5afdf0a827c2617bb04ac6a71a426b498292770ff527b0118c751c6dd12a7825");
   expect(Object.keys(org.setup.params)).not.toContain("insider");
 });

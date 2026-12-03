@@ -12,6 +12,8 @@ import type { DecisionBasis, HandoffBasis, ReportBasis, TriageBasis } from "../.
 import type { CompareInputs } from "../../core/compare";
 import { envelopeProblem } from "../../core/envelope";
 import { hypothesesSchema, hypothesisIds } from "../../core/hypotheses";
+import { productSectionsProblem, sectionCards, SECTION_CITES_MAX, sectionsAskSentence, SOURCES_SECTION, sourcesCited, withSections, writtenSections } from "../../core/sections";
+import type { ProductSection, SectionsDecl } from "../../core/sections";
 import type { HypComparison, HypMatrix } from "../../core/hypotheses";
 import type { DrGate } from "../../core/envelope";
 import { ALERT_TYPE, ROUTE_ALLOWED } from "../../core/triage";
@@ -24,6 +26,7 @@ import { ToolError } from "../../agents/tools/kit";
 import type { StageEnd, StageEnv } from "../engine";
 import { overruledFindings } from "../overrule";
 import { digestParts } from "../digest";
+import { cardRefs } from "../../core/state/cites";
 import { questionMarking, withOpenQuestions } from "../questions";
 import { pendingSendBack, reviewPointsPart } from "../review-points";
 import { agentActor, lastPass, noSchema, requestsOfPass, stageAgent, stageOfRole, titleOf } from "./agent";
@@ -209,6 +212,32 @@ function statesLines(env: StageEnv, report: ReportBasis | null, decision: Decisi
   return [];
 }
 
+const typedSources = "the sources section is built by code from the cited cards: leave it out of the answer";
+
+/** The answer schema with the `sections` list of a loop that declares some, added in code (the schema file every loop shares is not changed): the ids the model may write, and nothing but id, text and cites. */
+function sectionsSchema(schema: Schema, decl: SectionsDecl): Schema {
+  const ids = writtenSections(decl);
+  if (schema.properties === undefined || ids.length === 0) return schema;
+  return {
+    ...schema,
+    properties: {
+      ...schema.properties,
+      sections: {
+        type: "array", maxItems: ids.length * 2, description: "the draft's named sections, each id once",
+        items: { type: "object", additionalProperties: false, required: ["id", "text", "cites"], properties: { id: { type: "string", enum: ids }, text: { type: "string" }, cites: { type: "array", maxItems: SECTION_CITES_MAX * 2, items: { type: "string" } } } },
+      },
+    },
+  };
+}
+
+/** The previous draft's named sections, as reference: like its findings they are not carried into the new draft. As strict as that draft. */
+function previousSections(session: CaseSession, d: Draft): PackPart {
+  return packPart({
+    kind: "draft", id: `draft-${d.n}-sections`, title: `Draft ${d.n}'s named sections, for reference: they are not carried into the new draft; give again the ones you keep`,
+    text: JSON.stringify((d.product.sections ?? []).filter((s) => s.id !== SOURCES_SECTION), null, 2), fixed: true, entries: session.entries(), written_by: [], floor: d.product.marking,
+  });
+}
+
 /** The reason for the draft: why this revision exists. */
 function reasonFor(env: StageEnv): string {
   const { session, stage } = env;
@@ -299,6 +328,8 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   }
   // the previous draft's findings are reference: this pass's draft holds only the findings proposed in it
   if (latest !== null && latest.product.key_findings.length > 0) extras.push(previousFindings(session, latest));
+  const declared = deps.pipeline.flow?.sections ?? null;
+  if (declared !== null && latest !== null && (latest.product.sections?.length ?? 0) > 0) extras.push(previousSections(session, latest));
   if (deps.pipeline.flow?.pack === "digest") {
     // by reference (CTI flow, task 2): a line for every live card, the full text of the cited and the open-hypothesis cards only; the model reads the rest with read_card
     extras.push(...digestParts(state, { registry: deps.registry, max_marking: Object.hasOwn(state.pack_limits, stage.id) ? state.pack_limits[stage.id]! : null }));
@@ -312,6 +343,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     `The question asked: ${m.asked}`,
     latest === null ? "There is no draft yet." : `Start from draft ${latest.n}; change only what needs changing. Its sections are kept unless you set them again. Its findings are not kept: this draft holds only the findings you propose now, so propose again each one you keep (name it in replaces to keep its id).`,
     "Propose one finding at a time, set each section, answer each open challenge, then reply with the output.",
+    ...(declared === null ? [] : [sectionsAskSentence(declared)]),
     "A finding's claim is the plain assertion; its likelihood is one of the standard's terms; the statement is worded from them by code. The change from earlier judgments is a change_kind and a change_detail.",
     ...statesLines(env, report, decision, triage, handoff, status),
     // CTI flow, task 4: only where the loop lists the check
@@ -324,9 +356,20 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   const byTerms = terms === null ? null : (s: Schema): Schema => (nothing ? firstJudgmentOnly(changeKinds(s, terms.change_terms), terms.first_change) : changeKinds(s, terms.change_terms));
   // CTI flow, task 2: a loop with a flow, whose accepted plan holds hypotheses, lets the answer compare them: added to the schema in code, narrowed to the plan's own ids
   const hypIds = deps.pipeline.flow !== undefined && state.plan.status === "accepted" && state.plan.current !== null ? hypothesisIds(state.plan.current) : [];
-  const narrowing = byTerms === null && hypIds.length === 0 ? {} : {
-    narrow: (s: Schema): Schema => hypothesesSchema(byTerms === null ? s : byTerms(s), hypIds),
-    ...(terms !== null && nothing ? { explain: (a: Json): string[] => (isPlainObject(a) && typeof a.change_kind === "string" && a.change_kind !== terms.first_change ? [nothingPublished(terms.first_change)] : []) } : {}),
+  const explain = (a: Json): string[] => {
+    if (!isPlainObject(a)) return [];
+    const given = a as Record<string, Json>;
+    return [
+      ...(terms !== null && nothing && typeof given.change_kind === "string" && given.change_kind !== terms.first_change ? [nothingPublished(terms.first_change)] : []),
+      ...(declared !== null && Array.isArray(given.sections) && given.sections.some((s) => isPlainObject(s) && (s as Record<string, Json>).id === SOURCES_SECTION) ? [typedSources] : []),
+    ];
+  };
+  const narrowing = byTerms === null && hypIds.length === 0 && declared === null ? {} : {
+    narrow: (s: Schema): Schema => {
+      const made = hypothesesSchema(byTerms === null ? s : byTerms(s), hypIds);
+      return declared === null ? made : sectionsSchema(made, declared);
+    },
+    ...((terms !== null && nothing) || declared !== null ? { explain } : {}),
   };
   // an answer over an empty required section or no finding is not accepted; a request for research is not a draft, so it is not held to it
   const lacking = (): string[] => (work.research.length > 0 ? [] : lackingOf(work));
@@ -341,12 +384,17 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   };
   const end = await stageAgent(env, { actor_id: actorId, task, extras, draft: work, draft_hash: latest?.hash ?? null, lacking, lackingAsk, force: forcedProposal, ...narrowing });
   if (end.kind !== "output") return end;
-  const output = end.output as { change_kind?: string; change_detail?: string; assumptions?: string[]; hypotheses?: HypComparison[]; matrix?: HypMatrix };
+  const output = end.output as { change_kind?: string; change_detail?: string; assumptions?: string[]; hypotheses?: HypComparison[]; matrix?: HypMatrix; sections?: ProductSection[] };
   // the cards the comparison cites are cited like the facts' are: they take part in the product's marking, compartments, sources and recorded citations
   if (hypIds.length > 0 && (output.hypotheses !== undefined || output.matrix !== undefined)) {
     const cites = [...(output.hypotheses ?? []).flatMap((h) => h.cites), ...Object.values(output.matrix ?? {}).flatMap((row) => Object.keys(row))];
     work.factCites = [...new Set([...work.factCites, ...cites])];
   }
+
+  // the cards the named sections cite or name are cited like the facts' are: marking, compartments, sources and recorded citations
+  const given = declared === null ? [] : (output.sections ?? []).map((s) => ({ id: s.id, text: s.text, cites: [...s.cites] }));
+  if (given.some((s) => s.id === SOURCES_SECTION)) return { kind: "stalled", reason: `${titleOf(env)}: ${typedSources}` };
+  if (declared !== null) work.factCites = [...new Set([...work.factCites, ...given.flatMap((s) => [...s.cites, ...cardRefs(s.text)]).filter((id) => Object.hasOwn(session.state.cards, id) && session.state.cards[id]!.place !== "discarded")])];
 
   if (work.research.length > 0) {
     return { kind: "finished", outcome: "fail", draft_hash: null, output: end.output, reason: `more research is needed: ${work.research.map((r) => r.question).join("; ")}` };
@@ -407,10 +455,19 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     ...(status === null ? {} : { period: status.basis.period, metrics: status.basis.metrics }), ...(asOf === null ? {} : { as_of: asOf }),
   }, hypIds.length > 0 ? hypIds : null);
   if (shape !== null) return { kind: "stalled", reason: `${titleOf(env)}: ${shape}` };
+  // a section carried over from the draft before keeps the cards it cited by tool only
+  let carried = carriedCites(latest, product, now.cards);
+  // named sections: code builds `sources` from the cards the draft will record as cited and derives what was left out; the shared rule (src/core/sections.ts) is the one verify holds the ledger to
+  if (declared !== null) {
+    const card = sectionCards(now.cards);
+    // read from the built product itself (what buildProduct cited is held beside that object), and carried to the new one
+    carried = draftOf(product, 1, { kind: "system", id: "engine" }, "", carried).cited ?? [];
+    product = withSections(product, declared, given, carried, card);
+    const why = productSectionsProblem(product as unknown as Record<string, unknown>, declared, { cited: sourcesCited(product as unknown as Record<string, unknown>, carried), card });
+    if (why !== null) return { kind: "stalled", reason: `${titleOf(env)}: ${why}` };
+  }
   const actor = agentActor(session, actorId);
   const reason = reasonFor(env);
-  // a section carried over from the draft before keeps the cards it cited by tool only
-  const carried = carriedCites(latest, product, now.cards);
   let hash = "";
   session.commit((s, ids) => {
     // a person stopped the run while the model was answering: the work is not recorded

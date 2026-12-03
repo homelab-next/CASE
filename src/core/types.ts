@@ -1,3 +1,4 @@
+import type { ProductSection } from "./sections";
 import { isPlainObject } from "./canonical";
 import type { FailedValidation } from "./state/validation-mark";
 import type { Json } from "./canonical";
@@ -154,6 +155,10 @@ export interface Product {
   compartments?: Compartment[];
   summary: string; key_findings: Finding[]; gaps_and_limits: string; alternatives: string; assessment: string;
   sources: { source: string; quality: string }[]; assumptions: string[]; change: string;
+  /** The named sections of a loop with `flow.sections` (src/core/sections.ts), in the declared order; `sources` is code's. An assessment's only. */
+  sections?: ProductSection[];
+  /** The declared optional sections this draft leaves out, derived by code; written only when there is one. */
+  sections_omitted?: string[];
   /**
    * The envelope (slice 16, src/core/envelope.ts): absent `kind` is an assessment, and `kind: "assessment"` is never written. Each field is
    * written only when it holds something, so a product of today keeps its hash. An assessment may state `verdict`, `entities` and `window`;

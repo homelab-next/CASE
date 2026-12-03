@@ -27,7 +27,7 @@ import type { RegisterEntry, RegisterName, RegisterState, Snapshot } from "./reg
 import type { RequestedPayload } from "./registerguards";
 import { Refused } from "./refused";
 import { CaseSession } from "./session";
-import { builderMarking, builderOpen, CANDIDATES_MAX, CASE_TYPE_ID, caseFields, fold, isCard, isCaseCreated, PROBE_ACTOR_ID, probeRepeat, REPEATS_MAX, TASKS_MAX, unloadDue } from "./state";
+import { builderMarking, builderOpen, CANDIDATES_MAX, CASE_TYPE_ID, caseFields, fold, isCard, isCaseCreated, PROBE_ACTOR_ID, probeRepeat, REPEATS_MAX, TASKS_MAX, unloadDue, latestDraft } from "./state";
 import type { CaseState, RunState } from "./state";
 import { CaseStoreFolder } from "./store";
 import type { StoreListing } from "./store";
@@ -72,6 +72,11 @@ export class CaseRefused extends Refused {
   }
 }
 
+/** The optional sections the case's latest draft leaves out, as code recorded them; nothing when it leaves none. */
+const omittedOf = (s: CaseState): { sections_omitted?: string[] } => {
+  const left = latestDraft(s)?.product.sections_omitted;
+  return left === undefined ? {} : { sections_omitted: [...left] };
+};
 /** A builder session, as the Loops page lists it: what it is about, its marking now, and what waits for the person. */
 export interface BuilderSummary { id: string; title: string; loop: string | null; marking: Marking; created_ts: string; open_changes: number; open_probes: number; turns: number }
 export interface NewCase { title: string; asked: string; why: string; starting: Observable[]; window: TimeWindow; objective: string | null; marking: Marking; compartments?: Compartment[] }
@@ -89,7 +94,9 @@ export interface CaseSummary { id: string; title: string; marking: Marking; crea
   /** The case's type (state.memory.type); null for a case with none. */
   type: string | null;
   /** CTI flow, task 5: only for a case whose latest run's publication failed validation. */
-  failed_validation?: FailedValidation }
+  failed_validation?: FailedValidation;
+  /** Only for a case whose latest draft leaves out optional sections its loop declares (src/core/sections.ts). */
+  sections_omitted?: string[] }
 /** What a child case's first commit names of the stage that made it: subloop.child's payload. */
 export interface ChildLink { parent: string; run: string; stage: string; attempt: number; loop: string; input_hash: string; depth: number; floor: Marking; compartments?: Compartment[] }
 /** A probe child's mark (slice 14): probe.child's payload, and the token budget recorded as budget.set in the same commit. */
@@ -665,6 +672,7 @@ export class Workbench {
           waiting_on: waitingOn(s),
           type: s.memory.type,
           ...(s.run.failed_validation === undefined ? {} : { failed_validation: markOf(s.run.failed_validation) }),
+          ...omittedOf(s),
         });
       } catch (err) {
         this.reportError(new Error(`case ${id} could not be loaded: ${err instanceof Error ? err.message : String(err)}`, { cause: err }));

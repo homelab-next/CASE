@@ -19,7 +19,7 @@ async function runAll(env: StageEnv, checks: CheckManifest[], d: Draft): Promise
   for (const check of checks) {
     let input: ReturnType<typeof checkInput>;
     try {
-      input = checkInput(check.id, session.state, d, deps.registry, deps.profile, contextFrom(deps), stage.id);
+      input = checkInput(check.id, session.state, d, deps.registry, deps.profile, contextFrom(deps), stage.id, deps.pipeline?.flow?.sections ?? null);
       if (check.opt_in === true) input = { ...input, senior: seniorFacts(session.state, session.entries(), d) };
     } catch (err) {
       return `Checks cannot be given its input: ${(err as Error).message.split("\n")[0]}`;

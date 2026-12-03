@@ -506,8 +506,11 @@ export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: P
   }
   if (Object.hasOwn(x, "variant") && !isStr(x.variant)) return "a product's variant is a string";
   const kind = kindOf(p);
+  // a loop's named sections (src/core/sections.ts): their types here, so nothing that reads a draft trips on one; the rule against the loop's declaration is productSectionsProblem's
+  if (Object.hasOwn(x, "sections") && !(Array.isArray(x.sections) && x.sections.every((s) => isObj(s) && isStr(s.id) && isStr(s.text) && Array.isArray(s.cites) && s.cites.every(isStr)))) return "a product's sections are a list of { id, text, cites }";
+  if (Object.hasOwn(x, "sections_omitted") && !(Array.isArray(x.sections_omitted) && x.sections_omitted.every(isStr))) return "a product's sections_omitted is a list of section ids";
   // CTI flow, task 2: only an assessment compares hypotheses; its part is judged by the one rule verify uses (src/core/hypotheses.ts)
-  if (kind !== "assessment") for (const key of ["hypotheses", "matrix"]) if (Object.hasOwn(x, key)) return `a ${kind} may not hold "${key}": it is an assessment's`;
+  if (kind !== "assessment") for (const key of ["hypotheses", "matrix", "sections", "sections_omitted"]) if (Object.hasOwn(x, key)) return `a ${kind} may not hold "${key}": it is an assessment's`;
   if (Object.hasOwn(x, "hypotheses") || Object.hasOwn(x, "matrix") || (kind === "assessment" && hypotheses !== null && hypotheses.length > 0)) {
     const known = (cards ?? gate)?.card;
     const why = productHypothesesProblem(x, { ids: hypotheses, ...(known === undefined ? {} : { card: (id: string) => { const c = known(id); return c === null ? null : { live: c.live }; } }) });

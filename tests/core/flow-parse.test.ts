@@ -68,8 +68,8 @@ test("a padded or differently cased cap key, an unknown cap, and a cap in anothe
   expect(refusal(caps('" replans": 1'))).toBe(`the loop's flow.caps names " replans", which is no cap (the caps are ${CAPS})`);
   expect(refusal(caps("Replans: 1"))).toBe(`the loop's flow.caps names "Replans", which is no cap (the caps are ${CAPS})`);
   expect(refusal(caps("max_everything: 1"))).toBe(`the loop's flow.caps names "max_everything", which is no cap (the caps are ${CAPS})`);
-  expect(refusal("flow:\n  replans: 1\n")).toBe(`the loop's flow names "replans", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons)`);
-  expect(refusal("flow:\n  caps: { replans: 1 }\n  extra: 1\n")).toBe(`the loop's flow names "extra", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons)`);
+  expect(refusal("flow:\n  replans: 1\n")).toBe(`the loop's flow names "replans", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections)`);
+  expect(refusal("flow:\n  caps: { replans: 1 }\n  extra: 1\n")).toBe(`the loop's flow names "extra", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections)`);
 });
 
 test("a repeated key in the flow block is refused (YAML keeps the last one silently)", () => {

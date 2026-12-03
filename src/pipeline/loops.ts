@@ -92,7 +92,7 @@ function partsOfStages(stages: readonly StageManifest[], flow: FlowDecl | undefi
 }
 /** What the engine reads of a flow while it runs: the caps and edges, and the pack mode and allow-lists only where declared (a flow without them has the runtime it had). */
 function runtimeFlow(caps: FlowDecl["caps"], edges: Record<string, FlowGroup | null>, decl: FlowDecl): NonNullable<Pipeline["flow"]> {
-  return { caps: caps ?? {}, edges, ...(decl.pack === undefined ? {} : { pack: decl.pack }), ...(decl.personas === undefined ? {} : { personas: [...decl.personas] }), ...(decl.skills === undefined ? {} : { skills: [...decl.skills] }), ...(decl.optional === undefined ? {} : { optional: [...decl.optional] }), ...(decl.routes_back === undefined ? {} : { routes_back: { ...decl.routes_back } }), ...(decl.lessons === undefined ? {} : { lessons: decl.lessons }) };
+  return { caps: caps ?? {}, edges, ...(decl.pack === undefined ? {} : { pack: decl.pack }), ...(decl.personas === undefined ? {} : { personas: [...decl.personas] }), ...(decl.skills === undefined ? {} : { skills: [...decl.skills] }), ...(decl.optional === undefined ? {} : { optional: [...decl.optional] }), ...(decl.routes_back === undefined ? {} : { routes_back: { ...decl.routes_back } }), ...(decl.lessons === undefined ? {} : { lessons: decl.lessons }), ...(decl.sections === undefined ? {} : { sections: { required: [...decl.sections.required], optional: [...decl.sections.optional] } }) };
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
 export interface LoopCaps { max_depth: number; max_children: number;
@@ -665,6 +665,8 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     if (man.flow?.lessons !== undefined && !stages.some((st) => st.role === "feedback" && st.runs === "agent" && st.schema !== null)) problems.push("the loop's flow.lessons is structured, and the loop has no feedback stage that runs an agent with a schema");
     for (const id of man.flow?.checks ?? []) if (!foundChecks.opt_in.some((c) => c.id === id)) problems.push(`the loop's flow.checks names "${id}", which is no opt-in check here`);
     if ((man.flow?.checks ?? []).length > 0 && !stages.some((st) => st.role === "checks")) problems.push("the loop's flow.checks names checks, and the loop has no checks stage");
+    // named sections are an assessment's: the loop's assemble stage must be one an agent writes an assessment in
+    if (man.flow?.sections !== undefined && stages.some((st) => st.role === "assemble" && (st.product !== undefined || st.runs !== "agent"))) problems.push("the loop's flow.sections names sections of an assessment, and its assemble stage does not have an agent write one");
     // your agent is no stage of the loop, and reads its context through the loop's version as a stage does
     if (Object.hasOwn(profile.stages, AGENT_ENTRY) && !stages.some((st) => st.id === AGENT_ENTRY)) {
       for (const [k, i] of entryComponents(profile.stages[AGENT_ENTRY]!)) want.push([AGENT_ENTRY, k, i]);
