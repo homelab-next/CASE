@@ -1,5 +1,7 @@
 // A loop: a pipeline named by a manifest, with where each of its stages' components comes from, and its two hashes.
 import { registryProblem } from "../core/match";
+import { DEFAULT_FLOW_CEILING, flowEdges, flowProblem } from "../core/flow";
+import type { FlowCeiling, FlowCtx, FlowDecl, FlowLock } from "../core/flow";
 import { compartmentsProblem, COMPARTMENTS, MAX_COMPARTMENTS } from "../core/compartments";
 import type { Compartment } from "../core/compartments";
 import { readFileSync } from "node:fs";
@@ -58,6 +60,8 @@ export interface LoopManifest {
   compartments?: Compartment[];
   /** Slice 23: `required` when each case on this loop signs a scope record at its plan gate before any lookup runs; written only when the manifest has the key. */
   scope?: "required";
+  /** The flow this loop declares (CTI flow, task 1): caps, route-backs, pack mode, persona and skill lists, optional stages; written only when the manifest has the key. */
+  flow?: FlowDecl;
 }
 export interface LoopLock {
   format: 1; loop: string; version: number; title: string; about: string; hash: string; legacy_hash: string | null;
@@ -73,9 +77,13 @@ export interface LoopLock {
   register_reads?: RegisterName[];
   /** Slice 23: the manifest's `scope: required`, for the runner and verify to know from the case's own blobs; written only when there is one. */
   scope?: "required";
+  /** The manifest's flow and every edge the loop can take with its cap group, for verify to hold a ledger to the bound version's caps; written only when the manifest has a flow. */
+  flow?: FlowLock;
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
 export interface LoopCaps { max_depth: number; max_children: number;
+  /** The person-owned ceilings of a flow's integer caps (`loops.flow_ceiling`); the defaults when not given. */
+  flow_ceiling?: FlowCeiling;
   /** The most items a fan-out may declare a cap of (`loops.max_fan_out`); 16 when not given. */
   max_fan_out?: number }
 export const DEFAULT_MAX_FAN_OUT = 16;
@@ -146,6 +154,8 @@ const LOOP_SCHEMA: Schema = {
     compartments: { type: "array", minItems: 1, maxItems: MAX_COMPARTMENTS, items: { type: "string", enum: [...COMPARTMENTS] } },
     // slice 23: the plan gate signs a scope record, and no lookup runs before it
     scope: { type: "string", enum: ["required"] },
+    // CTI flow, task 1: checked by flowProblem, so each refusal has its sentence
+    flow: {},
   },
 };
 
@@ -159,13 +169,17 @@ function inlineStage(body: Record<string, Json>): StageManifest | string {
 }
 const stageIdOf = (s: string | Record<string, Json>): string => (typeof s === "string" ? s : String(s.id));
 
-export function parseLoop(m: LoadedManifest): LoopManifest | string {
+/**
+ * `flow`: what a loop's flow block is checked against (the ceilings, the registry's personas and skills, the stages named by file). Without it the block is checked for its shape only,
+ * which is what a loop rebuilt from its lock is (its limits were met when it was first resolved).
+ */
+export function parseLoop(m: LoadedManifest, flow?: FlowCtx): LoopManifest | string {
   const errors = validate(LOOP_SCHEMA, m.body as Json);
   if (errors.length > 0) return describeErrors(errors);
   const b = m.body as unknown as {
     id: string; title: string; about?: string; version: number; profile: string; entry: string; stages: (string | Record<string, Json>)[];
     inputs?: Record<string, { type: LoopInput["type"]; required?: boolean }>; outputs?: Record<string, LoopOutput>; components?: Record<string, Record<string, Json>>;
-    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[]; compartments?: Compartment[]; scope?: "required";
+    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[]; compartments?: Compartment[]; scope?: "required"; flow?: unknown;
   };
   if (b.compartments !== undefined) { const why = compartmentsProblem(b.compartments); if (why !== null) return `the loop's ${why}`; }
   const ids: string[] = [];
@@ -180,6 +194,15 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
   }
   if (!ids.includes(b.entry)) return `entry "${b.entry}" is not a stage of this loop`;
   if (ids[0] !== b.entry) return `the entry "${b.entry}" must be the first stage listed`;
+  let declared: FlowDecl | undefined;
+  if (Object.hasOwn(b, "flow")) {
+    // an inline stage knows its own role; a stage named by file is looked up by the caller
+    const inline = new Map(b.stages.flatMap((s) => (typeof s === "string" ? [] : [[String(s.id), { role: typeof s.role === "string" ? s.role : "", on_fail: typeof s.on_fail === "string" ? s.on_fail : null }] as const])));
+    const ctx: FlowCtx = { ...flow, ...(flow?.stage === undefined ? {} : { stage: (id: string) => inline.get(id) ?? flow.stage!(id) }) };
+    const checked = flowProblem(b.flow, ids, b.entry, ctx);
+    if (typeof checked === "string") return checked;
+    declared = checked.flow;
+  }
   const components: Record<string, Record<string, SourceSpec>> = {};
   for (const [stage, raw] of Object.entries(b.components ?? {})) {
     if (stage !== "*" && !ids.includes(stage)) return `components: "${stage}" is not a stage of this loop`;
@@ -247,6 +270,7 @@ export function parseLoop(m: LoadedManifest): LoopManifest | string {
     ...((b.register_reads ?? []).length === 0 ? {} : { register_reads: [...b.register_reads!] }),
     ...(b.compartments === undefined ? {} : { compartments: [...b.compartments] }),
     ...(b.scope === undefined ? {} : { scope: b.scope }),
+    ...(declared === undefined ? {} : { flow: declared }),
   };
 }
 
@@ -355,10 +379,20 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     return s;
   };
   const loaded = registry.all("loop");
+  // a flow block is held to the person's ceilings and to what the registry has: its personas and skills, and the stages a loop names by file
+  const flowCtx: FlowCtx = {
+    ceiling: caps.flow_ceiling ?? DEFAULT_FLOW_CEILING,
+    has: (kind, id) => registry.get(kind, id) !== null,
+    stage: (id) => {
+      const body = registry.get("stage", id)?.body;
+      return body === undefined ? null : { role: typeof body.role === "string" ? body.role : "", on_fail: typeof body.on_fail === "string" ? body.on_fail : null };
+    },
+  };
+  const textOf = (m: LoadedManifest): string | undefined => { try { return readFileSync(m.path, "utf8"); } catch { return undefined; } };
   for (const m of loaded) {
     const s = slot(m.id);
     s.m = m;
-    const parsed = parseLoop(m);
+    const parsed = parseLoop(m, { ...flowCtx, ...(textOf(m) === undefined ? {} : { text: textOf(m)! }) });
     if (typeof parsed === "string") { s.problems.push(`${rootRelative(m.root, m.path)}: ${parsed}`); s.done = true; }
     else s.manifest = parsed;
   }
@@ -652,6 +686,7 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     const items = [...stageItems.map((x) => x.item), ...resolved.map((r) => r.item)].sort(byItem);
     const legacy = stages.every((x) => x.inline !== true && x.runs !== "loop") ? legacyHash(stages) : null;
     const draft = { loop: man.id, manifest: { path: man.path, hash: man.hash }, entry: man.entry, items, subloops };
+    const flowLock: FlowLock | undefined = man.flow === undefined ? undefined : { ...man.flow, edges: flowEdges(stages, man.flow) };
     const lock: LoopLock = {
       format: LOCK_FORMAT, loop: man.id, version: man.version, title: man.title, about: man.about, hash: hashOfLock(draft, stages), legacy_hash: legacy,
       manifest: draft.manifest, profile: man.profile, entry: man.entry, items, subloops,
@@ -659,11 +694,12 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
       ...(man.registers === undefined ? {} : { registers: man.registers }),
       ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }),
       ...(man.scope === undefined ? {} : { scope: man.scope }),
+      ...(flowLock === undefined ? {} : { flow: flowLock }),
       ...(man.deadlines === undefined ? {} : { deadlines: man.deadlines, deadline_handoffs: (man.handoffs ?? []).flatMap((h) => (h.on_deadline === undefined ? [] : [{ id: h.id, deadline: h.on_deadline }])) }),
     };
     ctx.content.put(canonical(lock as unknown as Json));
     return {
-      manifest: man, pipeline: { id: man.id, hash: lock.hash, legacy_hash: legacy, stages, ...(man.registers === undefined ? {} : { registers: man.registers }), ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }) }, profile, components: ItemComponents.of(resolved), lock,
+      manifest: man, pipeline: { id: man.id, hash: lock.hash, legacy_hash: legacy, stages, ...(man.registers === undefined ? {} : { registers: man.registers }), ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }), ...(flowLock === undefined ? {} : { flow: { caps: flowLock.caps ?? {}, edges: flowLock.edges } }) }, profile, components: ItemComponents.of(resolved), lock,
     };
   };
 
@@ -761,7 +797,8 @@ function fromLock(ctx: ResolveContext, lock: LoopLock, over?: BlobStore): Resolv
     if (profile === null) return `the lock of loop "${lock.loop}" names no profile`;
     const hash = hashOfLock(lock, stages);
     if (hash !== lock.hash) return `the lock of loop "${lock.loop}" does not hash to ${lock.hash.slice(0, 12)}`;
-    return { manifest: man, pipeline: { id: lock.loop, hash, legacy_hash: lock.legacy_hash, stages, ...(man.registers === undefined ? {} : { registers: man.registers }), ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }) }, profile, components: ItemComponents.of(entries), lock };
+    const flowEdgesOf = man.flow === undefined ? undefined : flowEdges(stages, man.flow);
+    return { manifest: man, pipeline: { id: lock.loop, hash, legacy_hash: lock.legacy_hash, stages, ...(man.registers === undefined ? {} : { registers: man.registers }), ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }), ...(flowEdgesOf === undefined ? {} : { flow: { caps: man.flow!.caps ?? {}, edges: flowEdgesOf } }) }, profile, components: ItemComponents.of(entries), lock };
   } catch (err) {
     if (err instanceof Missing) return err.message;
     return `the lock of loop "${lock.loop}" cannot be rebuilt: ${err instanceof Error ? err.message : String(err)}`;

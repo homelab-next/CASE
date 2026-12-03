@@ -5,6 +5,8 @@ import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import type { BlobStore } from "../core/blobs";
 import { canonical, isPlainObject } from "../core/canonical";
+import { flowSaveProblem } from "../core/flow";
+import type { FlowDecl } from "../core/flow";
 import { sha256Hex } from "../core/hash";
 import type { Json } from "../core/canonical";
 import { rootRelative } from "../pipeline/components";
@@ -66,7 +68,8 @@ function sourceKept(body: Body): Body {
 /** A loop body as a candidate may not change it: every key but version, and the stage list with each inline stage's id only. */
 function loopKept(body: Body): Body {
   const stages = Array.isArray(body.stages) ? body.stages.map((s) => (isPlainObject(s) ? { inline: (s as Body).id ?? null } : s)) : body.stages ?? null;
-  return { ...without(body, ["version"]), stages };
+  // the flow is judged apart (flowSaveProblem): a candidate may lower its caps, so it is not compared whole
+  return { ...without(body, ["version", "flow"]), stages };
 }
 
 /** Whether `path` of `root` is a check's script, as the registry reads checks. */
@@ -138,6 +141,9 @@ function fileProblem(deps: CandidateDeps, root: string, f: ManifestFile, loop: R
       const version = loop.manifest.version + 1;
       if (next.body.version !== version) return `${path}: a changed loop file is version ${version}`;
       if (!same(loopKept(was.body), loopKept(next.body))) return `${path}: ${LOOP_ONLY}`;
+      const flowOf = (x: Json | undefined): FlowDecl | undefined => (isPlainObject(x) ? (x as FlowDecl) : undefined);
+      const flowWhy = flowSaveProblem(flowOf(was.body.flow), flowOf(next.body.flow), deps.config.loops.flow_allow ?? { personas: [], skills: [] });
+      if (flowWhy !== null) return `${path}: ${flowWhy}`;
       const before = was.body.stages as Json[];
       const after = next.body.stages as Json[];
       for (const [i, s] of after.entries()) {

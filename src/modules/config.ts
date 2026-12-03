@@ -3,6 +3,8 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isPlainObject } from "../core/canonical";
+import { DEFAULT_FLOW_CEILING, FLOW_CAPS } from "../core/flow";
+import type { FlowAllow, FlowCeiling } from "../core/flow";
 import type { Schema } from "../core/schema";
 import { validate } from "../core/schema";
 import { MARKINGS, WHERES } from "../core/types";
@@ -68,6 +70,10 @@ export interface Config {
     max_fan_out: number;
     /** The most cases one trigger makes in one tick (slice 20); default 16, at most 64. What is due beyond it waits for the next tick. */
     max_fired_per_tick: number;
+    /** The person-owned ceilings of a loop's flow caps (CTI flow, task 1), over the defaults of DEFAULT_FLOW_CEILING; present only when the file sets them. A loop whose flow names a cap above one is not usable. */
+    flow_ceiling?: FlowCeiling;
+    /** The persona and skill ids the improve loop may add to a loop's flow; a candidate adds nothing else. Present only when the file sets them; none by default. */
+    flow_allow?: FlowAllow;
     /** The folder loop files are exported into, listed from and imported from by name. */
     store: string;
     /** The folder imports land in, one folder each; every folder there is a root that is not trusted unless `roots` lists it. */
@@ -167,6 +173,8 @@ const CONFIG_SCHEMA: Schema = {
         max_children: { type: "integer", minimum: 1 },
         max_fan_out: { type: "integer", minimum: 1, maximum: 64 },
         max_fired_per_tick: { type: "integer", minimum: 1, maximum: 64 },
+        flow_ceiling: { type: "object", additionalProperties: false, properties: Object.fromEntries(FLOW_CAPS.filter((c) => c !== "soft_budget_fraction").map((c) => [c, { type: "integer", minimum: 0 }])) },
+        flow_allow: { type: "object", additionalProperties: false, properties: { personas: { type: "array", items: { type: "string", minLength: 1 } }, skills: { type: "array", items: { type: "string", minLength: 1 } } } },
         store: { type: "string", minLength: 1 },
         imports: { type: "string", minLength: 1 },
       },
@@ -264,7 +272,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
     cases?: { store?: string; on_complete?: "keep" | "unload"; max_bytes?: number };
     triggers?: { enabled?: boolean };
     limits?: { standing_step_max?: number };
-    loops?: { default?: string; max_depth?: number; max_children?: number; max_fan_out?: number; max_fired_per_tick?: number; store?: string; imports?: string };
+    loops?: { default?: string; max_depth?: number; max_children?: number; max_fan_out?: number; max_fired_per_tick?: number; flow_ceiling?: Partial<FlowCeiling>; flow_allow?: Partial<FlowAllow>; store?: string; imports?: string };
     registers?: { store?: string };
     actions?: { store?: string };
     memory?: { store?: string; files?: string; max_lessons?: number; max_notes?: number };
@@ -311,6 +319,8 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
       max_children: given.loops?.max_children ?? 8,
       max_fan_out: given.loops?.max_fan_out ?? 16,
       max_fired_per_tick: given.loops?.max_fired_per_tick ?? 16,
+      ...(given.loops?.flow_ceiling === undefined ? {} : { flow_ceiling: { ...DEFAULT_FLOW_CEILING, ...given.loops.flow_ceiling } }),
+      ...(given.loops?.flow_allow === undefined ? {} : { flow_allow: { personas: [...(given.loops.flow_allow.personas ?? [])], skills: [...(given.loops.flow_allow.skills ?? [])] } }),
       store: given.loops?.store !== undefined ? place(given.loops.store) : join(data_dir, "loops"),
       imports: given.loops?.imports !== undefined ? place(given.loops.imports) : join(data_dir, "imported"),
     },

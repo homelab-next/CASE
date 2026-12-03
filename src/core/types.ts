@@ -238,7 +238,8 @@ export interface Payloads {
     /** Slice 17, optional: who asked for the case (a person of the bound org, or, in a synthetic setup, a persona), when not its creator. */
     requested_by?: Signer };
   "case.phase_changed": { phase: string };
-  "run.started": { run: string; pipeline: string; pipeline_hash: string; stages: StageDef[] };
+  /** `flow`: true when the loop the run bound declares a flow (CTI flow, task 1), so the fold keeps its counters; written only then. */
+  "run.started": { run: string; pipeline: string; pipeline_hash: string; stages: StageDef[]; flow?: true };
   /** `hold`: what a person's resume of this pause does besides resuming (see RunHold). */
   "run.paused": { reason: string; hold?: RunHold };
   "run.resumed": Record<string, never>;

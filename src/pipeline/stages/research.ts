@@ -274,7 +274,9 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
       results[i] = await runUnit(units[i]!);
     }
   };
-  const settled = await Promise.allSettled(Array.from({ length: Math.min(Math.max(1, deps.config.research.parallel), units.length) }, worker));
+  // the loop's own cap on analysts at once (flow.caps.parallel_analysts) can only lower research.parallel
+  const analysts = Math.max(1, Math.min(deps.config.research.parallel, deps.pipeline.flow?.caps.parallel_analysts ?? deps.config.research.parallel));
+  const settled = await Promise.allSettled(Array.from({ length: Math.min(analysts, units.length) }, worker));
   const failure = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
   if (failure !== undefined) throw failure.reason;
 

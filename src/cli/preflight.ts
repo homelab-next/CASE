@@ -255,7 +255,7 @@ export async function preflight(
   try {
     recordRegistry(registry, scratch);
     const trusted = roots.filter((r) => r.trusted).map((r) => r.path);
-    const loops = loadLoops(registry, { registry, content: new BlobStore(store), chain: scratch, trusted, output: () => null }, { max_depth: config.loops.max_depth, max_children: config.loops.max_children, max_fan_out: config.loops.max_fan_out });
+    const loops = loadLoops(registry, { registry, content: new BlobStore(store), chain: scratch, trusted, output: () => null }, { max_depth: config.loops.max_depth, max_children: config.loops.max_children, max_fan_out: config.loops.max_fan_out, flow_ceiling: config.loops.flow_ceiling });
     const strip = (q: string): string => roots.reduce((t, r) => t.split(`${r.path}/`).join(""), q);
     const list = loops.list();
     for (const x of list) {

@@ -8,6 +8,7 @@ import type { LoadedManifest } from "../../modules/manifests";
 import type { Problem, Registry } from "../../modules/registry";
 import type { Secrets } from "../../modules/secrets";
 import { LocalProvider } from "./local";
+import { limitProvider } from "./limit";
 import { requestExtraProblem } from "./extra";
 import type { RequestExtra } from "./extra";
 import { LOOP_GUARD_SCHEMA } from "./loopguard";
@@ -104,6 +105,20 @@ function buildLocal(m: LoadedManifest, registry: Registry, secrets: Secrets, own
   }
 }
 
+/**
+ * The `max_concurrent` a model manifest names, or the sentence that refuses it: a whole number of at least 1, written under exactly that key. A key that is that name spelt another way
+ * (padded, in another case) is refused, never read as the setting.
+ */
+function limitOf(m: LoadedManifest): { max: number | null } | string {
+  for (const k of Object.keys(m.body)) {
+    if (k !== "max_concurrent" && k.trim().toLowerCase() === "max_concurrent") return `model "${m.id}": the key ${JSON.stringify(k)} is not max_concurrent`;
+  }
+  if (!Object.hasOwn(m.body, "max_concurrent")) return { max: null };
+  const v = m.body.max_concurrent;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1) return `model "${m.id}": max_concurrent must be a whole number of at least 1, not ${JSON.stringify(v)}`;
+  return { max: v };
+}
+
 /** Reads every model manifest and every script. Each problem leaves only its own manifest out. */
 export function loadProviders(registry: Registry, secrets: Secrets, opts: { refuse_hosts?: () => readonly string[]; script_parts_max?: number } = {}): { providers: Providers; problems: Problem[] } {
   const problems: Problem[] = [];
@@ -150,16 +165,19 @@ export function loadProviders(registry: Registry, secrets: Secrets, opts: { refu
     const errors = validate(MODEL_SCHEMA, withoutNulls(m.body as Json));
     if (errors.length > 0) { problem(m, describeErrors(errors)); continue; }
     if (seen.has(m.id)) { problem(m, `duplicate model id "${m.id}"`); continue; }
+    const limit = limitOf(m);
+    if (typeof limit === "string") { problem(m, limit); continue; }
+    const wrap = (p: Provider): Provider => (limit.max === null ? p : limitProvider(p, limit.max));
     const kind = m.body.provider as string;
     if (kind === "scripted") {
       if (m.body.where !== "machine") { problem(m, "a scripted provider runs on this machine: where must be machine"); continue; }
       seen.add(m.id);
-      list.push(new ScriptedProvider({ id: m.id, scripts }));
+      list.push(wrap(new ScriptedProvider({ id: m.id, scripts })));
     } else if (kind === "local") {
       const built = buildLocal(m, registry, secrets, opts.refuse_hosts);
       if (typeof built === "string") { problem(m, built); continue; }
       seen.add(m.id);
-      list.push(built);
+      list.push(wrap(built));
     } else {
       problem(m, `unknown provider "${kind}"`);
     }

@@ -165,7 +165,7 @@ function build(config: Config, wb: Workbench, opts: { refuse_hosts?: () => reado
       registry, content: wb.chainBlobs, chain: wb.chain, trusted: roots.filter((r) => r.trusted).map((r) => r.path),
       output: (loop, output) => latestOutput(wb.chain, wb.chainBlobs, loop, output), caseTypes: caseTypes.types.map((t) => t.id),
     };
-    const loops = loadLoops(registry, ctx, { max_depth: config.loops.max_depth, max_children: config.loops.max_children, max_fan_out: config.loops.max_fan_out });
+    const loops = loadLoops(registry, ctx, { max_depth: config.loops.max_depth, max_children: config.loops.max_children, max_fan_out: config.loops.max_fan_out, flow_ceiling: config.loops.flow_ceiling });
     const id = config.loops.default;
     const loop = loops.current(id);
     // an unusable default loop does not stop the workbench: it is a problem, new cases of it are refused, and everything else works

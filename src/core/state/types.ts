@@ -54,6 +54,12 @@ export interface RunState {
   repeats: Record<string, { draft: string | null; starts: number; sent_back: number; base: number }>;
   /** Per edge "from>to", the send-backs a person's resume past the send-back cap set aside. */
   sendback_base: Record<string, number>;
+  /**
+   * The flow's counters (CTI flow, task 1), derived from the ledger and never from a number an entry carries: `backedges`, the stage.sent_back entries since run.started per edge;
+   * `base`, what a person's resume of a send_back pause set aside; `marks`, per edge, the cards and drafts of the case when its latest send-back was made (the progress rule).
+   * Absent until the run's first send-back (so a case that never sent work back folds to the state it always did).
+   */
+  flow?: { backedges: Record<string, number>; base: Record<string, number>; marks: Record<string, { cards: number; drafts: number }> };
   /** The stage that last sent work back to each stage (keyed by the stage sent to), until that stage finishes. */
   sent_back_to: Record<string, string>;
   /** What a person's resume of the current pause does besides resuming; null for none. */

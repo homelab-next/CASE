@@ -309,6 +309,7 @@ export class Engine {
       const loop = opts.loop ?? loops.current(id);
       if (loop === null) throw new RunRefused(firstProblem(loops, id));
       const { pipeline } = loop;
+      const budget = loop.manifest.flow?.caps?.token_budget ?? null;
       // every gated stage's rule under the org the run will bind is usable, or the run does not start
       const org = this.orgBinding(pipeline, id, actor);
       this.keepGateStages(state, loop);
@@ -334,7 +335,9 @@ export class Engine {
         ...(memory === null ? [] : [memory]),
         ...(registers === null ? [] : [registers]),
         ...org,
-        { type: "run.started", actor, payload: { run: ids.next("run"), pipeline: id, pipeline_hash: pipeline.hash, stages: stagesOf(pipeline) } },
+        { type: "run.started", actor, payload: { run: ids.next("run"), pipeline: id, pipeline_hash: pipeline.hash, stages: stagesOf(pipeline), ...(loop.manifest.flow === undefined ? {} : { flow: true as const }) } },
+        // the loop's token budget is the run's default, written by the engine in this commit; a person's own (set earlier) is never replaced or lowered, and a person's later one wins
+        ...(budget === null || state.run.budget_tokens !== null ? [] : [{ type: "budget.set" as const, actor: ENGINE, payload: { tokens: budget } }]),
       ];
     });
     this.bind();

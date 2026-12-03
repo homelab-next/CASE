@@ -2,6 +2,7 @@ import type { Json } from "../core/canonical";
 import { canonical } from "../core/canonical";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { RegisterDecl, RegisterName } from "../core/registerguards";
+import type { FlowRuntime } from "../core/flow";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { sha256Hex } from "../core/hash";
 import type { Schema } from "../core/schema";
@@ -110,7 +111,9 @@ export interface Pipeline { id: string; hash: string; stages: StageManifest[];
   /** The loop's register clauses (slice 21): the publish gate options that write a register entry; absent for a loop that declares none. */
   registers?: RegisterDecl[];
   /** The registers this loop's runs read (slice 21): each run binds a snapshot of their active entries at its start, and a case reads a register only through it. */
-  register_reads?: RegisterName[] }
+  register_reads?: RegisterName[];
+  /** The loop's flow (CTI flow, task 1): its caps and every edge it can take with the group it counts against; absent for a loop that declares none, which keeps the constants. */
+  flow?: FlowRuntime }
 
 /** The pre-slice-12 formula, kept verbatim. */
 export const legacyHash = (stages: readonly { id: string; hash: string }[]): string => sha256Hex(canonical(stages.map((s): Json => [s.id, s.hash])));

@@ -40,7 +40,7 @@ const isHold = (x: unknown): x is RunHold =>
 
 /** A run.started the fold reads: a run id and stage definitions with distinct ids. applyLoops reads it too, so the two agree on which starts count. */
 export function isRunStartedShape(x: unknown): x is Payloads["run.started"] {
-  return isObj(x) && isStr(x.run) && Array.isArray(x.stages) && x.stages.every(isStageDef) && new Set(x.stages.map((d) => d.id)).size === x.stages.length;
+  return isObj(x) && isStr(x.run) && Array.isArray(x.stages) && x.stages.every(isStageDef) && new Set(x.stages.map((d) => d.id)).size === x.stages.length && (x.flow === undefined || x.flow === true);
 }
 
 /** The stage's count on the latest draft, begun again when the draft is another. */
@@ -244,10 +244,13 @@ function applyPipeline(s: CaseState, entry: Entry): CaseState {
       const built: StageState[] = stages.map((d) => ({
         ...d, model: Object.hasOwn(s.stage_models, d.id) ? s.stage_models[d.id]! : d.model, status: "idle", attempts: 0, last_reason: null,
       }));
-      return withRun(s, {
+      const started = withRun(s, {
         id: run, status: "running", outcome: null, pause_reason: null, waiting: null, stages: built, current: null,
         sendbacks: {}, repeats: {}, sendback_base: {}, sent_back_to: {}, hold: null, usage_at_start: s.run.usage, calls_at_start: s.run.model_calls,
       });
+      // the flow's counters belong to a run of a loop with a flow, and a key with no value is no key: a run of any other loop folds as it always did
+      const { flow: _earlier, ...rest } = started.run;
+      return { ...started, run: entry.payload.flow === true ? { ...rest, flow: { backedges: {}, base: {}, marks: {} } } : rest };
     }
     case "run.paused": {
       const { reason, hold } = entry.payload;
@@ -268,7 +271,10 @@ function applyPipeline(s: CaseState, entry: Entry): CaseState {
       }
       if (hold !== null && hold.kind === "send_back") {
         const n = Object.hasOwn(s.run.sendbacks, hold.edge) ? s.run.sendbacks[hold.edge]! : 0;
-        next = withRun(s, { sendback_base: { ...s.run.sendback_base, [hold.edge]: n } });
+        // the flow's counters too: a person's resume past a cap, or past the progress rule, is a fresh allowance of every counter, and the edge's mark is cleared
+        const was = s.run.flow;
+        const { [hold.edge]: _mark, ...marks } = was?.marks ?? {};
+        next = withRun(s, { sendback_base: { ...s.run.sendback_base, [hold.edge]: n }, ...(was === undefined ? {} : { flow: { backedges: was.backedges, base: { ...was.backedges }, marks } }) });
       }
       return withRun(next, { status: s.run.waiting ? "waiting" : "running", pause_reason: null, hold: null });
     }
@@ -322,7 +328,14 @@ function applyPipeline(s: CaseState, entry: Entry): CaseState {
       if (idle === s) return s;
       const r = repeatsOn(s, to);
       const next = withRepeats(idle, to, { ...r, sent_back: r.sent_back + 1 });
-      return withRun(next, { sendbacks: { ...s.run.sendbacks, [`${from}>${to}`]: count }, sent_back_to: { ...s.run.sent_back_to, [to]: from } });
+      const edge = `${from}>${to}`;
+      // a run of a loop with a flow keeps the counters (run.started says so); any other run folds as it always did
+      const was = s.run.flow;
+      const flow = was === undefined ? undefined : {
+        backedges: { ...was.backedges, [edge]: (Object.hasOwn(was.backedges, edge) ? was.backedges[edge]! : 0) + 1 }, base: was.base,
+        marks: { ...was.marks, [edge]: { cards: Object.keys(s.cards).length, drafts: s.drafts.length } },
+      };
+      return withRun(next, { sendbacks: { ...s.run.sendbacks, [edge]: count }, sent_back_to: { ...s.run.sent_back_to, [to]: from }, ...(flow === undefined ? {} : { flow }) });
     }
     case "gate.waiting": {
       const { gate } = entry.payload;

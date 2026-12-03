@@ -107,7 +107,7 @@ function catalogOf(config: Config, wb: Workbench): { registry: Registry; loops: 
     registry, content: wb.chainBlobs, chain: wb.chain, trusted: roots.filter((r) => r.trusted).map((r) => r.path),
     output: (loop, output) => latestOutput(wb.chain, wb.chainBlobs, loop, output), caseTypes: loadCaseTypes(registry).types.map((t) => t.id),
   };
-  const loops = loadLoops(registry, ctx, { max_depth: config.loops.max_depth, max_children: config.loops.max_children, max_fan_out: config.loops.max_fan_out });
+  const loops = loadLoops(registry, ctx, { max_depth: config.loops.max_depth, max_children: config.loops.max_children, max_fan_out: config.loops.max_fan_out, flow_ceiling: config.loops.flow_ceiling });
   recordLoops(loops, wb.chain, wb.chainBlobs);
   return { registry, loops };
 }

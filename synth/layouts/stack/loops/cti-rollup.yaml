@@ -1,0 +1,35 @@
+# Synthetic, the stack layout: the cti-rollup loop, version 0 of the CTI flow (task 1). A rollup of what the stack's sources hold about one threat question, made only of roles that exist:
+# frame, plan (a person signs the plan gate), research (parallel analysts, glean standing in for loose ends), assemble (ICD 203 findings, standing in for the senior analyst), checks, evaluate
+# and challenge (the adversary), publish (a person signs the gate) and feedback. Nothing here is new code: the `flow` block bounds the work it may send backwards (the engine reads the caps from
+# the ledger's own counters, a person's resume sets them aside), writes the run's token budget at its start, and names the personas and skills the loop may be given. Hypotheses, loose ends,
+# challenge classes and the digest pack arrive in the next tasks; until then the pack is the full one and a blocking challenge sends the work back to Assemble.
+kind: loop
+id: cti-rollup
+title: CTI rollup
+about: >-
+  What do the sources hold about one threat question, and how sure are we? Frame the question, plan and run the lookups, assemble ICD 203 findings, check, evaluate and challenge them,
+  and publish at a person's gate.
+version: 1
+profile: cti-rollup
+entry: frame
+stages: [frame, plan, research, assemble, checks, evaluate, challenge, publish, feedback]
+flow:
+  caps:
+    replans: 2
+    senior_data_requests: 1
+    adversarial_routebacks: 3
+    total_backedges: 6
+    parallel_analysts: 2
+    token_budget: 600000
+    soft_budget_fraction: 0.8
+  pack: full
+  personas: [analyst, osint-analyst]
+  skills: [writing-guide, sat-ach]
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

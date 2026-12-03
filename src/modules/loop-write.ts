@@ -185,7 +185,7 @@ function plan(deps: SaveDeps, root: string, files: ManifestFile[], opts: { into?
   if (problems.length > 0) return refused(problems);
 
   const roots = rootsOf(deps.config);
-  const caps = { max_depth: deps.config.loops.max_depth, max_children: deps.config.loops.max_children, max_fan_out: deps.config.loops.max_fan_out };
+  const caps = { max_depth: deps.config.loops.max_depth, max_children: deps.config.loops.max_children, max_fan_out: deps.config.loops.max_fan_out, flow_ceiling: deps.config.loops.flow_ceiling };
   const trusted = roots.filter((r) => r.trusted).map((r) => r.path);
   mkdirSync(join(deps.config.data_dir, "tmp"), { recursive: true });
   const scratch = mkdtempSync(join(deps.config.data_dir, "tmp", "check-"));

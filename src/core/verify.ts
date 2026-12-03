@@ -19,6 +19,8 @@ import type { ScopeRecord } from "./scope";
 import { isFired, isFiredRegister, isFollowed, isSkipped, occurrences, registerOccurrence } from "./trigger";
 import { baseOf, foldRegister } from "./register";
 import { isClockBound, isInstant } from "./clock";
+import { capHit, overCapSentence, overConstantSentence } from "./flow";
+import type { FlowRuntime } from "./flow";
 import { withinMs } from "./deadline";
 import { PRODUCT_KINDS, envelopeProblem } from "./envelope";
 import { baselineValues, computeMetrics, isStatusInputs, STATUS_COLUMNS, statusRow } from "./status";
@@ -2752,3 +2754,100 @@ export function verifyCompute(caseDir: string): ComputeReport {
   return { ok: true, cards, problem: null };
 }
 export function computeLines(r: ComputeReport): string[] { return r.ok && r.cards === 0 ? [] : [r.ok ? `compute: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} recomputed` : `compute: BROKEN: ${r.problem ?? "it differs"}`]; }
+
+// ---------- the flow's caps and budgets (CTI flow, task 1) ----------
+
+export interface FlowReport { ok: boolean; /** True when the bound loop declares a flow, or the case holds a send-back or a budget. */ checked: boolean; problems: string[] }
+
+const SENT_BACK_KEYS = ["from", "to", "reason", "count"];
+
+/** The flow a lock records (`caps` and the `edges` the loop can take), or null when it records none or its shape is not one. */
+function lockFlowOf(lock: unknown): FlowRuntime | null {
+  if (!isObj(lock) || !isObj(lock.flow)) return null;
+  const f = lock.flow as Record<string, unknown>;
+  if (!isObj(f.edges) || (f.caps !== undefined && !isObj(f.caps))) return null;
+  const caps: Record<string, number> = {};
+  for (const [k, v] of Object.entries((f.caps ?? {}) as Record<string, unknown>)) if (typeof v === "number") caps[k] = v;
+  const edges: Record<string, never> = {};
+  for (const [k, v] of Object.entries(f.edges as Record<string, unknown>)) (edges as Record<string, unknown>)[k] = typeof v === "string" ? v : null;
+  return { caps, edges } as unknown as FlowRuntime;
+}
+
+/**
+ * Every send-back of a case is judged against the loop version the run BOUND (the lock of the latest loop.bound before it), by the same functions the engine uses: an edge the loop does not
+ * declare; a send-back past a cap of the bound flow, or past the constant 3 per edge when the bound version has no flow (a send-back in a person's name from a gate stage is counted, not
+ * refused); a count that is not the run's own next number (a counter is the ledger's, never carried); an entry that carries more than from, to, reason and count (a cap comes from the lock,
+ * never from an entry). Every budget.set is a person's or the engine's. Each entry is judged against the state folded from the entries before it, so what comes after never changes the verdict.
+ * What no ledger alone proves: a rewrite that drops the loop.bound and every send-back with a consistent story.
+ */
+export function verifyFlow(caseDir: string): FlowReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let flow: FlowRuntime | null = null;
+  let anyFlow = false;
+  let touched = false;
+  // the run's own counters, derived here from the entries (never from a number an entry carries): send-backs per edge since run.started, and what a person's resume of a send_back pause set aside
+  let backedges: Record<string, number> = {};
+  let base: Record<string, number> = {};
+  let gates = new Map<string, string | null>();
+  let hold: { kind?: unknown; edge?: unknown } | null = null;
+  const actorKind = (e: { actor: unknown }): unknown => (e.actor as { kind?: unknown } | null)?.kind;
+  for (const [i, e] of entries.entries()) {
+    if (e.type === "loop.bound" && isObj(e.payload)) {
+      const bytes = blobOf(caseDir, e.payload.lock);
+      flow = null;
+      if (bytes !== null) try { flow = lockFlowOf(JSON.parse(new TextDecoder().decode(bytes))); } catch { flow = null; }
+      if (flow !== null) anyFlow = true;
+    } else if (e.type === "run.started" && isObj(e.payload)) {
+      backedges = {};
+      base = {};
+      hold = null;
+      const stages = Array.isArray(e.payload.stages) ? (e.payload.stages as unknown[]).filter(isObj) : [];
+      gates = new Map(stages.map((s) => [String(s.id), typeof s.gate === "string" ? s.gate : null]));
+      const marked = Object.hasOwn(e.payload, "flow");
+      if (flow !== null && !(marked && e.payload.flow === true)) problems.push(`entry ${e.seq}: run.started does not mark the flow the loop it bound declares`);
+      if (flow === null && marked) problems.push(`entry ${e.seq}: run.started marks a flow, and the loop it bound declares none`);
+    } else if (e.type === "run.paused" && isObj(e.payload)) {
+      hold = isObj(e.payload.hold) ? (e.payload.hold as { kind?: unknown; edge?: unknown }) : null;
+    } else if (e.type === "run.resumed") {
+      if (actorKind(e) === "human" && hold !== null && hold.kind === "send_back") base = { ...backedges };
+      hold = null;
+    } else if (e.type === "budget.set") {
+      touched = true;
+      const a = e.actor as { kind?: unknown; id?: unknown } | null;
+      const person = a !== null && a.kind === "human";
+      const engine = a !== null && a.kind === "system" && a.id === "engine";
+      if (!person && !engine) problems.push(`entry ${e.seq}: budget.set was written by the ${String(a?.kind)} ${String(a?.id)}; only a person or the workbench's engine sets a run's budget`);
+    } else if (e.type === "stage.sent_back" && isObj(e.payload)) {
+      touched = true;
+      const p = e.payload as Record<string, unknown>;
+      for (const k of Object.keys(p)) if (!SENT_BACK_KEYS.includes(k)) problems.push(`entry ${e.seq}: stage.sent_back carries ${JSON.stringify(k)}; its keys are from, to, reason and count, and a cap comes from the lock of the version the run bound`);
+      if (typeof p.from !== "string" || typeof p.to !== "string") continue;
+      const edge = `${p.from}>${p.to}`;
+      const seen = Object.hasOwn(backedges, edge) ? backedges[edge]! : 0;
+      if (p.count !== seen + 1) problems.push(`entry ${e.seq}: the send-back ${edge} carries the count ${String(p.count)}, and this run had ${seen} before it: a counter is the ledger's, never carried`);
+      const net: Record<string, number> = {};
+      for (const [k, n] of Object.entries(backedges)) if (n - (Object.hasOwn(base, k) ? base[k]! : 0) > 0) net[k] = n - (Object.hasOwn(base, k) ? base[k]! : 0);
+      backedges = { ...backedges, [edge]: seen + 1 };
+      if (flow !== null && !Object.hasOwn(flow.edges, edge)) { problems.push(`entry ${e.seq}: stage.sent_back ${edge} is an edge the loop this run bound does not declare`); continue; }
+      // a send-back in a person's name, from a gate, and the one more a person's resume lets through are counted and not refused here
+      const viaPerson = (gates.get(p.from) ?? null) !== null || actorKind(e) === "human";
+      const resumed = i > 0 && entries[i - 1]!.type === "run.resumed" && actorKind(entries[i - 1]!) === "human";
+      if (viaPerson || resumed || !gates.has(p.from)) continue;
+      if (flow === null) {
+        const used = Object.hasOwn(net, edge) ? net[edge]! : 0;
+        if (used >= 3) problems.push(`entry ${e.seq}: ${overConstantSentence(edge, used)}`);
+      } else {
+        const hit = capHit(flow, edge, net);
+        if (hit !== null) problems.push(`entry ${e.seq}: ${overCapSentence(edge, hit)}`);
+      }
+    }
+  }
+  return { ok: problems.length === 0, checked: anyFlow || touched, problems };
+}
+
+/** No line for a case with nothing to check; else `flow: ok` or `flow: BROKEN: <the first difference>`. */
+export function flowLines(r: FlowReport): string[] {
+  if (r.ok && !r.checked) return [];
+  return [r.ok ? "flow: ok, every send-back and budget is inside the caps of the loop version the run bound" : `flow: BROKEN: ${r.problems[0] ?? "it differs"}`];
+}
