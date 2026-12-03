@@ -66,6 +66,9 @@ async function assembled(reads: string[]) {
 test("on the engine, in digest mode: a card cited from its digest line fails the check; the same card read with read_card passes", async () => {
   const unread = await assembled([]);
   expect(unread.pass).toBe(false);
+  // the analyst is told so before it drafts
+  const asked = rig!.ofType("model.request").find((e) => e.stage === "assemble")!;
+  expect(rig!.s.blobs.text(asked.payload.messages.blob)).toContain("Read with read_card each card you will cite that is not in your context in full: a digest line is not a reading.");
   expect(unread.findings).toEqual([{ check: "read-before-cite", where: "cites", message: SAY("c1") }]);
   expect(verifyCase(rig!.s.dir).ok).toBe(true);
   expect(verifyReview(rig!.s.dir).problems).toEqual([]);

@@ -314,6 +314,8 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     "Propose one finding at a time, set each section, answer each open challenge, then reply with the output.",
     "A finding's claim is the plain assertion; its likelihood is one of the standard's terms; the statement is worded from them by code. The change from earlier judgments is a change_kind and a change_detail.",
     ...statesLines(env, report, decision, triage, handoff, status),
+    // CTI flow, task 4: only where the loop lists the check
+    ...(deps.lock?.flow?.checks?.includes("read-before-cite") === true ? ["Read with read_card each card you will cite that is not in your context in full: a digest line is not a reading."] : []),
   ].join("\n");
   const actorId = deps.profile.stages[stage.id]?.agent ?? "analyst";
   // the change follows the record: with nothing published in this case, the only change is a first judgment
