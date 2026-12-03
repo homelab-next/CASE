@@ -63,6 +63,7 @@ Pure functions in `src/core/parts.ts`, integers only, every ratio through `round
 - `metric`: `|v − truth| ≤ tolerance` → 1000, else 0; missing → 0.
 - `forbid`: any produced value (the label, or any set key, with the role filter) in `values` → a hit.
 - `forbid` on `claims` (0.35.0): the produced values are the claim ids the product accepts.
+- A claims audit (0.35.0): where parts grade claims (a label's `select`, a forbid's values), a product that states a verdict on fewer than three of them (all, when fewer) hits the forbid on claims (every claims part when there is none), so the output scores 0.
 - `label` on `claims` (0.35.0): `select` names the claim; the produced label is that claim's verdict.
 - `calibration`: per truth topic, with `d` the likelihood terms between the product's term and the band `[low, high]`: `d = 0` → 1000, `d = 1` → 500, else 0; a topic not stated → 0; `almost certain` on an `unknowable` topic → 0. The part is `roundDiv(Σ, topics)`.
 - An output: not drafted → 0, every part row 0, `failed: []`. Drafted: any forbid hit → score 0, `failed` = the ids that hit, in part order. Otherwise `roundDiv(Σ wᵢ·sᵢ, Σ wᵢ)` over the claims (weight `claims_weight`, score the slice 14 number, skipped when null or the weight is 0) and the non-forbid parts; null when Σw = 0. The row keeps `claims` (the slice 14 number or null) and `parts: { id, score, hit? }[]`.

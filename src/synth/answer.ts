@@ -25,7 +25,7 @@ import { scoreMatter } from "../pipeline/evidence";
 import { isEvidenceProduct } from "../core/evidence";
 import type { AnswerCopy, ProbeOutput } from "../core/state/improve";
 import { scoreOutput } from "../core/score";
-import { entityKey } from "../core/parts";
+import { auditGap, entityKey } from "../core/parts";
 import type { AnswerPart } from "../core/parts";
 import { FORBID_MAX, SET_TRUTH_MAX } from "../core/parts";
 import { capabilityParts, CAPABILITY_LOOP } from "./discriminate";
@@ -108,7 +108,8 @@ function rollupScoreOf(session: CaseSession, n: number, deps: Parameters<typeof 
   const answer: AnswerCopy = { task: session.id, seq: known.seq, hash: known.hash, text: known.text, findings: known.findings, marking: known.marking, ...(known.parts === undefined ? {} : { parts: known.parts, claims_weight: known.claims_weight! }) };
   const output: ProbeOutput = { format: 1, outcome: "drafted", reason: "", draft_hash: draft.hash, product: draft.product, stats: { lookups: 0, tokens: 0, model_calls: 0, stages: [] } };
   const got = scoreOutput({ probe: session.id, candidate: "answer", task: session.id }, output, answer, answerScale(deps) ?? []);
-  return `; score ${got.score ?? 0}; parts ${(got.parts ?? []).map((p) => `${p.id}=${p.score}`).join(" ")}${(got.failed ?? []).length === 0 ? "" : `; failed ${got.failed!.join(" ")}`}`;
+  const gap = auditGap(answer.parts ?? [], draft.product);
+  return `; score ${got.score ?? 0}; parts ${(got.parts ?? []).map((p) => `${p.id}=${p.score}`).join(" ")}${gap === null ? "" : `; ${gap}`}${(got.failed ?? []).length === 0 ? "" : `; failed ${got.failed!.join(" ")}`}`;
 }
 
 export async function synthAnswer(ctx: SynthContext, opts: { case: string; product: number | null }): Promise<number> {

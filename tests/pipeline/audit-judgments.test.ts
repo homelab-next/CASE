@@ -127,3 +127,8 @@ test("synth answer on a cti case that accepts the planted false claim scores 0 a
   const got = await answered({ claims: [{ claim_id: "CL-000001", verdict: "accepted" }] });
   expect(got.out.at(-1)!).toMatch(/; score 0; parts judgments=0 shared-host=0 no-bad-claim=0; failed no-bad-claim$/);
 });
+
+test("synth answer on a cti case with no claims audit scores 0 and says so", async () => {
+  const got = await answered({ judgments: JUDGMENTS });
+  expect(got.out.at(-1)!).toMatch(/; score 0; parts judgments=500 shared-host=0 no-bad-claim=0; no claims audit; failed no-bad-claim$/);
+});

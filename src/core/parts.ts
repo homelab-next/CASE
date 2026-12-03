@@ -584,6 +584,24 @@ export function scorePart(part: AnswerPart, product: Product): PartScore {
   }
 }
 
+/** The claims an audit must give a verdict on, of those the answer grades (all of them when it grades fewer). A fixed number: it says nothing of which claims are graded. */
+export const AUDIT_MIN = 3;
+/** The claim ids the parts grade: each label's `select` and each forbidden value. */
+const gradedClaims = (parts: readonly AnswerPart[]): Set<string> =>
+  new Set(parts.flatMap((p) => (p.field !== "claims" ? [] : p.scorer === "label" ? [p.select] : p.scorer === "forbid" ? p.values : [])));
+
+/**
+ * Why a product's claims audit is no audit for these parts, or null (always null for parts that grade no claim). Without this, leaving the audit out would keep a forbid on claims from ever firing, and one claim would carry
+ * the rest of the task: a product must state a verdict on AUDIT_MIN of the graded claims, whatever else it audits.
+ */
+export function auditGap(parts: readonly AnswerPart[], product: Product): "no claims audit" | "claims audit too thin" | null {
+  const graded = gradedClaims(parts);
+  if (graded.size === 0) return null;
+  const audit = producedOf("claims", product);
+  if (audit === null || audit.kind !== "claims" || audit.items.length === 0) return "no claims audit";
+  return audit.items.filter((c) => graded.has(c.id)).length < Math.min(AUDIT_MIN, graded.size) ? "claims audit too thin" : null;
+}
+
 /**
  * An output's score from its claims component (the slice 14 number, or null) and its parts. Not drafted: 0, every part row 0, nothing
  * failed. Drafted: any forbid hit → 0, `failed` the ids that hit, in part order; else roundDiv(Σ w·s, Σ w) over the claims (weight
@@ -592,6 +610,11 @@ export function scorePart(part: AnswerPart, product: Product): PartScore {
 export function combineParts(parts: readonly AnswerPart[], claims_weight: number, claims: number | null, product: Product | null): { score: number | null; parts: PartScore[]; failed: string[] } {
   if (product === null) return { score: 0, parts: parts.map((p) => ({ id: p.id, score: 0 })), failed: [] };
   const rows = parts.map((p) => scorePart(p, product));
+  // no audit, or too thin a one, fails the forbid on claims (every claims part when there is no such forbid)
+  if (auditGap(parts, product) !== null) {
+    const forbids = parts.some((p) => p.field === "claims" && p.scorer === "forbid");
+    parts.forEach((p, i) => { if (p.field === "claims" && (!forbids || p.scorer === "forbid")) rows[i] = { id: p.id, score: 0, hit: true }; });
+  }
   const failed = rows.filter((r) => r.hit === true).map((r) => r.id);
   if (failed.length > 0) return { score: 0, parts: rows, failed };
   const cost = parts.find((p): p is Extract<AnswerPart, { scorer: "cost" }> => p.scorer === "cost");
