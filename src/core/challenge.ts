@@ -43,11 +43,11 @@ export function decideChallenge(asked: AskedChallenge, findings: readonly Findin
 /** Why a recorded challenge is not one the tool could have written, or null. `routed`: the bound loop declares route-backs, which is what offers a class. */
 export function challengeRecordProblem(c: Record<string, unknown>, findings: readonly FindingText[], routed: boolean): string | null {
   for (const k of Object.keys(c)) if (!CHALLENGE_KEYS.includes(k)) return `the challenge holds ${JSON.stringify(k)}, which is no part of a challenge`;
-  const has = (k: string): boolean => Object.hasOwn(c, k);
-  if (has("class") && !(FLOW_CLASSES as readonly unknown[]).includes(c.class)) return `the challenge states the class ${JSON.stringify(c.class)}, which is not one of ${FLOW_CLASSES.join(", ")}`;
-  if (!routed) return has("class") || has("finding") || has("quote") ? "the challenge states a class, and the loop this run bound declares no route-backs" : null;
-  if (has("finding") !== has("quote")) return "the challenge names a finding without a quote, or a quote without a finding";
-  if (has("quote")) {
+  const holds = (k: string): boolean => Object.hasOwn(c, k);
+  if (holds("class") && !(FLOW_CLASSES as readonly unknown[]).includes(c.class)) return `the challenge states the class ${JSON.stringify(c.class)}, which is not one of ${FLOW_CLASSES.join(", ")}`;
+  if (!routed) return holds("class") || holds("finding") || holds("quote") ? "the challenge states a class, and the loop this run bound declares no route-backs" : null;
+  if (holds("finding") !== holds("quote")) return "the challenge names a finding without a quote, or a quote without a finding";
+  if (holds("quote")) {
     const { finding, quote } = c;
     if (typeof finding !== "string" || typeof quote !== "string" || !/\S/.test(quote)) return "the challenge's finding and quote must be text";
     if (quote.length > CHALLENGE_QUOTE_MAX) return `the challenge's quote is over ${CHALLENGE_QUOTE_MAX} characters`;
