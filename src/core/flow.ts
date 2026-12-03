@@ -178,6 +178,15 @@ export function flowRepeatedKey(text: string): string | null {
 // ---------- the declaration ----------
 
 /**
+ * Why the `evidence` route may not name a stage of this role, or null: only a research stage is asked the question an evidence route-back writes. Used at load (flowProblem) and by verify on a bound lock. `role` undefined: not known here.
+ */
+export function evidenceRouteProblem(target: unknown, role: string | undefined): string | null {
+  if (role === undefined || role === "research") return null;
+  const named = `the loop's flow.routes_back.evidence names ${shown(target)}`;
+  return role === "plan" ? `${named}, a plan stage: an evidence challenge asks research a question and never goes straight to plan` : `${named}, which is not a research stage: an evidence challenge asks research a question`;
+}
+
+/**
  * A flow block as the loop file wrote it, or the sentence that refuses it. `ids` is the loop's stage ids in order, `entry` its entry stage, `ctx` what else it is checked against
  * (without it: shape only). Every key, class, cap and id is compared exactly as spelt.
  */
@@ -228,7 +237,8 @@ export function flowProblem(raw: unknown, ids: readonly string[], entry: string,
       if (!(FLOW_CLASSES as readonly string[]).includes(k)) return `the loop's flow.routes_back names the class ${shown(k)}, which is not one of ${FLOW_CLASSES.join(", ")}`;
       if (typeof v !== "string" || !ids.includes(v)) return `the loop's flow.routes_back.${k} names ${shown(v)}, which is not a stage of this loop`;
       const role = stageOf?.(v)?.role;
-      if (k === "evidence" && role === "plan") return `the loop's flow.routes_back.evidence names ${shown(v)}, a plan stage: an evidence challenge asks research a question and never goes straight to plan`;
+      const unasked = k === "evidence" ? evidenceRouteProblem(v, role) : null;
+      if (unasked !== null) return unasked;
       if (k !== "evidence" && role === "research") return `the loop's flow.routes_back.${k} names ${shown(v)}, a research stage: only an evidence challenge writes research a question`;
       out[k as FlowClass] = v;
     }
@@ -307,7 +317,10 @@ export function flowEdges(stages: readonly { id: string; role: string; on_fail: 
 /** The fold's counters of a run, as the state keeps them: send-backs per edge since run.started, and what a person's resume set aside. */
 export interface FlowCounters { backedges: Readonly<Record<string, number>>; base: Readonly<Record<string, number>> }
 
-/** The send-backs of each edge not set aside by a person's resume, and their total. Derived from the ledger's entries, never from a number an entry carries. */
+/**
+ * The send-backs of each edge not set aside by a person's resume, and their total. Derived from the ledger's entries, never from a number an entry carries. A person's resume past a cap setting the counts (route-backs included) aside is
+ * intended: the person is the control, and the run's token budget still binds.
+ */
 export function flowTotals(run: { flow?: FlowCounters | undefined }): { total: number; byEdge: Record<string, number> } {
   const byEdge: Record<string, number> = {};
   let total = 0;

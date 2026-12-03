@@ -43,6 +43,7 @@ import { decisionOf, eachSeatProblem, effectiveRule, latestSignOffs, orgOf, orgP
 import { orgKinds } from "../reference/roles";
 import type { Decision, EffectiveRule, Org, SignOff, Signer, StageGate } from "./org";
 import { challengeRecordProblem, evidenceQuestions, routeBack } from "./challenge";
+import { evidenceRouteProblem } from "./flow";
 import { seniorFacts } from "./senior";
 import type { SeniorFacts } from "./senior";
 import { apply, fold, initial, latestDraft, probeOutputOf, seatsShapeProblem, signerOf, sodContextOf } from "./state";
@@ -3147,6 +3148,9 @@ export function verifyReview(caseDir: string): FlowReport {
       lock = NO_REVIEW;
       if (bytes !== null) try { lock = reviewLockOf(JSON.parse(new TextDecoder().decode(bytes))); } catch { /* an unreadable lock holds no flow */ }
       if (lock.routes !== null || lock.checks.length > 0) checked = true;
+      const evidence = lock.routes?.evidence;
+      const unasked = evidence === undefined ? null : evidenceRouteProblem(evidence, lock.research.includes(evidence) ? "research" : "");
+      if (unasked !== null) say(unasked);
     } else if (p !== null && e.type === "stage.started") {
       if (typeof p.stage === "string") ruled.delete(p.stage);
     } else if (e.type === "review.ruled" || e.type === "finding.overruled") {

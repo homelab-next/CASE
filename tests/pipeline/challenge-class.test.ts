@@ -150,6 +150,9 @@ test("an evidence route-back may never be declared to a plan stage, and only evi
   const ids = Object.keys(roles);
   const ctx = { stage: (id: string) => ({ role: roles[id]!, on_fail: null }) };
   expect(flowProblem({ routes_back: { evidence: "plan" } }, ids, "plan", ctx)).toBe(`the loop's flow.routes_back.evidence names "plan", a plan stage: an evidence challenge asks research a question and never goes straight to plan`);
+  expect(flowProblem({ routes_back: { evidence: "assemble" } }, ids, "plan", ctx)).toBe(`the loop's flow.routes_back.evidence names "assemble", which is not a research stage: an evidence challenge asks research a question`);
+  expect(flowProblem({ routes_back: { evidence: "challenge" } }, ids, "plan", ctx)).toBe(`the loop's flow.routes_back.evidence names "challenge", which is not a research stage: an evidence challenge asks research a question`);
+  expect(flowProblem({ routes_back: { reasoning: "assemble" } }, ids, "plan", ctx)).toEqual({ flow: { routes_back: { reasoning: "assemble" } } });
   expect(flowProblem({ routes_back: { bias: "research" } }, ids, "plan", ctx)).toBe(`the loop's flow.routes_back.bias names "research", a research stage: only an evidence challenge writes research a question`);
   expect(flowProblem({ routes_back: { evidence: "research", reasoning: "assemble" } }, ids, "plan", ctx)).toEqual({ flow: { routes_back: { evidence: "research", reasoning: "assemble" } } });
 });
