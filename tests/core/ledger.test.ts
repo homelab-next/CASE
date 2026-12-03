@@ -321,8 +321,8 @@ test("ENTRY_TYPES lists every entry type once", () => {
   expect(new Set(ENTRY_TYPES).size).toBe(ENTRY_TYPES.length);
   expect(ENTRY_TYPES).toContain("case.created");
   expect(ENTRY_TYPES).toContain("setting.changed");
-  // 141 before slice 24; its four evidence entries (evidence.frozen, exhibit.registered, exhibit.verified, exhibit.transferred) make 145, the legal hold's two (hold.placed, hold.released) 147 the action store's two (action.opened, action.entered; slice 25) make 149, the three case-side action entries (action.requested, action.signed, action.executed; slice 25) 152, the CTI flow's looseends.assessed (task 3) 153
-  expect(ENTRY_TYPES.length).toBe(153);
+  // 141 before slice 24; its four evidence entries (evidence.frozen, exhibit.registered, exhibit.verified, exhibit.transferred) make 145, the legal hold's two (hold.placed, hold.released) 147 the action store's two (action.opened, action.entered; slice 25) make 149, the three case-side action entries (action.requested, action.signed, action.executed; slice 25) 152, the CTI flow's looseends.assessed (task 3) 153, its publish.validated (task 5) 154
+  expect(ENTRY_TYPES.length).toBe(154);
   for (const t of ["handoff.made", "handoff.received", "handoff.accepted", "handoff.declined", "handoff.settled", "handoff.capped"] as const) expect(ENTRY_TYPES).toContain(t);
   expect(ENTRY_TYPES).toContain("review.conflict");
   expect(ENTRY_TYPES).toContain("review.ruled");

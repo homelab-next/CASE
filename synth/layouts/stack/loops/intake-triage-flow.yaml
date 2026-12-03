@@ -1,0 +1,122 @@
+# Synthetic, the stack layout: the flow variant of intake triage (CTI flow, task 5), to be measured against intake-triage before anything adopts it. Frame, plan, research (with glean), assemble the triage note (it is the
+# senior of this loop), checks, one adversary whose route-back is for evidence only, publish and feedback: no loose-ends stage, no senior beside the assembler, one replan, one analyst at a time. It has no trigger and no
+# handoff, so a measurement run starts and hands off nothing by itself. intake-triage's files keep their bytes and their hashes; this is a new file.
+kind: loop
+id: intake-triage-flow
+title: Intake triage, flow variant
+about: >-
+  What should become of an alert group from the queue? Frame the question, plan and run the free lookups, draft a triage note that disposes every starting alert, check and challenge it and publish it at a SOC analyst's gate.
+version: 1
+profile: intake-triage-flow
+entry: frame
+case_type: alert-triage
+stages:
+  - id: frame
+    title: Frame
+    order: 1
+    phase: direction
+    runs: agent
+    role: frame
+    gate: null
+    reviews: false
+    tools: [list_sources, describe_source]
+    schema: frame-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: plan
+    on_fail: null
+  - id: plan
+    title: Plan
+    order: 2
+    phase: direction
+    runs: agent
+    role: plan
+    gate: plan
+    reviews: false
+    tools: [list_sources, describe_source, find_routes, list_playbooks, ask_person]
+    schema: plan-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: research
+    on_fail: null
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble-triage
+    on_fail: plan
+  - assemble-triage
+  - id: checks
+    title: Checks
+    order: 5
+    phase: processing
+    runs: script
+    role: checks
+    gate: null
+    reviews: true
+    tools: []
+    schema: null
+    model: null
+    on_pass: challenge
+    on_fail: assemble-triage
+  - id: challenge
+    title: Challenge
+    order: 6
+    phase: analysis
+    runs: agent
+    role: challenge
+    gate: null
+    reviews: true
+    tools: [list_cards, read_card, verify_card, raise_challenge]
+    schema: challenge-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: publish
+    on_fail: assemble-triage
+  - id: publish
+    title: Publish
+    order: 7
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    signers: { seats: [soc-analyst], quorum: 1 }
+    on_pass: feedback
+    on_fail: assemble-triage
+  - id: feedback
+    title: Feedback
+    order: 8
+    phase: feedback
+    runs: human
+    role: feedback
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: null
+    on_fail: null
+flow:
+  caps:
+    replans: 1
+    senior_data_requests: 0
+    adversarial_routebacks: 1
+    total_backedges: 2
+    parallel_analysts: 1
+  routes_back: { evidence: research }
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

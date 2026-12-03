@@ -1,0 +1,5 @@
+kind: schema
+id: lessons-structured-output
+title: Structured lessons output
+# The shape only: code checks each lesson's parts against their caps, so one part over its cap drops that lesson, not the whole answer. `measure` names a measure code listed a gap for, or is left out.
+schema: {"type": "object", "additionalProperties": false, "required": ["lessons"], "properties": {"lessons": {"type": "array", "maxItems": 3, "items": {"type": "object", "additionalProperties": false, "required": ["title", "triggers", "root_cause", "contributing_factors", "lesson", "fix"], "properties": {"title": {"type": "string"}, "triggers": {"type": "array", "items": {"type": "object"}}, "root_cause": {"type": "string"}, "contributing_factors": {"type": "array", "items": {"type": "string"}}, "lesson": {"type": "string"}, "fix": {"type": "string"}, "measure": {"type": "string"}}}}}}

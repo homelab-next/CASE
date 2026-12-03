@@ -3,6 +3,8 @@ import type { CaseSession } from "../core/session";
 import { runUsage } from "../core/state";
 import type { CaseState } from "../core/state";
 import type { Actor, Entry, EntryInput } from "../core/types";
+import { gapSentence, runEntries } from "../core/lessons-structured";
+import { isPlainObject } from "../core/canonical";
 import type { Registry } from "../modules/registry";
 
 export const MOP_IDS = ["elapsed_seconds", "queries_run", "query_cost", "model_tokens", "steps_blocked", "send_backs", "checks_failed"] as const;
@@ -34,6 +36,37 @@ export function computeMops(entries: readonly Entry[], state: Readonly<CaseState
   ];
 }
 
+/** The measures of performance of a flow (CTI flow, task 5); recorded only when the objective lists them. */
+export const FLOW_MOP_IDS = ["back_edges_total", "passes_by_stage", "loose_ends_pursued", "challenges_blocking", "tokens_by_stage"] as const;
+
+/** `name total` per stage, in the order the stages first appear. */
+const byStage = (pairs: readonly [string, number][]): string => {
+  const sum = new Map<string, number>();
+  for (const [stage, n] of pairs) sum.set(stage, (sum.get(stage) ?? 0) + n);
+  return sum.size === 0 ? "none" : [...sum].map(([stage, n]) => `${stage} ${n}`).join(", ");
+};
+
+/** The flow's measures of performance from the entries of the current run. */
+export function computeFlowMops(entries: readonly Entry[]): { measure: string; value: number | string; note: string }[] {
+  const run = runEntries(entries);
+  const pursued = run.reduce((n, e) => n + (e.type === "looseends.assessed" ? e.payload.pursued.length : 0), 0);
+  const blocking = run.filter((e) => e.type === "challenge.raised" && isPlainObject(e.payload.challenge) && e.payload.challenge.severity === "must_address").length;
+  return [
+    { measure: "back_edges_total", value: run.filter((e) => e.type === "stage.sent_back").length, note: "back edges the run took" },
+    { measure: "passes_by_stage", value: byStage(run.flatMap((e): [string, number][] => (e.type === "stage.started" ? [[e.payload.stage, 1]] : []))), note: "starts of each stage" },
+    { measure: "loose_ends_pursued", value: pursued, note: "loose ends the loose-ends stage chose to follow" },
+    { measure: "challenges_blocking", value: blocking, note: "challenges raised that had to be addressed" },
+    { measure: "tokens_by_stage", value: byStage(run.flatMap((e): [string, number][] => (e.type === "model.response" && e.stage !== null ? [[e.stage, e.payload.usage.input + e.payload.usage.output]] : []))), note: "input and output tokens of each stage" },
+  ];
+}
+
+/** The target the objective gives each measure of performance. */
+function targetsOf(state: Readonly<CaseState>, registry: Registry): Map<string, unknown> {
+  const id = state.meta?.objective ?? null;
+  const list = id === null ? undefined : registry.get("objective", id)?.body.measures;
+  return new Map(!Array.isArray(list) ? [] : list.flatMap((x) => (typeof x === "object" && x !== null && !Array.isArray(x) && x.kind === "mop" && typeof x.id === "string" ? [[x.id, x.target] as const] : [])));
+}
+
 /** The ids of the objective's measures of one kind; null when the case has no objective, or its manifest is not loaded. */
 function measuresOf(state: Readonly<CaseState>, registry: Registry, kind: "mop" | "moe"): string[] | null {
   const id = state.meta?.objective ?? null;
@@ -45,8 +78,11 @@ function measuresOf(state: Readonly<CaseState>, registry: Registry, kind: "mop" 
   return list.flatMap((x) => (typeof x === "object" && x !== null && !Array.isArray(x) && x.kind === kind && typeof x.id === "string" ? [x.id] : []));
 }
 
-/** Records this run's measures of performance, once each, as the feedback stage. All of them when the case has no objective. */
-export function recordMops(session: CaseSession, registry: Registry, onError: (error: unknown) => void): void {
+/**
+ * Records this run's measures of performance, once each, as the feedback stage. All seven when the case has no objective; a flow's measures only when the objective lists them.
+ * With `gaps` (a loop with flow.lessons structured), a number past its target carries code's gap sentence at the end of its note.
+ */
+export function recordMops(session: CaseSession, registry: Registry, onError: (error: unknown) => void, opts: { gaps?: boolean } = {}): void {
   session.commit((state) => {
     const named = state.meta?.objective ?? null;
     if (named !== null && registry.get("objective", named) === null) onError(new Error(`the objective "${named}" is not loaded, so every measure of performance is recorded`));
@@ -56,9 +92,11 @@ export function recordMops(session: CaseSession, registry: Registry, onError: (e
     entries.forEach((e, i) => { if (e.type === "run.started") from = i; });
     const done = new Set(entries.slice(from).flatMap((e) => (e.type === "feedback.recorded" && e.payload.kind === "mop" ? [e.payload.measure] : [])));
     const out: EntryInput[] = [];
-    for (const m of computeMops(entries, state)) {
+    const targets = opts.gaps === true ? targetsOf(state, registry) : new Map<string, unknown>();
+    for (const m of [...computeMops(entries, state), ...(listed === null ? [] : computeFlowMops(entries))]) {
       if (done.has(m.measure) || (listed !== null && !listed.includes(m.measure))) continue;
-      out.push({ type: "feedback.recorded", actor: FEEDBACK, run: state.run.id, stage: "feedback", payload: { measure: m.measure, kind: "mop", value: m.value, note: m.note } });
+      const gap = gapSentence(m.measure, m.value, targets.get(m.measure));
+      out.push({ type: "feedback.recorded", actor: FEEDBACK, run: state.run.id, stage: "feedback", payload: { measure: m.measure, kind: "mop", value: m.value, note: gap === null ? m.note : `${m.note}; ${gap}` } });
     }
     return out;
   });

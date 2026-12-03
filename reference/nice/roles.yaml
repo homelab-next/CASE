@@ -485,6 +485,7 @@ roles:
     loops:
       - { id: intake-triage, status: built }
       - { id: investigation, status: built }
+      - { id: cti-rollup, status: built }
       - { id: threat-hunt, status: planned }
       - { id: threat-assessment, status: planned }
       - { id: fusion-attribution, status: planned, slice: 28 }

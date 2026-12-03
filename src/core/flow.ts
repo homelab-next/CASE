@@ -14,7 +14,7 @@ export const FLOW_GROUPS = ["replans", "loose_ends_passes", "senior_data_request
 export type FlowGroup = (typeof FLOW_GROUPS)[number];
 export const FLOW_CLASSES = ["evidence", "reasoning", "bias", "fallacy"] as const;
 export type FlowClass = (typeof FLOW_CLASSES)[number];
-export const FLOW_KEYS = ["caps", "routes_back", "pack", "personas", "skills", "optional", "checks"] as const;
+export const FLOW_KEYS = ["caps", "routes_back", "pack", "personas", "skills", "optional", "checks", "lessons"] as const;
 export const FLOW_PACKS = ["digest", "full"] as const;
 
 /** The `flow` block as a manifest declares it. */
@@ -27,6 +27,8 @@ export interface FlowDecl {
   optional?: string[];
   /** The opt-in checks (a check manifest with `opt_in: true`) the loop's checks stage runs besides every other (task 4). */
   checks?: string[];
+  /** Task 5: the lessons of the loop's feedback stage are structured: asked only when code finds a reason, and each measure past its target carries code's gap sentence. */
+  lessons?: "structured";
 }
 /** What the engine needs of a flow while it runs: the caps and, for every edge the loop can take, the group it counts against (null: only the total and the constant). */
 export interface FlowRuntime {
@@ -37,6 +39,8 @@ export interface FlowRuntime {
   optional?: string[];
   /** Where a failed challenge sends the work by the class of its blocking challenge (task 4). Written only when declared. */
   routes_back?: Partial<Record<FlowClass, string>>;
+  /** Task 5: see FlowDecl.lessons. Written only when declared. */
+  lessons?: "structured";
 }
 /** The flow as a loop's lock records it: the declaration and the edges, for verify to hold a ledger to without the stage files. */
 export type FlowLock = FlowDecl & {
@@ -276,6 +280,12 @@ export function flowProblem(raw: unknown, ids: readonly string[], entry: string,
     flow.checks = [...(list as string[])];
   }
 
+  if (Object.hasOwn(given, "lessons")) {
+    const l = given.lessons;
+    if (l !== "structured") return `the loop's flow.lessons is ${shown(l)}; it is structured or left out`;
+    flow.lessons = l;
+  }
+
   if (Object.hasOwn(given, "optional")) {
     const list = given.optional;
     if (!Array.isArray(list) || !list.every((x) => typeof x === "string")) return "the loop's flow.optional must be a list of stage ids";
@@ -406,7 +416,7 @@ export function flowSaveProblem(base: FlowDecl | undefined, candidate: FlowDecl 
       if (!had.includes(id) && !listed.includes(id)) return `a candidate may add only a ${kind} the configuration allows (loops.flow_allow.${key}): ${shown(id)} is not listed`;
     }
   }
-  for (const key of ["routes_back", "pack", "optional", "checks"] as const) {
+  for (const key of ["routes_back", "pack", "optional", "checks", "lessons"] as const) {
     if (JSON.stringify(base[key] ?? null) !== JSON.stringify(candidate[key] ?? null)) return `a candidate changes the caps, personas and skills of a flow only (lower caps, fewer personas and skills): not its ${key}`;
   }
   return null;

@@ -204,6 +204,7 @@ const TABLE: Record<EntryType, [string | ((p: Loose) => string), Say]> = {
   "action.signed": ["action approved", (p) => join(str(p.id), str(p.seat), p.simulated === true ? `simulated${str(p.played_by) === "" ? "" : `, played by ${str(p.played_by)}`}` : "")],
   "action.executed": ["action executed", (p) => join(str(p.id), str(p.result), str(p.reason))],
   "hold.released": ["hold release signed", (p) => join(typeof p.hold === "number" ? `hold ${p.hold}` : "", str(p.seat), p.simulated === true ? `simulated${str(p.played_by) === "" ? "" : `, played by ${str(p.played_by)}`}` : "")],
+  "publish.validated": ["publication checked", (p) => (p.ok === true ? "what landed is what was recorded" : `${Array.isArray(p.problems) ? p.problems.length : 0} problems`)],
   "looseends.assessed": ["loose ends assessed", (p) => (typeof p.skipped === "string" ? `skipped: ${p.skipped}` : `${Array.isArray(p.candidates) ? p.candidates.length : 0} candidates, ${Array.isArray(p.pursued) ? p.pursued.length : 0} pursued`)],
   "judge.scored": ["scored", (p) => (Array.isArray(p.summary) ? p.summary.map(loose).filter((r) => typeof r.score === "number").map((r) => `${str(r.candidate)} ${str(r.score)}`).join(", ") : "")],
 };

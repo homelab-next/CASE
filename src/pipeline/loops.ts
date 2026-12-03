@@ -79,10 +79,20 @@ export interface LoopLock {
   scope?: "required";
   /** The manifest's flow and every edge the loop can take with its cap group, for verify to hold a ledger to the bound version's caps; written only when the manifest has a flow. */
   flow?: FlowLock;
+  /** CTI flow, task 5: the id of the loop's validate stage, for verify to hold a run to its record; written only when there is one. */
+  validate?: string;
+  /** CTI flow, task 5: the id of the feedback stage of a loop with flow.lessons structured, for verify to judge its lessons call; written only then. */
+  lessons_stage?: string;
+}
+/** The lock's names of the stages verify judges by role, each only where the loop has one (CTI flow, task 5). */
+function partsOfStages(stages: readonly StageManifest[], flow: FlowDecl | undefined): Pick<LoopLock, "validate" | "lessons_stage"> {
+  const validate = stages.find((s) => s.role === "validate")?.id;
+  const lessons = flow?.lessons === undefined ? undefined : stages.find((s) => s.role === "feedback")?.id;
+  return { ...(validate === undefined ? {} : { validate }), ...(lessons === undefined ? {} : { lessons_stage: lessons }) };
 }
 /** What the engine reads of a flow while it runs: the caps and edges, and the pack mode and allow-lists only where declared (a flow without them has the runtime it had). */
 function runtimeFlow(caps: FlowDecl["caps"], edges: Record<string, FlowGroup | null>, decl: FlowDecl): NonNullable<Pipeline["flow"]> {
-  return { caps: caps ?? {}, edges, ...(decl.pack === undefined ? {} : { pack: decl.pack }), ...(decl.personas === undefined ? {} : { personas: [...decl.personas] }), ...(decl.skills === undefined ? {} : { skills: [...decl.skills] }), ...(decl.optional === undefined ? {} : { optional: [...decl.optional] }), ...(decl.routes_back === undefined ? {} : { routes_back: { ...decl.routes_back } }) };
+  return { caps: caps ?? {}, edges, ...(decl.pack === undefined ? {} : { pack: decl.pack }), ...(decl.personas === undefined ? {} : { personas: [...decl.personas] }), ...(decl.skills === undefined ? {} : { skills: [...decl.skills] }), ...(decl.optional === undefined ? {} : { optional: [...decl.optional] }), ...(decl.routes_back === undefined ? {} : { routes_back: { ...decl.routes_back } }), ...(decl.lessons === undefined ? {} : { lessons: decl.lessons }) };
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
 export interface LoopCaps { max_depth: number; max_children: number;
@@ -652,6 +662,7 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
       for (const [k, i] of componentsOf(st, profile, [...checkIds, ...(man.flow?.checks ?? [])])) want.push([st.id, k, i]);
     }
     // CTI flow, task 4: the opt-in checks a flow lists must be ones, and need a checks stage to run in
+    if (man.flow?.lessons !== undefined && !stages.some((st) => st.role === "feedback" && st.runs === "agent" && st.schema !== null)) problems.push("the loop's flow.lessons is structured, and the loop has no feedback stage that runs an agent with a schema");
     for (const id of man.flow?.checks ?? []) if (!foundChecks.opt_in.some((c) => c.id === id)) problems.push(`the loop's flow.checks names "${id}", which is no opt-in check here`);
     if ((man.flow?.checks ?? []).length > 0 && !stages.some((st) => st.role === "checks")) problems.push("the loop's flow.checks names checks, and the loop has no checks stage");
     // your agent is no stage of the loop, and reads its context through the loop's version as a stage does
@@ -704,6 +715,7 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
       ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }),
       ...(man.scope === undefined ? {} : { scope: man.scope }),
       ...(flowLock === undefined ? {} : { flow: flowLock }),
+      ...partsOfStages(stages, flowLock),
       ...(man.deadlines === undefined ? {} : { deadlines: man.deadlines, deadline_handoffs: (man.handoffs ?? []).flatMap((h) => (h.on_deadline === undefined ? [] : [{ id: h.id, deadline: h.on_deadline }])) }),
     };
     ctx.content.put(canonical(lock as unknown as Json));

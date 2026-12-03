@@ -33,7 +33,7 @@ import type { MetricSpec } from "../core/status";
 /** The improve loop's seven roles, in the order its stages run. */
 export const IMPROVE_ROLES = ["select", "propose", "probe", "compose", "judge", "reflect", "adopt"] as const;
 export type ImproveRole = (typeof IMPROVE_ROLES)[number];
-export const ROLES = ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback", "subloop", "profile", "compare", "criterion", "match", "compute", "acquire", "intake", "execute", "loose-ends", ...IMPROVE_ROLES] as const;
+export const ROLES = ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback", "subloop", "profile", "compare", "criterion", "match", "compute", "acquire", "intake", "execute", "loose-ends", "validate", ...IMPROVE_ROLES] as const;
 export type Role = (typeof ROLES)[number];
 const isImproveRole = (role: string): role is ImproveRole => (IMPROVE_ROLES as readonly string[]).includes(role);
 /** The builder tools a stage of role propose may list. */
@@ -225,6 +225,15 @@ function looseEndsRunsProblem(b: Body): string | null {
   if ((b.tools ?? []).length > 0) return "a stage of role loose-ends has no tools: it runs no lookup";
   if (b.runs === "script") return b.model != null || b.fast_model != null || b.schema != null ? "a loose-ends stage that runs a script has no model or schema" : null;
   return b.schema == null ? "a loose-ends stage that runs an agent needs an output schema: schema: loose-ends-output" : null;
+}
+
+/** Why a stage of role validate (CTI flow, task 5) cannot run as it says, or null: code only, after a publication, and nothing is sent back from it. */
+function validateStageProblem(b: Body): string | null {
+  if (b.role !== "validate") return null;
+  if (b.runs !== "script") return "a stage of role validate runs a script: no model reads or judges what it checks";
+  if (b.gate != null) return "a validate stage has no gate";
+  if ((b.tools ?? []).length > 0 || b.model != null || b.fast_model != null || b.schema != null || b.reviews === true) return "a stage of role validate has no tools, model, schema or reviews";
+  return b.on_fail != null ? "a validate stage has no on_fail: nothing is sent back, and nothing published again, after a publication" : null;
 }
 
 /** The code stages of a matter's custody (slice 24): the preservation and the intake of exhibits. */
@@ -434,7 +443,7 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
   } else if (b.probe != null) return "only a probe stage has probe";
   if (b.gate === "adopt" && b.role !== "adopt") return "only an adopt stage has gate adopt";
   if (b.role === "adopt" && b.gate !== "adopt") return "an adopt stage has gate: adopt";
-  const runsProblem = improveRunsProblem(b) ?? looseEndsRunsProblem(b) ?? profileCompareProblem(b);
+  const runsProblem = improveRunsProblem(b) ?? looseEndsRunsProblem(b) ?? validateStageProblem(b) ?? profileCompareProblem(b);
   if (runsProblem !== null) return runsProblem;
   const gate = gateOf(b);
   if (typeof gate === "string") return gate;
@@ -539,6 +548,10 @@ export function pipelineProblem(stages: StageManifest[]): string | null {
     const back = s.on_fail === null ? undefined : byId.get(s.on_fail);
     if (back === undefined || back.role !== "plan") return `the loose-ends stage "${s.id}" sends its work back to a plan stage: its on_fail must name one, not ${JSON.stringify(s.on_fail)}`;
   }
+  // CTI flow, task 5: validate checks what a publication left, so it comes after the publish gate, once
+  const validating = stages.map((s, i) => ({ s, i })).filter((x) => x.s.role === "validate");
+  if (validating.length > 1) return `a loop has at most one validate stage; there are ${validating.length}`;
+  if (validating.length === 1 && !stages.slice(0, validating[0]!.i).some((x) => x.gate === "publish")) return `the validate stage "${validating[0]!.s.id}" needs a publish gate before it: with nothing published there is nothing to validate`;
   for (const gate of GATES) {
     const n = stages.filter((s) => s.gate === gate).length;
     if (n > 1) return `there may be at most one stage for gate ${gate}; there are ${n}`;

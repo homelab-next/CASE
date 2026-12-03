@@ -8,6 +8,8 @@ import type { Json } from "../core/canonical";
 import { unionCompartments, withCompartments } from "../core/compartments";
 import type { Compartment } from "../core/compartments";
 import { draftProblem, namesOfCase } from "../core/lessons";
+import { explainProblem, FACTOR_MAX, FACTORS_MAX, FIX_MAX, gapsRecorded, LESSON_LINE_MAX, lessonReasons, NO_REASON, renderLesson, ROOT_CAUSE_MAX, structuredProblem } from "../core/lessons-structured";
+import type { StructuredLesson } from "../core/lessons-structured";
 import type { LessonDraft } from "../core/lessons";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
@@ -79,6 +81,15 @@ function draftOf(x: unknown, caseType: string, marking: Marking, compartments: r
   };
 }
 
+/** A structured answer as the old shape draftOf reads, its text rendered by code; or why it is refused: its parts over a cap, or a measure explained that has no gap. */
+function structuredDraftOf(x: unknown, gaps: readonly { measure: string }[]): { x: unknown; why: string | null; measure: string | undefined } {
+  if (!isPlainObject(x)) return { x, why: "a lesson is a mapping", measure: undefined };
+  const { title, triggers, measure, ...parts } = x;
+  const why = structuredProblem(parts) ?? explainProblem(measure, gaps);
+  if (why !== null) return { x: { title }, why, measure: undefined };
+  return { x: { title, triggers, text: renderLesson(parts as unknown as StructuredLesson) }, why: null, measure: measure as string | undefined };
+}
+
 /** Asks the stage's model the question and files what it answers. Returns the stage's output. Never throws for a model's failure. */
 export async function proposeLessons(env: StageEnv): Promise<{ output: Json; reason: string | null; stopped: boolean }> {
   const { session, deps, stage } = env;
@@ -90,6 +101,12 @@ export async function proposeLessons(env: StageEnv): Promise<{ output: Json; rea
   if (caseType === null || published === null || state.meta === null) return { output: null, reason: null, stopped: false };
   const meta = state.meta;
   const run = state.run.id;
+  // CTI flow, task 5: with structured lessons the model is asked only when code finds a reason, and only to explain what code listed
+  const structured = deps.pipeline.flow?.lessons === "structured";
+  const entries = session.entries();
+  const reasons = structured ? lessonReasons(entries) : [];
+  const gaps = structured ? gapsRecorded(entries) : [];
+  if (structured && reasons.length === 0) return { output: { reasons: [], lessons: [], dropped: [] }, reason: `no lessons were asked: ${NO_REASON}`, stopped: false };
   const title = deps.case_types?.find((t) => t.id === caseType)?.title ?? caseType;
   // the head when the stage started: a resumed stage files the same origin, and the store answers that it is filed already
   const started = startedOf(session, stage.id);
@@ -103,10 +120,15 @@ export async function proposeLessons(env: StageEnv): Promise<{ output: Json; rea
     if (err instanceof ContextError) return { output: null, reason: nothing(`${titleOf(env)}: ${firstLine(err.message)}`), stopped: false };
     throw err;
   }
-  const task = [
+  const task = (structured ? [
+    LESSONS_QUESTION,
+    `What went wrong in this run, found by code: ${reasons.join("; ")}.`,
+    gaps.length === 0 ? "No measure missed its target." : `Measures that missed their target: ${gaps.map((g) => g.sentence).join("; ")}.`,
+    `Answer with at most ${MAX_PROPOSED} lessons for later cases of type ${caseType} (${title}). Each has a short title, when it applies (triggers: an observable type the case holds, a source it used, or words a finding contains), root_cause (at most ${ROOT_CAUSE_MAX} characters), contributing_factors (at most ${FACTORS_MAX}, each at most ${FACTOR_MAX}), lesson (at most ${LESSON_LINE_MAX}) and fix (at most ${FIX_MAX}), each part one line. A lesson that explains one of the measures listed above names it exactly in measure; name no other measure. Write nothing that names this case's people, hosts or addresses. A lesson is a note for a later analyst and agent, not a rule.`,
+  ] : [
     LESSONS_QUESTION,
     `Answer with at most ${MAX_PROPOSED} lessons for later cases of type ${caseType} (${title}). Each is a short title, the text of the lesson (what to do, and why it would have helped here), and when it applies: an observable type the case holds, a source it used, or words a finding contains. Write nothing that names this case's people, hosts or addresses. A lesson is a note for a later analyst and agent, not a rule.`,
-  ].join("\n");
+  ]).join("\n");
   const end = await stageAgent(env, { actor_id: deps.profile.stages[stage.id]?.agent ?? "reviewer", task, extras, draft_hash: d.hash, cited: citedOf(d) });
   switch (end.kind) {
     case "output": break;
@@ -131,16 +153,17 @@ export async function proposeLessons(env: StageEnv): Promise<{ output: Json; rea
   const lessons: Json[] = [];
   const dropped: Json[] = [];
   answered.forEach((x, i) => {
-    const { title: given, draft } = draftOf(x, caseType, marking, labels);
+    const made = structured ? structuredDraftOf(x, gaps) : { x, why: null, measure: undefined };
+    const { title: given, draft } = draftOf(made.x, caseType, marking, labels);
     const shown = scrub(deps.registry, given);
-    const problem = draftProblem(draft);
+    const problem = made.why ?? draftProblem(draft);
     if (problem !== null) {
       dropped.push({ title: shown, why: problem });
       return;
     }
     try {
       const r = host.propose(draft as LessonDraft, from, { names });
-      lessons.push({ lesson: r.lesson, title: shown, fresh: r.fresh });
+      lessons.push({ lesson: r.lesson, title: shown, fresh: r.fresh, ...(made.measure === undefined ? {} : { measure: made.measure }) });
     } catch (err) {
       // a store that fails other than by refusing is a fault, not a model's: the engine pauses the run on it, and a resume files the rest once
       if (!(err instanceof Refused)) throw err;
@@ -148,5 +171,5 @@ export async function proposeLessons(env: StageEnv): Promise<{ output: Json; rea
       dropped.push({ title: err.message === SECRET ? `lesson ${i + 1} of the answer` : shown, why: err.message });
     }
   });
-  return { output: { lessons, dropped }, reason: null, stopped: false };
+  return { output: { ...(structured ? { reasons } : {}), lessons, dropped }, reason: null, stopped: false };
 }

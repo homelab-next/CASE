@@ -564,6 +564,11 @@ export interface Payloads {
    * skipped holds `skipped` and nothing else. Written only by a loop that has a loose-ends stage.
    */
   "looseends.assessed": { candidates: string[]; pursued: string[]; dropped: { ref: string; reason: "over-budget" | "over-limit" }[]; inputs?: Json; skipped?: "budget" | "passes"; refused?: string[] };
+  /**
+   * CTI flow, task 5 (src/core/validate.ts): what the validate stage found when it recomputed the run's publication from the bytes, written by the engine once a publication; `ok` exactly when `problems` (at most 16 of at
+   * most 300 characters) is empty. verify recomputes an `ok` one. Written only by a loop that has a validate stage.
+   */
+  "publish.validated": { ok: boolean; problems: string[] };
   // actions (slice 25, src/core/actions.ts): a person's request, each seat's sign-off, and the one execution through the simulator (the store's mirror is `action.entered`, in the action store)
   "action.requested": { id: string; kind: "isolate_host" | "disable_account"; target: string; reason: string; request_hash: string };
   "action.signed": { id: string; seat: string; request_hash: string; simulated?: true; played_by?: string };
@@ -778,6 +783,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "evidence.frozen": true, "exhibit.registered": true, "exhibit.verified": true, "exhibit.transferred": true,
   "hold.placed": true, "hold.released": true,
   "looseends.assessed": true,
+  "publish.validated": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);
 export const isEntryType = (x: unknown): x is EntryType => typeof x === "string" && ENTRY_TYPE_SET.has(x);

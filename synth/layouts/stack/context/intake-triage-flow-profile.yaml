@@ -1,0 +1,44 @@
+# Synthetic, the stack layout: the intake-triage-flow variant's profile (CTI flow, task 5): the intake-triage profile (a profile file is immutable data, so that one keeps its bytes) with an adversary for the challenge stage.
+kind: profile
+id: intake-triage-flow
+title: Intake triage, flow variant
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: Turn the alert group into one question and two to four hypotheses, one of them benign, a time window and limits on how far to reach.
+  plan:
+    agent: planner
+    persona: planner
+    goal: Break each hypothesis into sub-goals and choose a route of pivots for each. The first reads the alert's own detail (alert_to_details); then the free context lookups, such as the host's CMDB entry and the changes that cover it.
+    procedure: triage-plan-sop
+    skills: [ask-the-person]
+  research:
+    agent: researcher
+    persona: researcher
+    goal: Run the accepted steps, collect what each returns and say what was not found.
+    procedure: research-sop
+    skills: [ask-the-person]
+  assemble-triage:
+    agent: analyst
+    persona: analyst
+    goal: >-
+      Dispose of every starting alert and choose where the group goes. Cite the change or the evidence that makes a benign alert benign, name the
+      affected entity of a hostile one, and say what you could not tell. You propose; a person signs the publish gate.
+    procedure: triage-assemble-sop
+    skills: [ask-the-person]
+  challenge:
+    agent: adversary
+    persona: adversary
+    goal: Check the triage note against its cards and raise only what the evidence does not bear, as class evidence, as a must-address challenge.
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: Give the reviewed triage note a title and a short note for its bundle.
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

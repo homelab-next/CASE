@@ -9,7 +9,8 @@ import { proposeLessons, publishedOfRun } from "../lessons";
  * proposals (proposeLessons). Nothing is accepted here, and a model's failure never holds the run: the stage passes with the reason.
  */
 export async function feedbackRunner(env: StageEnv): Promise<StageEnd> {
-  recordMops(env.session, env.deps.registry, (err) => (env.deps.onError ?? logToStderr("feedback"))(err));
+  // CTI flow, task 5: a loop with structured lessons writes code's gap sentence beside each measure past its target
+  recordMops(env.session, env.deps.registry, (err) => (env.deps.onError ?? logToStderr("feedback"))(err), { gaps: env.deps.pipeline.flow?.lessons === "structured" });
   const { stage, session } = env;
   if (stage.runs !== "agent" || stage.schema === null || session.state.memory.type === null || publishedOfRun(session) === null) {
     return { kind: "finished", outcome: "pass", draft_hash: null, output: null, reason: null };
