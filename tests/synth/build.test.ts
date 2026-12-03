@@ -91,7 +91,7 @@ test("the folder holds lake.sqlite, root, truth, data, config.yaml and synth.jso
     expect(setup.format).toBe(1);
     expect(setup.params).toEqual(TINY_PARAMS);
     expect(setup.pivot).toBe("0.13.0");
-    expect(setup.workbench).toBe("0.29.0");
+    expect(setup.workbench).toBe("0.30.0");
     expect(setup.digest).toMatch(/^[0-9a-f]{64}$/);
     expect(setup.storylines.length).toBe(9);
     expect(setup.left_out).toEqual([]);

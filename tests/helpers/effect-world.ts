@@ -61,6 +61,6 @@ export function makeConnectorSetup(dir: string, over: { params?: Record<string, 
   const config = join(dir, "config.yaml");
   writeFileSync(config, ["data_dir: ./data", "roots: []", "user: synth-person", "actions: { store: ./data/actions }", ""].join("\n"));
   const params = { seed: 1, start: "2026-10-01", days: 4, users: 10, hosts: 12, sites: 2, volume: 0.02, scale: 50000, layout: "stack", effects: true, ...(over.params ?? {}) };
-  writeFileSync(join(dir, "synth.json"), JSON.stringify({ format: 1, params, pivot: "0.13.0", workbench: "0.29.0", digest: "1".repeat(64), storylines: [], left_out: [], model: "scripted" }));
+  writeFileSync(join(dir, "synth.json"), JSON.stringify({ format: 1, params, pivot: "0.13.0", workbench: "0.30.0", digest: "1".repeat(64), storylines: [], left_out: [], model: "scripted" }));
   return config;
 }

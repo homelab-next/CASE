@@ -1,0 +1,104 @@
+# The `flow` block of a loop
+
+A loop may declare a `flow` block. It bounds the work the loop may send backwards (a stage's `on_fail` or a challenge stage's route-back), sets a token budget for a run, names where a challenge sends a failed check, chooses how the senior analyst's pack is made, and lists the personas, skills and stages the loop may use. A loop with no `flow` keeps its constant: every edge is capped at 3 send-backs (`FLOW_EDGE_CONSTANT`), and nothing else changes.
+
+The rules live in one module, `src/core/flow.ts`. The loop parser, the next-step decision, `verify` and the improve loop's save check all judge a flow by those functions, so a rule that holds live holds in the ledger. Every typed value is compared exactly: no coercion, no case folding, no trimming. Each refusal is a sentence.
+
+## Shape
+
+```yaml
+flow:
+  caps:
+    replans: 2
+    senior_data_requests: 1
+    adversarial_routebacks: 3
+    total_backedges: 6
+    parallel_analysts: 2
+    token_budget: 600000
+    soft_budget_fraction: 0.8
+  routes_back:
+    evidence: research
+    reasoning: plan
+  pack: digest
+  personas: [analyst, osint-analyst]
+  skills: [writing-guide, sat-ach]
+  optional: [checks]
+```
+
+Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional)`. A key written twice is refused too, even where YAML would keep the last one silently.
+
+## Caps
+
+`flow.caps` takes the names `replans`, `loose_ends_passes`, `loose_ends_per_pass`, `senior_data_requests`, `adversarial_routebacks`, `total_backedges`, `parallel_analysts`, `token_budget` and `soft_budget_fraction`. Each integer cap is a whole number, 0 or more.
+
+- **Ceilings.** The person sets the ceiling of each integer cap in the configuration, `loops.flow_ceiling`. The defaults are `replans` 3, `loose_ends_passes` 2, `loose_ends_per_pass` 3, `senior_data_requests` 2, `adversarial_routebacks` 3, `total_backedges` 8, `parallel_analysts` 3 and `token_budget` 2000000. A loop cap above its ceiling is refused: `the loop's flow.caps.<name> is N, over the ceiling of M (loops.flow_ceiling)`.
+- **Groups.** Each back-edge counts against one group, and a group's cap is bounded by the constant 3 (a manifest cap can only be lower):
+
+| Group | Edge |
+| --- | --- |
+| `replans` | research to plan (a glean send-back, or a blocked sub-goal, see below) |
+| `loose_ends_passes` | loose-ends to plan |
+| `senior_data_requests` | assemble to research |
+| `adversarial_routebacks` | challenge to research or assemble |
+
+  An edge outside these groups counts only against `total_backedges`. `total_backedges` binds all of them together. It may not be below the largest single group cap (`... below its largest single cap`), nor above the sum of the other caps (`... above the sum of the other caps (N): it could never bind`).
+- **`parallel_analysts`** limits the analysts running at once in research. It can only lower `research.parallel`.
+- **`token_budget`** is set on the run when it starts, as the run's budget in tokens (`budget.set`), unless the run already has one. It is the per-run budget that a case's budget is measured against.
+- **`soft_budget_fraction`** must be above 0 and at most 1. It is checked for range only; no code in this version acts on it.
+- **`loose_ends_per_pass`** is checked against its ceiling only in this version.
+
+Caps are counted from the ledger. Each send-back is a `stage.sent_back` entry, counted since the run's `run.started`. A person's resume can set the count aside, and the counts never come from a number an entry carries.
+
+When a send-back would pass a cap, the run pauses before it is made: `<stage> has sent work back to <stage>: the cap on <group> is N and M are used`. The total reads `the cap on total_backedges is N and M are used`. `verify` reports a send-back that passed a cap with `the send-back <edge> is the Nth on <group>, and the loop this run bound caps it at N`.
+
+## Progress rule
+
+A second send-back along the same edge is paused when nothing new was made since the last one on that edge: no card and no draft. The run records the card and draft counts at each send-back. The pause reads `<stage> has sent work back to <stage> again with no new card and no new draft since the last time (edge <edge>)`.
+
+## Route-backs by challenge class
+
+`flow.routes_back` names where a challenge stage sends a finding by its class: `evidence`, `reasoning`, `bias` or `fallacy`. Each target must be a stage of the loop (`... names "x", which is not a stage of this loop`). Each target edge is counted like any other challenge edge (see the table above).
+
+## Pack
+
+`flow.pack` is `digest` or `full`. `digest` gives the senior analyst one code-made line per live card, with no model call: its id, its source, its row count, its coverage, the types of the values it holds, how it was derived and the sub-goals and hypotheses it bears on (each line is shorter than 300 characters). The full text goes only to the cards the previous draft cited and the cards bearing on an open hypothesis. The model reads any other card with `read_card`. Cards are ordered by priority, not recency. `digest` needs an assemble stage (`the loop's flow.pack is digest, and the loop has no assemble stage`).
+
+## Personas, skills and optional stages
+
+- `flow.personas` and `flow.skills` list the ids the loop may use. Each id must exist in the registry (`names "x", which is no persona here`), and a list may not name an id twice. The planner's `needs` may name only ids from these lists.
+- The improve loop may add a persona or a skill to a flow only if `loops.flow_allow` in the configuration lists it (`a candidate may add only a persona the configuration allows (loops.flow_allow.personas)`).
+- `flow.optional` lists stages that may be skipped. The entry stage cannot be listed (`... the entry stage, which cannot be skipped`), and each id must be a stage of the loop.
+
+## Improve loop's save check
+
+`flowSaveProblem` decides whether a candidate flow may be saved over its base. A candidate may lower or keep a cap, never raise one, and may not drop a cap (dropping it lifts it to the ceiling). It may narrow the persona and skill lists and add only what `loops.flow_allow` lists. Its `routes_back`, `pack` and `optional` must stay as they were. A candidate may not add a flow to a loop that has none, nor remove the flow of a loop that caps its work.
+
+## Providers: max_concurrent
+
+A model manifest may set `max_concurrent`, a whole number of at least 1, under exactly that key. It limits the requests in flight to that provider in this process, across every case the process runs. A call that throws frees its slot. A key spelt another way (padded or in another case) is refused, not read as the setting.
+
+## Hypotheses and needs (plan)
+
+A loop with a flow lets the planner state its hypotheses and name what it needs.
+
+- A plan states at most 6 hypotheses, `H1` to `H6`, each exactly as spelt, once each. Each has a `statement` and `would_confirm` and `would_refute` (text, at most 200 characters each), and at most 6 `assumptions` of at most 200 characters.
+- A sub-goal's `tests` names hypothesis ids the plan states, each at most once. `hypotheses` and `needs` belong to the plan, not a sub-goal (`sub-goal ... holds "needs", which belongs to the plan and not to a sub-goal`).
+- `needs` has `skills` and `personas` only, each drawn from the flow's lists.
+
+## Issues and unmet sub-goals (research)
+
+An analyst may log `issues` for its sub-goal: at most 8, each with a `kind` of `blocked`, `gap`, `conflict` or `weak-source`, a `text` of 1 to 300 characters, and an optional `step` that names a step of that sub-goal.
+
+When a sub-goal ends blocked, research sends the work back to plan, if the loop's `replans` cap is above 0. The reason begins `A sub-goal is not met:` and names each blocked sub-goal, and the edge is counted with the glean send-backs under `replans`. The planner's pack then carries a part, "What was not met", listing each blocked sub-goal with the issues its analyst logged.
+
+## Hypotheses part and ACH matrix (product)
+
+A product may carry a `hypotheses` part. It compares each plan hypothesis with the draft's findings and cards, with a `verdict` of `supported`, `refuted` or `open`, the `finding_ids` it rests on and the `cites` it names. At most 6 hypotheses, and at most 24 references each. A `matrix` needs the hypotheses part (`a product's matrix needs its hypotheses part`). Its rows are the compared hypotheses (at most 6), and each row holds at most 24 cells, one per card, marked `consistent`, `inconsistent` or `neutral`. `verifyHypotheses` (in `src/core/verify.ts`) checks a product's part against the plan's hypotheses and the same rule the product is checked by.
+
+## Verifying
+
+`verifyFlow` checks a run's flow against the loop's lock. `verifyHypotheses` checks the hypotheses part and the matrix. Both report in sentences, and a ledger that passes them is one the rules above hold for.
+
+## Pin moves
+
+Adding a flow moves the pins of the stack overlay and the built stack, and of the generic, org, insider and hardened roots that carry the new loop files. Every existing lake digest and loop hash is unchanged. The pins are held by the tests under `tests/synth/` (`org-pins`, `insider-pins`, `evidence-loops`, `hardened.acceptance`); the workbench does not keep a separate pins table.

@@ -429,6 +429,8 @@ loops:
   imports: <data_dir>/imported    # where an import lands; each folder is a root that is not trusted
 ```
 
+A loop may declare a `flow` block that bounds the work it may send backwards: `caps` (each a whole number, held to the person's ceiling in `loops.flow_ceiling`; `replans`, `senior_data_requests`, `adversarial_routebacks` and `loose_ends_passes` are groups, and `total_backedges` binds them all), `routes_back` by challenge class, a `token_budget` set on each run when it starts, `pack: digest` (a code-made line per card, full text only where cited or bearing on an open hypothesis), `personas` and `skills` allow-lists, and `optional` stages. A second send-back on an edge with no new card and no new draft pauses the run. A plan may state up to six hypotheses and the skills and personas it needs, and an analyst may log issues that send a blocked sub-goal back to plan. `loops.flow_allow` limits what the improve loop may add to a flow, and a model manifest's `max_concurrent` limits the requests in flight to its provider. The rules and their refusals are in [docs/flow.md](docs/flow.md).
+
 ## Build a loop with help
 
 The Loops page, and each loop's page, has a panel **Build with help**: a conversation with a **builder**, an agent that helps you wire a loop and what it needs (a source for a database or a service, its pivots, its field notes, a playbook, a skill, a stage). It does three things, and only three:
