@@ -59,6 +59,23 @@ A second send-back along the same edge is paused when nothing new was made since
 
 `flow.routes_back` names where a challenge stage sends a finding by its class: `evidence`, `reasoning`, `bias` or `fallacy`. Each target must be a stage of the loop (`... names "x", which is not a stage of this loop`). Each target edge is counted like any other challenge edge (see the table above).
 
+The `evidence` target must name a research-role stage (`... which is not a research stage: an evidence challenge asks research a question`); an evidence route-back never goes to plan. The engine writes `research.requested` from each blocking evidence challenge, quoting its text as data between « and » (line breaks and control or format characters become spaces, and the text is capped at 600 characters). Each challenge class is one of `evidence`, `reasoning`, `bias` or `fallacy`. `evidence` and `reasoning` block on their own; `bias` and `fallacy` block only with a `finding` and a `quote` that is a substring of that finding's claim, matched exactly, and are otherwise recorded as `consider`. The `cti-rollup-4` loop (`synth/layouts/stack/loops/cti-rollup-4.yaml`) is the example. A person's resume sets the route-back counters aside, as it does the caps; the token budget still binds.
+
+## Opt-in checks (`flow.checks`)
+
+`flow.checks` lists check ids, each once, that the loop's checks stage runs besides every other check. Each must be an opt-in check of the root (`... names "x", which is no opt-in check here`), and a loop that lists checks needs a checks stage. The sample root ships six opt-in checks, and a loop that does not list them never runs them:
+
+| Id | What code reports |
+| --- | --- |
+| `bluf` | The first sentence of `summary` holds at least half the claim words of the headline finding. |
+| `banned-phrases` | A phrase from the list is used as whole words (ASCII case folded). |
+| `section-lengths` | A text section is over its length cap. |
+| `hypothesis-comparison` | Each hypothesis of the accepted plan is compared. |
+| `ach` | The matrix supports the verdicts. |
+| `read-before-cite` | A cited card was not read. |
+
+The BLUF rule, the banned-phrase list and the section caps are SAMPLE content, for the owner to replace. There is no passive-voice check yet. The last three checks take their facts from `src/core/senior.ts`, which `verify` recomputes. The sample's assemble guidance tells the analyst to read each card it cites that is not in its context in full, where the loop lists `read-before-cite`.
+
 ## Pack
 
 `flow.pack` is `digest` or `full`. `digest` gives the senior analyst one code-made line per live card, with no model call: its id, its source, its row count, its coverage, the types of the values it holds, how it was derived and the sub-goals and hypotheses it bears on (each line is shorter than 300 characters). The full text goes only to the cards the previous draft cited and the cards bearing on an open hypothesis. The model reads any other card with `read_card`. Cards are ordered by priority, not recency. `digest` needs an assemble stage (`the loop's flow.pack is digest, and the loop has no assemble stage`).

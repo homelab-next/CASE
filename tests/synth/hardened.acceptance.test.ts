@@ -56,7 +56,8 @@ test("pins: a small hardened org build's root and lake digest (the phase-2c hard
   // root moved with the triage loop change (intake-triage v4/5/6: plan reads the alert detail first; new assemble guidance); the lake digest did not move
   // moved by the building-loops skill text (flow block), 0.30.0
   // moved by the building-loops skill text (loose-ends), 0.31.0
-  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "d83dd19a3471a1c77bef8846c06408b8835ec4b610cb1e003e2474b94a3db665", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
+  // moved by the building-loops skill text (checks), 0.32.0
+  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "ef0012b45c753230728d5bffdf56d5bef3f8c743264b282d5a63836d39f6667a", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
 });
 
 test("synth tasks, then answer on a published task case, on a hardened org setup", async () => {

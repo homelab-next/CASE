@@ -63,6 +63,6 @@ test("a lesson-seeds manifest in a root that is not trusted is refused by the re
 });
 
 test("the workbench version is 0.28.0, in casefile.ts and package.json alike", () => {
-  expect(WORKBENCH_VERSION).toBe("0.31.0");
-  expect(JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8")).version).toBe("0.31.0");
+  expect(WORKBENCH_VERSION).toBe("0.32.0");
+  expect(JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8")).version).toBe("0.32.0");
 });
