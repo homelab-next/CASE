@@ -5,6 +5,7 @@
 // `coverage` and `method`. A decision record (slice 17) must carry `variant`, `options`, `recommendation`, `package` and `authority_ref`, and
 // may carry `risk`. The other envelope names are reserved: a product holding one is refused until the slice that defines it. No product
 // ever holds a decision, its conditions or expiry: the signers decide, and code records it at the gate (`decision.recorded`).
+import { productHypothesesProblem } from "./hypotheses";
 import { compartmentsProblem } from "./compartments";
 import type { Product } from "./types";
 import { CAUSE_MAX, DISPOSITIONS, ROUTES, ROUTE_ALLOWED, TN_ALERTS_MAX } from "./triage";
@@ -493,7 +494,7 @@ function matterProblem(x: Record<string, unknown>, variant: "forensic" | "invest
  * another kind's fields, a reserved name, or what is decided at the gate. With `gate`, a decision record is also checked against its gate's
  * options and the case's cards.
  */
-export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: Pick<DrGate, "card"> | null = null, basis: StatusBasis | null = null): string | null {
+export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: Pick<DrGate, "card"> | null = null, basis: StatusBasis | null = null, hypotheses: readonly string[] | null = null): string | null {
   const x = p as unknown as Record<string, unknown>;
   for (const name of RESERVED_ENVELOPE) if (Object.hasOwn(x, name)) return `a product may not hold "${name}" yet: it is a reserved envelope name`;
   // slice 23: the compartment labels, defined now: a sorted set of known ids (the labels' propagation is verify's and the engine's, not the envelope's)
@@ -505,6 +506,13 @@ export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: P
   }
   if (Object.hasOwn(x, "variant") && !isStr(x.variant)) return "a product's variant is a string";
   const kind = kindOf(p);
+  // CTI flow, task 2: only an assessment compares hypotheses; its part is judged by the one rule verify uses (src/core/hypotheses.ts)
+  if (kind !== "assessment") for (const key of ["hypotheses", "matrix"]) if (Object.hasOwn(x, key)) return `a ${kind} may not hold "${key}": it is an assessment's`;
+  if (Object.hasOwn(x, "hypotheses") || Object.hasOwn(x, "matrix")) {
+    const known = (cards ?? gate)?.card;
+    const why = productHypothesesProblem(x, { ids: hypotheses, ...(known === undefined ? {} : { card: (id: string) => { const c = known(id); return c === null ? null : { live: c.live }; } }) });
+    if (why !== null) return why;
+  }
   if (kind === "action-request") return actionRequestProblem(x, cards ?? gate);
   if (kind === "after-action") return afterActionProblem(x, cards ?? gate);
   if (kind === "status-report") return statusReportProblem(x, basis);

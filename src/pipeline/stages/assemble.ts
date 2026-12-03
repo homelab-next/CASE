@@ -11,6 +11,8 @@ import { isCriterionInputs } from "../../core/criterion";
 import type { DecisionBasis, HandoffBasis, ReportBasis, TriageBasis } from "../../agents/draft";
 import type { CompareInputs } from "../../core/compare";
 import { envelopeProblem } from "../../core/envelope";
+import { hypothesesSchema, hypothesisIds } from "../../core/hypotheses";
+import type { HypComparison, HypMatrix } from "../../core/hypotheses";
 import type { DrGate } from "../../core/envelope";
 import { ALERT_TYPE, ROUTE_ALLOWED } from "../../core/triage";
 import { orgKinds } from "../../reference/roles";
@@ -21,6 +23,7 @@ import type { Org } from "../../core/org";
 import { ToolError } from "../../agents/tools/kit";
 import type { StageEnd, StageEnv } from "../engine";
 import { overruledFindings } from "../overrule";
+import { digestParts } from "../digest";
 import { questionMarking, withOpenQuestions } from "../questions";
 import { pendingSendBack, reviewPointsPart } from "../review-points";
 import { agentActor, lastPass, noSchema, requestsOfPass, stageAgent, stageOfRole, titleOf } from "./agent";
@@ -296,8 +299,13 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   }
   // the previous draft's findings are reference: this pass's draft holds only the findings proposed in it
   if (latest !== null && latest.product.key_findings.length > 0) extras.push(previousFindings(session, latest));
-  const live = Object.values(state.cards).filter((c) => c.place !== "discarded").sort((a, b) => b.created_seq - a.created_seq);
-  for (const c of live) extras.push(packPart({ card: c, registry: deps.registry }));
+  if (deps.pipeline.flow?.pack === "digest") {
+    // by reference (CTI flow, task 2): a line for every live card, the full text of the cited and the open-hypothesis cards only; the model reads the rest with read_card
+    extras.push(...digestParts(state, { registry: deps.registry, max_marking: Object.hasOwn(state.pack_limits, stage.id) ? state.pack_limits[stage.id]! : null }));
+  } else {
+    const live = Object.values(state.cards).filter((c) => c.place !== "discarded").sort((a, b) => b.created_seq - a.created_seq);
+    for (const c of live) extras.push(packPart({ card: c, registry: deps.registry }));
+  }
 
   const task = [
     "Assemble the draft.",
@@ -311,9 +319,12 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   // the change follows the record: with nothing published in this case, the only change is a first judgment
   // the kinds are the standard's change terms; its first is the only one while nothing is published
   const nothing = state.published.length === 0;
-  const narrowing = terms === null ? {} : {
-    narrow: (s: Schema): Schema => (nothing ? firstJudgmentOnly(changeKinds(s, terms.change_terms), terms.first_change) : changeKinds(s, terms.change_terms)),
-    ...(nothing ? { explain: (a: Json): string[] => (isPlainObject(a) && typeof a.change_kind === "string" && a.change_kind !== terms.first_change ? [nothingPublished(terms.first_change)] : []) } : {}),
+  const byTerms = terms === null ? null : (s: Schema): Schema => (nothing ? firstJudgmentOnly(changeKinds(s, terms.change_terms), terms.first_change) : changeKinds(s, terms.change_terms));
+  // CTI flow, task 2: a loop with a flow, whose accepted plan holds hypotheses, lets the answer compare them: added to the schema in code, narrowed to the plan's own ids
+  const hypIds = deps.pipeline.flow !== undefined && state.plan.status === "accepted" && state.plan.current !== null ? hypothesisIds(state.plan.current) : [];
+  const narrowing = byTerms === null && hypIds.length === 0 ? {} : {
+    narrow: (s: Schema): Schema => hypothesesSchema(byTerms === null ? s : byTerms(s), hypIds),
+    ...(terms !== null && nothing ? { explain: (a: Json): string[] => (isPlainObject(a) && typeof a.change_kind === "string" && a.change_kind !== terms.first_change ? [nothingPublished(terms.first_change)] : []) } : {}),
   };
   // an answer over an empty required section or no finding is not accepted; a request for research is not a draft, so it is not held to it
   const lacking = (): string[] => (work.research.length > 0 ? [] : lackingOf(work));
@@ -328,7 +339,12 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   };
   const end = await stageAgent(env, { actor_id: actorId, task, extras, draft: work, draft_hash: latest?.hash ?? null, lacking, lackingAsk, force: forcedProposal, ...narrowing });
   if (end.kind !== "output") return end;
-  const output = end.output as { change_kind?: string; change_detail?: string; assumptions?: string[] };
+  const output = end.output as { change_kind?: string; change_detail?: string; assumptions?: string[]; hypotheses?: HypComparison[]; matrix?: HypMatrix };
+  // the cards the comparison cites are cited like the facts' are: they take part in the product's marking, compartments, sources and recorded citations
+  if (hypIds.length > 0 && (output.hypotheses !== undefined || output.matrix !== undefined)) {
+    const cites = [...(output.hypotheses ?? []).flatMap((h) => h.cites), ...Object.values(output.matrix ?? {}).flatMap((row) => Object.keys(row))];
+    work.factCites = [...new Set([...work.factCites, ...cites])];
+  }
 
   if (work.research.length > 0) {
     return { kind: "finished", outcome: "fail", draft_hash: null, output: end.output, reason: `more research is needed: ${work.research.map((r) => r.question).join("; ")}` };
@@ -380,9 +396,14 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   };
   // a triage note's cause and entities cite live cards, as the case holds them now
   const cardsNow = { card: (id: string) => (Object.hasOwn(now.cards, id) ? { live: now.cards[id]!.place !== "discarded", statement: now.cards[id]!.person !== undefined, sha256: "" } : null) };
+  // the part is written only after the shared rule accepts it (envelopeProblem), against the plan accepted now
+  if (hypIds.length > 0) {
+    if (output.hypotheses !== undefined) product.hypotheses = output.hypotheses.map((h) => ({ id: h.id, verdict: h.verdict, finding_ids: [...h.finding_ids], cites: [...h.cites] }));
+    if (output.matrix !== undefined) product.matrix = Object.fromEntries(Object.entries(output.matrix).map(([id, row]) => [id, { ...row }]));
+  }
   const shape = envelopeProblem(product, gate, cardsNow, status === null && asOf === null ? null : {
     ...(status === null ? {} : { period: status.basis.period, metrics: status.basis.metrics }), ...(asOf === null ? {} : { as_of: asOf }),
-  });
+  }, hypIds.length > 0 ? hypIds : null);
   if (shape !== null) return { kind: "stalled", reason: `${titleOf(env)}: ${shape}` };
   const actor = agentActor(session, actorId);
   const reason = reasonFor(env);

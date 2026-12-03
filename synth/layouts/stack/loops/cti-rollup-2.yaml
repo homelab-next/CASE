@@ -1,0 +1,33 @@
+# Synthetic, the stack layout: version 2 of the CTI rollup (CTI flow, task 2). The same nine roles as version 1 (a loop file is immutable data, so the v1 file keeps its bytes and its hash; this is a new file),
+# with the senior analyst's pack by reference (`pack: digest`: a code-made line for every card, full text only for the cited cards and those bearing on an open hypothesis, read_card for the rest) and replans 2
+# (a blocked sub-goal can send the run back to Plan twice, the glean send-backs counted with them, a person signing each re-plan). The planner may state hypotheses and name the personas and skills below.
+kind: loop
+id: cti-rollup-2
+title: CTI rollup, version 2
+about: >-
+  What do the sources hold about one threat question, and how sure are we? Frame the question, plan and run the lookups, assemble ICD 203 findings, check, evaluate and challenge them,
+  and publish at a person's gate.
+version: 2
+profile: cti-rollup
+entry: frame
+stages: [frame, plan, research, assemble, checks, evaluate, challenge, publish, feedback]
+flow:
+  caps:
+    replans: 2
+    senior_data_requests: 1
+    adversarial_routebacks: 3
+    total_backedges: 6
+    parallel_analysts: 2
+    token_budget: 600000
+    soft_budget_fraction: 0.8
+  pack: digest
+  personas: [analyst, osint-analyst]
+  skills: [writing-guide, sat-ach]
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

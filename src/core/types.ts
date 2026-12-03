@@ -104,7 +104,8 @@ export interface PlanStep {
    */
   via?: { in: string[]; out: string[]; evidence: Grade; cost_class: CostClass; gate: GateReason[] };
 }
-export interface SubGoal { id: string; title: string; question: string; steps: string[] }
+/** `tests` (CTI flow, task 2): the ids of the plan's hypotheses this sub-goal bears on; written only when the planner stated some. */
+export interface SubGoal { id: string; title: string; question: string; steps: string[]; tests?: string[] }
 /** What the explorer recorded of a plan a person assembled (slice 19): the catalogue basis it was built on, its starts and goals, and PATH's summary. */
 export interface PlanExplorerNote {
   format: "path-plan"; version: 1; path_version: string; basis: string;
@@ -113,6 +114,9 @@ export interface PlanExplorerNote {
 }
 export interface Plan {
   id: string; goal: string; window: TimeWindow; subgoals: SubGoal[]; steps: PlanStep[];
+  /** CTI flow, task 2 (src/core/hypotheses.ts): what the planner states it is testing (H1..H6) and the skills and personas it needs from the loop's allow-lists; each written only when stated, so a plan without them hashes as before. */
+  hypotheses?: { id: string; statement: string; assumptions: string[]; would_confirm: string; would_refute: string }[];
+  needs?: { skills?: string[]; personas?: string[] };
   /** Set only on a plan a person assembled in the explorer; absent on every agent-built plan. */
   explorer?: PlanExplorerNote;
 }
@@ -175,6 +179,9 @@ export interface Product {
   period?: { from: string; to: string }; metrics?: StMetric[];
   /** A sitrep's (slice 20): `as_of` is the time of the draft's own entry, set by code; the state the analyst proposes. */
   as_of?: string; horizon?: { hours: number } | null; state?: SrState;
+  /** An assessment's comparison of the accepted plan's hypotheses with its findings (CTI flow, task 2): each hypothesis once with a verdict, the findings and the cards it rests on; and an optional ACH matrix of hypothesis x card. */
+  hypotheses?: { id: string; verdict: "supported" | "refuted" | "open"; finding_ids: string[]; cites: string[] }[];
+  matrix?: Record<string, Record<string, "consistent" | "inconsistent" | "neutral">>;
 }
 /** `hash` is sha256Hex(canonical(product)). */
 /**

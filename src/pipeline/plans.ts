@@ -16,6 +16,8 @@ import { planFromEdit } from "./explorer";
 import type { ProfileSpec } from "./manifests";
 import { ClockBehindError } from "../core/ledger";
 import { planTerms } from "../core/plan-terms";
+import { planHypothesesProblem } from "../core/hypotheses";
+import type { NeedsAllow } from "../core/hypotheses";
 import { latestSignOffs, sameSigner, signerId } from "../core/org";
 import type { EffectiveRule } from "../core/org";
 import { IdAllocator } from "../core/ids";
@@ -35,7 +37,10 @@ import type { PivotManifest } from "../modules/manifests";
  */
 export interface PlanOutput {
   goal: string;
-  subgoals: { title: string; question: string; have: { type: string; value: string }[]; want?: string; route: string[]; playbook?: string }[];
+  subgoals: { title: string; question: string; have: { type: string; value: string }[]; want?: string; route: string[]; playbook?: string; tests?: string[] }[];
+  /** CTI flow, task 2: what the planner states it is testing, and the skills and personas it needs; each checked by src/core/hypotheses.ts. */
+  hypotheses?: Plan["hypotheses"];
+  needs?: Plan["needs"];
 }
 
 export class PlanRefused extends Refused {
@@ -87,9 +92,13 @@ function chainProblem(registry: Pick<EngineDeps["registry"], "pivot">, route: st
 export function buildPlan(
   id: string, output: PlanOutput, deps: Pick<EngineDeps, "registry" | "seeker" | "config" | "runner">,
   frame: { window: TimeWindow; limits: SeekLimits }, research: { where: Where } | null,
+  /** The persona and skill ids the loop's flow allows a plan's `needs` to name (none given: none allowed). */
+  allow?: NeedsAllow,
 ): Plan | { errors: string[] } {
   const shape = shapeProblem(output);
   if (shape !== null) return { errors: [shape] };
+  const flowShape = planHypothesesProblem(output, allow);
+  if (flowShape !== null) return { errors: [flowShape] };
   const errors: string[] = [];
   const subgoals: Plan["subgoals"] = [];
   const steps: PlanStep[] = [];
@@ -107,7 +116,7 @@ export function buildPlan(
         continue;
       }
       steps.push(built);
-      subgoals.push({ id: built.subgoal, title: sg.title, question: sg.question, steps: [built.id] });
+      subgoals.push({ id: built.subgoal, title: sg.title, question: sg.question, steps: [built.id], ...(sg.tests === undefined ? {} : { tests: [...sg.tests] }) });
       continue;
     }
     const types = [...new Set(sg.have.map((h) => h.type))];
@@ -136,9 +145,15 @@ export function buildPlan(
       ids.push(stepId);
       steps.push(hopStep(stepId, goalId, hop, n === 0 ? sg.have.find((h) => h.type === hop.from)!.value : "", deps, frame.window, research));
     });
-    subgoals.push({ id: goalId, title: sg.title, question: sg.question, steps: ids });
+    subgoals.push({ id: goalId, title: sg.title, question: sg.question, steps: ids, ...(sg.tests === undefined ? {} : { tests: [...sg.tests] }) });
   }
-  return errors.length > 0 ? { errors } : { id, goal: output.goal, window: { ...frame.window }, subgoals, steps };
+  if (errors.length > 0) return { errors };
+  // written only when stated: a plan without them has the keys, and the hash, it always had
+  return {
+    id, goal: output.goal, window: { ...frame.window }, subgoals, steps,
+    ...(output.hypotheses === undefined ? {} : { hypotheses: output.hypotheses.map((h) => ({ id: h.id, statement: h.statement, assumptions: [...h.assumptions], would_confirm: h.would_confirm, would_refute: h.would_refute })) }),
+    ...(output.needs === undefined ? {} : { needs: { ...(output.needs.skills === undefined ? {} : { skills: [...output.needs.skills] }), ...(output.needs.personas === undefined ? {} : { personas: [...output.needs.personas] }) } }),
+  };
 }
 
 /** The plan step for one hop of a route: its value (empty when an earlier step finds it), the window, the registry's free and weight, no estimate yet, and its pins. */

@@ -43,7 +43,8 @@ test("PIN: the loop and stage files of the stack, org and insider layouts are by
       for (const f of walk(dir)) { h.update(`${layout}/${sub}/${f.slice(dir.length + 1)}\0`); h.update(readFileSync(f)); h.update("\0"); }
     }
   }
-  expect(h.digest("hex")).toBe("d5f9c17f3798905db70c9d5d7039eb9fcc912c8c2f8fab9b470a425698921eab");
+  // CTI flow task 2 (deliberate): the stack gained loops/cti-rollup-2.yaml (a new file; every existing loop and stage file is byte for byte as it was): d5f9c17f... -> 2641fd48...
+  expect(h.digest("hex")).toBe("2641fd48822d4c7cc837918c608092684dbb86ac181f6986d5f17db69f8f3ce2");
 });
 
 test("an evidence setup holds the three loops and the raw-rows pivot; an insider setup holds none of them", () => {

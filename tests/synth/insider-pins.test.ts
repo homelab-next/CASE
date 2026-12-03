@@ -36,7 +36,8 @@ test("an org setup's built root and lake are byte-identical (the root since the 
   // the built org root moved e61e02bf... -> da719f6b... because it holds PATH v0.11.1's org catalogue (new pivots and typed columns) and that overlay change. The lake digest is unchanged.
   // Triage text (intake-triage v5): the built org root moved da719f6b... -> abdca718... because it holds the stack's new triage procedures and profile and the org loop at version 5.
   // CTI flow task 1: the built org root moved abdca718... -> 06560c20... because it holds the stack's cti-rollup loop and profile and the sample's three new context files. The lake digest is unchanged.
-  expect(hashDir(join(org.dir, "root"))).toBe("06560c20855e0a01e061c5e2e01277d80c6e82a0dbf6df956a4af9e101f092b4");
+  // CTI flow task 2: 06560c20... -> c1efdb14... because it also holds the stack's new loops/cti-rollup-2.yaml. The lake digest is unchanged.
+  expect(hashDir(join(org.dir, "root"))).toBe("c1efdb140ac5cae7a0cd1d681a44aa48ca989a0179292cb41b3c445e6f4b066a");
   expect(org.setup.digest).toBe("5afdf0a827c2617bb04ac6a71a426b498292770ff527b0118c751c6dd12a7825");
   expect(Object.keys(org.setup.params)).not.toContain("insider");
 });

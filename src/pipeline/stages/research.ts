@@ -1,4 +1,6 @@
 import type { Json } from "../../core/canonical";
+import { isPlainObject } from "../../core/canonical";
+import type { Schema } from "../../core/schema";
 import { Refused } from "../../core/refused";
 import type { Actor, Entry } from "../../core/types";
 import type { Marking, PlanStep, StepOutcome } from "../../core/types";
@@ -13,6 +15,8 @@ import { stepPins } from "../../modules/pins";
 import { beginPlaybook, runPlaybook } from "../../modules/playbook-run";
 import { spendPlanBudget } from "../plans";
 import { DEFAULT_GLEAN_SENDBACKS, gleanOf, gleanSendBack } from "../glean";
+import { issuesProblem, issuesSchema, unmetSendBack } from "../unmet";
+import type { Issue } from "../unmet";
 import type { StageEnd, StageEnv } from "../engine";
 import { frameOf, lastPass, noSchema, requestsOfPass, resolveAgent, stageAgent, stageOfRole, titleOf } from "./agent";
 import type { AgentStageEnd } from "./agent";
@@ -24,12 +28,19 @@ const DONE = new Set(["answered", "empty", "partial"]);
 interface Unit { sent_back?: boolean; actor_id: string; title: string; task: string; part: PackPart; subgoal: string | null; question: string | null;
   /** The seq of the research.requested entry a sent-back unit answers. */ request?: number;
   /** The sub-goal's one accepted step when it is a playbook: code runs it, with no researcher. */ playbook: PlanStep | null }
-interface SubResult { id: string; title: string; outcome: "answered" | "blocked"; cards: string[]; note: string }
+interface SubResult { id: string; title: string; outcome: "answered" | "blocked"; cards: string[]; note: string; issues?: Issue[] }
 
 const noteOf = (end: AgentStageEnd | undefined): string => {
   if (end === undefined || end.kind !== "output" || end.output === null || typeof end.output !== "object" || Array.isArray(end.output)) return "";
   const note = (end.output as Record<string, Json>).note;
   return typeof note === "string" ? note : "";
+};
+
+/** The issues the analyst logged for its sub-goal, as recorded; none when it logged none (the key is written only when there are some). */
+const issuesOf = (end: AgentStageEnd | undefined): Issue[] => {
+  if (end === undefined || end.kind !== "output" || end.output === null || typeof end.output !== "object" || Array.isArray(end.output)) return [];
+  const issues = (end.output as Record<string, Json>).issues;
+  return Array.isArray(issues) && issuesProblem(issues) === null ? (issues as unknown as Issue[]).map((x) => ({ ...x })) : [];
 };
 
 const describeStep = (s: PlanStep): string => `- ${s.id}: ${stepLine(s)}${s.free ? "" : " (costly)"}`;
@@ -170,6 +181,8 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
     return [said, ...cards];
   };
 
+  /** The ids of a sub-goal's accepted steps: what an issue's `step` may name. */
+  const stepsOf = (subgoal: string): string[] => accepted(current.subgoals.find((g) => g.id === subgoal)!);
   const runUnit = async (u: Unit): Promise<AgentStageEnd> => {
     if (u.playbook !== null) return runPlaybookUnit(u.playbook, current.subgoals.find((g) => g.id === u.subgoal)!.question);
     let job = "";
@@ -189,6 +202,11 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
       }
       end = await stageAgent(env, {
         actor_id: u.actor_id, task: u.task, extras: [u.part, ...ran], subgoal: u.subgoal, job,
+        // a loop with a flow lets the analyst log issues for its sub-goal: added to the answer schema in code, and held to the shared rule on a re-ask
+        ...(deps.pipeline.flow === undefined || u.subgoal === null ? {} : {
+          narrow: (sc: Schema) => issuesSchema(sc, stepsOf(u.subgoal!)),
+          explain: (a: Json) => { const p = isPlainObject(a) && Object.hasOwn(a, "issues") ? issuesProblem(a.issues, stepsOf(u.subgoal!)) : null; return p === null ? [] : [p]; },
+        }),
         // a researcher sent back for a question has no sub-goal: it may not run plan steps or spend a plan budget
         ...(u.sent_back === true ? { omit_tools: ["run_step"] as const } : { onNeedsBudget: (p: string, step: string | null) => spendPlanBudget(session, deps.runner, p, step) }),
       });
@@ -298,7 +316,8 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
     const steps = accepted(g);
     const cards = [...new Set(steps.flatMap((s) => (Object.hasOwn(session.state.plan.steps, s) ? session.state.plan.steps[s]!.cards : [])))];
     const outcome = subgoalAnswered(session.state, g) ? "answered" : "blocked";
-    return { id: g.id, title: g.title, outcome, cards, note: noteFor(g.id) };
+    const issues = carried.has(g.id) ? [] : issuesOf(results[units.findIndex((u) => u.subgoal === g.id)]);
+    return { id: g.id, title: g.title, outcome, cards, note: noteFor(g.id), ...(issues.length === 0 ? {} : { issues }) };
   });
   const requested = [...answeredBefore.map((a) => ({ question: a.question, note: "" })), ...units.flatMap((u, i) => (u.question === null ? [] : [{ question: u.question, note: noteOf(results[i]) }]))];
   const output = { subgoals, requested } as unknown as Json;
@@ -308,6 +327,9 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
     const cap = deps.config.glean?.max_sendbacks ?? DEFAULT_GLEAN_SENDBACKS;
     const reason = g === null ? null : gleanSendBack(session.state, session.entries(), g.openings, { cap, stage: stage.id });
     if (reason !== null) return { kind: "finished", outcome: "fail", draft_hash: null, output, reason };
+    // a sub-goal that ended blocked sends the work back too, within the loop's replans (nextStep counts both on the one edge)
+    const unmet = unmetSendBack(deps.pipeline.flow, subgoals.filter((x) => x.outcome === "blocked"));
+    if (unmet !== null) return { kind: "finished", outcome: "fail", draft_hash: null, output, reason: unmet };
   }
   if (subgoals.some((g) => g.outcome === "answered") || requested.length > 0) return { kind: "finished", outcome: "pass", draft_hash: null, output, reason: null };
   const notes = subgoals.map((g) => `${g.title}: ${g.note === "" ? "no note" : g.note}`).join("; ");

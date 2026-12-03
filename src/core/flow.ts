@@ -27,7 +27,11 @@ export interface FlowDecl {
   optional?: string[];
 }
 /** What the engine needs of a flow while it runs: the caps and, for every edge the loop can take, the group it counts against (null: only the total and the constant). */
-export interface FlowRuntime { caps: Partial<Record<FlowCapName, number>>; edges: Record<string, FlowGroup | null> }
+export interface FlowRuntime {
+  caps: Partial<Record<FlowCapName, number>>; edges: Record<string, FlowGroup | null>;
+  /** The loop's declared pack mode and persona and skill allow-lists (task 2), written only when the manifest declares them. */
+  pack?: (typeof FLOW_PACKS)[number]; personas?: string[]; skills?: string[];
+}
 /** The flow as a loop's lock records it: the declaration and the edges, for verify to hold a ledger to without the stage files. */
 export type FlowLock = FlowDecl & { edges: Record<string, FlowGroup | null> };
 

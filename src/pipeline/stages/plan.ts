@@ -6,7 +6,10 @@ import type { Registry } from "../../modules/registry";
 import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
 import { buildPlan, loopPlanProblem } from "../plans";
+import { HYP_ASSUMPTIONS_MAX, HYP_IDS, HYP_MAX, HYP_TEXT_MAX, planHypothesesProblem } from "../../core/hypotheses";
+import type { NeedsAllow } from "../../core/hypotheses";
 import { gapsPart, gleanPart } from "../glean";
+import { unmetPart } from "../unmet";
 import type { PlanOutput } from "../plans";
 import type { StageEnd, StageEnv } from "../engine";
 import { frameOf, lastPass, noSchema, requestsOfPass, stageAgent, stageOfRole, titleOf } from "./agent";
@@ -23,12 +26,14 @@ export function researchWhere(env: Pick<StageEnv, "session" | "deps">): { where:
  * What the planner's answer may name: the registry's observable types, the playbooks it may plan (loaded, no costly lookup and, when `limits`
  * is given, no unconfirmed source those limits rule out) and the pivots.
  */
-export interface PlanChoices { types: string[]; playbooks: string[]; pivots: string[] }
-export function planChoices(registry: Registry, limits: { allow_unconfirmed: boolean } = { allow_unconfirmed: true }): PlanChoices {
+export interface PlanChoices { types: string[]; playbooks: string[]; pivots: string[]; personas?: string[]; skills?: string[] }
+/** `needs`: the persona and skill ids the loop's flow allows the planner to name (CTI flow, task 2); given, the choices carry them (empty: none to name), left out, a plan's `needs` is refused. */
+export function planChoices(registry: Registry, limits: { allow_unconfirmed: boolean } = { allow_unconfirmed: true }, needs?: NeedsAllow): PlanChoices {
   return {
     types: registry.types().map((t) => t.id),
     playbooks: registry.playbooks().filter((p) => registry.whyNotPlannable(p, limits) === null).map((p) => p.id),
     pivots: registry.pivots().map((p) => p.id),
+    ...(needs === undefined ? {} : { personas: [...(needs.personas ?? [])], skills: [...(needs.skills ?? [])] }),
   };
 }
 
@@ -54,9 +59,34 @@ export function planSchema(schema: Schema, c: PlanChoices): Schema {
     else props.playbook = { ...playbook, enum: [...c.playbooks] };
   }
   // want is optional: code derives it from the last hop; one that is given must still be that hop's to-type
+  const top: Record<string, Schema> = { ...schema.properties };
+  // a loop with a flow (the choices carry its allow-lists) lets the answer state hypotheses, say which sub-goal tests which, and name the skills and personas it needs: the parts are added here, in
+  // code, so the schema file every loop shares (and every loop's hash) stays as it was. Tests are ids H1..H6 (planExplain holds them to the ones this answer states); needs to the loop's lists.
+  if (c.personas !== undefined || c.skills !== undefined) {
+    props.tests = { type: "array", items: { type: "string", enum: [...HYP_IDS] }, description: "the ids of the hypotheses this sub-goal tests" };
+    top.hypotheses = {
+      type: "array", minItems: 1, maxItems: HYP_MAX, description: `what you are testing: at most ${HYP_MAX}, ids H1 to H6 exactly, each a statement of at most ${HYP_TEXT_MAX} characters; leave it out when the question needs none`,
+      items: {
+        type: "object", additionalProperties: false, required: ["id", "statement", "assumptions", "would_confirm", "would_refute"],
+        properties: {
+          id: { type: "string", enum: [...HYP_IDS] }, statement: { type: "string", minLength: 1, maxLength: HYP_TEXT_MAX },
+          assumptions: { type: "array", maxItems: HYP_ASSUMPTIONS_MAX, items: { type: "string", maxLength: HYP_TEXT_MAX } },
+          would_confirm: { type: "string", maxLength: HYP_TEXT_MAX }, would_refute: { type: "string", maxLength: HYP_TEXT_MAX },
+        },
+      },
+    };
+    const named = [["skills", c.skills ?? []], ["personas", c.personas ?? []]] as const;
+    // none to name: the property is left out, as an empty playbook list leaves out playbook
+    if (named.some(([, ids]) => ids.length > 0)) {
+      top.needs = {
+        type: "object", additionalProperties: false, description: "the skills and personas this investigation needs, from the lists the loop allows",
+        properties: Object.fromEntries(named.filter(([, ids]) => ids.length > 0).map(([key, ids]) => [key, { type: "array", items: { type: "string", enum: [...ids] } } as Schema])),
+      };
+    }
+  }
   const required = item.required?.filter((r) => r !== "want" && Object.hasOwn(props, r));
   const narrowed: Schema = { ...item, properties: props, ...(required === undefined ? {} : { required }) };
-  return { ...schema, properties: { ...schema.properties, subgoals: { ...goals, items: narrowed } } };
+  return { ...schema, properties: { ...top, subgoals: { ...goals, items: narrowed } } };
 }
 
 /**
@@ -72,6 +102,7 @@ export function routeCatalogue(registry: Registry): string {
 
 /** The re-ask's sentences for a planner's answer that names what does not exist: each wrong value, with the values allowed there. */
 export function planExplain(c: PlanChoices): (answer: Json) => string[] {
+  const allow: NeedsAllow | undefined = c.personas === undefined && c.skills === undefined ? undefined : { personas: c.personas ?? [], skills: c.skills ?? [] };
   const oneOf = (at: string, allowed: string[]): string => (allowed.length === 0 ? `${at} must be left out: there is none to name` : `${at} must be one of: ${allowed.join(", ")}`);
   return (answer) => {
     if (!isPlainObject(answer) || !Array.isArray(answer.subgoals)) return [];
@@ -90,6 +121,9 @@ export function planExplain(c: PlanChoices): (answer: Json) => string[] {
       }
       if (g.playbook !== undefined && !(typeof g.playbook === "string" && c.playbooks.includes(g.playbook))) out.push(oneOf(`${at}.playbook`, c.playbooks));
     });
+    // the hypotheses, tests and needs: the one shared rule (src/core/hypotheses.ts), said as buildPlan and verify say it
+    const flow = planHypothesesProblem(answer as { subgoals: unknown[] }, allow);
+    if (flow !== null) out.push(flow);
     return out;
   };
 }
@@ -137,6 +171,9 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
     if (err instanceof ContextError) return { kind: "stalled", reason: `${titleOf(env)}: ${err.message}` };
     throw err;
   }
+  // after a research pass sent the work back because a sub-goal is blocked: which, and the issues its analyst logged
+  const unmet = unmetPart(session, stageOfRole(env, "research"));
+  if (unmet !== null) extras.push(unmet);
   extras.push(packPart({ kind: "routes", id: "route-catalogue", title: "The pivots a route may use", text: routeCatalogue(deps.registry), fixed: false, entries, written_by: [], floor: null }));
   const research = researchWhere(env);
   const m = state.meta;
@@ -149,13 +186,16 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
   ].filter((x) => x !== "").join("\n");
 
   let errors: string[] = [];
+  // the loop's flow names the persona and skill ids a plan's `needs` may carry; a loop with none has no hypotheses, tests or needs
+  const flow = deps.pipeline.flow;
+  const allow: NeedsAllow | undefined = flow === undefined ? undefined : { personas: flow.personas ?? [], skills: flow.skills ?? [] };
   for (let attempt = 0; attempt < 2; attempt++) {
     // the answer names only what exists, read now: the registry may have been reloaded since the run began
-    const choices = planChoices(deps.registry, frame.limits);
+    const choices = planChoices(deps.registry, frame.limits, allow);
     const end = await stageAgent(env, { actor_id: actorId, task, extras, narrow: (s) => planSchema(s, choices), explain: planExplain(choices) });
     if (end.kind !== "output") return end;
     const out = end.output as unknown as PlanOutput;
-    let built = buildPlan("", out, deps, frame, research);
+    let built = buildPlan("", out, deps, frame, research, allow);
     if (!("errors" in built) && ruleApplies(env)) {
       const problem = loopPlanProblem(session.state.loop.bound?.loop ?? session.state.loop.id ?? "", built, deps.registry);
       if (problem !== null) built = { errors: [problem] };
@@ -164,7 +204,7 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
       session.commit((s, ids) => {
         // a person stopped the run while the planner was answering: nothing is proposed
         if (s.run.id !== state.run.id || s.run.status === "finished") return [];
-        const plan = buildPlan(ids.next("plan"), out, deps, frame, research);
+        const plan = buildPlan(ids.next("plan"), out, deps, frame, research, allow);
         if ("errors" in plan) throw new Error(`the plan could not be built: ${plan.errors.join("; ")}`);
         const actor = lastAgentActor(session, actorId);
         return [{ type: "plan.proposed", actor, run: s.run.id, stage: stage.id, payload: { plan } }];

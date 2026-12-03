@@ -23,6 +23,8 @@ import { capHit, overCapSentence, overConstantSentence } from "./flow";
 import type { FlowRuntime } from "./flow";
 import { withinMs } from "./deadline";
 import { PRODUCT_KINDS, envelopeProblem } from "./envelope";
+import { planHypothesesProblem, productHypothesesProblem } from "./hypotheses";
+import { issuesProblem, UNMET_PREFIX } from "./issues";
 import { baselineValues, computeMetrics, isStatusInputs, STATUS_COLUMNS, statusRow } from "./status";
 import type { ResultRows, StatusInputs } from "./status";
 import { COMPARE_COLUMNS, compareRows, itemRow, queryRowLimit } from "./compare";
@@ -2850,4 +2852,113 @@ export function verifyFlow(caseDir: string): FlowReport {
 export function flowLines(r: FlowReport): string[] {
   if (r.ok && !r.checked) return [];
   return [r.ok ? "flow: ok, every send-back and budget is inside the caps of the loop version the run bound" : `flow: BROKEN: ${r.problems[0] ?? "it differs"}`];
+}
+
+// ---------- hypotheses, issues and unmet send-backs (CTI flow, task 2) ----------
+
+/** The bound lock's flow as task 2 reads it: the persona and skill allow-lists, whether it declares replans, and the stage id that sends work back to research as the senior analyst (the assemble stage). */
+interface LockPart { allow: { personas: string[]; skills: string[] } | undefined; replans: boolean; senior: string | null }
+function lockPartOf(lock: unknown): LockPart {
+  const none: LockPart = { allow: undefined, replans: false, senior: null };
+  if (!isObj(lock) || !isObj(lock.flow)) return none;
+  const f = lock.flow as Record<string, unknown>;
+  const strs = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
+  const caps = isObj(f.caps) ? (f.caps as Record<string, unknown>) : {};
+  const edges = isObj(f.edges) ? (f.edges as Record<string, unknown>) : {};
+  const senior = Object.entries(edges).find(([, g]) => g === "senior_data_requests")?.[0]?.split(">")[0] ?? null;
+  return { allow: { personas: strs(f.personas), skills: strs(f.skills) }, replans: typeof caps.replans === "number" && caps.replans > 0, senior };
+}
+
+const whoIs = (a: unknown): string => {
+  if (!isObj(a)) return "unknown actor";
+  const o = a as Record<string, unknown>;
+  return `${String(o.kind)} ${String(o.id)}${o.kind === "agent" && typeof o.stage === "string" ? ` of the stage ${o.stage}` : ""}`;
+};
+
+/**
+ * The hypotheses of a case, judged by the functions the engine used (src/core/hypotheses.ts, src/core/issues.ts), each entry against the state folded from the entries BEFORE it: every plan.proposed's hypotheses, tests and
+ * needs (needs against the BOUND lock's allow-lists); every draft that states a hypotheses part or a matrix against the plan accepted before it (its hash is recomputed and named), the findings of the draft and the
+ * cards of the case; a part that is new or changed in a draft written by an actor other than the assemble stage's agent; every research output's issues; an unmet send-back from a bound loop that declares no
+ * replans or whose output holds no blocked sub-goal. What no ledger alone proves: the stage of the assemble actor is read from the lock's edges (the one that sends work back to research as the senior analyst).
+ */
+export function verifyHypotheses(caseDir: string): FlowReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let lock: LockPart = { allow: undefined, replans: false, senior: null };
+  let checked = false;
+  let stages: Record<string, unknown>[] = [];
+  for (const e of entries) {
+    const p = isObj(e.payload) ? (e.payload as Record<string, unknown>) : null;
+    if (p === null) continue;
+    if (e.type === "loop.bound") {
+      const bytes = blobOf(caseDir, p.lock);
+      lock = { allow: undefined, replans: false, senior: null };
+      if (bytes !== null) try { lock = lockPartOf(JSON.parse(new TextDecoder().decode(bytes))); } catch { /* an unreadable lock holds no flow */ }
+    } else if (e.type === "run.started") {
+      stages = Array.isArray(p.stages) ? (p.stages as unknown[]).filter(isObj) : [];
+    } else if (e.type === "plan.proposed" && isObj(p.plan)) {
+      const plan = p.plan as Record<string, unknown>;
+      if (!Array.isArray(plan.subgoals)) continue;
+      if (Object.hasOwn(plan, "hypotheses") || Object.hasOwn(plan, "needs") || plan.subgoals.some((g) => isObj(g) && (Object.hasOwn(g, "tests") || Object.hasOwn(g, "needs") || Object.hasOwn(g, "hypotheses")))) {
+        checked = true;
+        const why = planHypothesesProblem(plan as { subgoals: unknown[] }, lock.allow);
+        if (why !== null) problems.push(`entry ${e.seq}: plan ${String(plan.id)}: ${why}`);
+      }
+    } else if (e.type === "draft.revised" && isObj(p.draft) && isObj((p.draft as Record<string, unknown>).product)) {
+      const draft = p.draft as Record<string, unknown>;
+      const product = draft.product as Record<string, unknown>;
+      if (!Object.hasOwn(product, "hypotheses") && !Object.hasOwn(product, "matrix")) continue;
+      checked = true;
+      const before = fold(entries, e.seq - 1);
+      // the plan accepted before this draft, by its entries (the latest plan.accepted names it; the latest plan.proposed of that id is what was accepted)
+      const acc = entries.findLast((x) => x.seq < e.seq && x.type === "plan.accepted" && isObj(x.payload));
+      const accId = acc === undefined ? null : String((acc.payload as Record<string, unknown>).plan);
+      const proposedPlan = (x: { type: string; payload: unknown }): Record<string, unknown> | null => (x.type === "plan.proposed" && isObj(x.payload) && isObj((x.payload as Record<string, unknown>).plan) ? ((x.payload as Record<string, unknown>).plan as Record<string, unknown>) : null);
+      const prop = accId === null ? undefined : entries.findLast((x) => x.seq < acc!.seq && proposedPlan(x)?.id === accId);
+      const plan = prop === undefined ? null : proposedPlan(prop);
+      const ids = plan !== null && Array.isArray(plan.hypotheses) ? (plan.hypotheses as unknown[]).flatMap((h) => (isObj(h) && typeof h.id === "string" ? [h.id] : [])) : [];
+      const why = productHypothesesProblem(product, { ids, card: (id) => (Object.hasOwn(before.cards, id) ? { live: before.cards[id]!.place !== "discarded" } : null) });
+      if (why !== null) {
+        const suffix = plan === null ? "; there is no accepted plan before it" : /accepted plan/.test(why) ? `; the plan accepted before it is ${accId}, hash ${sha256Hex(canonical(plan as unknown as Json))}` : "";
+        problems.push(`entry ${e.seq}: draft ${String(draft.n)}: ${why}${suffix}`);
+      }
+      // the part is the assemble stage's agent's to state: a part that is new or changed in a draft by another actor is named; a person's edit that keeps it is not
+      const was = before.drafts.length === 0 ? null : before.drafts[before.drafts.length - 1]!.product;
+      const same = was !== null && canonical({ h: (was.hypotheses ?? null) as unknown as Json, m: (was.matrix ?? null) as unknown as Json }) === canonical({ h: (product.hypotheses ?? null) as unknown as Json, m: (product.matrix ?? null) as unknown as Json });
+      if (!same) {
+        const a = e.actor as { kind?: unknown; stage?: unknown } | null;
+        const stage = typeof e.stage === "string" ? e.stage : null;
+        const isSenior = lock.senior === null ? stage !== null && stages.some((s) => s.id === stage && s.runs === "agent" && s.reviews !== true && s.gate === null) : stage === lock.senior;
+        if (a === null || a.kind !== "agent" || stage === null || a.stage !== stage || !isSenior) problems.push(`entry ${e.seq}: draft ${String(draft.n)}: its hypotheses part was written by the ${whoIs(e.actor)}; only the assemble stage's agent states one`);
+      }
+    } else if (e.type === "stage.finished" && typeof p.stage === "string") {
+      const unmet = p.outcome === "fail" && typeof p.reason === "string" && p.reason.startsWith(UNMET_PREFIX);
+      let out: unknown = null;
+      const bytes = isObj(p.output) ? blobOf(caseDir, p.output) : null;
+      if (bytes !== null) try { out = JSON.parse(new TextDecoder().decode(bytes)); } catch { out = null; }
+      const goals = isObj(out) && Array.isArray((out as Record<string, unknown>).subgoals) ? ((out as Record<string, unknown>).subgoals as unknown[]).filter(isObj) : [];
+      if (unmet) {
+        checked = true;
+        if (!lock.replans) problems.push(`entry ${e.seq}: the stage ${p.stage} sent the work back as unmet, and the loop this run bound declares no replans`);
+        else if (!goals.some((g) => g.outcome === "blocked")) problems.push(`entry ${e.seq}: the stage ${p.stage} sent the work back as unmet, and its output holds no blocked sub-goal`);
+      }
+      for (const g of goals) {
+        if (!Object.hasOwn(g, "issues")) continue;
+        checked = true;
+        const state = fold(entries, e.seq - 1);
+        const plan = state.plan.current;
+        const goal = plan === null ? undefined : plan.subgoals.find((x) => x.id === g.id);
+        const steps = goal === undefined ? undefined : goal.steps.filter((s) => state.plan.accepted_steps.includes(s));
+        const why = issuesProblem(g.issues, steps);
+        if (why !== null) problems.push(`entry ${e.seq}: research output, sub-goal ${String(g.id)}: ${why}`);
+      }
+    }
+  }
+  return { ok: problems.length === 0, checked, problems };
+}
+
+/** No line for a case with nothing to check; else `hypotheses: ok` or `hypotheses: BROKEN: <the first difference>`. */
+export function hypothesesLines(r: FlowReport): string[] {
+  if (r.ok && !r.checked) return [];
+  return [r.ok ? "hypotheses: ok, every hypothesis, comparison and issue is as the rule of the loop this run bound allows" : `hypotheses: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }
