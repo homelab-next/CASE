@@ -9,11 +9,11 @@ import type { DeadlineDecl } from "../core/deadline";
 import { occurrences, spanMs } from "../core/trigger";
 import type { FiredRegister, TriggerDecl } from "../core/trigger";
 import { strictest } from "../core/types";
-import type { Actor, BlobRef, Marking, Payloads, Product, TimeWindow } from "../core/types";
+import type { Actor, BlobRef, Entry, Marking, Payloads, Product, TimeWindow } from "../core/types";
 import type { Workbench } from "../core/workbench";
 import { bindingFor } from "./standing";
-import { standingOf } from "./held";
-import { holdWords, publicationOfRequest } from "../core/state/publication-hold";
+import { lockTextOf, standingOf } from "./held";
+import { holdWords, requestStanding } from "../core/state/publication-hold";
 import type { PublicationStanding } from "../core/state/publication-hold";
 import type { FailedValidation } from "../core/state/validation-mark";
 
@@ -116,11 +116,15 @@ export function historyOf(wb: Workbench): (key: string) => TriggerHistory {
   return (key) => by.get(key) ?? { fired: [], skipped: [] };
 }
 
+/** What a firing records of the ledger it judged: nothing for a loop with no validate stage. */
+type Judged = { seq: number; hash: string } | null;
+const judgedOf = (entries: readonly Entry[], standing: PublicationStanding): Judged => (standing.gated ? { seq: entries.at(-1)!.seq, hash: entries.at(-1)!.hash } : null);
+
 /**
  * The last product the trigger's cases published, newest case first: its case, its product, the hash both name and the mark it carries; null when none has
  * published. A case whose last publication is held (src/core/state/publication-hold.ts) is no previous case: nothing is made from what it published.
  */
-function lastPublished(wb: Workbench, h: TriggerHistory): { case: string; product: Product; hash: string; mark: FailedValidation | null } | null {
+function lastPublished(wb: Workbench, h: TriggerHistory): { case: string; product: Product; hash: string; mark: FailedValidation | null; judged: Judged } | null {
   for (const f of [...h.fired].reverse()) {
     const session = wb.session(f.case);
     const st = session.state;
@@ -131,19 +135,19 @@ function lastPublished(wb: Workbench, h: TriggerHistory): { case: string; produc
     const entries = session.entries();
     const standing = standingOf(session, entries.find((e) => e.seq === pub.seq)!, entries);
     if (standing.hold !== null) continue;
-    return { case: f.case, product: draft.product, hash: pub.draft_hash, mark: standing.mark };
+    return { case: f.case, product: draft.product, hash: pub.draft_hash, mark: standing.mark, judged: judgedOf(entries, standing) };
   }
   return null;
 }
 
-/** Where the publication a register entry came from stands; null when it cannot be told (no store entry, no source case here, or no publication). */
-function registerStanding(wb: Workbench, r: FiredRegister): PublicationStanding | null {
+/** Where the request a register entry came from stands; null when it cannot be told (no store entry, or no source case here). */
+function registerStanding(wb: Workbench, r: FiredRegister): (PublicationStanding & { judged: Judged }) | null {
   const entry = wb.registerState()?.byKey[`${r.register}/${r.key}`]?.find((v) => v.n === r.n);
   if (entry === undefined || !wb.listCases().some((c) => c.id === entry.source.case)) return null;
   const session = wb.session(entry.source.case);
   const entries = session.entries();
-  const pub = publicationOfRequest(entries, entry.source.seq);
-  return pub === null ? null : standingOf(session, pub, entries);
+  const standing = requestStanding(entries, entry.source.seq, lockTextOf(session));
+  return { ...standing, judged: judgedOf(entries, standing) };
 }
 
 /** The source without the register events whose source publication is held: they are not consumed, so a later tick finds them once released. `held` is told of each. */
@@ -164,7 +168,9 @@ function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mod
   const prev = d.event?.register !== undefined ? null : lastPublished(wb, h);
   const wantsBaseline = decl.link?.baseline === "previous" && prev !== null;
   // what the firing is made from failed validation and a person resumed past it: the firing says so
-  const mark = d.event?.register !== undefined ? registerStanding(wb, d.event.register)?.mark ?? null : prev?.mark ?? null;
+  const from = d.event?.register !== undefined ? registerStanding(wb, d.event.register) : prev;
+  const mark = from?.mark ?? null;
+  const judged = from?.judged ?? null;
   const floor = strictest(decl.marking ?? DEFAULT_MARKING, prev?.product.marking ?? DEFAULT_MARKING);
   const span = decl.window === undefined ? null : spanMs(decl.window.last);
   const to = d.kind === "event" ? d.event!.window.to : d.occurrence;
@@ -189,6 +195,7 @@ function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mod
         id: d.id, loop: d.loop, trigger: decl.id, kind: d.kind, occurrence: d.occurrence, at, mode: o.mode, oncalendar,
         previous: prev === null ? null : { case: prev.case, product_hash: prev.hash }, baseline, coalesced: d.coalesced,
         ...(mark === null ? {} : { failed_validation: mark }),
+        ...(judged === null ? {} : { judged }),
         ...(d.event?.register === undefined ? {} : { register: JSON.parse(JSON.stringify(d.event.register)) as FiredRegister }),
       }),
     },

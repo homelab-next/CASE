@@ -194,6 +194,39 @@ test("verify flags a firing made from a publication that was held, and one that 
     rewrite(join(forged, id), edit);
     return verifyTriggers(join(forged, two), forged).problems.join("\n");
   };
-  expect(forge(one, (es) => es.filter((e) => e.type !== "run.resumed"))).toContain(`was fired from ${one} while publication 1 was held: failed validation`);
+  const unjudged = (es: Entry[]): Entry[] => es.map((e) => { if (e.type !== "trigger.fired") return e; const { judged: _j, failed_validation: _m, ...rest } = e.payload as unknown as Record<string, unknown>; return { ...e, payload: rest } as unknown as Entry; });
+  // a firing with no record of what it judged (an older one) is judged as of its time
+  {
+    const forged = mkdtempSync(join(dir, "older-"));
+    cpSync(cases, forged, { recursive: true });
+    rewrite(join(forged, one), (es) => es.filter((e) => e.type !== "run.resumed"));
+    rewrite(join(forged, two), unjudged);
+    expect(verifyTriggers(join(forged, two), forged).problems.join("\n")).toContain(`was fired from ${one} while publication 1 was held: failed validation`);
+  }
   expect(forge(two, (es) => es.map((e) => { if (e.type !== "trigger.fired") return e; const { failed_validation: _gone, ...rest } = e.payload as unknown as Record<string, unknown>; return { ...e, payload: rest } as unknown as Entry; }))).toContain("does not carry the mark");
+});
+
+test("the firing records what it judged, and verify judges exactly that prefix: a resume at the same instant does not release it", () => {
+  const one = tick(decl(), "2026-12-07T09:00:00.000Z").made[0]!.case;
+  const p = publishUnder(one, 1);
+  p.validated(false);
+  const held = wb.session(one).head();
+  // the resume is at the instant of the firing
+  at("2026-12-14T09:00:00.000Z");
+  p.resumed();
+  const head = wb.session(one).head();
+  const two = tick(decl(), "2026-12-14T09:00:00.000Z").made[0]!.case;
+  expect((wb.session(two).state.trigger!.fired as unknown as { judged?: unknown }).judged).toEqual({ seq: head.seq, hash: head.hash });
+  const cases = join(dir, "wb", "cases");
+  expect(verifyTriggers(join(cases, two), cases).problems).toEqual([]);
+  wb.close();
+  const forge = (change: (p: Record<string, unknown>) => Record<string, unknown>): string => {
+    const forged = mkdtempSync(join(dir, "forged-"));
+    cpSync(cases, forged, { recursive: true });
+    rewrite(join(forged, two), (es) => es.map((e) => (e.type === "trigger.fired" ? ({ ...e, payload: change(e.payload as unknown as Record<string, unknown>) } as unknown as Entry) : e)));
+    return verifyTriggers(join(forged, two), forged).problems.join("\n");
+  };
+  expect(forge(({ failed_validation: _m, ...x }) => ({ ...x, judged: { seq: held.seq, hash: held.hash } }))).toContain(`was fired from ${one} while publication 1 was held: failed validation`);
+  expect(forge((x) => ({ ...x, judged: { seq: head.seq, hash: "f".repeat(64) } }))).toContain(`what it judged is not in ${one}'s ledger`);
+  expect(forge(({ judged: _j, ...x }) => x)).toContain("does not record what it judged");
 });

@@ -22,7 +22,7 @@ import { capHit, overCapSentence, overConstantSentence } from "./flow";
 import { checkPublication, citedByDraft, plainBytes, publishedFolder, validatedProblem } from "./validate";
 import { explainProblem, lessonReasons, NO_REASON } from "./lessons-structured";
 import { boundTargets, gapSentence, gapsRecorded, recomputedMops } from "./mops";
-import { publicationOfRequest, publicationStanding, whileWords } from "./state/publication-hold";
+import { publicationOfRequest, publicationStanding, requestStanding, whileWords } from "./state/publication-hold";
 import type { LockText, PublicationStanding } from "./state/publication-hold";
 import { markOf, markStep, markWords } from "./state/validation-mark";
 import type { ValidationMark } from "./state/validation-mark";
@@ -455,9 +455,40 @@ const lockTextIn = (caseDir: string): LockText => (ref) => {
   return bytes === null ? null : new TextDecoder().decode(bytes);
 };
 
-/** Where a publication of another case stood at the instant `ts` something was made from it: the same answer the host asked, over that case's entries as of then. */
-const standingAt = (caseDir: string, entries: readonly Entry[], published: Entry, ts: string): PublicationStanding =>
-  publicationStanding(entries.filter((e) => e.seq <= published.seq || e.ts <= ts), published, lockTextIn(caseDir));
+/** The first `seq` rows of a ledger chain, each checked, and the last one's hash `hash`; false when the ledger does not hold exactly that. */
+function prefixHolds(ledgerPath: string, caseId: string, seq: number, hash: string): boolean {
+  const db = new Database(ledgerPath, { readonly: true });
+  try {
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+    let prev = 0, prevHash = GENESIS;
+    for (const row of db.query("SELECT * FROM entries WHERE seq <= ?1 ORDER BY seq ASC").iterate(seq) as Iterable<LedgerRow>) {
+      if (checkRow(row, caseId, prev, prevHash) !== null) return false;
+      prev = row.seq;
+      prevHash = row.hash;
+    }
+    return prev === seq && prevHash === hash;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * The entries of a source case a firing is judged over. With the firing's record (`judged`): exactly that chain-verified prefix, which must not be later than the
+ * firing or than the entry the source wrote to say it was followed. A firing with no record (an older one): the entries as of its time. A string says why the record
+ * does not hold. `after` picks the publication the older rule always keeps in sight.
+ */
+function judgedEntries(sourceDir: string, source: string, entries: readonly Entry[], fired: Record<string, unknown>, ts: string, next: string, after: (es: readonly Entry[]) => Entry | null): readonly Entry[] | string {
+  const judged = fired.judged;
+  if (judged === undefined) {
+    const pub = after(entries);
+    return entries.filter((e) => (pub !== null && e.seq <= pub.seq) || e.ts <= ts);
+  }
+  if (!isObj(judged) || typeof judged.seq !== "number" || typeof judged.hash !== "string" || !prefixHolds(join(sourceDir, "ledger.sqlite"), source, judged.seq, judged.hash)) return `what it judged is not in ${source}'s ledger`;
+  const at = judged.seq;
+  const followed = entries.find((e) => e.type === "trigger.followed" && isObj(e.payload) && (e.payload as Record<string, unknown>).id === fired.id && (e.payload as Record<string, unknown>).next === next);
+  if ((followed !== undefined && followed.seq <= at) || entries.some((e) => e.seq === at && e.ts > ts)) return `what it judged is later than the firing in ${source}'s ledger`;
+  return entries.filter((e) => e.seq <= at);
+}
 
 /** What is wrong with the failed-validation mark a firing carries against the one the ledger makes, or null. */
 function markProblem(got: unknown, want: PublicationStanding["mark"]): string | null {
@@ -542,17 +573,25 @@ export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCh
         else if (published.at(-1) !== prev.hash) problems.push(`${name}: the product ${prev.hash.slice(0, 8)} is not the last product ${prev.case} published`);
         // a firing made from a publication that was held then, or without (or with an invented) mark of a failed validation resumed past
         const entries = entriesOf(path);
-        const from = entries.findLast((e) => e.type === "product.published" && isObj(e.payload) && (e.payload as Record<string, unknown>).draft_hash === prev.hash);
-        if (from !== undefined) {
-          const standing = standingAt(join(casesDir, prev.case), entries, from, row.ts);
-          if (standing.hold !== null) problems.push(`${name}: it was fired from ${prev.case} ${whileWords(standing.hold)}`);
-          else { const bad = markProblem(p.failed_validation, standing.mark); if (bad !== null) problems.push(`${name} ${bad}`); }
+        const source = join(casesDir, prev.case);
+        const last = (es: readonly Entry[]): Entry | null => es.findLast((e) => e.type === "product.published" && isObj(e.payload) && (e.payload as Record<string, unknown>).draft_hash === prev.hash) ?? null;
+        const seen = judgedEntries(source, prev.case, entries, p, row.ts, me.case, last);
+        if (typeof seen === "string") problems.push(`${name}: ${seen}`);
+        else if (last(entries) !== null) {
+          const from = last(seen);
+          if (from === null) problems.push(`${name}: what it judged holds no such publication of ${prev.case}`);
+          else {
+            const standing = publicationStanding(seen, from, lockTextIn(source));
+            if (standing.hold !== null) problems.push(`${name}: it was fired from ${prev.case} ${whileWords(standing.hold)}`);
+            else { const bad = markProblem(p.failed_validation, standing.mark); if (bad !== null) problems.push(`${name} ${bad}`); }
+          }
         }
         if (!other.rows.some((r) => r.type === "trigger.followed" && isObj(r.payload) && r.payload.id === p.id && r.payload.next === me.case)) problems.push(`${name}: ${prev.case} does not record that it was followed by this case`);
       }
     }
   }
-  if (prev === null && p.register === undefined && p.failed_validation !== undefined) problems.push(`${name} carries a mark of a failed validation, and is made from no publication`);
+  if (prev === null && p.register === undefined && (p.failed_validation !== undefined || p.judged !== undefined)) problems.push(`${name} records a judgement of a publication, and is made from none`);
+  if (p.failed_validation !== undefined && p.judged === undefined) problems.push(`${name} carries the mark of a failed validation and does not record what it judged`);
   // slice 21: a firing a register event made, recomputed from the register store and the case that wrote the entry
   const not_checked: string[] = [];
   const register_lines: string[] = [];
@@ -625,9 +664,11 @@ function firedRegister(me: { case: string; rows: FullRow[] }, row: FullRow, case
       if (CHILD_ID.test(entry.source.case) && existsSync(join(sourceDir, "ledger.sqlite"))) {
         try {
           const entries = entriesOf(join(sourceDir, "ledger.sqlite"));
-          const from = publicationOfRequest(entries, entry.source.seq);
-          if (from !== null) {
-            const standing = standingAt(sourceDir, entries, from, row.ts);
+          const fired_ = row.payload as Record<string, unknown>;
+          const seen = judgedEntries(sourceDir, entry.source.case, entries, fired_, row.ts, me.case, (es) => publicationOfRequest(es, entry.source.seq));
+          if (typeof seen === "string") say(`the firing: ${seen}`);
+          else {
+            const standing = requestStanding(seen, entry.source.seq, lockTextIn(sourceDir));
             const bad = standing.hold !== null ? `was fired from ${entry.source.case} ${whileWords(standing.hold)}` : markProblem((row.payload as Record<string, unknown>).failed_validation, standing.mark);
             if (bad !== null) say(`the firing ${bad}`);
           }

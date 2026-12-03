@@ -40,13 +40,13 @@ The validate stage runs after the publish gate. It is code, in `src/pipeline/sta
 
 **Held handoffs and triggers.** In a loop with a validate stage, a publication is held from `product.published` until `publish.validated` says ok. A failed one stays held until a person resumes the run past it; if the person stops the run instead, it is held for good. One function answers this from the ledger and the bound lock (`src/core/state/publication-hold.ts`), for the host and for `verify` alike. A loop with no validate stage holds nothing.
 
-While a publication is held:
+While a publication is held (a register request in such a loop with no publication yet is held too):
 
 - No handoff its loop declares on the product is made. The links section of the case says `held: failed validation` (or `held: awaiting validation`); the case list and `verify` say it with the FAILED VALIDATION mark.
 - A trigger takes no baseline from it. The schedule or manual firing itself still happens, with the latest case before it whose publication is not held as its previous case, or none.
 - A register event (`register.expiry`, `register.claim`) of an entry asked with it does not fire, and is not consumed. `synth clock run` prints it as held. A wall-time tick does not backfill, so an event that came due while held, before a restart, is not found again. A source case that is unloaded cannot be asked, and its register events fire as before.
 
-After a person's resume the handoffs are made once each, and a later firing from the publication happens as usual. `handoff.made`, `handoff.received` and `trigger.fired` then carry `failed_validation` (the publication, the `publish.validated` entry and who resumed). `verify` flags a handoff or firing made while its publication was held, and a mark that is missing, changed or invented. Across two cases it judges the source as of the firing's time.
+After a person's resume the handoffs are made once each, and a later firing from the publication happens as usual. `handoff.made`, `handoff.received` and `trigger.fired` then carry `failed_validation` (the publication, the `publish.validated` entry and who resumed). `verify` flags a handoff or firing made while its publication was held, and a mark that is missing, changed or invented. A firing whose source loop has a validate stage records `judged`, the last entry of the source ledger it looked at (seq and hash), and `verify` judges exactly that chain-verified prefix. A firing without it (an older one, or an unmarked one it was stripped from) is judged as of its time. A marked firing without it is flagged.
 
 **Known gap.** `deadline.met`, anchor, bundle, the register store's mirror of a signed request and the measure values do not act on a failed validation. In particular a deadline is met by any publication of its kind before its due time, validated or not, so no lapse handoff fires for it.
 

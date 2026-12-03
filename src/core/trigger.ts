@@ -156,6 +156,8 @@ export interface FiredPayload {
   register?: FiredRegister;
   /** Only when the publication it was made from failed validation and a person resumed past it (src/core/state/publication-hold.ts). */
   failed_validation?: FailedValidation;
+  /** Only when the source's loop has a validate stage: the source ledger's last entry as the firing judged it; verify judges exactly that prefix. */
+  judged?: { seq: number; hash: string };
 }
 /** In the previous case (or, with `edge: "reopens"`, the case that wrote a register entry), by the engine: the firing that followed it. */
 export interface FollowedPayload { id: string; next: string; edge?: "reopens" }
@@ -163,7 +165,7 @@ export interface FollowedPayload { id: string; next: string; edge?: "reopens" }
 export interface SkippedPayload { id: string; occurrence: string; reason: "previous run open" }
 
 const isId = (x: unknown): x is string => isStr(x) && x !== "";
-const FIRED_KEYS = ["id", "loop", "trigger", "kind", "occurrence", "at", "mode", "oncalendar", "previous", "baseline", "coalesced", "register", "failed_validation"];
+const FIRED_KEYS = ["id", "loop", "trigger", "kind", "occurrence", "at", "mode", "oncalendar", "previous", "baseline", "coalesced", "register", "failed_validation", "judged"];
 const hasOnly = (x: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(x).every((k) => keys.includes(k));
 export const isSigner = (x: unknown): x is Signer => isObj(x) && Object.keys(x).length === 1 && ((isStr(x.person) && ID_PATTERN.test(x.person)) || (isStr(x.persona) && ID_PATTERN.test(x.persona)));
 export const isFiredRegister = (x: unknown): x is FiredRegister =>
@@ -176,6 +178,7 @@ export const isFired = (x: unknown): x is FiredPayload =>
   && isOneOf(x.mode, ["sim", "wall"] as const) && (x.oncalendar === null || isId(x.oncalendar))
   && (x.previous === null || (isObj(x.previous) && isId(x.previous.case) && isId(x.previous.product_hash))) && (x.baseline === null || isBlobRefShape(x.baseline)) && isCount(x.coalesced)
   && (x.register === undefined || (x.kind === "event" && isFiredRegister(x.register) && x.occurrence === registerOccurrence(x.register.register, x.register.key, x.register.n, x.register.reason) && x.id === `${x.loop}/${x.trigger}/${x.occurrence}`))
-  && (x.failed_validation === undefined || isFailedValidation(x.failed_validation));
+  && (x.failed_validation === undefined || isFailedValidation(x.failed_validation))
+  && (x.judged === undefined || (isObj(x.judged) && hasOnly(x.judged, ["seq", "hash"]) && isCount(x.judged.seq) && x.judged.seq >= 1 && isId(x.judged.hash)));
 export const isFollowed = (x: unknown): x is FollowedPayload => isObj(x) && hasOnly(x, ["id", "next", "edge"]) && isId(x.id) && isId(x.next) && (x.edge === undefined || x.edge === "reopens");
 export const isSkipped = (x: unknown): x is SkippedPayload => isObj(x) && isId(x.id) && isId(x.occurrence) && x.reason === "previous run open";

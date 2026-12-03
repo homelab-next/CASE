@@ -10,6 +10,7 @@ import type { RegisterBody, RegisterName, RegisterOp } from "../../src/core/regi
 import { linksOf } from "../../src/core/state";
 import { verifyTriggers } from "../../src/core/verify";
 import { rewrite } from "../helpers/signed-case";
+import type { Entry } from "../../src/core/types";
 import type { TriggerDecl } from "../../src/core/trigger";
 import { Workbench } from "../../src/core/workbench";
 import { CLAIMS_MAX, claimsProblem, composeSources, registerClaimSource, registerExpirySource } from "../../src/pipeline/register-events";
@@ -309,5 +310,26 @@ test("verify flags a register firing made while its source publication was held"
   const forged = join(dir, "forged");
   cpSync(cases, forged, { recursive: true });
   rewrite(join(forged, src.id), (es) => es.filter((e) => e.type !== "publish.validated"));
+  // the source no longer holds what the firing recorded it judged
+  expect(check(forged)).toContain(`what it judged is not in ${src.id}'s ledger`);
+  // a firing with no record (an older one) is judged as of its time
+  rewrite(join(forged, two), (es) => es.map((e) => { if (e.type !== "trigger.fired") return e; const { judged: _gone, ...rest } = e.payload as unknown as Record<string, unknown>; return { ...e, payload: rest } as unknown as Entry; }));
   expect(check(forged)).toContain(`was fired from ${src.id} while publication 1 was held: awaiting validation`);
+});
+
+test("in a validate loop, a request with no publication yet holds its register event and does not consume it", () => {
+  clock = iso(T0);
+  const src = wb.createCase({ title: "t", asked: "a", why: "w", starting: [], window: { from: null, to: null }, objective: null, marking: "TLP:GREEN" }, { kind: "human", id: "analyst" });
+  const engine = { kind: "system" as const, id: "engine" };
+  src.commit(() => [{ type: "loop.bound", actor: engine, payload: { loop: "x", hash: "h", lock: src.blobs.put('{"validate":"validate"}') }, run: "run-1" } as never]);
+  const sub = subject(1);
+  wb.registers.enter({ case: src.id, seq: src.head().seq, hash: "a".repeat(64) }, { id: "run-1/decl/0", decl: "decl", register: "exceptions", op: "grant", option: "opt", key: keyOf(sub), body: { subject: sub, owner: ["ao"], reason: "because", expiry: iso(T0 + 14 * DAY), conditions: [], at: iso(T0) } });
+  const r = tick(exp, expiry(), iso(T0 + 14 * DAY));
+  expect(r.made).toEqual([]);
+  expect(r.held).toEqual([`${src.id} not yet published, held: awaiting validation`]);
+  src.commit(() => [{ type: "product.published", actor: { kind: "human", id: "analyst" }, payload: { n: 1, draft_hash: "h", head_hash: "h", dir: "published/1", bundle: src.blobs.put("{}") }, run: "run-1", stage: "publish" }]);
+  expect(tick(exp, expiry(), iso(T0 + 14 * DAY)).made).toEqual([]);
+  src.commit(() => [{ type: "publish.validated", actor: engine, payload: { ok: true, problems: [] }, run: "run-1", stage: "validate" }]);
+  expect(tick(exp, expiry(), iso(T0 + 15 * DAY)).made).toHaveLength(1);
+  expect(tick(exp, expiry(), iso(T0 + 16 * DAY)).made).toEqual([]);
 });
