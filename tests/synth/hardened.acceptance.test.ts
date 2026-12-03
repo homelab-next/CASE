@@ -52,7 +52,8 @@ test("pins: a small hardened org build's root and lake digest (the phase-2c hard
   // CTI flow task 2 (deliberate): root 5092aef3... -> 7c236f58... (the stack's new loops/cti-rollup-2.yaml); the lake digest did not move
   // CTI flow task 1 (deliberate): root 52c1dc6b... -> 5092aef3... (the cti-rollup loop and profile, three new sample context files); the lake digest did not move
   // root moved with the triage loop change (intake-triage v4/5/6: plan reads the alert detail first; new assemble guidance); the lake digest did not move
-  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "7c236f58a31f9ec0c1b3f5700af9e4ae84a318bd44f07e649355436e979abe87", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
+  // moved by the building-loops skill text (flow block), 0.30.0
+  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "da4fdb2b66772308cf67187eae23acfaafe288c7e13070d31bbc7c392f9e6820", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
 });
 
 test("synth tasks, then answer on a published task case, on a hardened org setup", async () => {

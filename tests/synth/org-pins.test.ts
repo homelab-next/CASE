@@ -35,9 +35,11 @@ test("the generic overlay and the stack overlay are byte-identical", () => {
 });
 
 test("a stack setup's and a generic setup's built roots and lakes are byte-identical", () => {
-  expect(hashDir(join(stack.dir, "root"))).toBe("32a996808f6fd8526ee857d2de74dc99f03d75c019f6abd464a4125780f3ead6");
+  // moved by the building-loops skill text (flow block), 0.30.0
+  expect(hashDir(join(stack.dir, "root"))).toBe("5e75969aa6c4c7aca0be9bb9f3245e9f3c48497be4af3d2b289c01758c31e214");
   expect(stack.setup.digest).toBe("67534651272c46b011b46b477236adcb402b9be66a7f3850ceef7f059da7c082");
-  expect(hashDir(join(generic.dir, "root"))).toBe("6964451ad6352c32b9bdbd78a1176a3e5bf2a448e43562c582f21bfe11e4966f");
+  // moved by the building-loops skill text (flow block), 0.30.0
+  expect(hashDir(join(generic.dir, "root"))).toBe("32577c72c842451bdb3c09865cd587d1bc2c2f89de2abef85e86e2511bf16e4c");
   expect(generic.setup.digest).toBe("ed5ba20f7baf2b5e87d3ca6b32419addf090976547fa0a21293a948e5744d851");
 });
 
