@@ -192,6 +192,23 @@ export function productHypothesesProblem(product: Record<string, unknown>, ctx: 
   return null;
 }
 
+/**
+ * The product schema the checks are given in a loop with a flow, with the `hypotheses` part and the `matrix` admitted: added in code (the schema file every loop shares is not changed); the rule itself is
+ * productHypothesesProblem's. The product of a loop with no flow never holds them.
+ */
+export function comparedSchema(schema: Schema): Schema {
+  const ids: Schema = { type: "array", items: { type: "string" } };
+  return {
+    ...schema,
+    properties: {
+      ...(schema.properties ?? {}),
+      hypotheses: { type: "array", items: { type: "object", additionalProperties: false, required: [...COMPARISON_KEYS], properties: { id: { type: "string", enum: [...HYP_IDS] }, verdict: { type: "string", enum: [...VERDICTS] }, finding_ids: ids, cites: ids } } },
+      // a mapping of hypothesis ids to cards: the check script reads no keyword for a mapping's values, so each row is named
+      matrix: { type: "object", additionalProperties: false, properties: Object.fromEntries(HYP_IDS.map((id) => [id, { type: "object" } as Schema])) },
+    },
+  };
+}
+
 /** The ids of a plan's hypotheses, in its order; none for a plan that states none. */
 export const hypothesisIds = (plan: { hypotheses?: readonly { id: string }[] | undefined }): string[] => (plan.hypotheses ?? []).map((h) => h.id);
 

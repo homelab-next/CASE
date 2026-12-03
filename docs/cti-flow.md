@@ -83,7 +83,7 @@ sections:
 - **Product.** The assemble answer gives `sections`, each `{ id, text, cites }`; the product holds them in the declared order (required, then optional). A required one that is missing is refused: `the loop requires the sections narrative, sources, and this draft lacks narrative`. So is an undeclared or repeated id, any other key, an empty or whitespace-only text, a text over 4000 characters, more than 24 cites and a cite of a card that is not a live card of the case. The rule is one function, `productSectionsProblem` (`src/core/sections.ts`), used by the assemble stage, a person's edit and `verify`.
 - **`sources`.** Code builds it from the cards the draft cites, one line a source; neither a model nor a person writes it, and it can only be required. A draft that cites no card is refused.
 - **Omissions.** An optional section may be left out, never silently: code records `sections_omitted` in the product, and `verify`, the product's page, `product.md` and the case list say `sections omitted: ...`. `verify` derives the list again from the bound lock. The case store's rows (unloaded cases) do not show it.
-- **Checks.** The checks are given the product schema with the two fields admitted, in code, only for a loop that declares sections.
+- **Checks.** The checks are given the product schema with the two fields admitted, in code, only for a loop that declares sections. A loop with a flow whose draft holds a `hypotheses` part or a `matrix` has those two admitted the same way.
 
 ## Variants
 
