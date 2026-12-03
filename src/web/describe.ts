@@ -1,4 +1,4 @@
-import { isFailedValidation, markWords } from "../core/validation-mark";
+import { isFailedValidation, markWords } from "../core/state/validation-mark";
 import type { Actor, Entry, EntryType } from "../core/types";
 import type { Reference } from "../core/wire";
 

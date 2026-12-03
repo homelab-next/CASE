@@ -1,6 +1,6 @@
 // CTI flow, task 5: a failed validation a person may resume past, and that nothing may then forget. ONE shared step: the state fold, the engine (which writes the mark on run.finished) and verify derive it from the ledger by
 // these functions; a recorded mark is never trusted. Pure and browser safe.
-import type { Entry } from "./types";
+import type { Entry } from "../types";
 
 /** What is said of a run whose publication failed validation: the publication, the publish.validated entry, and the person who resumed past it (null: nobody has). */
 export interface FailedValidation { publication: number; entry: number; resumed_by: string | null }

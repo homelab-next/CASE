@@ -1,7 +1,7 @@
 /**
  * What crosses between the server and the browser besides entries. Types and one constant, browser-safe: the server and src/web/ both import from here.
  */
-import type { FailedValidation } from "./validation-mark";
+import type { FailedValidation } from "./state/validation-mark";
 import type { Json } from "./canonical";
 import type { Compartment } from "./compartments";
 import type { LinkRecord } from "./handoff";

@@ -1,4 +1,4 @@
-import { markStep } from "../validation-mark";
+import { markStep } from "./validation-mark";
 import { EMPTY_MEANS, isMarking, GATES, JOB_KINDS, JOB_OUTCOMES, QUERY_PURPOSES, ROUTE_OUTCOMES, RUN_OUTCOMES, SECTIONS, STAGE_RUNS, STEP_OUTCOMES, VERIFY_OUTCOMES } from "../types";
 import { isScopeRecord } from "../scope";
 import type { ScopeRecord } from "../scope";

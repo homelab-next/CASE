@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
-import { markOf } from "./validation-mark";
-import type { FailedValidation } from "./validation-mark";
+import { markOf } from "./state/validation-mark";
+import type { FailedValidation } from "./state/validation-mark";
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";

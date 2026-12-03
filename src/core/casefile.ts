@@ -1,8 +1,8 @@
 // The case file: one case folder packed as a ustar archive inside gzip, case.json first. Server-side core (like workbench.ts): never imported by
 // src/web or src/core/state. A case file is untrusted input; the reader writes nothing it has not checked against case.json. The packer and the
 // reader are packfile.ts's, shared with the memory file: this file holds only the manifest and its words.
-import { isFailedValidation } from "./validation-mark";
-import type { FailedValidation } from "./validation-mark";
+import { isFailedValidation } from "./state/validation-mark";
+import type { FailedValidation } from "./state/validation-mark";
 import { extractPackFile, isPackEntry, listPackFolder, packFilesWellFormed, readPackFile, writePackFile } from "./packfile";
 import type { Destination, PackKind } from "./packfile";
 import { Refused } from "./refused";

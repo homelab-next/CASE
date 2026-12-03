@@ -1,4 +1,4 @@
-import { markWords } from "../../core/validation-mark";
+import { markWords } from "../../core/state/validation-mark";
 import type { StoredCaseView, StoreView } from "../../core/wire";
 import { clear } from "../dom";
 import { markingChip } from "../chips";

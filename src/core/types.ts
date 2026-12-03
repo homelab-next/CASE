@@ -1,5 +1,5 @@
 import { isPlainObject } from "./canonical";
-import type { FailedValidation } from "./validation-mark";
+import type { FailedValidation } from "./state/validation-mark";
 import type { Json } from "./canonical";
 import type { CappedPayload, DecidedPayload, MadePayload, ReceivedPayload, SettledPayload } from "./handoff";
 import type { ClockBoundPayload } from "./clock";

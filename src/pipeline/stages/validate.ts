@@ -2,7 +2,7 @@
 // reason; nothing is published again and nothing is sent back. A person may always resume past it; the run, the case list and verify then say it failed and who resumed (src/core/validation-mark.ts). The person may end the run instead.
 import { checkPublication } from "../../core/validate";
 import { runEntries } from "../../core/mops";
-import { failedValidationOf } from "../../core/validation-mark";
+import { failedValidationOf } from "../../core/state/validation-mark";
 import type { Actor, Entry } from "../../core/types";
 import type { StageEnd, StageEnv } from "../engine";
 

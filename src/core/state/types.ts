@@ -1,4 +1,4 @@
-import type { ValidationMark } from "../validation-mark";
+import type { ValidationMark } from "./validation-mark";
 import type { Compartment } from "../compartments";
 import type { ScopeState } from "../scope";
 import type {
