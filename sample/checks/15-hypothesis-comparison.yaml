@@ -1,0 +1,9 @@
+# Opt-in: run only by a loop whose flow.checks lists it. What it reports is computed in code (src/core/senior.ts), and verify recomputes it.
+kind: check
+id: hypothesis-comparison
+title: Each hypothesis of the accepted plan is compared
+order: 15
+script: 15-hypothesis-comparison.ts
+runner: bun
+timeout_ms: 10000
+opt_in: true

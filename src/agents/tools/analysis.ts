@@ -3,6 +3,10 @@ import { isPlainObject } from "../../core/canonical";
 import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverrule, ruledFindings, rulingText } from "../../core/state";
 import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/types";
 import type { Schema } from "../../core/schema";
+import { CHALLENGE_QUOTE_MAX, decideChallenge } from "../../core/challenge";
+import { FLOW_CLASSES } from "../../core/flow";
+import type { FlowClass } from "../../core/flow";
+import type { Challenge } from "../../core/types";
 import { composeStatement, likelihoodMatches } from "../draft";
 import type { AssessmentFacts, ActionProposal, AfterActionProposal, DispositionProposal, DraftWork, OptionsProposal, TextSection, WarningProposal } from "../draft";
 import { EXPLANATION_MAX } from "../../core/status";
@@ -320,13 +324,26 @@ async function raiseChallenge(ctx: ToolContext, a: Record<string, Json>): Promis
   for (const o of activeOverrules(ctx.session.state)) {
     if (reopensOverrule(said, o)) throw new ToolError(`the person has overruled ${o.finding} (${overruleSays(o)}): that may not be reopened; any other point on ${o.finding} may be raised`);
   }
+  let severity = str(a.severity) as "must_address" | "consider";
+  let extra: Pick<Challenge, "class" | "finding" | "quote"> = {};
+  let note: string | null = null;
+  if (ctx.challenge_classes === true) {
+    // CTI flow, task 4: the shared rule (src/core/challenge.ts) says what is recorded, against the findings of the draft under review
+    const findings = ctx.session.state.drafts.findLast((d) => d.hash === hash)?.product.key_findings ?? [];
+    const decided = decideChallenge({
+      severity, ...(typeof a.class === "string" ? { class: a.class as FlowClass } : {}), ...(typeof a.finding === "string" ? { finding: a.finding } : {}), ...(typeof a.quote === "string" ? { quote: a.quote } : {}),
+    }, findings);
+    if ("refuse" in decided) throw new ToolError(decided.refuse);
+    ({ severity, note } = decided);
+    extra = { ...(decided.class === undefined ? {} : { class: decided.class }), ...(decided.finding === undefined ? {} : { finding: decided.finding, quote: decided.quote! }) };
+  }
   let id = "";
   ctx.session.commit((_s, ids) => {
     id = ids.next("challenge");
-    return [{ type: "challenge.raised", actor: ctx.actor, payload: { challenge: { id, draft_hash: hash, severity: str(a.severity) as "must_address" | "consider", text: str(a.text), cites } } }];
+    return [{ type: "challenge.raised", actor: ctx.actor, payload: { challenge: { id, draft_hash: hash, severity, text: str(a.text), cites, ...extra } } }];
   });
   if (!Object.hasOwn(ctx.session.state.challenges, id)) throw new ToolError("the challenge was not recorded");
-  return done(`challenge ${id}`, { challenge: id });
+  return done(note === null ? `challenge ${id}` : `challenge ${id}: ${note}`, { challenge: id, ...(note === null ? {} : { note }) });
 }
 
 const OPEN_LISTED = 20;
@@ -364,6 +381,13 @@ const time = { type: "string", minLength: 1, maxLength: 64, description: "an ISO
 const entity: Schema = { type: "object", additionalProperties: false, required: ["role", "type", "value", "cites"], properties: { role: { type: "string", enum: [...ENTITY_ROLES] }, type: idArg, value: idArg, cites: citesOne } };
 
 /** propose_assessment's parameters. While a draft is assembled the likelihood is an enum of the profile standard's terms, read from the standard. */
+/** Offered only where the loop declares route-backs (CTI flow, task 4). */
+const CLASS_PARAMETERS: Record<string, Schema> = {
+  class: { type: "string", enum: [...FLOW_CLASSES], description: "what kind of objection: evidence or reasoning may block; bias or fallacy block only with a finding and a quote of its claim; none is reasoning" },
+  finding: { type: "string", minLength: 1, maxLength: 16, description: "the id of a finding of this draft" },
+  quote: { type: "string", minLength: 1, maxLength: CHALLENGE_QUOTE_MAX, pattern: "\\S", description: "words of that finding's statement, exactly as written" },
+};
+
 function assessmentParameters(likelihood: readonly string[] | null): Schema {
   return params({
     claim: { ...text, description: "the plain assertion, without how likely it is (that goes in likelihood); it is worded as \"We assess it is <likelihood> that <claim>.\"" },
@@ -504,6 +528,7 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
   {
     name: "raise_challenge", description: "Challenge the draft under review. must_address means it cannot pass until answered.",
     parameters: params({ severity: { type: "string", enum: [...SEVERITIES] }, text, cites }, ["severity", "text", "cites"]), call: raiseChallenge,
+    parametersFor: (ctx) => params({ severity: { type: "string", enum: [...SEVERITIES] }, text, cites, ...(ctx.challenge_classes === true ? CLASS_PARAMETERS : {}) }, ["severity", "text", "cites"]),
   },
   {
     name: "answer_challenge", description: "Answer an open challenge, named by its id (or its exact text): say it was revised in the draft or rebut it.",

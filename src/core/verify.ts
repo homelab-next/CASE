@@ -42,6 +42,9 @@ import { rescore } from "./score";
 import { decisionOf, eachSeatProblem, effectiveRule, latestSignOffs, orgOf, orgProblem, qualifies, quorumOf, sameSigner, signerId, signoffProblem, smallOrg, sodVerdict } from "./org";
 import { orgKinds } from "../reference/roles";
 import type { Decision, EffectiveRule, Org, SignOff, Signer, StageGate } from "./org";
+import { challengeRecordProblem, evidenceQuestions, routeBack } from "./challenge";
+import { seniorFacts } from "./senior";
+import type { SeniorFacts } from "./senior";
 import { apply, fold, initial, latestDraft, probeOutputOf, seatsShapeProblem, signerOf, sodContextOf } from "./state";
 import { PROBE_ACTOR_ID } from "./state/improve";
 import { isObj, isTermsHash } from "./state/guards";
@@ -3092,4 +3095,120 @@ export function verifyLooseEnds(caseDir: string): FlowReport {
 export function looseEndsLines(r: FlowReport): string[] {
   if (r.ok && !r.checked) return [];
   return [r.ok ? "loose ends: ok, every assessment is what its inputs make, and its inputs are what the ledger folds to" : `loose ends: BROKEN: ${r.problems[0] ?? "it differs"}`];
+}
+
+// ---------- challenges, route-backs and the senior checks (CTI flow, task 4) ----------
+
+interface ReviewLock { routes: Record<string, string> | null; stages: Record<string, string | null>; research: string[]; checks: string[] }
+const NO_REVIEW: ReviewLock = { routes: null, stages: {}, research: [], checks: [] };
+function reviewLockOf(lock: unknown): ReviewLock {
+  if (!isObj(lock) || !isObj(lock.flow)) return NO_REVIEW;
+  const f = lock.flow as Record<string, unknown>;
+  const strs = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
+  const review = isObj(f.review) ? (f.review as Record<string, unknown>) : {};
+  return {
+    routes: isObj(f.routes_back) ? (f.routes_back as Record<string, string>) : null,
+    stages: isObj(review.stages) ? (review.stages as Record<string, string | null>) : {}, research: strs(review.research), checks: strs(f.checks),
+  };
+}
+/** The opt-in checks whose findings code computes (src/core/senior.ts), by the fact each reports. */
+const CODE_CHECKS: Record<string, keyof SeniorFacts> = { "hypothesis-comparison": "hypotheses", ach: "ach", "read-before-cite": "unread" };
+const ASKED_BY = "research.requested is written by an agent, or by the engine for an evidence route-back";
+const NOT_CODES = "research.requested is not the question code writes for an open evidence challenge of a route-back";
+
+/**
+ * Each challenge, route-back, engine-written question and senior check of a case, judged against the state folded from the entries BEFORE it by the functions the engine used (src/core/challenge.ts, src/core/senior.ts) and the lock of
+ * the loop version the run BOUND: a challenge's shape, class, finding and quote, its author (the challenge stage's agent), that the stage was running and the draft the latest; a send-back from a challenge stage going where the open
+ * challenges say; an evidence route-back's questions, and no other question the workbench wrote; a code-computed check recorded as passed over a draft code finds fault with; a publication with a listed check not passed.
+ */
+export function verifyReview(caseDir: string): FlowReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let lock = NO_REVIEW;
+  let checked = false;
+  let state = initial();
+  const raisedAt = new Map<string, number>();
+  /** The questions an evidence route-back still owes, and the send-back that owes them. */
+  let owed: { at: number; questions: ReturnType<typeof evidenceQuestions> } | null = null;
+  const ruled = new Set<string>();
+  const passed = new Map<string, { pass: boolean; blocking: boolean }>();
+  const settle = (): void => {
+    if (owed !== null && owed.questions.length > 0) problems.push(`entry ${owed.at}: the evidence route-back has no research.requested for ${owed.questions.map((q) => q.challenge).join(", ")}`);
+    owed = null;
+  };
+  for (const [i, e] of entries.entries()) {
+    const p = isObj(e.payload) ? (e.payload as Record<string, unknown>) : null;
+    const say = (why: string): void => { problems.push(`entry ${e.seq}: ${why}`); };
+    if (e.type !== "research.requested") settle();
+    const latest = latestDraft(state);
+    const openNow = latest === null ? [] : Object.values(state.challenges).filter((c) => c.draft_hash === latest.hash && c.status === "open");
+    if (p !== null && e.type === "loop.bound") {
+      const bytes = blobOf(caseDir, p.lock);
+      lock = NO_REVIEW;
+      if (bytes !== null) try { lock = reviewLockOf(JSON.parse(new TextDecoder().decode(bytes))); } catch { /* an unreadable lock holds no flow */ }
+      if (lock.routes !== null || lock.checks.length > 0) checked = true;
+    } else if (p !== null && e.type === "stage.started") {
+      if (typeof p.stage === "string") ruled.delete(p.stage);
+    } else if (e.type === "review.ruled" || e.type === "finding.overruled") {
+      for (const stage of Object.keys(lock.stages)) ruled.add(stage);
+    } else if (p !== null && e.type === "challenge.raised") {
+      checked = true;
+      for (const k of Object.keys(p)) if (k !== "challenge") say(`challenge.raised carries ${JSON.stringify(k)}, which is no part of it`);
+      const c = isObj(p.challenge) ? (p.challenge as Record<string, unknown>) : null;
+      if (c === null) say("challenge.raised holds no challenge");
+      else {
+        if (typeof c.id === "string") raisedAt.set(c.id, e.seq);
+        const draft = state.drafts.findLast((d) => d.hash === c.draft_hash);
+        const why = challengeRecordProblem(c, draft?.product.key_findings ?? [], lock.routes !== null);
+        if (why !== null) say(why);
+        else if (lock.routes !== null) {
+          const a = e.actor;
+          if (a.kind !== "agent" || !Object.hasOwn(lock.stages, a.stage)) say("a challenge is written by the challenge stage's agent");
+          else if (state.run.status === "none" || state.run.current !== a.stage || state.run.stages.find((x) => x.id === a.stage)?.status !== "running") say("the challenge was written when the challenge stage was not running");
+          else if (latest?.hash !== c.draft_hash) say("the challenge is against a draft that was not the latest when it was written");
+        }
+      }
+    } else if (p !== null && e.type === "stage.sent_back") {
+      const from = typeof p.from === "string" ? p.from : "";
+      const to = typeof p.to === "string" ? p.to : "";
+      if (lock.routes !== null && Object.hasOwn(lock.stages, from) && e.actor.kind !== "human") {
+        const onFail = lock.stages[from] ?? "";
+        const route = routeBack(lock.routes, onFail, openNow);
+        if (to !== route.to && !(ruled.has(from) && to === onFail)) say(`the send-back ${from}>${to} goes where the open challenges do not say: they say ${route.to}`);
+        else if (to === route.to && route.cls === "evidence" && lock.research.includes(to)) owed = { at: e.seq, questions: evidenceQuestions(openNow) };
+      }
+    } else if (p !== null && e.type === "research.requested") {
+      for (const k of Object.keys(p)) if (k !== "question" && k !== "why") say(`research.requested carries ${JSON.stringify(k)}, which is no part of it`);
+      if (e.actor.kind === "system" && e.actor.id === "engine") {
+        const at = owed === null ? -1 : owed.questions.findIndex((q) => q.question === p.question && q.why === p.why && raisedAt.get(q.challenge) === e.cause);
+        if (at < 0) say(NOT_CODES);
+        else owed!.questions.splice(at, 1);
+      } else if (e.actor.kind !== "agent") say(ASKED_BY);
+    } else if (p !== null && e.type === "check.run") {
+      const check = typeof p.check === "string" ? p.check : "";
+      if (lock.checks.includes(check)) {
+        passed.set(`${check}\u0000${String(p.draft_hash)}`, { pass: p.pass === true, blocking: p.blocking !== false });
+        const draft = state.drafts.findLast((d) => d.hash === p.draft_hash);
+        const fact = Object.hasOwn(CODE_CHECKS, check) ? CODE_CHECKS[check]! : null;
+        if (fact !== null && draft !== undefined && p.pass === true) {
+          const found = seniorFacts(state, entries.slice(0, i), draft)[fact];
+          if (found.length > 0) say(`the check ${check} is recorded as passed, and code finds: ${found[0]}`);
+        }
+      }
+    } else if (p !== null && e.type === "product.published") {
+      for (const check of lock.checks) {
+        const r = passed.get(`${check}\u0000${String(p.draft_hash)}`);
+        if (r === undefined || (!r.pass && r.blocking)) say(`the draft was published without the check ${check}, which the loop this run bound lists, having passed it`);
+      }
+    }
+    state = apply(state, e);
+  }
+  settle();
+  return { ok: problems.length === 0, checked, problems };
+}
+
+/** No line for a case with nothing to check; else `review: ok` or `review: BROKEN: <the first difference>`. */
+export function reviewLines(r: FlowReport): string[] {
+  if (r.ok && !r.checked) return [];
+  return [r.ok ? "review: ok, every challenge, route-back and listed check holds to the rules of the loop version the run bound" : `review: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }

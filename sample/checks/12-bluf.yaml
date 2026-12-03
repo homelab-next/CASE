@@ -1,0 +1,9 @@
+# SAMPLE: the rule is the owner's to replace. Opt-in: run only by a loop whose flow.checks lists it.
+kind: check
+id: bluf
+title: The summary opens with the headline judgment
+order: 12
+script: 12-bluf.ts
+runner: bun
+timeout_ms: 10000
+opt_in: true

@@ -141,6 +141,7 @@ export async function stageAgent(env: StageEnv, opts: {
       draft: opts.draft ?? null, draft_hash: opts.draft_hash ?? null, subgoal: opts.subgoal ?? null, window, limits,
       ...(opts.onNeedsBudget === undefined ? {} : { onNeedsBudget: opts.onNeedsBudget }),
       max_open_questions: deps.config.questions.max_open, max_notes: deps.config.memory.max_notes,
+      ...(deps.pipeline.flow?.routes_back !== undefined && stage.role === "challenge" ? { challenge_classes: true } : {}),
       ...(opts.builder === undefined ? {} : { builder: opts.builder }),
     },
   });

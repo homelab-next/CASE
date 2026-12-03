@@ -1,4 +1,5 @@
 import { ANSWER_ACTIONS, CONFIDENCES, FEEDBACK_KINDS, isMarking, SEVERITIES } from "../types";
+import { FLOW_CLASSES } from "../flow";
 import type { Challenge, CheckFinding, Draft, Entry, Marking, Payloads, Product } from "../types";
 import { canonical } from "../canonical";
 import { envelopeProblem } from "../envelope";
@@ -105,7 +106,12 @@ function applyChallenges(s: CaseState, entry: Entry): CaseState {
       if (!isChallenge(c)) return malformed(s, entry);
       if (Object.hasOwn(s.challenges, c.id) || !Object.hasOwn(s.reviews, c.draft_hash)) return s;
       const { id, draft_hash, severity, text, cites } = c;
-      const opened: ChallengeState = { id, draft_hash, severity, text, cites, run: s.run.id, status: "open", answer: null, action: null };
+      // CTI flow, task 4: the class and the quoted pair only as the tool writes them; anything else is verify's to name
+      const extra: Pick<Challenge, "class" | "finding" | "quote"> = {
+        ...(c.class !== undefined && (FLOW_CLASSES as readonly string[]).includes(c.class) ? { class: c.class } : {}),
+        ...(isStr(c.finding) && isStr(c.quote) ? { finding: c.finding, quote: c.quote } : {}),
+      };
+      const opened: ChallengeState = { id, draft_hash, severity, text, cites, ...extra, run: s.run.id, status: "open", answer: null, action: null };
       const next = withReview(s, draft_hash, (r) => ({ ...r, challenges: [...r.challenges, id] }));
       return { ...next, challenges: { ...s.challenges, [id]: opened } };
     }

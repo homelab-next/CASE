@@ -1,0 +1,9 @@
+# Opt-in: run only by a loop whose flow.checks lists it. What it reports is computed in code (src/core/senior.ts), and verify recomputes it.
+kind: check
+id: read-before-cite
+title: Every cited card was read
+order: 17
+script: 17-read-before-cite.ts
+runner: bun
+timeout_ms: 10000
+opt_in: true

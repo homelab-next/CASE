@@ -72,6 +72,8 @@ export interface ToolContext {
   max_open_questions?: number;
   /** At most this many live notes in a notebook (the config's memory.max_notes); DEFAULT_MAX_NOTES when absent. */
   max_notes?: number;
+  /** Set by the engine for a challenge stage of a loop with route-backs (CTI flow, task 4): raise_challenge is offered a class, a finding and a quote. */
+  challenge_classes?: boolean;
   /** The loop builder's reader and check (slice 12, part B); absent everywhere but a builder session. */
   builder?: BuilderTools;
 }

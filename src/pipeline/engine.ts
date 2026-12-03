@@ -30,6 +30,7 @@ import type { Compartment } from "../core/compartments";
 import { acceptExplorerPlan, acceptPlan, denyPlan, proposeExplorerPlan, requestReplan, signPlanAsPersona, PROBE_ACTOR, spendPlanBudget } from "./plans";
 import type { PlanSigned } from "./plans";
 import { answerChallenge, reviseDraft } from "./revise";
+import { evidenceQuestions, routeBack } from "../core/challenge";
 import { gateSendBack, overrule, overruleSendBack } from "./overrule";
 import { preparedAnswer, waitingReason } from "./questions";
 import { bindEntry, isCaseTypeQuestion, TYPE_GAP, typeOfAnswer } from "./memory";
@@ -902,11 +903,23 @@ export class Engine {
 
   private begin(step: Extract<ReturnType<typeof nextStep>, { kind: "start" }>, d: EngineDeps): void {
     const manifest = d.pipeline.stages.find((s) => s.id === step.stage)!;
+    const raised = new Map(step.sent_back === null || d.pipeline.flow?.routes_back === undefined ? [] : this.session.entries().flatMap((e) => (e.type === "challenge.raised" ? [[e.payload.challenge.id, e.seq] as const] : [])));
     // one commit, so a stop between the send-back and the start cannot count the send-back twice
     this.session.commit((state) => {
       const link = { run: state.run.id, stage: step.stage };
       const out: EntryInput[] = [];
       if (step.sent_back !== null) out.push({ type: "stage.sent_back", actor: ENGINE, payload: step.sent_back, ...link });
+      // CTI flow, task 4: an evidence route-back asks research its questions, written by code from the challenges, each caused by its challenge (whose marking it carries)
+      const routes = d.pipeline.flow?.routes_back;
+      const from = step.sent_back === null ? undefined : d.pipeline.stages.find((s) => s.id === step.sent_back!.from);
+      const latest = latestDraft(state as CaseState);
+      if (routes !== undefined && from?.role === "challenge" && manifest.role === "research" && latest !== null) {
+        const open = Object.values(state.challenges).filter((c) => c.draft_hash === latest.hash && c.status === "open");
+        const route = routeBack(routes, from.on_fail ?? "", open);
+        if (route.cls === "evidence" && route.to === step.stage) {
+          for (const q of evidenceQuestions(open)) out.push({ type: "research.requested", actor: ENGINE, cause: raised.get(q.challenge)!, payload: { question: q.question, why: q.why }, ...link });
+        }
+      }
       if (manifest.phase !== null && manifest.phase !== state.phase) out.push({ type: "case.phase_changed", actor: ENGINE, payload: { phase: manifest.phase }, ...link });
       out.push({ type: "stage.started", actor: ENGINE, payload: { stage: step.stage, attempt: step.attempt }, ...link });
       return out;

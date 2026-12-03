@@ -1,4 +1,5 @@
 import type { Json } from "../../core/canonical";
+import { seniorFacts } from "../../core/senior";
 import { latestDraft } from "../../core/state";
 import type { Actor, CheckFinding, Draft } from "../../core/types";
 import { draftOf, withFormExceptions } from "../../agents/draft";
@@ -19,6 +20,7 @@ async function runAll(env: StageEnv, checks: CheckManifest[], d: Draft): Promise
     let input: ReturnType<typeof checkInput>;
     try {
       input = checkInput(check.id, session.state, d, deps.registry, deps.profile, contextFrom(deps), stage.id);
+      if (check.opt_in === true) input = { ...input, senior: seniorFacts(session.state, session.entries(), d) };
     } catch (err) {
       return `Checks cannot be given its input: ${(err as Error).message.split("\n")[0]}`;
     }

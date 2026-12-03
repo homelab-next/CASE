@@ -43,6 +43,14 @@ const issuesOf = (end: AgentStageEnd | undefined): Issue[] => {
   return Array.isArray(issues) && issuesProblem(issues) === null ? (issues as unknown as Issue[]).map((x) => ({ ...x })) : [];
 };
 
+/** Whose text a research.requested is: the analyst's entry itself; for one the workbench wrote from a challenge (CTI flow, task 4), that challenge's entry, which it names as its cause. */
+function writersOf(entries: readonly Entry[], e: Entry): Entry[] {
+  if (e.actor.kind !== "system") return [e];
+  const cause = entries.find((x) => x.seq === e.cause && x.type === "challenge.raised");
+  if (cause === undefined) throw new ContextError(`the question of entry ${e.seq} names no challenge it was written from, so its marking is not known`);
+  return [cause];
+}
+
 const describeStep = (s: PlanStep): string => `- ${s.id}: ${stepLine(s)}${s.free ? "" : " (costly)"}`;
 
 /**
@@ -108,7 +116,7 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
         n++;
         if (e.seq > lastFinished && (doneRequests.has(e.seq) || doneTitles.has(`Research: ${e.payload.question}`))) answeredBefore.push({ question: e.payload.question });
         else if (e.seq > lastFinished) {
-          units.push({ sent_back: true, playbook: null, actor_id: actorId(`r${n}`), title: `Research: ${e.payload.question}`, subgoal: null, question: e.payload.question, request: e.seq, task: TASK, part: questionPart(`question-r${n}`, e.payload.question, [e]) });
+          units.push({ sent_back: true, playbook: null, actor_id: actorId(`r${n}`), title: `Research: ${e.payload.question}`, subgoal: null, question: e.payload.question, request: e.seq, task: TASK, part: questionPart(`question-r${n}`, e.payload.question, writersOf(entries, e)) });
         }
       }
     } else {

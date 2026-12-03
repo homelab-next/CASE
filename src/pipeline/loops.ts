@@ -82,7 +82,7 @@ export interface LoopLock {
 }
 /** What the engine reads of a flow while it runs: the caps and edges, and the pack mode and allow-lists only where declared (a flow without them has the runtime it had). */
 function runtimeFlow(caps: FlowDecl["caps"], edges: Record<string, FlowGroup | null>, decl: FlowDecl): NonNullable<Pipeline["flow"]> {
-  return { caps: caps ?? {}, edges, ...(decl.pack === undefined ? {} : { pack: decl.pack }), ...(decl.personas === undefined ? {} : { personas: [...decl.personas] }), ...(decl.skills === undefined ? {} : { skills: [...decl.skills] }), ...(decl.optional === undefined ? {} : { optional: [...decl.optional] }) };
+  return { caps: caps ?? {}, edges, ...(decl.pack === undefined ? {} : { pack: decl.pack }), ...(decl.personas === undefined ? {} : { personas: [...decl.personas] }), ...(decl.skills === undefined ? {} : { skills: [...decl.skills] }), ...(decl.optional === undefined ? {} : { optional: [...decl.optional] }), ...(decl.routes_back === undefined ? {} : { routes_back: { ...decl.routes_back } }) };
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
 export interface LoopCaps { max_depth: number; max_children: number;
@@ -649,8 +649,11 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
       if (st.runs === "agent" && !Object.hasOwn(profile.stages, st.id)) problems.push(`stage "${st.id}" runs an agent, and profile "${profile.id}" has no entry for it`);
       // fail closed: a check a trusted root declares that cannot load is never left out of a checks stage; the loop is not usable until it is repaired
       if (st.role === "checks") for (const b of foundChecks.broken) problems.push(`stage "${st.id}": check "${b.id}" cannot be loaded: ${b.problem}`);
-      for (const [k, i] of componentsOf(st, profile, checkIds)) want.push([st.id, k, i]);
+      for (const [k, i] of componentsOf(st, profile, [...checkIds, ...(man.flow?.checks ?? [])])) want.push([st.id, k, i]);
     }
+    // CTI flow, task 4: the opt-in checks a flow lists must be ones, and need a checks stage to run in
+    for (const id of man.flow?.checks ?? []) if (!foundChecks.opt_in.some((c) => c.id === id)) problems.push(`the loop's flow.checks names "${id}", which is no opt-in check here`);
+    if ((man.flow?.checks ?? []).length > 0 && !stages.some((st) => st.role === "checks")) problems.push("the loop's flow.checks names checks, and the loop has no checks stage");
     // your agent is no stage of the loop, and reads its context through the loop's version as a stage does
     if (Object.hasOwn(profile.stages, AGENT_ENTRY) && !stages.some((st) => st.id === AGENT_ENTRY)) {
       for (const [k, i] of entryComponents(profile.stages[AGENT_ENTRY]!)) want.push([AGENT_ENTRY, k, i]);
@@ -690,7 +693,9 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     const items = [...stageItems.map((x) => x.item), ...resolved.map((r) => r.item)].sort(byItem);
     const legacy = stages.every((x) => x.inline !== true && x.runs !== "loop") ? legacyHash(stages) : null;
     const draft = { loop: man.id, manifest: { path: man.path, hash: man.hash }, entry: man.entry, items, subloops };
-    const flowLock: FlowLock | undefined = man.flow === undefined ? undefined : { ...man.flow, edges: flowEdges(stages, man.flow) };
+    const flowLock: FlowLock | undefined = man.flow === undefined ? undefined : { ...man.flow, edges: flowEdges(stages, man.flow), ...(man.flow.routes_back === undefined ? {} : { review: {
+      stages: Object.fromEntries(stages.filter((s) => s.role === "challenge").map((s) => [s.id, s.on_fail])), research: stages.filter((s) => s.role === "research").map((s) => s.id),
+    } }) };
     const lock: LoopLock = {
       format: LOCK_FORMAT, loop: man.id, version: man.version, title: man.title, about: man.about, hash: hashOfLock(draft, stages), legacy_hash: legacy,
       manifest: draft.manifest, profile: man.profile, entry: man.entry, items, subloops,

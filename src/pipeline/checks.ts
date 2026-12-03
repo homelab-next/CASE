@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Json } from "../core/canonical";
 import { canonical } from "../core/canonical";
+import type { SeniorFacts } from "../core/senior";
 import { sha256Hex } from "../core/hash";
 import type { CaseState } from "../core/state";
 import { openQuestions } from "../core/state";
@@ -33,6 +34,8 @@ export interface CheckInput {
   cited?: string[];
   /** The run's unanswered questions to the person; absent when there is none. */
   questions?: { id: string; text: string }[];
+  /** Only for an opt-in check: what code found in the draft (src/core/senior.ts). */
+  senior?: SeniorFacts;
 }
 export interface CheckOutcome { pass: boolean; findings: CheckFinding[]; script_hash: string; input: Uint8Array; output: Uint8Array }
 export const CHECK_MAX_OUTPUT = 1048576;
@@ -192,7 +195,7 @@ export async function runCheck(check: CheckManifest, input: CheckInput): Promise
   }
 }
 
-type Found = ReturnType<typeof loadChecks>;
+type Found = Pick<ReturnType<typeof loadChecks>, "checks" | "problems" | "broken">;
 const HASH12 = 12;
 
 /** A bound check's manifest body as a CheckManifest, or why it cannot run. */
@@ -202,13 +205,16 @@ function boundCheck(id: string, title: string, hash: string, body: Record<string
   if (typeof order !== "number") return "order must be a number";
   if (runner !== "bun" && runner !== "exec") return "runner must be bun or exec";
   if (typeof timeout_ms !== "number" || !(timeout_ms > 0) || !Number.isFinite(timeout_ms)) return "timeout_ms must be a positive number";
-  return { id, title: typeof body.title === "string" && body.title !== "" ? body.title : title, order, hash, script, runner, timeout_ms, blocking: blocking !== false };
+  return { id, title: typeof body.title === "string" && body.title !== "" ? body.title : title, order, hash, script, runner, timeout_ms, blocking: blocking !== false, ...(body.opt_in === true ? { opt_in: true as const } : {}) };
 }
 
 /** The checks of a checks stage: the lock's check items and their scripts when the run is bound; loadChecks(registry) otherwise. A bound check runs from a file written from the content store under <case>/checks-<hash12>/. */
-export function checksFor(deps: EngineDeps, stage: string, caseDir: string): { checks: CheckManifest[]; problems: string[]; broken: { id: string; problem: string }[] } {
+export function checksFor(deps: EngineDeps, stage: string, caseDir: string): Found {
   const from = deps.components;
-  if (from === undefined) return loadChecks(deps.registry);
+  if (from === undefined) {
+    const { checks, problems, broken } = loadChecks(deps.registry);
+    return { checks, problems, broken };
+  }
   const found: Found = { checks: [], problems: [], broken: [] };
   const items = from.items().filter((i) => i.stage === stage);
   for (const item of items.filter((i) => i.kind === "check")) {

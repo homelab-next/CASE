@@ -631,6 +631,8 @@ export interface CheckManifest {
   id: string; title: string; order: number; hash: string; path: string; script: string; runner: "bun" | "exec"; timeout_ms: number;
   /** False for a check whose failure is noted rather than sent back; true unless the manifest says `blocking: false`. */
   blocking: boolean;
+  /** True for a check only a loop whose flow.checks lists it runs (CTI flow, task 4); written only then. */
+  opt_in?: true;
 }
 
 const CHECK_SCHEMA: Schema = {
@@ -646,11 +648,14 @@ const CHECK_SCHEMA: Schema = {
     runner: { type: "string", enum: ["bun", "exec"] },
     timeout_ms: { type: "number" },
     blocking: { type: "boolean" },
+    opt_in: { type: "boolean" },
   },
 };
 
 /** The checks a registry holds that may run: from trusted roots only, each with a script that is a plain file inside its own folder. Others are left out with a problem. */
-export function loadChecks(registry: Registry): { checks: CheckManifest[]; problems: string[]; broken: { id: string; problem: string }[] } {
+export function loadChecks(registry: Registry): { checks: CheckManifest[]; problems: string[]; broken: { id: string; problem: string }[];
+  /** Checks with `opt_in: true`: run only by a loop whose flow.checks lists them (CTI flow, task 4). */
+  opt_in: CheckManifest[] } {
   const problems: string[] = [];
   const checks: CheckManifest[] = [];
   /** Checks a trusted root declares that cannot run: the Checks stage does not pass while any is here. No absolute path is named. */
@@ -661,14 +666,14 @@ export function loadChecks(registry: Registry): { checks: CheckManifest[]; probl
     const bad = (problem: string): void => { problems.push(`check ${m.id}: ${problem}`); broken.push({ id: m.id, problem }); };
     const errors = validate(CHECK_SCHEMA, m.body as Json);
     if (errors.length > 0) { problems.push(`check ${m.id} (${m.path}): ${describeErrors(errors)}`); broken.push({ id: m.id, problem: describeErrors(errors) }); continue; }
-    const b = m.body as unknown as { script: string; order: number; runner: "bun" | "exec"; timeout_ms: number; title?: string; blocking?: boolean };
+    const b = m.body as unknown as { script: string; order: number; runner: "bun" | "exec"; timeout_ms: number; title?: string; blocking?: boolean; opt_in?: boolean };
     if (!(b.timeout_ms > 0) || !Number.isFinite(b.timeout_ms)) { bad("timeout_ms must be a positive number"); continue; }
     const plain = b.script === basename(b.script) && b.script !== "." && b.script !== ".." && !isAbsolute(b.script) && !/[\\/]/.test(b.script);
     if (!plain) { bad(`script "${b.script}" must be a plain file name in the manifest's folder`); continue; }
     const file = join(dirname(m.path), b.script);
     if (!staysInside(root.path, file)) { bad(`script "${b.script}" is outside the module root`); continue; }
     if (!existsSync(file) || !statSync(file).isFile()) { bad(`script "${b.script}" is missing`); continue; }
-    checks.push({ id: m.id, title: b.title ?? m.title, order: b.order, hash: m.hash, path: m.path, script: b.script, runner: b.runner, timeout_ms: b.timeout_ms, blocking: b.blocking !== false });
+    checks.push({ id: m.id, title: b.title ?? m.title, order: b.order, hash: m.hash, path: m.path, script: b.script, runner: b.runner, timeout_ms: b.timeout_ms, blocking: b.blocking !== false, ...(b.opt_in === true ? { opt_in: true as const } : {}) });
   }
   // a check manifest in a trusted root that the registry itself refused (its id is taken, its body is invalid) is broken too, recognised by its
   // parsed kind. A file that cannot be parsed at all counts when its folder holds another check manifest, so an unreadable check cannot drop out.
@@ -702,5 +707,5 @@ export function loadChecks(registry: Registry): { checks: CheckManifest[]; probl
     broken.push({ id, problem: `${relative(p.root, p.path)}: ${p.error.split(p.root).join("")}` });
   }
   checks.sort((a, b) => a.order - b.order);
-  return { checks, problems, broken };
+  return { checks: checks.filter((c) => c.opt_in !== true), problems, broken, opt_in: checks.filter((c) => c.opt_in === true) };
 }

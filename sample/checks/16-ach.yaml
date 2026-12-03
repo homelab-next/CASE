@@ -1,0 +1,9 @@
+# Opt-in: run only by a loop whose flow.checks lists it. What it reports is computed in code (src/core/senior.ts), and verify recomputes it.
+kind: check
+id: ach
+title: The matrix supports the verdicts
+order: 16
+script: 16-ach.ts
+runner: bun
+timeout_ms: 10000
+opt_in: true

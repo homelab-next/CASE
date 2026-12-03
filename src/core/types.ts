@@ -190,7 +190,9 @@ export interface Product {
  */
 export interface Draft { n: number; hash: string; author: Actor; product: Product; reason: string; cited?: string[] }
 export interface CheckFinding { check: string; where: string; message: string }
-export interface Challenge { id: string; draft_hash: string; severity: "must_address" | "consider"; text: string; cites: string[] }
+export interface Challenge { id: string; draft_hash: string; severity: "must_address" | "consider"; text: string; cites: string[];
+  /** CTI flow, task 4: written only when stated, and only in a loop with route-backs. No class is reasoning. `finding` and `quote` come as a pair, the quote being words of that finding's claim. */
+  class?: "evidence" | "reasoning" | "bias" | "fallacy"; finding?: string; quote?: string }
 /**
  * Two reviewers who disagree on a finding: `raised_by`'s point on the latest draft would move back a change the analyst made in it for `changed_for`'s
  * send-back. `asks` and `asked` are the two positions in a few words; `points` are `raised_by`'s points that name the finding; `reason` names both.

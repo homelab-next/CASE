@@ -1,0 +1,9 @@
+# SAMPLE: the list is the owner's to replace. Opt-in: run only by a loop whose flow.checks lists it.
+kind: check
+id: banned-phrases
+title: No banned phrase
+order: 13
+script: 13-banned-phrases.ts
+runner: bun
+timeout_ms: 10000
+opt_in: true

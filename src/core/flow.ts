@@ -14,7 +14,7 @@ export const FLOW_GROUPS = ["replans", "loose_ends_passes", "senior_data_request
 export type FlowGroup = (typeof FLOW_GROUPS)[number];
 export const FLOW_CLASSES = ["evidence", "reasoning", "bias", "fallacy"] as const;
 export type FlowClass = (typeof FLOW_CLASSES)[number];
-export const FLOW_KEYS = ["caps", "routes_back", "pack", "personas", "skills", "optional"] as const;
+export const FLOW_KEYS = ["caps", "routes_back", "pack", "personas", "skills", "optional", "checks"] as const;
 export const FLOW_PACKS = ["digest", "full"] as const;
 
 /** The `flow` block as a manifest declares it. */
@@ -25,6 +25,8 @@ export interface FlowDecl {
   personas?: string[];
   skills?: string[];
   optional?: string[];
+  /** The opt-in checks (a check manifest with `opt_in: true`) the loop's checks stage runs besides every other (task 4). */
+  checks?: string[];
 }
 /** What the engine needs of a flow while it runs: the caps and, for every edge the loop can take, the group it counts against (null: only the total and the constant). */
 export interface FlowRuntime {
@@ -33,9 +35,15 @@ export interface FlowRuntime {
   pack?: (typeof FLOW_PACKS)[number]; personas?: string[]; skills?: string[];
   /** The stages the loop declares optional (task 3): past the soft budget their runners pass at once. Written only when the manifest declares some. */
   optional?: string[];
+  /** Where a failed challenge sends the work by the class of its blocking challenge (task 4). Written only when declared. */
+  routes_back?: Partial<Record<FlowClass, string>>;
 }
 /** The flow as a loop's lock records it: the declaration and the edges, for verify to hold a ledger to without the stage files. */
-export type FlowLock = FlowDecl & { edges: Record<string, FlowGroup | null> };
+export type FlowLock = FlowDecl & {
+  edges: Record<string, FlowGroup | null>;
+  /** Task 4, only with route-backs: the challenge stages with their on_fail, and the research stages, for verify to judge a route-back without the stage files. */
+  review?: { stages: Record<string, string | null>; research: string[] };
+};
 
 /** The person-owned ceilings of the integer caps (`loops.flow_ceiling`). */
 export type FlowCeiling = Record<Exclude<FlowCapName, "soft_budget_fraction">, number>;
@@ -219,6 +227,9 @@ export function flowProblem(raw: unknown, ids: readonly string[], entry: string,
     for (const [k, v] of Object.entries(rb as Record<string, Json>)) {
       if (!(FLOW_CLASSES as readonly string[]).includes(k)) return `the loop's flow.routes_back names the class ${shown(k)}, which is not one of ${FLOW_CLASSES.join(", ")}`;
       if (typeof v !== "string" || !ids.includes(v)) return `the loop's flow.routes_back.${k} names ${shown(v)}, which is not a stage of this loop`;
+      const role = stageOf?.(v)?.role;
+      if (k === "evidence" && role === "plan") return `the loop's flow.routes_back.evidence names ${shown(v)}, a plan stage: an evidence challenge asks research a question and never goes straight to plan`;
+      if (k !== "evidence" && role === "research") return `the loop's flow.routes_back.${k} names ${shown(v)}, a research stage: only an evidence challenge writes research a question`;
       out[k as FlowClass] = v;
     }
     flow.routes_back = out;
@@ -242,6 +253,17 @@ export function flowProblem(raw: unknown, ids: readonly string[], entry: string,
       if (ctx.has !== undefined && !ctx.has(kind, id)) return `the loop's flow.${key} names ${shown(id)}, which is no ${kind} here`;
     }
     flow[key] = [...(list as string[])];
+  }
+
+  if (Object.hasOwn(given, "checks")) {
+    const list = given.checks;
+    if (!Array.isArray(list) || !list.every((x) => typeof x === "string" && x !== "")) return "the loop's flow.checks must be a list of check ids";
+    const seen = new Set<string>();
+    for (const id of list as string[]) {
+      if (seen.has(id)) return `the loop's flow.checks lists ${shown(id)} twice`;
+      seen.add(id);
+    }
+    flow.checks = [...(list as string[])];
   }
 
   if (Object.hasOwn(given, "optional")) {
@@ -371,7 +393,7 @@ export function flowSaveProblem(base: FlowDecl | undefined, candidate: FlowDecl 
       if (!had.includes(id) && !listed.includes(id)) return `a candidate may add only a ${kind} the configuration allows (loops.flow_allow.${key}): ${shown(id)} is not listed`;
     }
   }
-  for (const key of ["routes_back", "pack", "optional"] as const) {
+  for (const key of ["routes_back", "pack", "optional", "checks"] as const) {
     if (JSON.stringify(base[key] ?? null) !== JSON.stringify(candidate[key] ?? null)) return `a candidate changes the caps, personas and skills of a flow only (lower caps, fewer personas and skills): not its ${key}`;
   }
   return null;

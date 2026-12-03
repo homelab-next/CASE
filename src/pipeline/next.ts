@@ -2,6 +2,7 @@ import type { CaseState, StageState } from "../core/state";
 import { adoptOffer, blockers, latestDraft, publishable } from "../core/state";
 import { capHit, capSentence, flowTotals, noProgress } from "../core/flow";
 import type { RunHold } from "../core/types";
+import { routeBack } from "../core/challenge";
 import { pointsOf, reviewConflict, uncitableNote } from "./conflict";
 import type { ConflictFound } from "./conflict";
 import type { Pipeline, StageManifest } from "./manifests";
@@ -95,22 +96,29 @@ export function nextStep(state: Readonly<CaseState>, pipeline: Pipeline, opts: {
         const note = d === null ? null : uncitableNote(state, pointsOf(state, m.role, d.hash));
         if (note !== null) reason = `${reason} ${note}`;
       }
-      const edge = `${st.id}>${m.on_fail}`;
+      // CTI flow, task 4: a loop with route-backs sends a failed challenge by the class of its blocking challenge; reviewers' disagreements and a person's ruling keep on_fail
+      let to = m.on_fail;
+      const routes = pipeline.flow?.routes_back;
+      const shown = latestDraft(state as CaseState);
+      if (routes !== undefined && m.role === "challenge" && conflict === null && shown !== null) {
+        to = routeBack(routes, m.on_fail, Object.values(state.challenges).filter((c) => c.draft_hash === shown.hash && c.status === "open")).to;
+      }
+      const edge = `${st.id}>${to}`;
       const n = Object.hasOwn(run.sendbacks, edge) ? run.sendbacks[edge]! : 0;
       // the cap counts since a person's resume past it last set the count aside
       const base = Object.hasOwn(run.sendback_base, edge) ? run.sendback_base[edge]! : 0;
       if (n - base >= SEND_BACK_CAP && opts.allow_capped !== true) {
-        return { kind: "pause", reason: `${st.title} has sent work back to ${title(m.on_fail)} ${SEND_BACK_CAP} times. Last reason: ${reason}`, hold: { kind: "send_back", edge } };
+        return { kind: "pause", reason: `${st.title} has sent work back to ${title(to)} ${SEND_BACK_CAP} times. Last reason: ${reason}`, hold: { kind: "send_back", edge } };
       }
       // the loop's flow (CTI flow, task 1): its caps and the progress rule, from the ledger's own counters; a loop with none keeps the constant above and nothing else
       if (pipeline.flow !== undefined && opts.allow_capped !== true) {
         const hit = capHit(pipeline.flow, edge, flowTotals(run).byEdge);
-        if (hit !== null) return { kind: "pause", reason: `${st.title} has sent work back to ${title(m.on_fail)}: ${capSentence(hit)}. Last reason: ${reason}`, hold: { kind: "send_back", edge } };
+        if (hit !== null) return { kind: "pause", reason: `${st.title} has sent work back to ${title(to)}: ${capSentence(hit)}. Last reason: ${reason}`, hold: { kind: "send_back", edge } };
         if (noProgress(run.flow !== undefined && Object.hasOwn(run.flow.marks, edge) ? run.flow.marks[edge] : undefined, { cards: Object.keys(state.cards).length, drafts: state.drafts.length })) {
-          return { kind: "pause", reason: `${st.title} has sent work back to ${title(m.on_fail)} again with no new card and no new draft since the last time (edge ${edge}). Last reason: ${reason}`, hold: { kind: "send_back", edge } };
+          return { kind: "pause", reason: `${st.title} has sent work back to ${title(to)} again with no new card and no new draft since the last time (edge ${edge}). Last reason: ${reason}`, hold: { kind: "send_back", edge } };
         }
       }
-      return begin(m.on_fail, { from: st.id, to: m.on_fail, reason, count: n + 1 });
+      return begin(to, { from: st.id, to: to, reason, count: n + 1 });
     }
     case "passed": break;
   }

@@ -1,0 +1,9 @@
+# SAMPLE: the caps are the owner's to replace. Opt-in: run only by a loop whose flow.checks lists it.
+kind: check
+id: section-lengths
+title: Each section is within its length cap
+order: 14
+script: 14-section-lengths.ts
+runner: bun
+timeout_ms: 10000
+opt_in: true
