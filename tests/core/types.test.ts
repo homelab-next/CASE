@@ -17,10 +17,11 @@ test("a persona is an actor with exactly a kind, an id and a seat", () => {
 test("the three entries of seats are entry types, and org.bound's blob is a reference", () => {
   for (const t of ["org.bound", "gate.signed", "decision.recorded"]) expect(isEntryType(t)).toBe(true);
   // slice 24 added four evidence entries after them
-  expect(ENTRY_TYPES.slice(-9, -6)).toEqual(["org.bound", "gate.signed", "decision.recorded"]);
-  expect(ENTRY_TYPES.slice(-6, -2)).toEqual(["evidence.frozen", "exhibit.registered", "exhibit.verified", "exhibit.transferred"]);
-  // and the legal hold's two (the droppable commit)
-  expect(ENTRY_TYPES.slice(-2)).toEqual(["hold.placed", "hold.released"]);
+  expect(ENTRY_TYPES.slice(-10, -7)).toEqual(["org.bound", "gate.signed", "decision.recorded"]);
+  expect(ENTRY_TYPES.slice(-7, -3)).toEqual(["evidence.frozen", "exhibit.registered", "exhibit.verified", "exhibit.transferred"]);
+  // and the legal hold's two (the droppable commit), then the CTI flow's loose-ends assessment (task 3)
+  expect(ENTRY_TYPES.slice(-3, -1)).toEqual(["hold.placed", "hold.released"]);
+  expect(ENTRY_TYPES.slice(-1)).toEqual(["looseends.assessed"]);
   expect(BLOB_FIELDS["evidence.frozen"]).toEqual(["blob"]);
   expect(BLOB_FIELDS["org.bound"]).toEqual(["blob"]);
 });

@@ -33,7 +33,7 @@ import type { MetricSpec } from "../core/status";
 /** The improve loop's seven roles, in the order its stages run. */
 export const IMPROVE_ROLES = ["select", "propose", "probe", "compose", "judge", "reflect", "adopt"] as const;
 export type ImproveRole = (typeof IMPROVE_ROLES)[number];
-export const ROLES = ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback", "subloop", "profile", "compare", "criterion", "match", "compute", "acquire", "intake", "execute", ...IMPROVE_ROLES] as const;
+export const ROLES = ["frame", "plan", "research", "assemble", "checks", "evaluate", "challenge", "publish", "feedback", "subloop", "profile", "compare", "criterion", "match", "compute", "acquire", "intake", "execute", "loose-ends", ...IMPROVE_ROLES] as const;
 export type Role = (typeof ROLES)[number];
 const isImproveRole = (role: string): role is ImproveRole => (IMPROVE_ROLES as readonly string[]).includes(role);
 /** The builder tools a stage of role propose may list. */
@@ -215,6 +215,16 @@ function improveRunsProblem(b: Body): string | null {
     if (b.runs !== "script" && b.runs !== "agent") return "a stage of role judge runs a script or an agent";
   } else if (b.runs !== "agent") return `a stage of role ${b.role} runs an agent`;
   return null;
+}
+
+/** Why a stage of role loose-ends (CTI flow, task 3) cannot run as it says, or null: a script (the best ranked are followed) or an agent (a pick among the candidates), never a person; no gate; no tool (it runs no lookup); an agent has an output schema, a script has no model or schema. */
+function looseEndsRunsProblem(b: Body): string | null {
+  if (b.role !== "loose-ends") return null;
+  if (b.runs !== "script" && b.runs !== "agent") return "a stage of role loose-ends runs a script (the best ranked) or an agent (a pick), never a person or a loop";
+  if (b.gate != null) return "a loose-ends stage has no gate";
+  if ((b.tools ?? []).length > 0) return "a stage of role loose-ends has no tools: it runs no lookup";
+  if (b.runs === "script") return b.model != null || b.fast_model != null || b.schema != null ? "a loose-ends stage that runs a script has no model or schema" : null;
+  return b.schema == null ? "a loose-ends stage that runs an agent needs an output schema: schema: loose-ends-output" : null;
 }
 
 /** The code stages of a matter's custody (slice 24): the preservation and the intake of exhibits. */
@@ -424,7 +434,7 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
   } else if (b.probe != null) return "only a probe stage has probe";
   if (b.gate === "adopt" && b.role !== "adopt") return "only an adopt stage has gate adopt";
   if (b.role === "adopt" && b.gate !== "adopt") return "an adopt stage has gate: adopt";
-  const runsProblem = improveRunsProblem(b) ?? profileCompareProblem(b);
+  const runsProblem = improveRunsProblem(b) ?? looseEndsRunsProblem(b) ?? profileCompareProblem(b);
   if (runsProblem !== null) return runsProblem;
   const gate = gateOf(b);
   if (typeof gate === "string") return gate;
@@ -521,6 +531,13 @@ export function pipelineProblem(stages: StageManifest[]): string | null {
       if (at === start.id) return `on_pass cycle: ${walked.join(" > ")}`;
       if (walked.indexOf(at) !== walked.length - 1) break;
     }
+  }
+  // CTI flow, task 3: a loose-ends stage sends the run back to Plan (a new plan and its gate), so it comes after a plan stage and names one as its on_fail
+  for (const [i, s] of stages.entries()) {
+    if (s.role !== "loose-ends") continue;
+    if (!stages.slice(0, i).some((x) => x.role === "plan")) return `the loose-ends stage "${s.id}" needs a plan stage before it`;
+    const back = s.on_fail === null ? undefined : byId.get(s.on_fail);
+    if (back === undefined || back.role !== "plan") return `the loose-ends stage "${s.id}" sends its work back to a plan stage: its on_fail must name one, not ${JSON.stringify(s.on_fail)}`;
   }
   for (const gate of GATES) {
     const n = stages.filter((s) => s.gate === gate).length;

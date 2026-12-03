@@ -1,0 +1,58 @@
+# Synthetic, the stack layout: version 3 of the CTI rollup (CTI flow, task 3). Version 2's nine roles and its flow with a loose-ends stage between research and assemble (a loop file is immutable data, so the v0, v1 and v2 files keep their
+# bytes and their hashes; this is a new file). Code lists the case's dead ends, prices and ranks them; an optional short model pick chooses among them by ref; a pick sends the run back to Plan (the plan gate stays: a person signs the new plan), within
+# loose_ends_passes 1 and loose_ends_per_pass 3. The stage is optional: past soft_budget_fraction of the token budget it passes at once.
+kind: loop
+id: cti-rollup-3
+title: CTI rollup, version 3
+about: >-
+  What do the sources hold about one threat question, and how sure are we? Frame the question, plan and run the lookups, look at the dead ends once, assemble ICD 203 findings, check, evaluate and challenge them,
+  and publish at a person's gate.
+version: 3
+profile: cti-rollup-3
+entry: frame
+stages:
+  - frame
+  - plan
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_step, run_pivot, run_query, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: loose-ends
+    on_fail: plan
+  - loose-ends
+  - assemble
+  - checks
+  - evaluate
+  - challenge
+  - publish
+  - feedback
+flow:
+  caps:
+    replans: 2
+    loose_ends_passes: 1
+    loose_ends_per_pass: 3
+    senior_data_requests: 1
+    adversarial_routebacks: 3
+    total_backedges: 7
+    parallel_analysts: 2
+    token_budget: 600000
+    soft_budget_fraction: 0.8
+  pack: digest
+  personas: [analyst, osint-analyst]
+  skills: [writing-guide, sat-ach]
+  optional: [loose-ends]
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

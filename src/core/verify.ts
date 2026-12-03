@@ -20,6 +20,8 @@ import { isFired, isFiredRegister, isFollowed, isSkipped, occurrences, registerO
 import { baseOf, foldRegister } from "./register";
 import { isClockBound, isInstant } from "./clock";
 import { capHit, overCapSentence, overConstantSentence } from "./flow";
+import { assessedProblem, factsOfInput, LOOSE_PER_PASS_DEFAULT, LOOSE_PREFIX, looseEnds, looseFacts, maxWeightOf, passesUsed, pursuedProblem, skipReason, tokensLeft, usedTokens } from "./looseends";
+import type { LooseInput } from "./looseends";
 import type { FlowRuntime } from "./flow";
 import { withinMs } from "./deadline";
 import { PRODUCT_KINDS, envelopeProblem } from "./envelope";
@@ -2965,4 +2967,123 @@ export function verifyHypotheses(caseDir: string): FlowReport {
 export function hypothesesLines(r: FlowReport): string[] {
   if (r.ok && !r.checked) return [];
   return [r.ok ? "hypotheses: ok, every hypothesis, comparison and issue is as the rule of the loop this run bound allows" : `hypotheses: BROKEN: ${r.problems[0] ?? "it differs"}`];
+}
+
+// ---------- loose ends (CTI flow, task 3) ----------
+
+/** What verifyLooseEnds reads of a bound lock: the loose-ends stage (the stage whose edge counts against loose_ends_passes), the caps that bear on a pass, and the stages the loop declares optional. */
+interface LooseLock { stage: string | null; cap: number | undefined; perPass: number; fraction: number | undefined; optional: string[] }
+function lockLooseOf(lock: unknown): LooseLock {
+  const none: LooseLock = { stage: null, cap: undefined, perPass: LOOSE_PER_PASS_DEFAULT, fraction: undefined, optional: [] };
+  if (!isObj(lock) || !isObj(lock.flow)) return none;
+  const f = lock.flow as Record<string, unknown>;
+  const caps = isObj(f.caps) ? (f.caps as Record<string, unknown>) : {};
+  const edges = isObj(f.edges) ? (f.edges as Record<string, unknown>) : {};
+  const stage = Object.entries(edges).find(([, g]) => g === "loose_ends_passes")?.[0]?.split(">")[0] ?? null;
+  const num = (x: unknown): number | undefined => (typeof x === "number" ? x : undefined);
+  return { stage, cap: num(caps.loose_ends_passes), perPass: num(caps.loose_ends_per_pass) ?? LOOSE_PER_PASS_DEFAULT, fraction: num(caps.soft_budget_fraction), optional: Array.isArray(f.optional) ? f.optional.filter((x): x is string => typeof x === "string") : [] };
+}
+
+const noneOr = (xs: readonly string[]): string => (xs.length === 0 ? "none" : xs.join(", "));
+
+/**
+ * The loose-ends assessments of a case, judged by the functions the stage used (src/core/looseends.ts), each against the state folded from the entries up to the START of its pass, so what comes later never changes a verdict:
+ * written by the engine; the bound loop declares a loose-ends stage and it is that stage; a pass open and not yet assessed (one per pass, none after the stage finished); the payload exactly an assessment; the pass skipped exactly when
+ * skipReason says (passes used from the ledger, the soft budget from the fold); candidates and dropped what looseEnds makes of the recorded inputs; the inputs' facts (values, steps, goals, tokens left, the frame's weight limit) what
+ * the ledger folds to; pursued some of the candidates, once each, within the bound loop's per-pass cap; a refused pick pursuing nothing; each finish agreeing with its pass. What no ledger alone proves: the route, weight and grade of a
+ * VALUE (the registry the run read made them) and the order of the model's pick.
+ */
+export function verifyLooseEnds(caseDir: string): FlowReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let lock: LooseLock = lockLooseOf(null);
+  let runId = "";
+  let first: string | null = null;
+  let checked = false;
+  /** The passes open: the seq the pass started at and what its assessment (if any) said. */
+  const open = new Map<string, { start: number; assessed: { seq: number; pursued: number } | null }>();
+  for (const e of entries) {
+    const p = isObj(e.payload) ? (e.payload as Record<string, unknown>) : null;
+    if (p === null) continue;
+    if (e.type === "loop.bound") {
+      const bytes = blobOf(caseDir, p.lock);
+      lock = lockLooseOf(null);
+      if (bytes !== null) try { lock = lockLooseOf(JSON.parse(new TextDecoder().decode(bytes))); } catch { /* an unreadable lock declares no loose-ends stage */ }
+    } else if (e.type === "run.started") {
+      runId = typeof p.run === "string" ? p.run : "";
+      const stages = Array.isArray(p.stages) ? (p.stages as unknown[]).filter(isObj) : [];
+      first = stages.length > 0 && typeof stages[0]!.id === "string" ? (stages[0]!.id as string) : null;
+      open.clear();
+    } else if (e.type === "stage.started" && p.stage === lock.stage && lock.stage !== null) {
+      open.set(lock.stage, { start: e.seq, assessed: null });
+    } else if (e.type === "stage.finished" && p.stage === lock.stage && lock.stage !== null && p.outcome !== "declined") {
+      checked = true;
+      const cur = open.get(lock.stage);
+      if (cur === undefined) continue;
+      if (cur.assessed === null) problems.push(`entry ${e.seq}: the stage ${lock.stage} finished without assessing its pass`);
+      else {
+        const back = p.outcome === "fail" && typeof p.reason === "string" && p.reason.startsWith(LOOSE_PREFIX);
+        if (back && cur.assessed.pursued === 0) problems.push(`entry ${e.seq}: the stage ${lock.stage} sent the work back as loose ends, and its pass pursued nothing`);
+        if (p.outcome === "pass" && cur.assessed.pursued > 0) problems.push(`entry ${e.seq}: the stage ${lock.stage} passed, and its pass pursued ${cur.assessed.pursued}`);
+      }
+      open.delete(lock.stage);
+    } else if (e.type === "looseends.assessed") {
+      checked = true;
+      const at = `entry ${e.seq}`;
+      // a refused assessment still closes its pass's account (one finding for it, not one more for the finish that follows)
+      const mark = (): void => { const c = lock.stage === null ? undefined : open.get(lock.stage); if (c !== undefined && c.assessed === null) c.assessed = { seq: e.seq, pursued: Array.isArray(p.pursued) ? p.pursued.length : 0 }; };
+      const a = e.actor as { kind?: unknown; id?: unknown } | null;
+      if (a === null || a.kind !== "system" || a.id !== "engine") { mark(); problems.push(`${at}: looseends.assessed was written by the ${whoIs(e.actor)}; only the engine (system engine) writes one`); continue; }
+      if (lock.stage === null) { problems.push(`${at}: looseends.assessed is written by a loose-ends stage, and the loop this run bound declares none`); continue; }
+      const shape = assessedProblem(p);
+      if (shape !== null) { mark(); problems.push(`${at}: ${shape}`); continue; }
+      if (e.stage !== lock.stage) { problems.push(`${at}: looseends.assessed names the stage ${String(e.stage)}, which is not the loop's loose-ends stage (${lock.stage})`); continue; }
+      const cur = open.get(lock.stage);
+      if (cur === undefined) { problems.push(`${at}: looseends.assessed was written when the stage ${lock.stage} had no pass open (it had finished or never started)`); continue; }
+      if (cur.assessed !== null) { problems.push(`${at}: the stage ${lock.stage} already assessed this pass (entry ${cur.assessed.seq})`); continue; }
+      const pay = p as { candidates: string[]; pursued: string[]; dropped: { ref: string; reason: string }[]; inputs?: LooseInput; skipped?: string; refused?: string[] };
+      cur.assessed = { seq: e.seq, pursued: pay.pursued.length };
+      const before = fold(entries, cur.start);
+      // the pass is skipped exactly when the bound loop says so: its passes used (counted from the entries before the pass started) and the soft budget at its start
+      const expected = skipReason({
+        cap: lock.cap, optional: lock.optional.includes(lock.stage), fraction: lock.fraction, budget: before.run.budget_tokens, used: usedTokens(before),
+        passes: passesUsed(entries.filter((x) => x.seq < cur.start), lock.stage, runId),
+      });
+      const recorded = pay.skipped ?? null;
+      if (recorded !== expected) {
+        problems.push(`${at}: the pass is recorded as ${recorded === null ? "run" : `skipped as ${recorded}`}, and the loop this run bound ${expected === null ? "does not skip it" : `skips it as ${expected}`}`);
+        continue;
+      }
+      if (recorded !== null) continue;
+      const input = pay.inputs!;
+      const made = looseEnds(input);
+      const refs = made.candidates.map((c) => c.ref);
+      if (canonical(pay.candidates) !== canonical(refs)) problems.push(`${at}: its candidates (${noneOr(pay.candidates)}) are not what its inputs make (${noneOr(refs)})`);
+      const dropOf = (xs: readonly { ref: string; reason: string }[]): string => noneOr(xs.map((d) => `${d.ref} ${d.reason}`));
+      if (canonical(pay.dropped as unknown as Json) !== canonical(made.dropped as unknown as Json)) problems.push(`${at}: its dropped (${dropOf(pay.dropped)}) are not what its inputs make (${dropOf(made.dropped)})`);
+      const bad = pursuedProblem(pay.candidates, pay.pursued, lock.perPass);
+      if (bad !== null) problems.push(`${at}: ${bad}`);
+      if (pay.refused !== undefined && pay.refused.length > 0 && pay.pursued.length > 0) problems.push(`${at}: its pick was refused, and it pursued ${pay.pursued.length}`);
+      // the facts of the inputs are the fold's at the start of the pass
+      const now = looseFacts(before);
+      const had = factsOfInput(input);
+      for (const part of ["values", "steps", "goals"] as const) {
+        if (canonical(had[part] as unknown as Json) !== canonical(now[part] as unknown as Json)) problems.push(`${at}: its inputs' ${part} are not the case's at the start of the pass`);
+      }
+      let limit: number | null = null;
+      const frame = first === null ? undefined : entries.findLast((x) => x.seq < cur.start && x.type === "stage.finished" && isObj(x.payload) && x.payload.stage === first && x.payload.outcome === "pass" && isObj(x.payload.output));
+      const bytes = frame === undefined || !isObj(frame.payload) ? null : blobOf(caseDir, (frame.payload as Record<string, unknown>).output);
+      if (bytes !== null) try { limit = maxWeightOf(JSON.parse(new TextDecoder().decode(bytes))); } catch { limit = null; }
+      if (input.remaining.weight !== limit) problems.push(`${at}: its inputs' remaining.weight is ${String(input.remaining.weight)}, and the frame's limit at the start of the pass was ${limit === null ? "none" : limit}`);
+      const left = tokensLeft(before);
+      if (input.remaining.tokens !== left) problems.push(`${at}: its inputs' remaining.tokens is ${String(input.remaining.tokens)}, and the run had ${left === null ? "no budget" : `${left} left`} at the start of the pass`);
+    }
+  }
+  return { ok: problems.length === 0, checked, problems };
+}
+
+/** No line for a case with nothing to check; else `loose ends: ok` or `loose ends: BROKEN: <the first difference>`. */
+export function looseEndsLines(r: FlowReport): string[] {
+  if (r.ok && !r.checked) return [];
+  return [r.ok ? "loose ends: ok, every assessment is what its inputs make, and its inputs are what the ledger folds to" : `loose ends: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }

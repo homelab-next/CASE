@@ -82,7 +82,7 @@ export interface LoopLock {
 }
 /** What the engine reads of a flow while it runs: the caps and edges, and the pack mode and allow-lists only where declared (a flow without them has the runtime it had). */
 function runtimeFlow(caps: FlowDecl["caps"], edges: Record<string, FlowGroup | null>, decl: FlowDecl): NonNullable<Pipeline["flow"]> {
-  return { caps: caps ?? {}, edges, ...(decl.pack === undefined ? {} : { pack: decl.pack }), ...(decl.personas === undefined ? {} : { personas: [...decl.personas] }), ...(decl.skills === undefined ? {} : { skills: [...decl.skills] }) };
+  return { caps: caps ?? {}, edges, ...(decl.pack === undefined ? {} : { pack: decl.pack }), ...(decl.personas === undefined ? {} : { personas: [...decl.personas] }), ...(decl.skills === undefined ? {} : { skills: [...decl.skills] }), ...(decl.optional === undefined ? {} : { optional: [...decl.optional] }) };
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
 export interface LoopCaps { max_depth: number; max_children: number;

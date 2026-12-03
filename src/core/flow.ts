@@ -31,6 +31,8 @@ export interface FlowRuntime {
   caps: Partial<Record<FlowCapName, number>>; edges: Record<string, FlowGroup | null>;
   /** The loop's declared pack mode and persona and skill allow-lists (task 2), written only when the manifest declares them. */
   pack?: (typeof FLOW_PACKS)[number]; personas?: string[]; skills?: string[];
+  /** The stages the loop declares optional (task 3): past the soft budget their runners pass at once. Written only when the manifest declares some. */
+  optional?: string[];
 }
 /** The flow as a loop's lock records it: the declaration and the edges, for verify to hold a ledger to without the stage files. */
 export type FlowLock = FlowDecl & { edges: Record<string, FlowGroup | null> };

@@ -1,0 +1,4 @@
+kind: schema
+id: loose-ends-output
+title: Loose ends output
+schema: {"type": "object", "additionalProperties": false, "required": ["pick"], "properties": {"pick": {"type": "array", "maxItems": 20, "items": {"type": "string"}, "description": "refs of the loose ends worth another look, exactly as listed, each once"}, "why": {"type": "string", "maxLength": 300}}}

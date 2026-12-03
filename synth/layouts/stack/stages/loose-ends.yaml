@@ -1,0 +1,17 @@
+# Synthetic, the stack layout: the loose-ends stage of the cti-rollup-3 loop (CTI flow, task 3). Code lists the dead ends of the case (values no query was bound to, empty results that prove nothing, partial and blocked steps, goals no step reached),
+# prices them against what is left of the budget and ranks them; the model may only pick among them by ref (a ref that is not listed is refused), and code decides. It has no tools: it runs no lookup. A pick sends the run back to Plan (a person signs
+# the plan gate again); a run with nothing worth it goes on. Declared optional by the loop, it passes at once past the soft budget.
+kind: stage
+id: loose-ends
+title: Loose ends
+order: 4
+phase: analysis
+runs: agent
+role: loose-ends
+gate: null
+reviews: false
+tools: []
+schema: loose-ends-output
+model: { provider: scripted, model: sample-run, effort: null }
+on_pass: assemble
+on_fail: plan

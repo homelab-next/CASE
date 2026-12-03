@@ -9,6 +9,7 @@ import { buildPlan, loopPlanProblem } from "../plans";
 import { HYP_ASSUMPTIONS_MAX, HYP_IDS, HYP_MAX, HYP_TEXT_MAX, planHypothesesProblem } from "../../core/hypotheses";
 import type { NeedsAllow } from "../../core/hypotheses";
 import { gapsPart, gleanPart } from "../glean";
+import { looseEndsPart } from "../looseends";
 import { unmetPart } from "../unmet";
 import type { PlanOutput } from "../plans";
 import type { StageEnd, StageEnv } from "../engine";
@@ -174,6 +175,15 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
   // after a research pass sent the work back because a sub-goal is blocked: which, and the issues its analyst logged
   const unmet = unmetPart(session, stageOfRole(env, "research"));
   if (unmet !== null) extras.push(unmet);
+  // after a loose-ends pass sent the work back: the dead ends it chose to follow, listed by code
+  let loose: PackPart | null = null;
+  try {
+    loose = looseEndsPart(session, stageOfRole(env, "loose-ends"));
+  } catch (err) {
+    if (err instanceof ContextError) return { kind: "stalled", reason: `${titleOf(env)}: ${err.message}` };
+    throw err;
+  }
+  if (loose !== null) extras.push(loose);
   extras.push(packPart({ kind: "routes", id: "route-catalogue", title: "The pivots a route may use", text: routeCatalogue(deps.registry), fixed: false, entries, written_by: [], floor: null }));
   const research = researchWhere(env);
   const m = state.meta;
@@ -182,6 +192,7 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
     m === null ? "" : `The question asked: ${m.asked}`,
     `Reply with the goal and, for each sub-goal, its starting values, the type wanted and a route of pivot ids that the route finder offers (use find_routes).`,
     `Where a playbook fits a sub-goal (use list_playbooks), give its id as "playbook" and an empty route; code runs it with no further model call.`,
+    loose === null ? "" : `The part titled "Loose ends to follow" lists dead ends of this case that a loose-ends pass chose: plan a route for each that bears on the question, or leave it.`,
     glean === null ? "" : `The part titled "What the new values open up" lists values the workbench extracted that are new since the plan was last accepted or not yet looked up (at most 20, the most useful first), with the pivots from each type and the open sub-goals each bears on. Choose which, if any, to follow: a sub-goal may start from one of them.`,
   ].filter((x) => x !== "").join("\n");
 

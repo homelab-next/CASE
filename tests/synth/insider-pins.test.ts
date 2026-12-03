@@ -38,7 +38,8 @@ test("an org setup's built root and lake are byte-identical (the root since the 
   // CTI flow task 1: the built org root moved abdca718... -> 06560c20... because it holds the stack's cti-rollup loop and profile and the sample's three new context files. The lake digest is unchanged.
   // CTI flow task 2: 06560c20... -> c1efdb14... because it also holds the stack's new loops/cti-rollup-2.yaml. The lake digest is unchanged.
   // moved by the building-loops skill text (flow block), 0.30.0
-  expect(hashDir(join(org.dir, "root"))).toBe("6f199be0a48a804c7748bab92eb4bb422fb59aef2aa49aa69fd03325270f623e");
+  // CTI flow task 3 (deliberate): the org root also holds the stack's new cti-rollup-3 loop, its loose-ends stage, profile and schema: 6f199be0... -> 8c963b6e...; the lake digest is unchanged.
+  expect(hashDir(join(org.dir, "root"))).toBe("8c963b6e5446fc6d92864864461720f429c3e3b61e8151a39a9196c2ba0569b6");
   expect(org.setup.digest).toBe("5afdf0a827c2617bb04ac6a71a426b498292770ff527b0118c751c6dd12a7825");
   expect(Object.keys(org.setup.params)).not.toContain("insider");
 });

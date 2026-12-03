@@ -56,6 +56,7 @@ import { compareRunner } from "./stages/compare";
 import { criterionRunner } from "./stages/criterion";
 import { matchRunner } from "./stages/match";
 import { computeRunner } from "./stages/compute";
+import { looseEndsRunner } from "./stages/looseends";
 import { acquireRunner } from "./stages/acquire";
 import { executeRunner } from "./stages/execute";
 import { intakeRunner } from "./stages/intake";
@@ -172,7 +173,7 @@ export class Engine {
 
   /** Builds an engine and writes nothing: a read (a status, a replay) can use one. A command that acts opens it with Engine.open. */
   constructor(private readonly session: CaseSession, private readonly deps: EngineDeps, opts: { runners?: Partial<Record<Role, StageRunner>> } = {}) {
-    this.runners = { frame: frameRunner, plan: planRunner, research: researchRunner, assemble: assembleRunner, checks: checksRunner, evaluate: evaluateRunner, challenge: challengeRunner, publish: publishRunner, feedback: feedbackRunner, subloop: subloopRunner, profile: profileRunner, compare: compareRunner, criterion: criterionRunner, match: matchRunner, compute: computeRunner, acquire: acquireRunner, intake: intakeRunner, execute: executeRunner, ...IMPROVE_RUNNERS, ...opts.runners };
+    this.runners = { frame: frameRunner, plan: planRunner, research: researchRunner, assemble: assembleRunner, checks: checksRunner, evaluate: evaluateRunner, challenge: challengeRunner, publish: publishRunner, feedback: feedbackRunner, subloop: subloopRunner, profile: profileRunner, compare: compareRunner, criterion: criterionRunner, match: matchRunner, compute: computeRunner, acquire: acquireRunner, intake: intakeRunner, execute: executeRunner, "loose-ends": looseEndsRunner, ...IMPROVE_RUNNERS, ...opts.runners };
     this.bind();
   }
 

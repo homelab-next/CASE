@@ -556,6 +556,12 @@ export interface Payloads {
   // the legal hold (slice 24, src/core/hold.ts): each is one seat's sign-off, the authorizer's and counsel's; a hold stands when both have signed it
   "hold.placed": { hold: number; scope: "case" | "exhibit"; ids: string[]; reason_code: string; seat: string; simulated?: true; played_by?: string };
   "hold.released": { hold: number; seat: string; simulated?: true; played_by?: string };
+  /**
+   * CTI flow, task 3 (src/core/looseends.ts): what one pass of a loose-ends stage found and chose, written by the engine once a pass. `candidates` and `dropped` are what looseEnds() makes of `inputs` (verify recomputes
+   * them, and the facts of `inputs` from the fold); `pursued` is the pick (a model's, or the best ranked), refs from `candidates` cut at flow.caps.loose_ends_per_pass; `refused` the clipped picks code refused. A pass that was
+   * skipped holds `skipped` and nothing else. Written only by a loop that has a loose-ends stage.
+   */
+  "looseends.assessed": { candidates: string[]; pursued: string[]; dropped: { ref: string; reason: "over-budget" | "over-limit" }[]; inputs?: Json; skipped?: "budget" | "passes"; refused?: string[] };
   // actions (slice 25, src/core/actions.ts): a person's request, each seat's sign-off, and the one execution through the simulator (the store's mirror is `action.entered`, in the action store)
   "action.requested": { id: string; kind: "isolate_host" | "disable_account"; target: string; reason: string; request_hash: string };
   "action.signed": { id: string; seat: string; request_hash: string; simulated?: true; played_by?: string };
@@ -769,6 +775,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "org.bound": true, "gate.signed": true, "decision.recorded": true,
   "evidence.frozen": true, "exhibit.registered": true, "exhibit.verified": true, "exhibit.transferred": true,
   "hold.placed": true, "hold.released": true,
+  "looseends.assessed": true,
 });
 const ENTRY_TYPE_SET: ReadonlySet<string> = new Set(ENTRY_TYPES);
 export const isEntryType = (x: unknown): x is EntryType => typeof x === "string" && ENTRY_TYPE_SET.has(x);

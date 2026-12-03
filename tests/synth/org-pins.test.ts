@@ -27,16 +27,17 @@ beforeAll(() => {
 afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
 // Triage text (intake-triage v4): the stack overlay hash moved 7894f7ee... -> 300e5571... and a stack setup's built root fbde920c... -> c002fe4a...: the overlay gained the triage plan and assemble procedures, the profile names them and the loop is version 4. The lake digest is unchanged.
+// CTI flow task 3 (deliberate): the stack overlay gained loops/cti-rollup-3.yaml, stages/loose-ends.yaml, context/cti-rollup-3-profile.yaml and context/schemas/loose-ends-output.yaml (85305026... -> bfb30d7f...), so the built stack root moved (5e75969a... -> 4865e876...); the generic root, the org root excepted (insider-pins), and every lake digest are unchanged.
 // CTI flow task 2 (deliberate): the stack overlay gained loops/cti-rollup-2.yaml (48ea9ed9... -> 85305026...), so the built stack root moved (cc7145ee... -> 32a99680...) and the generic root with it; every lake digest is unchanged.
 // CTI flow task 1 (deliberate): the stack overlay gained loops/cti-rollup.yaml and context/cti-rollup-profile.yaml (300e5571... -> 48ea9ed9...); the sample gained the osint-analyst persona and the writing-guide and sat-ach skills, so the built roots moved (stack c002fe4a... -> cc7145ee..., generic ed0e4485... -> 6964451a...). Every lake digest and the synth root are unchanged.
 test("the generic overlay and the stack overlay are byte-identical", () => {
   expect(hashDir(join(REPO, "synth", "root"))).toBe("66caa07394b642e77650a15d75f503d645261b187ec27bc877e61c13ca383ff4");
-  expect(hashDir(join(REPO, "synth", "layouts", "stack"))).toBe("8530502666fa94f667b882e617afb77427ce3df38f5097b772a50ae7c956855e");
+  expect(hashDir(join(REPO, "synth", "layouts", "stack"))).toBe("bfb30d7f6b4e7ded372f0d213cb9f3b14e1471e02d3778ad26d9290653c0dbce");
 });
 
 test("a stack setup's and a generic setup's built roots and lakes are byte-identical", () => {
   // moved by the building-loops skill text (flow block), 0.30.0
-  expect(hashDir(join(stack.dir, "root"))).toBe("5e75969aa6c4c7aca0be9bb9f3245e9f3c48497be4af3d2b289c01758c31e214");
+  expect(hashDir(join(stack.dir, "root"))).toBe("4865e876ba65a7770da02930de5d516110ee1fe9d3190bd9614e091176865754");
   expect(stack.setup.digest).toBe("67534651272c46b011b46b477236adcb402b9be66a7f3850ceef7f059da7c082");
   // moved by the building-loops skill text (flow block), 0.30.0
   expect(hashDir(join(generic.dir, "root"))).toBe("32577c72c842451bdb3c09865cd587d1bc2c2f89de2abef85e86e2511bf16e4c");
