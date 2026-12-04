@@ -88,7 +88,7 @@ const lastSaid = (i: number): string => sent(i).messages.at(-1)!.content;
 
 test("after a reply of proposals the analyst is told what is kept and what to do next", async () => {
   await toAssemble([calls(...REST), calls(NAR), out()]);
-  expect(lastSaid(1)).toBe("Kept: the draft now has findings f1, f2 and summary, gaps_and_limits, alternatives, assessment set. Do not send any of these again. Still missing: narrative. Propose what is missing now, in one reply.");
+  expect(lastSaid(1)).toBe("Kept: the draft now has findings f1, f2 and summary, gaps_and_limits, alternatives, assessment set. Do not send again what you have sent and had accepted. Still missing: narrative. Propose what is missing now, in one reply.");
   expect(lastSaid(2)).toContain("Nothing required is missing.");
   expect(lastSaid(2)).toContain("reply now with the output");
 });

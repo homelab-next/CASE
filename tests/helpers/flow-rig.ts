@@ -46,9 +46,10 @@ export const G2: ScriptReply[] = [calls(call("run_step", { step: "s3" })), answe
 export interface FlowRig { s: CaseSession; engine: Engine; deps: EngineDeps; entries(): readonly Entry[]; ofType<T extends Entry["type"]>(t: T): Extract<Entry, { type: T }>[]; close(): void }
 
 /** `flow` is the loop's flow block (the sample's frame, plan, research, assemble, checks, evaluate, challenge, publish and feedback stages); `replies` are the scripted answers by agent id. */
-export function flowRig(replies: Record<string, ScriptReply[]>, flow: Record<string, unknown> | null, opts: { parallel?: number; runners?: Partial<Record<Role, StageRunner>>; context?: number } = {}): FlowRig {
+export function flowRig(replies: Record<string, ScriptReply[]>, flow: Record<string, unknown> | null, opts: { parallel?: number; runners?: Partial<Record<Role, StageRunner>>; context?: number; edit?: (root: string) => void } = {}): FlowRig {
   const dir = mkdtempSync(join(tmpdir(), "flow-rig-"));
   const sample = sampleRoot(dir);
+  opts.edit?.(sample.root);
   writeLoopFile(sample.root, "flowed", { profile: "investigation", stages: STAGES, ...(flow === null ? {} : { flow }) });
   const base = loadConfig({ env: {}, home: dir, repoRoot: dir });
   const config = { ...base, data_dir: join(dir, "wb"), roots: [{ path: sample.root, trusted: true, credentials: [] }], research: { parallel: opts.parallel ?? 1 }, loops: { ...base.loops, store: join(dir, "wb", "loops"), imports: join(dir, "wb", "imported") } };

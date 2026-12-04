@@ -765,3 +765,12 @@ test("with batch drafting a section other than gaps_and_limits may not cite a ca
   expect(view(await f.call("propose_narrative", given)).error).toContain(`${id} is not seen (not proof of absence): cite it only in gaps_and_limits`);
   expect((await f.call("propose_narrative", { why: "w", section: "gaps_and_limits", text: `${id} returned no rows`, cites: [id] })).ok).toBe(true);
 });
+
+test("with batch drafting gaps_and_limits may not cite a card not seen without naming it, and the refusal names the card", async () => {
+  f.ctx.draft = drafting();
+  f.ctx.batch_drafting = true;
+  const id = emptyCard("not-seen", { kind: "full" });
+  const r = await f.call("propose_narrative", { why: "w", section: "gaps_and_limits", text: "some lookups returned nothing", cites: [id] });
+  expect(view(r).error).toContain(`gaps_and_limits cites ${id}, which has no rows, and its text does not name it: name ${id} in the text, or leave it out of cites`);
+  expect((await f.call("propose_narrative", { why: "w", section: "gaps_and_limits", text: `${id} returned nothing`, cites: [id] })).ok).toBe(true);
+});

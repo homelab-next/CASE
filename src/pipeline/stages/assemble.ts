@@ -8,6 +8,8 @@ import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
 import type { CallRecord } from "../../agents/loop";
 import { draftState, notSeen } from "../../agents/tools/analysis";
+import { carriedParts, staleSections } from "../../core/carry";
+import type { AnswerParts } from "../../core/carry";
 import { buildProduct, criterionBasis, forcedProposal, lackingOf, carriedCites, composeChange, DEFAULT_VARIANT, DraftWork, draftOf, NOT_SECTIONS, REQUIRED_SECTIONS, reportBasis, termsOf } from "../../agents/draft";
 import { isCriterionInputs } from "../../core/criterion";
 import type { DecisionBasis, HandoffBasis, ReportBasis, TriageBasis } from "../../agents/draft";
@@ -232,10 +234,19 @@ function sectionsSchema(schema: Schema, decl: SectionsDecl): Schema {
 }
 
 /** The previous draft's named sections, as reference: like its findings they are not carried into the new draft. As strict as that draft. */
-function previousSections(session: CaseSession, d: Draft): PackPart {
+function previousSections(session: CaseSession, d: Draft, keep = false): PackPart {
   return packPart({
-    kind: "draft", id: `draft-${d.n}-sections`, title: `Draft ${d.n}'s named sections, for reference: they are not carried into the new draft; give again the ones you keep`,
+    kind: "draft", id: `draft-${d.n}-sections`, title: keep ? `Draft ${d.n}'s named sections: each is kept unless you set it again` : `Draft ${d.n}'s named sections, for reference: they are not carried into the new draft; give again the ones you keep`,
     text: JSON.stringify((d.product.sections ?? []).filter((s) => s.id !== SOURCES_SECTION), null, 2), fixed: true, entries: session.entries(), written_by: [], floor: d.product.marking,
+  });
+}
+
+/** flow.revisions keep: the parts of the draft before that only an answer states, so one that changes them can give them whole. */
+function previousAnswerParts(session: CaseSession, d: Draft): PackPart {
+  const { claims, judgments, hypotheses, matrix } = d.product;
+  return packPart({
+    kind: "draft", id: `draft-${d.n}-answer-parts`, title: `Draft ${d.n}'s claims, judgments, hypotheses and matrix: each is kept unless your answer gives it`,
+    text: JSON.stringify({ claims, judgments, hypotheses, matrix }), fixed: true, entries: session.entries(), written_by: [], floor: d.product.marking,
   });
 }
 
@@ -347,7 +358,16 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   const declared = deps.pipeline.flow?.sections ?? null;
   const batch = deps.pipeline.flow?.drafting === "batch";
   if (batch && declared !== null) work.requiredNamed = writtenSections({ required: declared.required, optional: [] });
-  if (declared !== null && latest !== null && (latest.product.sections?.length ?? 0) > 0) extras.push(previousSections(session, latest));
+  // flow.revisions keep: the parts this revision does not replace or remove are the draft before's (src/core/carry.ts)
+  const keep = deps.pipeline.flow?.revisions === "keep";
+  const live = (id: string): boolean => Object.hasOwn(session.state.cards, id) && session.state.cards[id]!.place !== "discarded";
+  const stale = keep && latest !== null ? staleSections(latest.product, declared, live) : [];
+  if (keep && latest !== null) {
+    work.staleNamed = stale.map((s) => s.id);
+    work.keptNamed = carriedParts(latest.product, {}, [], declared, []).sections.map((s) => s.id).filter((id) => !work.staleNamed.includes(id));
+  }
+  if (declared !== null && latest !== null && (latest.product.sections?.length ?? 0) > 0) extras.push(previousSections(session, latest, keep));
+  if (keep && latest !== null && (latest.product.claims ?? latest.product.judgments ?? latest.product.hypotheses ?? latest.product.matrix) !== undefined) extras.push(previousAnswerParts(session, latest));
   if (deps.pipeline.flow?.pack === "digest") {
     // by reference (CTI flow, task 2): a line for every live card, the full text of the cited and the open-hypothesis cards only; the model reads the rest with read_card
     extras.push(...digestParts(state, { registry: deps.registry, max_marking: Object.hasOwn(state.pack_limits, stage.id) ? state.pack_limits[stage.id]! : null }));
@@ -365,6 +385,10 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     latest === null ? "There is no draft yet." : `Start from draft ${latest.n}; change only what needs changing. Its sections are kept unless you set them again. Its findings are not kept: this draft holds only the findings you propose now, so propose again each one you keep (name it in replaces to keep its id).`,
     ...(batch ? batchLines(session, declared, hypIds) : ["Propose one finding at a time, set each section, answer each open challenge, then reply with the output."]),
     ...(declared === null ? [] : [batch ? sectionsToolSentence(declared) : sectionsAskSentence(declared)]),
+    ...(keep && latest !== null ? [
+      `This is a revision. Claims, judgments, hypotheses, matrix and named sections you leave out are kept from draft ${latest.n} as they are. Give one to replace it whole; give claims, judgments or matrix as empty to remove it; set an optional named section's text to - to remove it.`,
+      ...stale.map((s) => `Section ${s.id} of draft ${latest.n} cites ${s.cards.join(", ")}, which ${s.cards.length === 1 ? "was" : "were"} discarded: it is not kept as it is. Set it again with propose_narrative${declared!.optional.includes(s.id) ? " (or - to remove it)" : ""}.`),
+    ] : []),
     "A finding's claim is the plain assertion; its likelihood is one of the standard's terms; the statement is worded from them by code. The change from earlier judgments is a change_kind and a change_detail.",
     ...statesLines(env, report, decision, triage, handoff, status),
     // CTI flow, task 4: only where the loop lists the check
@@ -410,30 +434,35 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
       : missing.length > 0 ? "Propose what is missing now, in one reply."
         : "Unless you have a fact or an optional section you have not sent, reply now with the output and no tool call.";
     const left = missing.length > 0 ? `Still missing: ${missing.join(", ")}.` : "Nothing required is missing.";
-    return { say: `Kept: ${draftState(work)}. Do not send any of these again. ${left} ${next}`, complete: clean && missing.length === 0 };
+    return { say: `Kept: ${draftState(work)}. Do not send again what you have sent and had accepted. ${left} ${next}`, complete: clean && missing.length === 0 };
   };
   // flow.drafting batch: a comparison the product could not hold is asked for again with the rule's own sentence, rather than ending the stage after the answer
   const problem = (answer: Json): string[] => {
     if (hypIds.length === 0 || work.research.length > 0 || !isPlainObject(answer)) return [];
     const given = answer as Record<string, Json>;
-    const part: Record<string, unknown> = { key_findings: work.findings, ...(given.hypotheses === undefined ? {} : { hypotheses: given.hypotheses }), ...(given.matrix === undefined ? {} : { matrix: given.matrix }) };
+    const held = (keep ? carriedParts(latest?.product ?? null, given as AnswerParts, [], null, hypIds) : given) as AnswerParts;
+    const part: Record<string, unknown> = { key_findings: work.findings, ...(held.hypotheses === undefined ? {} : { hypotheses: held.hypotheses }), ...(held.matrix === undefined ? {} : { matrix: held.matrix }) };
     const why = productHypothesesProblem(part, { ids: hypIds, card: (id) => (Object.hasOwn(session.state.cards, id) ? { live: session.state.cards[id]!.place !== "discarded" } : null) });
     if (why !== null) return [why];
-    const cited = [...((given.hypotheses ?? []) as unknown as HypComparison[]).flatMap((h) => h.cites), ...Object.values((given.matrix ?? {}) as unknown as HypMatrix).flatMap((row) => Object.keys(row))];
+    const cited = [...((held.hypotheses ?? []) as HypComparison[]).flatMap((h) => h.cites), ...Object.values((held.matrix ?? {}) as HypMatrix).flatMap((row) => Object.keys(row))];
     const silent = [...new Set(cited)].filter((id) => notSeen({ session }, id) && !new RegExp(`(?<![\\w])${id}(?![\\w])`, "i").test(work.sections.gaps_and_limits));
     return silent.map((id) => `${id} is not seen (not proof of absence): leave it out of the hypotheses and the matrix`);
   };
   const end = await stageAgent(env, { actor_id: actorId, task, extras, draft: work, draft_hash: latest?.hash ?? null, lacking, lackingAsk, force: forcedProposal, ...(batch ? { after, problem } : {}), ...narrowing });
   if (end.kind !== "output") return end;
   const output = end.output as { change_kind?: string; change_detail?: string; assumptions?: string[]; hypotheses?: HypComparison[]; matrix?: HypMatrix; sections?: ProductSection[]; claims?: Product["claims"]; judgments?: Product["judgments"] };
+  // flow.revisions keep: the answer's parts over the draft before's, and the named sections this pass set over those kept
+  const set = [...work.named].map(([id, s]) => ({ id, ...s }));
+  const parts = keep ? carriedParts(latest?.product ?? null, output, set, declared, hypIds) : null;
+  const compared = parts ?? output;
   // the cards the comparison cites are cited like the facts' are: they take part in the product's marking, compartments, sources and recorded citations
-  if (hypIds.length > 0 && (output.hypotheses !== undefined || output.matrix !== undefined)) {
-    const cites = [...(output.hypotheses ?? []).flatMap((h) => h.cites), ...Object.values(output.matrix ?? {}).flatMap((row) => Object.keys(row))];
+  if (hypIds.length > 0 && (compared.hypotheses !== undefined || compared.matrix !== undefined)) {
+    const cites = [...(compared.hypotheses ?? []).flatMap((h) => h.cites), ...Object.values(compared.matrix ?? {}).flatMap((row) => Object.keys(row))];
     work.factCites = [...new Set([...work.factCites, ...cites])];
   }
 
   // flow.drafting batch: the named sections are the tool's; otherwise they are the answer's
-  const written = batch ? [...work.named].map(([id, s]) => ({ id, ...s })) : output.sections ?? [];
+  const written = parts !== null ? parts.sections : batch ? set : output.sections ?? [];
   const given = declared === null ? [] : statedSections(declared, written).map((s) => ({ id: s.id, text: s.text, cites: [...s.cites] }));
   if (given.some((s) => s.id === SOURCES_SECTION)) return { kind: "stalled", reason: `${titleOf(env)}: ${typedSources}` };
 
@@ -494,13 +523,13 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   const cardsNow = { card: (id: string) => (Object.hasOwn(now.cards, id) ? { live: now.cards[id]!.place !== "discarded", statement: now.cards[id]!.person !== undefined, sha256: "" } : null) };
   // the part is written only after the shared rule accepts it (envelopeProblem), against the plan accepted now
   if (hypIds.length > 0) {
-    if (output.hypotheses !== undefined) product.hypotheses = output.hypotheses.map((h) => ({ id: h.id, verdict: h.verdict, finding_ids: [...h.finding_ids], cites: [...h.cites] }));
-    if (output.matrix !== undefined) product.matrix = Object.fromEntries(Object.entries(output.matrix).map(([id, row]) => [id, { ...row }]));
+    if (compared.hypotheses !== undefined) product.hypotheses = compared.hypotheses.map((h) => ({ id: h.id, verdict: h.verdict, finding_ids: [...h.finding_ids], cites: [...h.cites] }));
+    if (compared.matrix !== undefined) product.matrix = Object.fromEntries(Object.entries(compared.matrix).map(([id, row]) => [id, { ...row }]));
   }
   // CTI flow, task 6b: an assessment's claims audit and judgments, where the setup's answer schema admits them; as given, and written only when they hold something
   if (product.kind === undefined) {
-    if ((output.claims?.length ?? 0) > 0) product.claims = output.claims!.map((c) => ({ claim_id: c.claim_id, verdict: c.verdict }));
-    if ((output.judgments?.length ?? 0) > 0) product.judgments = output.judgments!.map((j) => ({ topic: j.topic, likelihood: j.likelihood }));
+    if ((compared.claims?.length ?? 0) > 0) product.claims = compared.claims!.map((c) => ({ claim_id: c.claim_id, verdict: c.verdict }));
+    if ((compared.judgments?.length ?? 0) > 0) product.judgments = compared.judgments!.map((j) => ({ topic: j.topic, likelihood: j.likelihood }));
   }
   const shape = envelopeProblem(product, gate, cardsNow, status === null && asOf === null ? null : {
     ...(status === null ? {} : { period: status.basis.period, metrics: status.basis.metrics }), ...(asOf === null ? {} : { as_of: asOf }),

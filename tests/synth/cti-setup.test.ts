@@ -83,6 +83,7 @@ test("only the cti setup has the planning content: the two new loop versions, th
       ["cti-lite-2", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-6", "publish", { seats: ["threat-analyst"] }],
       ["cti-lite-3", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-7", "publish", { seats: ["threat-analyst"] }],
       ["cti-lite-4", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-8", "publish", { seats: ["threat-analyst"] }],
+      ["cti-lite-5", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-9", "publish", { seats: ["threat-analyst"] }],
     ]);
   } finally {
     composed.close();
@@ -190,6 +191,31 @@ test("the batch-drafting versions are a cti setup's only: they keep planned rese
     composed.close();
     wb.close();
   }
+});
+
+test("the revision-keeping versions keep the batch flow and add revisions keep; their procedure states the length caps and banned phrases the setup's own check scripts hold", () => {
+  expect(failed).toBeNull();
+  const config = loadConfig({ path: cti!.config, env: {}, home: tmp });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, memory: config.memory.store });
+  const composed = compose(config, wb);
+  try {
+    for (const [id, before] of [["cti-lite-5", "cti-lite-4"], ["cti-rollup-9", "cti-rollup-8"]] as const) {
+      expect(composed.deps.loops!.problems(id), id).toEqual([]);
+      const loop = composed.deps.loops!.current(id)!;
+      expect(loop.pipeline.flow, id).toMatchObject({ drafting: "batch", revisions: "keep" });
+      expect(composed.deps.loops!.current(before)!.pipeline.flow?.revisions, before).toBeUndefined();
+      expect([loop.profile.stages.assemble!.procedure, loop.profile.stages.research!.procedure], id).toEqual(["assemble-batch-sop-2", "research-planned-2"]);
+    }
+  } finally {
+    composed.close();
+    wb.close();
+  }
+  const told = text(cti!, "context", "procedures", "assemble-batch-sop-2.md");
+  const caps = [.../\["(\w+)", (\d+)\]/g[Symbol.matchAll](text(cti!, "checks", "14-section-lengths.ts"))];
+  expect(caps.length).toBe(4);
+  for (const [, field, cap] of caps) expect(told, field).toContain(`${field} ${cap}`);
+  const banned = JSON.parse(/const BANNED = (\[.*\]);/.exec(text(cti!, "checks", "13-banned-phrases.ts"))![1]!) as string[];
+  expect(told).toContain(banned.join(", "));
 });
 
 test("the build is refused unless the layout is stack, or when cti is not a boolean; a setup file with another cti is not a setup", () => {

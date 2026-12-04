@@ -156,7 +156,7 @@ export async function stageAgent(env: StageEnv, opts: {
       max_open_questions: deps.config.questions.max_open, max_notes: deps.config.memory.max_notes,
       ...(deps.pipeline.flow?.routes_back !== undefined && stage.role === "challenge" ? { challenge_classes: true } : {}),
       ...(deps.pipeline.flow?.sections !== undefined && stage.role === "assemble" ? { named_sections: writtenSections(deps.pipeline.flow.sections), ...(deps.pipeline.flow.drafting === "batch" ? { named_by_tool: true } : {}) } : {}),
-      ...(deps.pipeline.flow?.drafting === "batch" && stage.role === "assemble" ? { batch_drafting: true } : {}),
+      ...(deps.pipeline.flow?.drafting === "batch" && stage.role === "assemble" ? { batch_drafting: true, ...(deps.pipeline.flow.revisions === "keep" ? { keep_parts: true } : {}) } : {}),
       ...(opts.builder === undefined ? {} : { builder: opts.builder }),
     },
   });

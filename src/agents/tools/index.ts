@@ -76,6 +76,8 @@ export interface ToolContext {
   named_by_tool?: boolean;
   /** Set for the assemble stage of a loop with flow.drafting batch: a finding proposed again with the same claim replaces it, and a section's cites are held to what its text is. */
   batch_drafting?: boolean;
+  /** Set with it in a loop with flow.revisions keep: a finding said again in the words of the draft before keeps its id. */
+  keep_parts?: boolean;
   /** At most this many unanswered questions to the person in a run (the config's questions.max_open); DEFAULT_MAX_OPEN when absent. */
   max_open_questions?: number;
   /** At most this many live notes in a notebook (the config's memory.max_notes); DEFAULT_MAX_NOTES when absent. */

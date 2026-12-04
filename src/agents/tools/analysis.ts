@@ -3,7 +3,7 @@ import { isPlainObject } from "../../core/canonical";
 import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverrule, ruledFindings, rulingText } from "../../core/state";
 import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/types";
 import type { Schema } from "../../core/schema";
-import { SECTION_CITES_MAX } from "../../core/sections";
+import { SECTION_CITES_MAX, statedSections } from "../../core/sections";
 import { CHALLENGE_QUOTE_MAX, decideChallenge } from "../../core/challenge";
 import { FLOW_CLASSES } from "../../core/flow";
 import type { FlowClass } from "../../core/flow";
@@ -67,8 +67,15 @@ async function proposeAssessment(ctx: ToolContext, a: Record<string, Json>): Pro
     if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): put it in gaps_and_limits, not in a finding`);
   }
   const statement = composeStatement(likelihood, claim, terms);
+  // the same words again are the same finding: one held in this pass, and (a loop that keeps parts) one of the draft before, so a kept comparison still names it
+  const same = (list: readonly { id: string; statement: string }[]): string | null => list.find((f) => f.statement === statement)?.id ?? null;
   const replaces = typeof a.replaces === "string" ? a.replaces
-    : ctx.batch_drafting === true ? work.findings.find((f) => f.statement === statement)?.id ?? null : null;
+    : ctx.batch_drafting !== true ? null
+      : same(work.findings) ?? (ctx.keep_parts === true ? same((work.previous?.key_findings ?? []).filter((f) => !work.findings.some((x) => x.id === f.id))) : null);
+  if (ctx.batch_drafting === true && replaces !== null) {
+    const may = [...new Set([...(work.previous?.key_findings ?? []), ...work.findings].map((f) => f.id))];
+    if (!may.includes(replaces)) throw new ToolError(`no such finding to replace: ${replaces}; ${may.length === 0 ? "leave replaces out" : `replaces may name ${may.join(", ")}`}`);
+  }
   const id = work.setFinding({
     statement, likelihood, confidence: str(a.confidence) as "low" | "moderate" | "high",
     confidence_basis: str(a.confidence_basis), cites, assumptions: strings(a.assumptions), reasoning: str(a.reasoning),
@@ -80,7 +87,7 @@ async function proposeAssessment(ctx: ToolContext, a: Record<string, Json>): Pro
 export function draftState(work: DraftWork): string {
   const ids = work.findings.map((x) => x.id);
   const findings = ids.length === 0 ? "no findings" : `${ids.length === 1 ? "finding" : "findings"} ${ids.join(", ")}`;
-  const set = [...(Object.keys(work.sections) as TextSection[]).filter((k) => work.sections[k].trim() !== ""), ...work.named.keys()];
+  const set = [...(Object.keys(work.sections) as TextSection[]).filter((k) => work.sections[k].trim() !== ""), ...work.named.keys(), ...work.keptNamed.filter((id) => !work.named.has(id))];
   return `the draft now has ${findings} and ${set.length === 0 ? "no section set" : `${set.join(", ")} set`}`;
 }
 /** A refused proposal says why and what the draft now holds, so the model does not propose again blindly. Outside a drafting stage, the reason alone. */
@@ -102,6 +109,14 @@ async function proposeNarrative(ctx: ToolContext, a: Record<string, Json>): Prom
   // flow.drafting batch: check 8 fails a card not seen that a section cites by tool only, so it is said now, not after the stage
   if (ctx.batch_drafting === true && section !== "gaps_and_limits") {
     for (const c of cites) if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): cite it only in gaps_and_limits, naming it there`);
+  }
+  // and gaps_and_limits may cite such a card only by naming it: cited by tool alone, check 8 cannot see where it is used
+  if (ctx.batch_drafting === true && section === "gaps_and_limits") {
+    const unnamed = cites.filter((c) => notSeen(ctx, c) && !names(said, c));
+    if (unnamed.length > 0) throw new ToolError(`gaps_and_limits cites ${unnamed.join(", ")}, which ${unnamed.length === 1 ? "has" : "have"} no rows, and its text does not name ${unnamed.length === 1 ? "it" : "them"}: name ${unnamed.join(", ")} in the text, or leave ${unnamed.length === 1 ? "it" : "them"} out of cites`);
+  }
+  if (named && ctx.keep_parts === true && work.requiredNamed.includes(section) && statedSections({ required: [], optional: [section] }, [{ id: section, text: said }]).length === 0) {
+    throw new ToolError(`section ${section} is required: give it text a reader can see`);
   }
   if (named) {
     // the shared rule's limit on cites (src/core/sections.ts), said now rather than at the end of the stage; the text's is the tool's own (MAX_TEXT)

@@ -1,0 +1,106 @@
+# Synthetic, a cti setup only: version 5 of the lite CTI rollup. The stages and the flow of version 4, except that a revision keeps what it does not replace (flow.revisions: keep), and the
+# profile's procedures state the form checks' limits and ask for every call in one reply. A new file: version 4 keeps its bytes and its hash.
+kind: loop
+id: cti-lite-5
+title: CTI rollup, lite, version 5
+about: >-
+  What do the sources hold about one threat question, and how sure are we? Frame the question, plan and run the lookups, assemble ICD 203 findings, check and evaluate them, publish at a person's gate and check what landed.
+version: 5
+profile: cti-lite-5
+entry: frame
+stages:
+  - frame
+  - plan
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_pivot, run_query, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: assemble
+    on_fail: plan
+  - assemble
+  - checks
+  - id: evaluate
+    title: Evaluate
+    order: 6
+    phase: analysis
+    runs: agent
+    role: evaluate
+    gate: null
+    reviews: true
+    tools: [list_cards, read_card, verify_card]
+    schema: evaluate-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: publish
+    on_fail: assemble
+  - id: publish
+    title: Publish
+    order: 8
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: validate
+    on_fail: assemble
+  - id: validate
+    title: Validate
+    order: 9
+    phase: dissemination
+    runs: script
+    role: validate
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: feedback
+    on_fail: null
+  - id: feedback
+    title: Feedback
+    order: 10
+    phase: feedback
+    runs: agent
+    role: feedback
+    gate: null
+    reviews: false
+    tools: [list_cards, read_card]
+    schema: lessons-structured-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: null
+    on_fail: null
+flow:
+  research: planned
+  drafting: batch
+  revisions: keep
+  empty_lookups: gap
+  caps:
+    replans: 2
+    senior_data_requests: 1
+    total_backedges: 3
+    parallel_analysts: 2
+    plan_subgoals: 6
+    planned_lookups: 40
+    token_budget: 600000
+  pack: digest
+  checks: [bluf-noted, banned-phrases, section-lengths, hypothesis-comparison, ach, read-before-cite]
+  lessons: structured
+  personas: [analyst, osint-analyst]
+  skills: [writing-guide, sat-ach]
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

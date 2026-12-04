@@ -19,6 +19,8 @@ import { isFired, isFiredRegister, isFollowed, isSkipped, occurrences, registerO
 import { baseOf, foldRegister } from "./register";
 import { isClockBound, isInstant } from "./clock";
 import { capHit, overCapSentence, overConstantSentence } from "./flow";
+import { carriedParts } from "./carry";
+import type { AnswerParts } from "./carry";
 import { candidatesOf, plannedCap, plannedOutcome, PLANNED_UNRUN, sourceStepOf, subgoalSteps } from "./planned";
 import type { PlannedRecord } from "./planned";
 import { checkPublication, citedByDraft, plainBytes, publishedFolder, validatedProblem } from "./validate";
@@ -33,9 +35,9 @@ import type { LooseInput } from "./looseends";
 import type { FlowRuntime } from "./flow";
 import { withinMs } from "./deadline";
 import { PRODUCT_KINDS, envelopeProblem } from "./envelope";
-import { planHypothesesProblem, productHypothesesProblem } from "./hypotheses";
-import { omittedLine, omittedSections, productSectionsProblem, sectionCards, sectionsDeclProblem, sourcesCited } from "./sections";
-import type { SectionsDecl } from "./sections";
+import { hypothesisIds, planHypothesesProblem, productHypothesesProblem } from "./hypotheses";
+import { omittedLine, omittedSections, productSectionsProblem, sectionCards, sectionsDeclProblem, SOURCES_SECTION, sourcesCited, writtenSections } from "./sections";
+import type { ProductSection, SectionsDecl } from "./sections";
 import { issuesProblem, UNMET_PREFIX } from "./issues";
 import { baselineValues, computeMetrics, isStatusInputs, STATUS_COLUMNS, statusRow } from "./status";
 import type { ResultRows, StatusInputs } from "./status";
@@ -64,7 +66,7 @@ import type { OutputScore, ProbeOutput } from "./state/improve";
 import type { LedgerRow, RowFault } from "./ledger";
 import type { CaseState } from "./state";
 import { BLOB_FIELDS, blobFieldNullable, nestedBlobValues, SECTIONS, strictest } from "./types";
-import type { Actor, Card, Entry, EntryType, Plan } from "./types";
+import type { Actor, Card, Entry, EntryType, Plan, Product } from "./types";
 import type { PublishedReport } from "./wire";
 
 export interface VerifyReport {
@@ -3741,4 +3743,84 @@ export function verifyPlanned(caseDir: string): FlowReport {
 export function plannedLines(r: FlowReport): string[] {
   if (r.ok && !r.checked) return [];
   return [r.ok ? "planned research: ok, every lookup run by code is one the accepted plan holds, and none it holds is left unsaid" : `planned research: BROKEN: ${r.problems[0] ?? "it differs"}`];
+}
+
+// ---------- what a revision keeps (flow.revisions: keep) ----------
+
+const keepsParts = (lock: unknown): boolean => isObj(lock) && isObj(lock.flow) && (lock.flow as Record<string, unknown>).revisions === "keep";
+const KEPT_PARTS = ["claims", "judgments", "hypotheses", "matrix", "sections"] as const;
+/** The parts of a product a revision keeps, as one comparable text each: the sources section is code's and is verifySections'. */
+const keptOf = (product: Record<string, unknown>): Record<(typeof KEPT_PARTS)[number], string> => Object.fromEntries(KEPT_PARTS.map((k) => {
+  const v = k === "sections" ? (Array.isArray(product.sections) ? (product.sections as unknown[]).filter((s) => isObj(s) && s.id !== SOURCES_SECTION) : []) : product[k] ?? null;
+  return [k, canonical(v as Json)];
+})) as Record<(typeof KEPT_PARTS)[number], string>;
+
+/**
+ * Every revision of a loop that keeps parts, rebuilt by the one function the assemble stage builds by (src/core/carry.ts): from the draft before, the answer the stage finished with, the named sections its
+ * pass set (its accepted propose_narrative calls) and the plan accepted then. A draft the workbench wrote itself keeps every part. A person's edit states its own.
+ */
+export function verifyRevisions(caseDir: string): FlowReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let checked = false;
+  let keeps = false;
+  let decl: SectionsDecl | null = null;
+  /** The named sections the assemble pass under way has set, by stage; and the calls not yet returned. */
+  const set = new Map<string, Map<string, ProductSection>>();
+  const calls = new Map<string, { stage: string; section: ProductSection }>();
+  let previous: Product | null = null;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
+    const p = isObj(e.payload) ? (e.payload as Record<string, unknown>) : null;
+    if (p === null) continue;
+    const stage = typeof e.stage === "string" ? e.stage : "";
+    if (e.type === "loop.bound") {
+      const bytes = blobOf(caseDir, p.lock);
+      let lock: unknown = null;
+      if (bytes !== null) try { lock = JSON.parse(new TextDecoder().decode(bytes)); } catch { lock = null; }
+      keeps = keepsParts(lock);
+      decl = lockSectionsOf(lock);
+    } else if (e.type === "stage.started" && typeof p.stage === "string") set.set(p.stage, new Map());
+    else if (e.type === "tool.called" && p.tool === "propose_narrative") {
+      const args = isObj(p.args) ? (p.args as Record<string, unknown>) : null;
+      if (args !== null && typeof args.section === "string" && decl !== null && writtenSections(decl).includes(args.section)) {
+        calls.set(String(p.call), { stage, section: { id: args.section, text: String(args.text ?? ""), cites: Array.isArray(args.cites) ? args.cites.filter((c): c is string => typeof c === "string") : [] } });
+      }
+    } else if (e.type === "tool.returned") {
+      const made = calls.get(String(p.call));
+      if (made !== undefined && p.ok === true) set.get(made.stage)?.set(made.section.id, made.section);
+    } else if (e.type === "draft.revised" && isObj(p.draft) && isObj((p.draft as Record<string, unknown>).product)) {
+      const draft = p.draft as Record<string, unknown>;
+      const product = draft.product as unknown as Product;
+      const before = previous;
+      previous = product;
+      if (!keeps) continue;
+      const kind = (e.actor as { kind?: unknown } | null)?.kind;
+      if (kind === "human") continue;
+      const wrong = (made: Record<string, unknown>, said: string): void => {
+        const have = keptOf(product as unknown as Record<string, unknown>), want = keptOf(made);
+        for (const k of KEPT_PARTS) if (have[k] !== want[k]) problems.push(`entry ${e.seq}: draft ${String(draft.n)}: its ${k} are not ${said}`);
+      };
+      if (kind !== "agent") {
+        if (before !== null) { checked = true; wrong(before as unknown as Record<string, unknown>, "those the draft before held"); }
+        continue;
+      }
+      // the answer is in the entry that finishes the stage, after the draft's own
+      const end = entries.slice(i + 1).find((x) => x.type === "stage.finished" && isObj(x.payload) && (x.payload as Record<string, unknown>).stage === stage);
+      const bytes = end === undefined ? null : blobOf(caseDir, (end.payload as Record<string, unknown>).output);
+      let answer: unknown = null;
+      if (bytes !== null) try { answer = JSON.parse(new TextDecoder().decode(bytes)); } catch { answer = null; }
+      // a run stopped between the draft's commit and the stage's end left no answer to judge by
+      if (!isObj(answer)) continue;
+      checked = true;
+      const plan = fold(entries, e.seq - 1).plan.current;
+      const made = carriedParts(before, answer as AnswerParts, [...(set.get(stage)?.values() ?? [])], decl, plan === null ? [] : hypothesisIds(plan));
+      wrong(made as unknown as Record<string, unknown>, "those the answer gave or the draft before held");
+    }
+  }
+  return { ok: problems.length === 0, checked, problems };
+}
+
+export function revisionLines(r: FlowReport): string[] {
+  return r.ok && !r.checked ? [] : [r.ok ? "revisions: ok, every revision holds the parts it was to keep" : `revisions: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }

@@ -32,7 +32,8 @@ export const REQUIRED_SECTIONS: readonly TextSection[] = SECTIONS.filter((s): s 
 /** What a draft still lacks of what the checks require: the empty required sections by name, and "findings" when it has none. */
 export function lackingOf(work: DraftWork): string[] {
   const out: string[] = REQUIRED_SECTIONS.filter((k) => work.sections[k].trim() === "");
-  out.push(...work.requiredNamed.filter((id) => !work.named.has(id)));
+  out.push(...work.requiredNamed.filter((id) => !work.named.has(id) && !work.keptNamed.includes(id) && !work.staleNamed.includes(id)));
+  out.push(...work.staleNamed.filter((id) => !work.named.has(id)));
   if (work.findings.length === 0) out.push("findings");
   // a decision record is not drafted until the gate's options are analysed
   if (work.decision !== null && work.proposal === null) out.push("options");
@@ -282,6 +283,9 @@ export class DraftWork {
   /** flow.drafting batch: the loop's named sections as propose_narrative set them in this pass (like findings, they are not carried), and the required ones. */
   readonly named = new Map<string, { text: string; cites: string[] }>();
   requiredNamed: readonly string[] = [];
+  /** flow.revisions keep: the named sections kept from the draft before, and those of them that cite a card since discarded, each to be set again. */
+  keptNamed: readonly string[] = [];
+  staleNamed: readonly string[] = [];
 
   /**
    * The revision this one starts from: its marking is a floor, its sections and sources are kept (narrative cites are not stored in a product).

@@ -26,7 +26,7 @@ flow:
   research: planned
 ```
 
-Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups)`. A key written twice is refused too, even where YAML would keep the last one silently.
+Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups, revisions)`. A key written twice is refused too, even where YAML would keep the last one silently.
 
 ## Caps
 
@@ -93,7 +93,7 @@ The BLUF rule, the banned-phrase list and the section caps are SAMPLE content, f
 
 ## Improve loop's save check
 
-`flowSaveProblem` decides whether a candidate flow may be saved over its base. A candidate may lower or keep a cap, never raise one, and may not drop a cap (dropping it lifts it to the ceiling). It may narrow the persona and skill lists and add only what `loops.flow_allow` lists. Its `routes_back`, `pack`, `optional`, `checks`, `lessons`, `sections`, `research`, `drafting` and `empty_lookups` must stay as they were. A candidate may not add a flow to a loop that has none, nor remove the flow of a loop that caps its work.
+`flowSaveProblem` decides whether a candidate flow may be saved over its base. A candidate may lower or keep a cap, never raise one, and may not drop a cap (dropping it lifts it to the ceiling). It may narrow the persona and skill lists and add only what `loops.flow_allow` lists. Its `routes_back`, `pack`, `optional`, `checks`, `lessons`, `sections`, `research`, `drafting`, `empty_lookups` and `revisions` must stay as they were. A candidate may not add a flow to a loop that has none, nor remove the flow of a loop that caps its work.
 
 ## Providers: max_concurrent
 
@@ -136,10 +136,20 @@ When a sub-goal ends blocked, research sends the work back to plan, if the loop'
 - after each reply of proposals the analyst is told what the draft now holds and what is still missing; after the second reply that leaves nothing missing and had no refused call, the next request is the answer turn (no tool is offered to run);
 - a finding proposed again with the same claim and likelihood replaces the one held, so a draft sent twice does not hold its findings twice;
 - with a plan that states hypotheses, an answer whose comparison the product could not hold (one left out, an id not compared, a refuted one with no card) is asked for again with the rule's sentence instead of ending the stage;
-- a section other than `gaps_and_limits` may not cite, by tool, a card that is not seen;
+- a section other than `gaps_and_limits` may not cite, by tool, a card that is not seen, and `gaps_and_limits` may cite one only by naming it in its text;
 - named sections (`flow.sections`) are set with `propose_narrative` like the other sections, and the answer holds none. A missing required one is asked for before the answer is accepted.
 
 Nothing about the ledger, the product or any check changes. A loop without the key is as it was.
+
+## What a revision keeps (`flow.revisions`)
+
+`revisions: keep` is the only value, for a loop with `drafting: batch`. Without it an answer that leaves out the claims audit, the judgments, the comparison or the named sections gives a draft without them, so a revision that only fixes a sentence can drop them. With it (`src/core/carry.ts`):
+
+- `claims`, `judgments`, `hypotheses` and `matrix` an answer leaves out are those of the draft before; one it gives replaces the whole part, and an empty `claims`, `judgments` or `matrix` removes it. A comparison is kept only while the accepted plan states hypotheses, and is held to the same rule as a new one (a finding it names must be in the new draft);
+- a named section not set again is kept with its cites. An optional one set to `-` is removed. One that cites or names a card discarded since is not kept: the task says so and the answer is not accepted until it is set again;
+- a finding proposed again in the same words keeps its id, so a kept comparison still names it.
+
+The text sections and stated facts were kept before this. Findings are not: a draft holds the findings proposed for it, and so does a conformance report its stated items. A person's edit states the whole product. `verify` rebuilds every revision of such a loop by the same function (`revisions: ok` or `revisions: BROKEN: ...`).
 
 ## Recorded gaps (`flow.empty_lookups`)
 
