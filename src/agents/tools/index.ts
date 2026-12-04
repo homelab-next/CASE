@@ -72,6 +72,10 @@ export interface ToolContext {
   planned?: { plan: string; /** flow.caps.planned_lookups: the most lookups code runs under one plan. */ max: number; follows(marking: Marking): boolean };
   /** Set by the engine for an assemble stage of a loop with flow.sections: the sections the answer gives, which no tool sets. */
   named_sections?: readonly string[];
+  /** Set with named_sections in a loop with flow.drafting batch: propose_narrative sets them. */
+  named_by_tool?: boolean;
+  /** Set for the assemble stage of a loop with flow.drafting batch: a finding proposed again with the same claim replaces it, and a section's cites are held to what its text is. */
+  batch_drafting?: boolean;
   /** At most this many unanswered questions to the person in a run (the config's questions.max_open); DEFAULT_MAX_OPEN when absent. */
   max_open_questions?: number;
   /** At most this many live notes in a notebook (the config's memory.max_notes); DEFAULT_MAX_NOTES when absent. */

@@ -14,7 +14,7 @@ import { stepLine } from "../../agents/tools/research";
 import { stepPins } from "../../modules/pins";
 import { beginPlaybook, runPlaybook } from "../../modules/playbook-run";
 import { spendPlanBudget } from "../plans";
-import { mergedIssues, plannedIssues } from "../planned";
+import { emptyGap, mergedIssues, plannedIssues } from "../planned";
 import { plannedWhy } from "../../core/planned";
 import type { PlannedRecord } from "../../core/planned";
 import { mayGo, tooStrict } from "../../agents/pack";
@@ -352,13 +352,17 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
     const notes = accepted(g).flatMap((s) => (Object.hasOwn(session.state.plan.steps, s) && session.state.plan.steps[s]!.note !== "" ? [`${s}: ${session.state.plan.steps[s]!.note}`] : []));
     return [`carried from ${job}, which finished earlier in this run`, ...notes].join("; ");
   };
+  // flow.empty_lookups gap: the sub-goals whose lookups all ran and found nothing are listed as gaps and are not sent back to Plan
+  const gaps = new Set<string>();
   const subgoals: SubResult[] = goals.map((g) => {
     const steps = accepted(g);
     const cards = [...new Set(steps.flatMap((s) => (Object.hasOwn(session.state.plan.steps, s) ? session.state.plan.steps[s]!.cards : [])))];
     const outcome = subgoalAnswered(session.state, g) ? "answered" : "blocked";
     const said = carried.has(g.id) ? [] : issuesOf(results[units.findIndex((u) => u.subgoal === g.id)]);
     // code's own record of what did not run comes first, whatever the researcher said
-    const issues = planned ? mergedIssues(plannedIssues(session.entries(), current.id, steps), said) : said;
+    const gap = planned && outcome === "blocked" && deps.pipeline.flow?.empty_lookups === "gap" ? emptyGap(session.entries(), current.id, steps) : null;
+    if (gap !== null) gaps.add(g.id);
+    const issues = planned ? mergedIssues([...plannedIssues(session.entries(), current.id, steps), ...(gap ?? [])], said) : said;
     return { id: g.id, title: g.title, outcome, cards, note: noteFor(g.id), ...(issues.length === 0 ? {} : { issues }) };
   });
   const requested = [...answeredBefore.map((a) => ({ question: a.question, note: "" })), ...units.flatMap((u, i) => (u.question === null ? [] : [{ question: u.question, note: noteOf(results[i]) }]))];
@@ -370,7 +374,7 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
     const reason = g === null ? null : gleanSendBack(session.state, session.entries(), g.openings, { cap, stage: stage.id });
     if (reason !== null) return { kind: "finished", outcome: "fail", draft_hash: null, output, reason };
     // a sub-goal that ended blocked sends the work back too, within the loop's replans (nextStep counts both on the one edge)
-    const unmet = unmetSendBack(deps.pipeline.flow, subgoals.filter((x) => x.outcome === "blocked"));
+    const unmet = unmetSendBack(deps.pipeline.flow, subgoals.filter((x) => x.outcome === "blocked" && !gaps.has(x.id)));
     if (unmet !== null) return { kind: "finished", outcome: "fail", draft_hash: null, output, reason: unmet };
   }
   if (subgoals.some((g) => g.outcome === "answered") || requested.length > 0) return { kind: "finished", outcome: "pass", draft_hash: null, output, reason: null };

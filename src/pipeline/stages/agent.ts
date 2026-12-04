@@ -7,7 +7,7 @@ import type { Actor, Draft, Entry, ModelChoice, PackItem, TimeWindow } from "../
 import { ContextError, casePart, packPart, schemaOf, stageParts, withLive } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
 import { memoryParts } from "../../agents/memory";
-import type { CallRecord } from "../../agents/loop";
+import type { AgentSpec, CallRecord } from "../../agents/loop";
 import { runAgent } from "../../agents/loop";
 import { assemblePack, fitProblem, packBudget, slotContext } from "../../agents/pack";
 import { DEFAULT_CONTEXT } from "../../agents/providers/local";
@@ -74,11 +74,15 @@ export async function stageAgent(env: StageEnv, opts: {
   narrow?: (s: Schema) => Schema;
   /** Sentences the re-ask adds for an answer that failed its schema. */
   explain?: (answer: Json) => string[];
+  /** What is wrong with an answer that fits its schema: see AgentSpec.problem. */
+  problem?: AgentSpec["problem"];
   /** What the work still lacks (names): see AgentSpec.lacking. */
   lacking?: () => string[];
   lackingAsk?: (missing: string[]) => string;
   /** What is forced while something is lacking: see AgentSpec.force. */
   force?: (missing: string[]) => Forced | null;
+  /** What is said after a reply's tool calls: see AgentSpec.after. */
+  after?: AgentSpec["after"];
   /** Cards the task is about (a reviewer's draft's cited cards): one the pack leaves out is named in the task. */
   cited?: readonly string[];
   /** The builder's reader and check, handed to the ToolContext: an improve run's proposer. */
@@ -138,6 +142,8 @@ export async function stageAgent(env: StageEnv, opts: {
     ...(opts.lacking === undefined ? {} : { lacking: opts.lacking }),
     ...(opts.lackingAsk === undefined ? {} : { lackingAsk: opts.lackingAsk }),
     ...(opts.force === undefined ? {} : { force: opts.force }),
+    ...(opts.after === undefined ? {} : { after: opts.after }),
+    ...(opts.problem === undefined ? {} : { problem: opts.problem }),
     ...(stage.sampling === null || stage.sampling === undefined ? {} : { sampling: stage.sampling }),
     ...(stage.max_output_tokens === null || stage.max_output_tokens === undefined ? {} : { max_output_tokens: stage.max_output_tokens }),
     ...(stage.max_turns === null || stage.max_turns === undefined ? {} : { max_turns: stage.max_turns }),
@@ -149,7 +155,8 @@ export async function stageAgent(env: StageEnv, opts: {
       ...(opts.onNeedsBudget === undefined ? {} : { onNeedsBudget: opts.onNeedsBudget }),
       max_open_questions: deps.config.questions.max_open, max_notes: deps.config.memory.max_notes,
       ...(deps.pipeline.flow?.routes_back !== undefined && stage.role === "challenge" ? { challenge_classes: true } : {}),
-      ...(deps.pipeline.flow?.sections !== undefined && stage.role === "assemble" ? { named_sections: writtenSections(deps.pipeline.flow.sections) } : {}),
+      ...(deps.pipeline.flow?.sections !== undefined && stage.role === "assemble" ? { named_sections: writtenSections(deps.pipeline.flow.sections), ...(deps.pipeline.flow.drafting === "batch" ? { named_by_tool: true } : {}) } : {}),
+      ...(deps.pipeline.flow?.drafting === "batch" && stage.role === "assemble" ? { batch_drafting: true } : {}),
       ...(opts.builder === undefined ? {} : { builder: opts.builder }),
     },
   });

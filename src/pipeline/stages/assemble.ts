@@ -6,13 +6,15 @@ import type { Schema } from "../../core/schema";
 import type { CaseSession } from "../../core/session";
 import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
-import { buildProduct, criterionBasis, forcedProposal, lackingOf, carriedCites, composeChange, DEFAULT_VARIANT, DraftWork, draftOf, reportBasis, termsOf } from "../../agents/draft";
+import type { CallRecord } from "../../agents/loop";
+import { draftState, notSeen } from "../../agents/tools/analysis";
+import { buildProduct, criterionBasis, forcedProposal, lackingOf, carriedCites, composeChange, DEFAULT_VARIANT, DraftWork, draftOf, NOT_SECTIONS, REQUIRED_SECTIONS, reportBasis, termsOf } from "../../agents/draft";
 import { isCriterionInputs } from "../../core/criterion";
 import type { DecisionBasis, HandoffBasis, ReportBasis, TriageBasis } from "../../agents/draft";
 import type { CompareInputs } from "../../core/compare";
 import { envelopeProblem } from "../../core/envelope";
-import { hypothesesSchema, hypothesisIds } from "../../core/hypotheses";
-import { namedCards, productSectionsProblem, sectionCards, SECTION_CITES_MAX, sectionsAskSentence, SOURCES_SECTION, sourcesCited, statedSections, withSections, writtenSections } from "../../core/sections";
+import { hypothesesSchema, hypothesisIds, productHypothesesProblem } from "../../core/hypotheses";
+import { namedCards, productSectionsProblem, sectionCards, SECTION_CITES_MAX, sectionsAskSentence, sectionsToolSentence, SOURCES_SECTION, sourcesCited, statedSections, withSections, writtenSections } from "../../core/sections";
 import type { ProductSection, SectionsDecl } from "../../core/sections";
 import type { HypComparison, HypMatrix } from "../../core/hypotheses";
 import type { DrGate } from "../../core/envelope";
@@ -25,7 +27,7 @@ import type { Org } from "../../core/org";
 import { ToolError } from "../../agents/tools/kit";
 import type { StageEnd, StageEnv } from "../engine";
 import { overruledFindings } from "../overrule";
-import { digestParts } from "../digest";
+import { digestParts, restParts } from "../digest";
 import { questionMarking, withOpenQuestions } from "../questions";
 import { pendingSendBack, reviewPointsPart } from "../review-points";
 import { agentActor, lastPass, noSchema, requestsOfPass, stageAgent, stageOfRole, titleOf } from "./agent";
@@ -250,6 +252,21 @@ function reasonFor(env: StageEnv): string {
   return "revised";
 }
 
+/** flow.drafting batch: what the analyst is told of how to work. Each reply is a request that resends everything, so the calls go in as few replies as can be. */
+function batchLines(session: CaseSession, declared: SectionsDecl | null, hypIds: readonly string[]): string[] {
+  const open = Object.values(session.state.challenges).some((c) => c.status === "open" && c.run === session.state.run.id);
+  // every section by its own name: a model told "every section" has taken a loop's named ones to be the four under other names
+  const required = [...REQUIRED_SECTIONS, ...(declared === null ? [] : writtenSections({ required: declared.required, optional: [] }))];
+  const optional = declared === null ? [] : writtenSections({ required: [], optional: declared.optional });
+  return [
+    "Each reply you give is a new request that sends you all of this again, and the run has a token budget. Put every call you can into one reply (at most 16): do not send one call at a time.",
+    `In one reply: propose_assessment for every finding (each finding once); one propose_narrative call for each of these section values: ${required.join(", ")} (each is a section of its own)${optional.length === 0 ? "" : `, and for each of these you can support: ${optional.join(", ")}`}; and any other proposal this draft needs. Do not set again what was accepted; correct only what a call's refusal names. Then reply with the output.`,
+    open ? "Answer each open challenge with answer_challenge in that same reply." : "There is no open challenge, so do not call answer_challenge: what sent the work back is fixed by revising the draft.",
+    // the product's own rules for the comparison (src/core/hypotheses.ts), said before the answer rather than only when it breaks one
+    ...(hypIds.length === 0 ? [] : [`In your answer compare each hypothesis (${hypIds.join(", ")}) once. A refuted one cites at least one card. A supported and a refuted one may not rest on the same findings unless an open one over those findings states the doubt.`]),
+  ];
+}
+
 /**
  * Assemble: the analyst proposes findings and sections into a work copy of the latest draft. Code builds the product (objective, question,
  * marking and sources are never the model's) and is the only writer of `draft.revised` here. A request for research writes no draft.
@@ -328,21 +345,26 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   // the previous draft's findings are reference: this pass's draft holds only the findings proposed in it
   if (latest !== null && latest.product.key_findings.length > 0) extras.push(previousFindings(session, latest));
   const declared = deps.pipeline.flow?.sections ?? null;
+  const batch = deps.pipeline.flow?.drafting === "batch";
+  if (batch && declared !== null) work.requiredNamed = writtenSections({ required: declared.required, optional: [] });
   if (declared !== null && latest !== null && (latest.product.sections?.length ?? 0) > 0) extras.push(previousSections(session, latest));
   if (deps.pipeline.flow?.pack === "digest") {
     // by reference (CTI flow, task 2): a line for every live card, the full text of the cited and the open-hypothesis cards only; the model reads the rest with read_card
     extras.push(...digestParts(state, { registry: deps.registry, max_marking: Object.hasOwn(state.pack_limits, stage.id) ? state.pack_limits[stage.id]! : null }));
+    if (batch) extras.push(...restParts(state, deps.registry));
   } else {
     const live = Object.values(state.cards).filter((c) => c.place !== "discarded").sort((a, b) => b.created_seq - a.created_seq);
     for (const c of live) extras.push(packPart({ card: c, registry: deps.registry }));
   }
 
+  // CTI flow, task 2: a loop with a flow, whose accepted plan holds hypotheses, lets the answer compare them: added to the schema in code, narrowed to the plan's own ids
+  const hypIds = deps.pipeline.flow !== undefined && state.plan.status === "accepted" && state.plan.current !== null ? hypothesisIds(state.plan.current) : [];
   const task = [
     "Assemble the draft.",
     `The question asked: ${m.asked}`,
     latest === null ? "There is no draft yet." : `Start from draft ${latest.n}; change only what needs changing. Its sections are kept unless you set them again. Its findings are not kept: this draft holds only the findings you propose now, so propose again each one you keep (name it in replaces to keep its id).`,
-    "Propose one finding at a time, set each section, answer each open challenge, then reply with the output.",
-    ...(declared === null ? [] : [sectionsAskSentence(declared)]),
+    ...(batch ? batchLines(session, declared, hypIds) : ["Propose one finding at a time, set each section, answer each open challenge, then reply with the output."]),
+    ...(declared === null ? [] : [batch ? sectionsToolSentence(declared) : sectionsAskSentence(declared)]),
     "A finding's claim is the plain assertion; its likelihood is one of the standard's terms; the statement is worded from them by code. The change from earlier judgments is a change_kind and a change_detail.",
     ...statesLines(env, report, decision, triage, handoff, status),
     // CTI flow, task 4: only where the loop lists the check
@@ -353,8 +375,6 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   // the kinds are the standard's change terms; its first is the only one while nothing is published
   const nothing = state.published.length === 0;
   const byTerms = terms === null ? null : (s: Schema): Schema => (nothing ? firstJudgmentOnly(changeKinds(s, terms.change_terms), terms.first_change) : changeKinds(s, terms.change_terms));
-  // CTI flow, task 2: a loop with a flow, whose accepted plan holds hypotheses, lets the answer compare them: added to the schema in code, narrowed to the plan's own ids
-  const hypIds = deps.pipeline.flow !== undefined && state.plan.status === "accepted" && state.plan.current !== null ? hypothesisIds(state.plan.current) : [];
   const explain = (a: Json): string[] => {
     if (!isPlainObject(a)) return [];
     const given = a as Record<string, Json>;
@@ -366,14 +386,14 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   const narrowing = byTerms === null && hypIds.length === 0 && declared === null ? {} : {
     narrow: (s: Schema): Schema => {
       const made = hypothesesSchema(byTerms === null ? s : byTerms(s), hypIds);
-      return declared === null ? made : sectionsSchema(made, declared);
+      return declared === null || batch ? made : sectionsSchema(made, declared);
     },
     ...((terms !== null && nothing) || declared !== null ? { explain } : {}),
   };
   // an answer over an empty required section or no finding is not accepted; a request for research is not a draft, so it is not held to it
   const lacking = (): string[] => (work.research.length > 0 ? [] : lackingOf(work));
   const lackingAsk = (missing: string[]): string => {
-    const sections = missing.filter((x) => x !== "findings" && x !== "options" && x !== "disposition" && x !== "action" && x !== "after_action" && x !== "explanations" && x !== "warning");
+    const sections = missing.filter((x) => !NOT_SECTIONS.includes(x));
     const tools = [
       ...(sections.length > 0 ? ["propose_narrative"] : []), ...(missing.includes("findings") ? ["propose_assessment"] : []), ...(missing.includes("options") ? ["propose_options"] : []),
       ...(missing.includes("disposition") ? ["propose_disposition"] : []), ...(missing.includes("action") ? ["propose_action"] : []), ...(missing.includes("after_action") ? ["propose_after_action"] : []),
@@ -381,7 +401,29 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     ].join(" and ");
     return `The draft still has no ${missing.join(", ")}; propose ${missing.length === 1 && missing[0] === "findings" ? "one" : "them"} with ${tools}, then answer`;
   };
-  const end = await stageAgent(env, { actor_id: actorId, task, extras, draft: work, draft_hash: latest?.hash ?? null, lacking, lackingAsk, force: forcedProposal, ...narrowing });
+  // flow.drafting batch: after a reply of proposals the analyst is told what is kept and what is left
+  const after = (ran: readonly CallRecord[]): { say: string; complete: boolean } | null => {
+    if (!ran.some((c) => c.tool.startsWith("propose_") || c.tool === "answer_challenge")) return null;
+    const missing = lacking();
+    const clean = ran.every((c) => c.ok);
+    const next = !clean ? "Correct only what was refused, in one reply."
+      : missing.length > 0 ? "Propose what is missing now, in one reply."
+        : "Unless you have a fact or an optional section you have not sent, reply now with the output and no tool call.";
+    const left = missing.length > 0 ? `Still missing: ${missing.join(", ")}.` : "Nothing required is missing.";
+    return { say: `Kept: ${draftState(work)}. Do not send any of these again. ${left} ${next}`, complete: clean && missing.length === 0 };
+  };
+  // flow.drafting batch: a comparison the product could not hold is asked for again with the rule's own sentence, rather than ending the stage after the answer
+  const problem = (answer: Json): string[] => {
+    if (hypIds.length === 0 || work.research.length > 0 || !isPlainObject(answer)) return [];
+    const given = answer as Record<string, Json>;
+    const part: Record<string, unknown> = { key_findings: work.findings, ...(given.hypotheses === undefined ? {} : { hypotheses: given.hypotheses }), ...(given.matrix === undefined ? {} : { matrix: given.matrix }) };
+    const why = productHypothesesProblem(part, { ids: hypIds, card: (id) => (Object.hasOwn(session.state.cards, id) ? { live: session.state.cards[id]!.place !== "discarded" } : null) });
+    if (why !== null) return [why];
+    const cited = [...((given.hypotheses ?? []) as unknown as HypComparison[]).flatMap((h) => h.cites), ...Object.values((given.matrix ?? {}) as unknown as HypMatrix).flatMap((row) => Object.keys(row))];
+    const silent = [...new Set(cited)].filter((id) => notSeen({ session }, id) && !new RegExp(`(?<![\\w])${id}(?![\\w])`, "i").test(work.sections.gaps_and_limits));
+    return silent.map((id) => `${id} is not seen (not proof of absence): leave it out of the hypotheses and the matrix`);
+  };
+  const end = await stageAgent(env, { actor_id: actorId, task, extras, draft: work, draft_hash: latest?.hash ?? null, lacking, lackingAsk, force: forcedProposal, ...(batch ? { after, problem } : {}), ...narrowing });
   if (end.kind !== "output") return end;
   const output = end.output as { change_kind?: string; change_detail?: string; assumptions?: string[]; hypotheses?: HypComparison[]; matrix?: HypMatrix; sections?: ProductSection[]; claims?: Product["claims"]; judgments?: Product["judgments"] };
   // the cards the comparison cites are cited like the facts' are: they take part in the product's marking, compartments, sources and recorded citations
@@ -390,7 +432,9 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     work.factCites = [...new Set([...work.factCites, ...cites])];
   }
 
-  const given = declared === null ? [] : statedSections(declared, output.sections ?? []).map((s) => ({ id: s.id, text: s.text, cites: [...s.cites] }));
+  // flow.drafting batch: the named sections are the tool's; otherwise they are the answer's
+  const written = batch ? [...work.named].map(([id, s]) => ({ id, ...s })) : output.sections ?? [];
+  const given = declared === null ? [] : statedSections(declared, written).map((s) => ({ id: s.id, text: s.text, cites: [...s.cites] }));
   if (given.some((s) => s.id === SOURCES_SECTION)) return { kind: "stalled", reason: `${titleOf(env)}: ${typedSources}` };
 
   if (work.research.length > 0) {

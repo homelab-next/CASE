@@ -26,7 +26,7 @@ flow:
   research: planned
 ```
 
-Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research)`. A key written twice is refused too, even where YAML would keep the last one silently.
+Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups)`. A key written twice is refused too, even where YAML would keep the last one silently.
 
 ## Caps
 
@@ -93,7 +93,7 @@ The BLUF rule, the banned-phrase list and the section caps are SAMPLE content, f
 
 ## Improve loop's save check
 
-`flowSaveProblem` decides whether a candidate flow may be saved over its base. A candidate may lower or keep a cap, never raise one, and may not drop a cap (dropping it lifts it to the ceiling). It may narrow the persona and skill lists and add only what `loops.flow_allow` lists. Its `routes_back`, `pack`, `optional`, `checks`, `lessons`, `sections` and `research` must stay as they were. A candidate may not add a flow to a loop that has none, nor remove the flow of a loop that caps its work.
+`flowSaveProblem` decides whether a candidate flow may be saved over its base. A candidate may lower or keep a cap, never raise one, and may not drop a cap (dropping it lifts it to the ceiling). It may narrow the persona and skill lists and add only what `loops.flow_allow` lists. Its `routes_back`, `pack`, `optional`, `checks`, `lessons`, `sections`, `research`, `drafting` and `empty_lookups` must stay as they were. A candidate may not add a flow to a loop that has none, nor remove the flow of a loop that caps its work.
 
 ## Providers: max_concurrent
 
@@ -126,6 +126,24 @@ When a sub-goal ends blocked, research sends the work back to plan, if the loop'
 - **The researcher** takes one turn per sub-goal with the cards and what did not run, and answers in the same schema. It has no `run_step`. The stage's other tools are as listed, so it may look something more up with `run_pivot`; such a lookup is its own and carries no mark. A playbook step runs as before, with no researcher. A question sent back by a later stage is researched by the model as before.
 - **Restart.** A finished step is not run again. A step left half done reads back the answered values and sends the rest.
 - **Verify** (`verifyPlanned`) recomputes it from the ledger: each marked query is of an accepted step, on its pivot and window and on the plan's value or one the earlier step returned; each record accounts for every such value within the caps; no step lookup is unmarked; a research pass leaves no accepted step without a record; no accepted plan has more sub-goals than the cap, and no plan's records or sent values pass the lookup cap; and a mark or record in a loop that did not opt in is named. Not proved: that a value counted as not of the type is not, or why a changed pivot or a refusal stopped a step.
+
+## Batch drafting (`flow.drafting`)
+
+`drafting: batch` is the only value. It needs an assemble stage. Each model request resends the whole context and the conversation, so a draft written one call at a time costs many times the draft itself. In such a loop:
+
+- the task asks for every call in one reply (every finding once, every section, then the answer) and says when there is no open challenge;
+- in a loop with `pack: digest`, every live card comes in full beside the digest lines when together they are at most 60,000 characters, so no card needs a `read_card` turn (and `read-before-cite` is met);
+- after each reply of proposals the analyst is told what the draft now holds and what is still missing; after the second reply that leaves nothing missing and had no refused call, the next request is the answer turn (no tool is offered to run);
+- a finding proposed again with the same claim and likelihood replaces the one held, so a draft sent twice does not hold its findings twice;
+- with a plan that states hypotheses, an answer whose comparison the product could not hold (one left out, an id not compared, a refuted one with no card) is asked for again with the rule's sentence instead of ending the stage;
+- a section other than `gaps_and_limits` may not cite, by tool, a card that is not seen;
+- named sections (`flow.sections`) are set with `propose_narrative` like the other sections, and the answer holds none. A missing required one is asked for before the answer is accepted.
+
+Nothing about the ledger, the product or any check changes. A loop without the key is as it was.
+
+## Recorded gaps (`flow.empty_lookups`)
+
+`empty_lookups: gap` is the only value, for a loop with `research: planned`. A sub-goal whose planned lookups all ran and found nothing (a later hop may have had nothing to follow) is still `blocked` in the research output, but gets a `gap` issue per empty step and is not sent back to Plan: a new plan would send the same lookups. A sub-goal with anything not run, refused, failed or left over a cap is sent back as before. A research pass in which no sub-goal was answered still fails.
 
 ## Hypotheses part and ACH matrix (product)
 

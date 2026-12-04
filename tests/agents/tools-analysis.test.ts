@@ -755,3 +755,13 @@ test("propose_facts may state an inquiry, a deconfliction or a notify with the f
   expect((await f.call("propose_facts", { why: "w", verdict: "benign", cites: ["c1"] })).ok).toBe(true);
   expect(f.ctx.draft.facts).toMatchObject({ inquiry: "authorised", deconfliction: "partial", notify: "no-notify", verdict: "benign" });
 });
+
+test("with batch drafting a section other than gaps_and_limits may not cite a card not seen by tool either; without it, it may, as before", async () => {
+  f.ctx.draft = drafting();
+  const id = emptyCard("not-seen", { kind: "full" });
+  const given = { why: "w", section: "summary", text: "all clear", cites: [id] };
+  expect((await f.call("propose_narrative", given)).ok).toBe(true);
+  f.ctx.batch_drafting = true;
+  expect(view(await f.call("propose_narrative", given)).error).toContain(`${id} is not seen (not proof of absence): cite it only in gaps_and_limits`);
+  expect((await f.call("propose_narrative", { why: "w", section: "gaps_and_limits", text: `${id} returned no rows`, cites: [id] })).ok).toBe(true);
+});

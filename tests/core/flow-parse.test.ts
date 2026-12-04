@@ -68,8 +68,8 @@ test("a padded or differently cased cap key, an unknown cap, and a cap in anothe
   expect(refusal(caps('" replans": 1'))).toBe(`the loop's flow.caps names " replans", which is no cap (the caps are ${CAPS})`);
   expect(refusal(caps("Replans: 1"))).toBe(`the loop's flow.caps names "Replans", which is no cap (the caps are ${CAPS})`);
   expect(refusal(caps("max_everything: 1"))).toBe(`the loop's flow.caps names "max_everything", which is no cap (the caps are ${CAPS})`);
-  expect(refusal("flow:\n  replans: 1\n")).toBe(`the loop's flow names "replans", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research)`);
-  expect(refusal("flow:\n  caps: { replans: 1 }\n  extra: 1\n")).toBe(`the loop's flow names "extra", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research)`);
+  expect(refusal("flow:\n  replans: 1\n")).toBe(`the loop's flow names "replans", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups)`);
+  expect(refusal("flow:\n  caps: { replans: 1 }\n  extra: 1\n")).toBe(`the loop's flow names "extra", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups)`);
 });
 
 test("a repeated key in the flow block is refused (YAML keeps the last one silently)", () => {
@@ -168,4 +168,12 @@ test("the configuration carries the person-owned ceiling and the improve loop's 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("drafting and empty_lookups take one value each; empty_lookups is for planned research", () => {
+  expect(typeof refusal("flow:\n  drafting: batch\n")).toBe("object");
+  expect(refusal("flow:\n  drafting: Batch\n")).toBe(`the loop's flow.drafting is "Batch"; it is batch or left out`);
+  expect(refusal("flow:\n  empty_lookups: gap\n")).toBe("the loop's flow.empty_lookups is for a loop with flow.research planned");
+  expect(typeof refusal("flow:\n  research: planned\n  empty_lookups: gap\n  caps: { plan_subgoals: 6, planned_lookups: 40 }\n")).toBe("object");
+  expect(refusal("flow:\n  research: planned\n  empty_lookups: skip\n  caps: { plan_subgoals: 6, planned_lookups: 40 }\n")).toBe(`the loop's flow.empty_lookups is "skip"; it is gap or left out`);
 });

@@ -213,6 +213,12 @@ export function sectionsAskSentence(decl: SectionsDecl): string {
   return `This loop's draft has named sections, given in your answer's "sections" as { id, text, cites }, each id once with these exact ids: required ${mine(decl.required)}; optional ${mine(decl.optional)} (leave out any you cannot support; propose_narrative sets none of these). Each text is at most ${SECTION_TEXT_MAX} characters.${decl.required.includes(SOURCES_SECTION) ? " Code builds the sources section from the cards the draft cites: do not write it, and cite at least one card." : ""}`;
 }
 
+/** The same for a loop with flow.drafting batch, where propose_narrative sets them. */
+export function sectionsToolSentence(decl: SectionsDecl): string {
+  const mine = (xs: readonly string[]): string => named(xs.filter((id) => id !== SOURCES_SECTION));
+  return `This loop's draft has named sections, set with propose_narrative like the others, each id once with these exact ids: required ${mine(decl.required)}; optional ${mine(decl.optional)} (leave out any you cannot support). Each text is at most ${SECTION_TEXT_MAX} characters. Your answer holds no sections.${decl.required.includes(SOURCES_SECTION) ? " Code builds the sources section from the cards the draft cites: do not write it, and cite at least one card." : ""}`;
+}
+
 /** The product schema the checks are given, with a loop's two section fields admitted; the rule itself is productSectionsProblem's. */
 export function sectionedSchema(schema: Schema, decl: SectionsDecl): Schema {
   const text: Schema = { type: "string" };

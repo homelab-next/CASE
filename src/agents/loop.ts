@@ -44,6 +44,8 @@ export interface AgentSpec {
   outside_run?: boolean;
   /** What the stage knows of an answer that failed its schema: sentences added to the re-ask (and to the errors) for that answer. */
   explain?: (answer: Json) => string[];
+  /** What is wrong with an answer that fits its schema, in sentences: such an answer is re-asked like one that does not (the one re-ask). */
+  problem?: (answer: Json) => string[];
   /** What the work still lacks, by name (read at each request): an answer that fits its schema is re-asked, with the one re-ask, while this is not empty; the last two turns' notes name it. */
   lacking?: () => string[];
   /** The re-ask for an answer given while `lacking` names something. */
@@ -53,6 +55,9 @@ export interface AgentSpec {
    * request is the answer turn (tool_choice none, structured output). A forced request takes neither the corrective re-ask nor a turn of the
    * budget (up to MAX_FREE_FORCED of them). Absent: nothing is forced. */
   force?: (missing: string[]) => Forced | null;
+  /** What is said (a user message) after a reply's tool calls, read when they have run; null says nothing. `complete`: nothing is lacking and every call was
+   * accepted. After the second complete reply the next request is the answer turn (tool_choice none, structured output): a draft sent again is not progress. */
+  after?: (ran: readonly CallRecord[]) => { say: string; complete: boolean } | null;
   /** The seq of the entry this work answers (a question): put on the agent's own request and block entries, so a reader links them to it by cause rather than by position. */
   cause?: number;
   /** An optional fast model that takes the tool-choosing turns only; the stage's model writes the answer. Absent: the stage's model takes every turn. */
@@ -178,6 +183,8 @@ export async function runAgent(session: CaseSession, spec: AgentSpec): Promise<A
   let retryEffort: { effort: string; why: string } | null = null;
   // set when a reply repeated itself and no effort could turn thinking off: the retry is the same request, a fresh sample, and says why
   let resample: string | null = null;
+  // replies whose calls left nothing to do (spec.after)
+  let completed = 0;
   const maxTurns = spec.max_turns ?? MAX_TURNS;
   const put = (data: Uint8Array | string): BlobRef => session.blobs.put(data);
   /** What would be forced for `missing`: the spec's choice, if it is one of this agent's tools. */
@@ -228,7 +235,7 @@ export async function runAgent(session: CaseSession, spec: AgentSpec): Promise<A
     const line = forced === null ? turnLine(turn + 1, maxTurns, missing)
       : `Turn ${turn + 1} of ${maxTurns}. The draft still has no ${missing.join(", ")}: propose it now; your final answer comes after.`;
     const sent = messages.map((m, i) => (i === 1 ? { ...m, content: `${spec.task}\n\n${line}` } : m));
-    const answerTurn = forcing && !last && missing.length === 0;
+    const answerTurn = (forcing || completed >= 2) && !last && missing.length === 0;
     const offered = toolSpecs(spec.tools, ctx).map((t) => (forced?.narrow !== undefined && t.name === forced.tool ? { ...t, parameters: forced.narrow(t.parameters) } : t));
     const req: TurnRequest = { model: viaModel, effort: viaEffort, messages: sent, tools: offered, key: actor.id, ordinal };
     if (spec.sampling !== undefined) req.sampling = spec.sampling;
@@ -242,7 +249,7 @@ export async function runAgent(session: CaseSession, spec: AgentSpec): Promise<A
       ...(resampled !== null ? [clip(`asked again, the same request: ${resampled}`, 500)] : []),
     ];
     const note = notes.length === 0 ? null : notes.join("; ");
-    if ((reasked || last || answerNow) && forced === null && spec.schema !== null && via.structured_output === true) req.response_format = { name: spec.schema_id ?? "output", schema: spec.schema };
+    if ((reasked || last || answerNow || (completed >= 2 && answerTurn)) && forced === null && spec.schema !== null && via.structured_output === true) req.response_format = { name: spec.schema_id ?? "output", schema: spec.schema };
     const body = via.body(req);
     const messagesBlob = put(body);
     let requestId = "";
@@ -415,6 +422,11 @@ export async function runAgent(session: CaseSession, spec: AgentSpec): Promise<A
       // the next request carries only the calls that ran, so it does not grow with a reply's excess
       messages.push({ role: "assistant", content: result.content, tool_calls: toRun }, ...results);
       if (extra > 0) messages.push({ role: "user", content: `${skippedNote}: at most ${MAX_CALLS} tool calls of a reply are run. Call again for what you still need.` });
+      const said = spec.after?.(calls.slice(-toRun.length)) ?? null;
+      if (said !== null) {
+        messages.push({ role: "user", content: said.say });
+        if (said.complete) completed++;
+      }
       // a free forced request takes no turn of the budget
       if (freeForced) { forcedSent++; turn--; }
       continue;
@@ -431,6 +443,8 @@ export async function runAgent(session: CaseSession, spec: AgentSpec): Promise<A
     else if (found === null) errors = ["the reply holds no JSON object"];
     else {
       errors = validate(spec.schema, found.value).map((e) => `${e.path.replace(/^\$\.?/, "") || "output"} ${e.message}`);
+      if (errors.length === 0) errors = spec.problem?.(found.value) ?? [];
+      else if (spec.explain !== undefined) errors.push(...spec.explain(found.value));
       if (errors.length === 0) {
         const missing = spec.lacking?.() ?? [];
         if (missing.length === 0) return { kind: "done", content: result.content, output: found.value, calls };
@@ -450,7 +464,6 @@ export async function runAgent(session: CaseSession, spec: AgentSpec): Promise<A
         messages.push({ role: "assistant", content: result.content }, { role: "user", content: spec.lackingAsk?.(missing) ?? `The draft still has no ${missing.join(", ")}; finish it, then answer` });
         continue;
       }
-      if (spec.explain !== undefined) errors.push(...spec.explain(found.value));
     }
     if (++failures >= 2) return { kind: "invalid", errors, returned: returnedWord(empty, found, spec.schema), calls };
     reasked = true;

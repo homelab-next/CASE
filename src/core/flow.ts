@@ -18,7 +18,7 @@ export const FLOW_GROUPS = ["replans", "loose_ends_passes", "senior_data_request
 export type FlowGroup = (typeof FLOW_GROUPS)[number];
 export const FLOW_CLASSES = ["evidence", "reasoning", "bias", "fallacy"] as const;
 export type FlowClass = (typeof FLOW_CLASSES)[number];
-export const FLOW_KEYS = ["caps", "routes_back", "pack", "personas", "skills", "optional", "checks", "lessons", "sections", "research"] as const;
+export const FLOW_KEYS = ["caps", "routes_back", "pack", "personas", "skills", "optional", "checks", "lessons", "sections", "research", "drafting", "empty_lookups"] as const;
 export const FLOW_PACKS = ["digest", "full"] as const;
 
 /** The `flow` block as a manifest declares it. */
@@ -37,6 +37,10 @@ export interface FlowDecl {
   sections?: SectionsDecl;
   /** Planned research (src/core/planned.ts): code runs the accepted plan's lookups, and the researcher reads what came back. */
   research?: "planned";
+  /** The assemble stage costs few requests: it asks for every call in one reply, gives every card in full where they fit, and sets the named sections with propose_narrative, not in the answer. */
+  drafting?: "batch";
+  /** Planned research only: a sub-goal whose planned lookups all ran and found nothing is a recorded gap, not a send-back to Plan. */
+  empty_lookups?: "gap";
 }
 /** What the engine needs of a flow while it runs: the caps and, for every edge the loop can take, the group it counts against (null: only the total and the constant). */
 export interface FlowRuntime {
@@ -53,6 +57,9 @@ export interface FlowRuntime {
   sections?: SectionsDecl;
   /** See FlowDecl.research. Written only when declared. */
   research?: "planned";
+  /** See FlowDecl.drafting and FlowDecl.empty_lookups. Written only when declared. */
+  drafting?: "batch";
+  empty_lookups?: "gap";
 }
 /** The flow as a loop's lock records it: the declaration and the edges, for verify to hold a ledger to without the stage files. */
 export type FlowLock = FlowDecl & {
@@ -312,6 +319,20 @@ export function flowProblem(raw: unknown, ids: readonly string[], entry: string,
     if (flow.research === undefined && named) return `the loop's flow.caps.${name} is for a loop with flow.research planned`;
   }
 
+  if (Object.hasOwn(given, "drafting")) {
+    const d = given.drafting;
+    if (d !== "batch") return `the loop's flow.drafting is ${shown(d)}; it is batch or left out`;
+    if (stageOf !== undefined && !ids.some((id) => stageOf(id)?.role === "assemble")) return "the loop's flow.drafting needs an assemble stage, and the loop has none";
+    flow.drafting = d;
+  }
+
+  if (Object.hasOwn(given, "empty_lookups")) {
+    const e = given.empty_lookups;
+    if (e !== "gap") return `the loop's flow.empty_lookups is ${shown(e)}; it is gap or left out`;
+    if (flow.research !== "planned") return "the loop's flow.empty_lookups is for a loop with flow.research planned";
+    flow.empty_lookups = e;
+  }
+
   if (Object.hasOwn(given, "lessons")) {
     const l = given.lessons;
     if (l !== "structured") return `the loop's flow.lessons is ${shown(l)}; it is structured or left out`;
@@ -448,7 +469,7 @@ export function flowSaveProblem(base: FlowDecl | undefined, candidate: FlowDecl 
       if (!had.includes(id) && !listed.includes(id)) return `a candidate may add only a ${kind} the configuration allows (loops.flow_allow.${key}): ${shown(id)} is not listed`;
     }
   }
-  for (const key of ["routes_back", "pack", "optional", "checks", "lessons", "sections", "research"] as const) {
+  for (const key of ["routes_back", "pack", "optional", "checks", "lessons", "sections", "research", "drafting", "empty_lookups"] as const) {
     if (JSON.stringify(base[key] ?? null) !== JSON.stringify(candidate[key] ?? null)) return `a candidate changes the caps, personas and skills of a flow only (lower caps, fewer personas and skills): not its ${key}`;
   }
   return null;

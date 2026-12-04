@@ -41,6 +41,27 @@ export function mergedIssues(code: readonly Issue[], model: readonly Issue[]): I
   return all.length <= ISSUES_MAX ? all : [...all.slice(0, ISSUES_MAX - 1), { kind: "gap", text: `${all.length - ISSUES_MAX + 1} more issues are not listed` }];
 }
 
+/**
+ * The issues for a sub-goal whose planned lookups all ran and found nothing (flow.empty_lookups gap), or null when it is not one. Every step has code's record; each ran every value to an end (or ran
+ * nothing because the step before it ran whole and found nothing). A new plan would send the same lookups and read the same answers, so there is nothing to re-plan.
+ */
+export function emptyGap(entries: readonly Entry[], plan: string, steps: readonly string[]): Issue[] | null {
+  const records = recordsOf(entries, plan, steps);
+  if (steps.length === 0 || records.length !== steps.length) return null;
+  const whole = (e: Finished): boolean => {
+    const r = e.payload.planned!;
+    return r.unrun === null && r.left === 0 && r.lookups.length > 0 && r.lookups.every((l) => l.outcome === "answered" || l.outcome === "empty");
+  };
+  const empty = (e: Finished): boolean => whole(e) && e.payload.planned!.lookups.every((l) => l.outcome === "empty");
+  const nothingToFollow = (e: Finished): boolean => {
+    const r = e.payload.planned!;
+    return r.unrun === "no-values" && records.some((x) => x.payload.step === r.from?.step && empty(x));
+  };
+  if (!records.every((e) => whole(e) || nothingToFollow(e))) return null;
+  const found = records.filter(empty);
+  return found.length === 0 ? null : found.map((e) => ({ kind: "gap" as const, text: clip(`${e.payload.step}: every planned lookup ran and found nothing: a recorded gap, not proof of absence`), step: e.payload.step }));
+}
+
 /** The part "Planned lookups that did not run" for the stages after research; null when every planned lookup of the accepted plan ran. It is as strict as the sources of the steps it names. */
 export function unrunPart(session: CaseSession, registry: Registry): PackPart | null {
   const { plan } = session.state;

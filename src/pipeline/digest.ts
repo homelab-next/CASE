@@ -18,6 +18,16 @@ const BEARS_MAX = 12;
 
 const listed = (xs: readonly string[], max: number): string => (xs.length === 0 ? "-" : xs.length <= max ? xs.join(", ") : `${xs.slice(0, max).join(", ")} +${xs.length - max}`);
 
+/** flow.drafting batch: the most characters of card text added in full beside the chosen cards. */
+export const BATCH_CARD_CHARS = 60_000;
+
+/** flow.drafting batch: the full text of every live card the digest did not choose, so none needs a read turn; none of them when together they are too long (the assembled pack's own budget still binds). */
+export function restParts(state: Readonly<CaseState>, registry: Registry): PackPart[] {
+  const chosen = new Set(chosenCards(state));
+  const parts = Object.values(state.cards).filter((c) => c.place !== "discarded" && !chosen.has(c.id)).sort((a, b) => a.created_seq - b.created_seq).map((c) => packPart({ card: c, registry }));
+  return parts.reduce((n, p) => n + p.text.length, 0) > BATCH_CARD_CHARS ? [] : parts;
+}
+
 /** The card's line: only what code holds of it. `bears` are the sub-goal and hypothesis ids it bears on. */
 export function digestLine(card: Pick<CardState, "id" | "source" | "row_count" | "coverage" | "extracted" | "derived">, bears: readonly string[]): string {
   const source = card.source === null ? "none" : card.source.slice(0, SOURCE_MAX);

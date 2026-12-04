@@ -1,7 +1,7 @@
 // Planned research: in a loop with `flow.research: planned` the research stage runs the accepted plan's lookups by code, and the researcher only reads. Synthetic sample only.
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
-import { plannedLines, verifyPlanned } from "../../src/core/verify";
+import { plannedLines, verifyCase, verifyPlanned } from "../../src/core/verify";
 import { answered, human, planOut, say } from "../helpers/flow-rig";
 import type { FlowRig } from "../helpers/flow-rig";
 import { fanPlan, planCaps, PLANNED_FLOW, runPlanned } from "../helpers/planned-rig";
@@ -160,4 +160,28 @@ test("a fan-out is cut at the plan-wide room, and the plan-wide cap holds across
   rig = await runPlanned({ flow: planCaps(5), plan: many(4), parallel: 3 });
   expect(lookupsRecorded()).toBe(5);
   expect(verifyPlanned(caseDir()).problems).toEqual([]);
+});
+
+test("a sub-goal whose planned lookups all ran and found nothing is sent back to Plan, unless the loop records it as a gap", async () => {
+  const opts = { plan: planOut("192.0.2.200"), budgets: { s3: 1 } };
+  const caps = { ...PLANNED_FLOW.caps, replans: 2 };
+  const research = () => rig!.ofType("stage.finished").filter((e) => e.payload.stage === "research")[0]!.payload;
+  rig = await runPlanned({ ...opts, flow: { research: "planned", caps } });
+  expect(research()).toMatchObject({ outcome: "fail", reason: expect.stringContaining("A sub-goal is not met: g1") });
+  rig.close();
+  rig = await runPlanned({ ...opts, flow: { research: "planned", empty_lookups: "gap", caps } });
+  expect(research()).toMatchObject({ outcome: "pass", reason: null });
+  expect(rig.ofType("plan.proposed")).toHaveLength(1);
+  const g1 = researchOut().subgoals[0]!;
+  expect(g1.outcome).toBe("blocked");
+  expect(g1.issues).toContainEqual({ kind: "gap", text: "s1: every planned lookup ran and found nothing: a recorded gap, not proof of absence", step: "s1" });
+  expect(verifyPlanned(caseDir()).problems).toEqual([]);
+  expect(verifyCase(caseDir()).ok).toBe(true);
+});
+
+test("a gap is only what ran whole: a sub-goal with a lookup that did not run still goes back", async () => {
+  rig = await runPlanned({ plan: planOut("192.0.2.200"), flow: { research: "planned", empty_lookups: "gap", caps: { ...PLANNED_FLOW.caps, replans: 2 } } });
+  const reason = rig.ofType("stage.finished").filter((e) => e.payload.stage === "research")[0]!.payload.reason!;
+  expect(reason).toContain("g2");
+  expect(reason).not.toContain("g1");
 });

@@ -3,6 +3,7 @@ import { isPlainObject } from "../../core/canonical";
 import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverrule, ruledFindings, rulingText } from "../../core/state";
 import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/types";
 import type { Schema } from "../../core/schema";
+import { SECTION_CITES_MAX } from "../../core/sections";
 import { CHALLENGE_QUOTE_MAX, decideChallenge } from "../../core/challenge";
 import { FLOW_CLASSES } from "../../core/flow";
 import type { FlowClass } from "../../core/flow";
@@ -38,7 +39,7 @@ function cardsExist(ctx: ToolContext, ids: string[]): void {
 }
 
 /** An empty result is evidence only when it is a proven negative over full coverage; anything else is a gap (check 8 reads the same rule). */
-function notSeen(ctx: ToolContext, id: string): boolean {
+export function notSeen(ctx: Pick<ToolContext, "session">, id: string): boolean {
   const card = ctx.session.state.cards[id]!;
   // a statement by the person has no rows by nature: it is their word, not an empty result
   if (isPersonCard(card)) return false;
@@ -65,10 +66,13 @@ async function proposeAssessment(ctx: ToolContext, a: Record<string, Json>): Pro
   for (const c of cites) {
     if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): put it in gaps_and_limits, not in a finding`);
   }
+  const statement = composeStatement(likelihood, claim, terms);
+  const replaces = typeof a.replaces === "string" ? a.replaces
+    : ctx.batch_drafting === true ? work.findings.find((f) => f.statement === statement)?.id ?? null : null;
   const id = work.setFinding({
-    statement: composeStatement(likelihood, claim, terms), likelihood, confidence: str(a.confidence) as "low" | "moderate" | "high",
+    statement, likelihood, confidence: str(a.confidence) as "low" | "moderate" | "high",
     confidence_basis: str(a.confidence_basis), cites, assumptions: strings(a.assumptions), reasoning: str(a.reasoning),
-  }, typeof a.replaces === "string" ? a.replaces : null);
+  }, replaces);
   return done(`finding ${id}`, { finding: id });
 }
 
@@ -76,7 +80,7 @@ async function proposeAssessment(ctx: ToolContext, a: Record<string, Json>): Pro
 export function draftState(work: DraftWork): string {
   const ids = work.findings.map((x) => x.id);
   const findings = ids.length === 0 ? "no findings" : `${ids.length === 1 ? "finding" : "findings"} ${ids.join(", ")}`;
-  const set = (Object.keys(work.sections) as TextSection[]).filter((k) => work.sections[k].trim() !== "");
+  const set = [...(Object.keys(work.sections) as TextSection[]).filter((k) => work.sections[k].trim() !== ""), ...work.named.keys()];
   return `the draft now has ${findings} and ${set.length === 0 ? "no section set" : `${set.join(", ")} set`}`;
 }
 /** A refused proposal says why and what the draft now holds, so the model does not propose again blindly. Outside a drafting stage, the reason alone. */
@@ -88,13 +92,24 @@ async function proposeNarrative(ctx: ToolContext, a: Record<string, Json>): Prom
   cardsExist(ctx, cites);
   const section = str(a.section) as TextSection;
   const said = str(a.text);
+  const named = ctx.named_by_tool === true && ctx.named_sections!.includes(section);
   // a section other than gaps_and_limits that names a card not seen would use it as evidence (check 8 fails it)
   if (section !== "gaps_and_limits") {
     for (const c of Object.values(ctx.session.state.cards)) {
       if (c.place !== "discarded" && notSeen(ctx, c.id) && names(said, c.id)) throw new ToolError(`${c.id} is not seen (not proof of absence): name it only in gaps_and_limits`);
     }
   }
-  work.setSection(section, said, cites);
+  // flow.drafting batch: check 8 fails a card not seen that a section cites by tool only, so it is said now, not after the stage
+  if (ctx.batch_drafting === true && section !== "gaps_and_limits") {
+    for (const c of cites) if (notSeen(ctx, c)) throw new ToolError(`${c} is not seen (not proof of absence): cite it only in gaps_and_limits, naming it there`);
+  }
+  if (named) {
+    // the shared rule's limit on cites (src/core/sections.ts), said now rather than at the end of the stage; the text's is the tool's own (MAX_TEXT)
+    if (cites.length > SECTION_CITES_MAX) throw new ToolError(`section ${section} names ${cites.length} cards; the most is ${SECTION_CITES_MAX}`);
+    work.named.set(section, { text: said, cites });
+  } else {
+    work.setSection(section, said, cites);
+  }
   return done(`section ${section}`, { section });
 }
 
@@ -454,7 +469,7 @@ function warningParameters(): Schema {
 /** A refused narrative in a loop with named sections says where those go: they are the answer's, and no tool sets one. */
 const refusedNarrative = (ctx: ToolContext, reason: string): string => {
   const said = refusedProposal(ctx, reason);
-  return ctx.named_sections === undefined ? said : `${said}; the named sections (${ctx.named_sections.join(", ")}) are not set with this tool: give them in your final answer's "sections"`;
+  return ctx.named_sections === undefined || ctx.named_by_tool === true ? said : `${said}; the named sections (${ctx.named_sections.join(", ")}) are not set with this tool: give them in your final answer's "sections"`;
 };
 
 export const ANALYSIS_TOOLS: ToolDef[] = [
@@ -468,6 +483,7 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
   {
     name: "propose_narrative", description: "Write one section of the draft: summary, gaps_and_limits, alternatives or assessment. A card with no rows that is not a proven negative with full coverage is a gap: name it only in gaps_and_limits.",
     parameters: params({ section: { type: "string", enum: SECTIONS.filter((s) => s !== "key_findings") }, text, cites }, ["section", "text", "cites"]),
+    parametersFor: (ctx) => params({ section: { type: "string", enum: [...SECTIONS.filter((s) => s !== "key_findings"), ...(ctx.named_by_tool === true ? ctx.named_sections! : [])] }, text, cites }, ["section", "text", "cites"]),
     call: proposeNarrative, refused: refusedNarrative,
   },
   {

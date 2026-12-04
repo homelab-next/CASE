@@ -82,6 +82,7 @@ test("only the cti setup has the planning content: the two new loop versions, th
     expect(gates.filter((g) => g.loop.startsWith("cti-")).map((g) => [g.loop, g.stage, g.signers])).toEqual([
       ["cti-lite-2", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-6", "publish", { seats: ["threat-analyst"] }],
       ["cti-lite-3", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-7", "publish", { seats: ["threat-analyst"] }],
+      ["cti-lite-4", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-8", "publish", { seats: ["threat-analyst"] }],
     ]);
   } finally {
     composed.close();
@@ -159,6 +160,31 @@ test("the planned-research versions are a cti setup's only: they opt in, offer n
       if (g.playbook !== undefined) { expect(g.route).toEqual([]); expect(composed.deps.registry.playbook(g.playbook)).not.toBeNull(); continue; }
       const last = composed.deps.registry.pivot(g.route.at(-1)!)!.to;
       expect(composed.deps.seeker.routes(["nation"], last, { allow_unconfirmed: false, max_weight: null, max_hops: 4 }).map((r) => r.hops.map((h) => h.pivot).join(" "))).toContain(g.route.join(" "));
+    }
+  } finally {
+    composed.close();
+    wb.close();
+  }
+});
+
+test("the batch-drafting versions are a cti setup's only: they keep planned research, opt in to batch drafting and recorded gaps, and name the one-reply procedure", () => {
+  expect(failed).toBeNull();
+  for (const rel of ["loops/cti-lite-4.yaml", "loops/cti-rollup-8.yaml", "context/cti-lite-4-profile.yaml", "context/cti-rollup-8-profile.yaml", "context/procedures/assemble-batch-sop.md"]) {
+    expect(existsSync(join(cti!.dir, "root", rel)), rel).toBe(true);
+    expect(existsSync(join(plain.dir, "root", rel)), rel).toBe(false);
+  }
+  const config = loadConfig({ path: cti!.config, env: {}, home: tmp });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, memory: config.memory.store });
+  const composed = compose(config, wb);
+  try {
+    for (const [id, before] of [["cti-lite-4", "cti-lite-3"], ["cti-rollup-8", "cti-rollup-7"]] as const) {
+      expect(composed.deps.loops!.problems(id), id).toEqual([]);
+      const loop = composed.deps.loops!.current(id)!;
+      const old = composed.deps.loops!.current(before)!;
+      expect(loop.pipeline.flow, id).toMatchObject({ research: "planned", drafting: "batch", empty_lookups: "gap" });
+      expect(old.pipeline.flow?.drafting, before).toBeUndefined();
+      expect(loop.pipeline.stages.map((s) => s.id), id).toEqual(old.pipeline.stages.map((s) => s.id));
+      expect(loop.profile.stages.assemble!.procedure, id).toBe("assemble-batch-sop");
     }
   } finally {
     composed.close();

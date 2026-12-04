@@ -32,6 +32,7 @@ export const REQUIRED_SECTIONS: readonly TextSection[] = SECTIONS.filter((s): s 
 /** What a draft still lacks of what the checks require: the empty required sections by name, and "findings" when it has none. */
 export function lackingOf(work: DraftWork): string[] {
   const out: string[] = REQUIRED_SECTIONS.filter((k) => work.sections[k].trim() === "");
+  out.push(...work.requiredNamed.filter((id) => !work.named.has(id)));
   if (work.findings.length === 0) out.push("findings");
   // a decision record is not drafted until the gate's options are analysed
   if (work.decision !== null && work.proposal === null) out.push("options");
@@ -45,6 +46,9 @@ export function lackingOf(work: DraftWork): string[] {
   return out;
 }
 
+/** lackingOf's names that are not sections. */
+export const NOT_SECTIONS: readonly string[] = ["findings", "options", "disposition", "action", "after_action", "explanations", "warning"];
+
 /** A tool the loop makes the model call (tool_choice names it), its parameters narrowed for that request. */
 export interface Forced { tool: string; narrow?: (parameters: Schema) => Schema }
 
@@ -53,7 +57,8 @@ export interface Forced { tool: string; narrow?: (parameters: Schema) => Schema 
  * sections, else propose_assessment for a finding; null when nothing is missing.
  */
 export function forcedProposal(missing: readonly string[]): Forced | null {
-  const sections = REQUIRED_SECTIONS.filter((s) => missing.includes(s));
+  // every other name lackingOf gives is a section: one of the four, or a named one the loop's tool sets
+  const sections = missing.filter((s) => !NOT_SECTIONS.includes(s));
   if (sections.length > 0) {
     return { tool: "propose_narrative", narrow: (p) => ({ ...p, properties: { ...(p.properties ?? {}), section: { type: "string", enum: [...sections] } } }) };
   }
@@ -274,6 +279,9 @@ export class DraftWork {
   /** What each section's text cited. Not part of the product: it shows through the product's marking and sources. */
   readonly narrativeCites: Record<TextSection, string[]> = { summary: [], gaps_and_limits: [], alternatives: [], assessment: [] };
   readonly research: { question: string; why: string }[] = [];
+  /** flow.drafting batch: the loop's named sections as propose_narrative set them in this pass (like findings, they are not carried), and the required ones. */
+  readonly named = new Map<string, { text: string; cites: string[] }>();
+  requiredNamed: readonly string[] = [];
 
   /**
    * The revision this one starts from: its marking is a floor, its sections and sources are kept (narrative cites are not stored in a product).
