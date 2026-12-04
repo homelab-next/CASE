@@ -123,3 +123,9 @@ Parts score them in code ([docs/known-answers.md](docs/known-answers.md)); no mo
 
 `synth tasks --only intel-actor --loop cti-lite --start` makes a task case on a named loop and starts it; `synth triage` takes `--loop`, `--only q-...` and `--start` the same way, so two loops are measured on the same items, each with its own data folder over one lake. `synth answer` prints each part's score for a rollup. `synth discipline` takes a cti setup and writes, under `flow` in `score-discipline.json`, what each case of a loop with a flow took, from its ledger alone: stage passes, back-edges, caps hit, tokens by stage, pauses and stalls.
 
+## Planning content of a cti setup (`cti-lite-2`, `cti-rollup-6`)
+
+`synth build --cti` also copies `synth/layouts/stack-cti/` over the stack overlay; a setup without it is as it was. It holds two loop versions, `cti-lite-2` and `cti-rollup-6` (the stages and flow of `cti-lite` and `cti-rollup-5`), whose profiles give the planner the `cti-planning` skill and the researcher the `cti-collection` skill, and the playbooks `cti-actor-reporting`, `cti-cve-reporting` and `cti-nation-reporting` (the reports naming the value, then every claim of each report). The build adds a publish gate for each of the two loops to the setup's org, signed by a `threat-analyst` seat: the synthetic user holds none, so a persona signs (`synth sign CASE-N --persona persona-cti`), recorded simulated. The plan gate has no seats; a persona cannot pass a plan gate alone, so the person accepts the plan.
+
+No pivot leads from a report or a claim to its indicators: they are columns of the report rows, and the researcher looks each one up with `run_pivot`.
+

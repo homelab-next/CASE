@@ -86,6 +86,26 @@ function chainProblem(registry: Pick<EngineDeps["registry"], "pivot">, route: st
 }
 
 /**
+ * What a refused "have" is told: only a value known now, and how to look up what another lookup finds. The example, when there is one, is a
+ * route the finder offers from the plan's own valid values to the refused type, followed by the refused sub-goal's route.
+ */
+function haveAdvice(output: PlanOutput, type: string, route: string[], deps: Pick<EngineDeps, "registry" | "seeker" | "runner">, limits: SeekLimits): string {
+  const known = [...new Set(output.subgoals.flatMap((g) => g.have.filter((h) => deps.runner.observables.matches(h.type, h.value)).map((h) => h.type)))];
+  const first = known.length === 0 ? undefined : deps.seeker.routes(known, type, limits)[0]?.hops;
+  let example = "";
+  if (first !== undefined && first.length > 0) {
+    const reach = first.map((h) => h.pivot);
+    const last = route.length === 0 ? null : deps.registry.pivot(route[route.length - 1]!);
+    const longer = [...reach, ...route];
+    const whole = last !== null && deps.seeker.routes(known, last.to, limits).some((r) => r.hops.length === longer.length && r.hops.every((h, n) => h.pivot === longer[n]));
+    example = ` (from ${first[0]!.from}: ${(whole ? longer : reach).join(", ")})`;
+  }
+  return 'A "have" value must be a value you know now (one the question or the case already names), never a placeholder or a reference to what an earlier step or sub-goal will find. '
+    + `To look up what another lookup finds, make one sub-goal from a value you know with a route of several pivots in order${example}, or name a playbook; otherwise leave the lookup out. `
+    + 'Do not send a sub-goal with an empty "have" or an empty "route".';
+}
+
+/**
  * The plan for the planner's output, or every reason it cannot be built. A route must be one the route finder offers for the
  * starting types, the wanted type and the frame's limits. `research` is where the Research stage's model runs, for the warnings.
  */
@@ -106,7 +126,7 @@ export function buildPlan(
     const name = `sub-goal "${sg.title}"`;
     const wrong = sg.have.find((h) => !deps.runner.observables.matches(h.type, h.value));
     if (wrong !== undefined) {
-      errors.push(`${name}: "${wrong.value}" is not a ${wrong.type}`);
+      errors.push(`${name}: "${wrong.value}" is not a ${wrong.type}. ${haveAdvice(output, wrong.type, sg.route, deps, frame.limits)}`);
       continue;
     }
     if (sg.playbook !== undefined) {

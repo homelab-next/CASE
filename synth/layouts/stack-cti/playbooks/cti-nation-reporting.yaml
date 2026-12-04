@@ -1,0 +1,11 @@
+# Synthetic, a cti setup only: the reporting about a nation, and every claim of each report found. All free lookups; code runs them with no model.
+kind: playbook
+id: cti-nation-reporting
+title: Reporting about a nation
+about: The reports that name a nation, then the claims of each of those reports (at most 20). It looks up no indicator.
+inputs:
+  - { name: nation, type: nation }
+steps:
+  - { id: reports, pivot: nation_to_reports, from: input.nation }
+  - { id: claims,  pivot: report_to_claims, from: reports, max_values: 20 }
+end: [claims]

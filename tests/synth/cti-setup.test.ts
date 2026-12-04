@@ -53,6 +53,40 @@ test("only the cti setup has the case type and the two product fields, its analy
   for (const f of readdirSync(join(cti!.dir, "root", "scripts"))) expect(text(cti!, "scripts", f)).not.toContain("Open-source rollup");
 });
 
+const CTI_ONLY = [
+  "loops/cti-lite-2.yaml", "loops/cti-rollup-6.yaml", "context/cti-lite-2-profile.yaml", "context/cti-rollup-6-profile.yaml",
+  "context/skills/cti-planning.md", "context/skills/cti-collection.md", "playbooks/cti-actor-reporting.yaml", "playbooks/cti-cve-reporting.yaml", "playbooks/cti-nation-reporting.yaml",
+];
+
+test("only the cti setup has the planning content: the two new loop versions, their skills, the reporting playbooks, and a publish seat a persona can sign for", () => {
+  expect(failed).toBeNull();
+  for (const rel of CTI_ONLY) {
+    expect(existsSync(join(cti!.dir, "root", rel)), rel).toBe(true);
+    expect(existsSync(join(plain.dir, "root", rel)), rel).toBe(false);
+  }
+  expect(text(plain, "orgs", "acme.yaml")).not.toContain("loop: cti-");
+  const config = loadConfig({ path: cti!.config, env: {}, home: tmp });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, memory: config.memory.store });
+  const composed = compose(config, wb);
+  try {
+    expect(composed.problems).toEqual([]);
+    for (const id of ["cti-lite-2", "cti-rollup-6"]) expect(composed.deps.loops!.problems(id), id).toEqual([]);
+    const registry = composed.deps.registry;
+    for (const kind of ["actor", "cve", "nation"]) expect(registry.playbook(`cti-${kind}-reporting`)?.steps.map((s) => s.pivot), kind).toEqual([`${kind}_to_reports`, "report_to_claims"]);
+    // what the guidance names exists
+    for (const f of ["cti-planning.md", "cti-collection.md"]) {
+      for (const [id] of text(cti!, "context", "skills", f).matchAll(/\b[a-z]+_to_[a-z]+\b/g)) expect(registry.pivot(id), `${f} ${id}`).not.toBeNull();
+    }
+    const gates = (Bun.YAML.parse(text(cti!, "orgs", "acme.yaml")) as { gates: { loop: string; stage: string; signers: unknown }[] }).gates;
+    expect(gates.filter((g) => g.loop.startsWith("cti-")).map((g) => [g.loop, g.stage, g.signers])).toEqual([
+      ["cti-lite-2", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-6", "publish", { seats: ["threat-analyst"] }],
+    ]);
+  } finally {
+    composed.close();
+    wb.close();
+  }
+});
+
 test("the build is refused unless the layout is stack, or when cti is not a boolean; a setup file with another cti is not a setup", () => {
   for (const [name, params, want] of [["generic", { ...TINY_PARAMS, cti: true }, "cti needs the stack layout"], ["string", { ...PARAMS, cti: "yes" }, "cti must be true or false"]] as const) {
     const dir = join(tmp, `refused-${name}`);

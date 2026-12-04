@@ -588,3 +588,18 @@ test("acceptPlan by improve-probe is refused as any actor but a person is", () =
     c.close();
   }
 });
+
+const NOT_KNOWN = 'A "have" value must be a value you know now (one the question or the case already names), never a placeholder or a reference to what an earlier step or sub-goal will find.';
+const AFTER = 'Do not send a sub-goal with an empty "have" or an empty "route".';
+
+test("a placeholder in have is refused saying what is allowed, with the multi-hop route offered from a value the plan holds", () => {
+  const first = { ...out.subgoals[1]!, route: ["address_to_asset"], want: "asset" };
+  const second = { title: "Then its accounts", question: "Which accounts?", have: [{ type: "asset", value: "from step 1" }], want: "account", route: ["asset_to_accounts"] };
+  const r = buildPlan("", { goal: "g", subgoals: [first, second] }, deps(), frame, null);
+  expect(r).toEqual({ errors: [`sub-goal "Then its accounts": "from step 1" is not a asset. ${NOT_KNOWN} To look up what another lookup finds, make one sub-goal from a value you know with a route of several pivots in order (from address: address_to_asset, asset_to_accounts), or name a playbook; otherwise leave the lookup out. ${AFTER}`] });
+});
+
+test("a placeholder with no route from any known value to its type is refused with no example route", () => {
+  const r = buildPlan("", sub({ have: [{ type: "address", value: "{id_from_subgoal_1}" }] }), deps(), frame, null);
+  expect(r).toEqual({ errors: [`sub-goal "Is it internal": "{id_from_subgoal_1}" is not a address. ${NOT_KNOWN} To look up what another lookup finds, make one sub-goal from a value you know with a route of several pivots in order, or name a playbook; otherwise leave the lookup out. ${AFTER}`] });
+});

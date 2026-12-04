@@ -227,6 +227,13 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     regularOnly(effectsOverlay, "the overlay of the effects layout");
     overlays.push(effectsOverlay);
   }
+  // a cti setup copies the cti overlay over the stack's (the loop versions, skills and playbooks of the reporting sources), so a setup without it is as it was
+  if (cti === true) {
+    const ctiOverlay = join(resolve(opts.layouts ?? join(REPO, "synth", "layouts")), "stack-cti");
+    if (!existsSync(ctiOverlay) || !statSync(ctiOverlay).isDirectory()) throw new SynthRefused(`${ctiOverlay}: there is no overlay folder for the cti layout`);
+    regularOnly(ctiOverlay, "the overlay of the cti layout");
+    overlays.push(ctiOverlay);
+  }
   const documents = resolve(opts.documents ?? join(REPO, "synth", DOCUMENTS));
   if (!existsSync(documents) || !statSync(documents).isDirectory()) throw new SynthRefused(`${documents}: there is no folder of review packages`);
   regularOnly(documents, "the review packages");
@@ -315,6 +322,9 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       change("context/schemas/assemble-output.yaml", '"properties": {', `${AUDIT_PROPS}, `);
       const types = join(root, "case-types.yaml");
       writeFileSync(types, `${readFileSync(types, "utf8").trimEnd()}\n${CTI_CASE_TYPE}`);
+      // the overlay's loops are published by the threat analyst's seat, which the person does not hold: a persona signs it, recorded simulated
+      const org = join(root, "orgs", "acme.yaml");
+      writeFileSync(org, `${readFileSync(org, "utf8").trimEnd()}\n${CTI_GATES}`);
     }
     // slice 23: an insider setup's exercise registry, a static declared-state context file derived from PATH's exercise_registry table (the table stays the source); only the match stage reads it
     if (opts.params.insider === true) writeFileSync(join(root, "context", "exercise-registry.yaml"), exerciseRegistryFile(join(dir, "lake.sqlite")));
@@ -360,6 +370,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
 /** The case type of the rollup tasks (PATH v0.14.0's truths), what a cti setup's case types gain, and the two product fields the truths score (src/core/envelope.ts holds them to their shape). */
 export const CTI_TYPE = "cti-rollup";
 const CTI_CASE_TYPE = `  - id: ${CTI_TYPE}\n    title: CTI rollup\n    about: "What the open-source reporting holds about an operator, a vulnerability, a nation or a window, and how sure we are"\n`;
+const CTI_GATES = ["cti-lite-2", "cti-rollup-6"].map((loop) => `  - { id: ${loop}-publish, loop: ${loop}, stage: publish, signers: { seats: [threat-analyst] } }\n`).join("");
 const AUDIT_PROPS = `"claims": {"type": "array", "maxItems": ${CLAIMS_MAX}, "description": "your audit of the claims you rely on, each claim id once; only when the question asks for one", "items": {"type": "object", "additionalProperties": false, "required": ["claim_id", "verdict"], "properties": {"claim_id": {"type": "string", "minLength": 1, "maxLength": 64}, "verdict": {"type": "string", "enum": ${JSON.stringify([...CLAIM_VERDICTS])}}}}}, "judgments": {"type": "array", "maxItems": ${JUDGMENT_LIMITS.items}, "description": "a likelihood term for each topic the question names, each once and spelt as the question spells it", "items": {"type": "object", "additionalProperties": false, "required": ["topic", "likelihood"], "properties": {"topic": {"type": "string", "minLength": 1, "maxLength": 64}, "likelihood": {"type": "string", "enum": ${JSON.stringify([...LIKELIHOOD_TERMS])}}}}}`;
 /** Where the triage note's `unit` goes in the stack's product schema, and the property (0.25.0, org setups only). */
 const NOTE_UNIT_AFTER = '"duplicate_of": {"type": "string", "minLength": 1},';
