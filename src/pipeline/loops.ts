@@ -83,16 +83,21 @@ export interface LoopLock {
   validate?: string;
   /** CTI flow, task 5: the id of the feedback stage of a loop with flow.lessons structured, for verify to judge its lessons call; written only then. */
   lessons_stage?: string;
+  /** The ids of the research stages of a loop with flow.research planned, for verify to hold each pass to its accepted steps; written only then. */
+  research_stages?: string[];
 }
 /** The lock's names of the stages verify judges by role, each only where the loop has one (CTI flow, task 5). */
-function partsOfStages(stages: readonly StageManifest[], flow: FlowDecl | undefined): Pick<LoopLock, "validate" | "lessons_stage"> {
+function partsOfStages(stages: readonly StageManifest[], flow: FlowDecl | undefined): Pick<LoopLock, "validate" | "lessons_stage" | "research_stages"> {
   const validate = stages.find((s) => s.role === "validate")?.id;
   const lessons = flow?.lessons === undefined ? undefined : stages.find((s) => s.role === "feedback")?.id;
-  return { ...(validate === undefined ? {} : { validate }), ...(lessons === undefined ? {} : { lessons_stage: lessons }) };
+  return {
+    ...(validate === undefined ? {} : { validate }), ...(lessons === undefined ? {} : { lessons_stage: lessons }),
+    ...(flow?.research === undefined ? {} : { research_stages: stages.filter((s) => s.role === "research").map((s) => s.id) }),
+  };
 }
 /** What the engine reads of a flow while it runs: the caps and edges, and the pack mode and allow-lists only where declared (a flow without them has the runtime it had). */
 function runtimeFlow(caps: FlowDecl["caps"], edges: Record<string, FlowGroup | null>, decl: FlowDecl): NonNullable<Pipeline["flow"]> {
-  return { caps: caps ?? {}, edges, ...(decl.pack === undefined ? {} : { pack: decl.pack }), ...(decl.personas === undefined ? {} : { personas: [...decl.personas] }), ...(decl.skills === undefined ? {} : { skills: [...decl.skills] }), ...(decl.optional === undefined ? {} : { optional: [...decl.optional] }), ...(decl.routes_back === undefined ? {} : { routes_back: { ...decl.routes_back } }), ...(decl.lessons === undefined ? {} : { lessons: decl.lessons }), ...(decl.sections === undefined ? {} : { sections: { required: [...decl.sections.required], optional: [...decl.sections.optional] } }) };
+  return { caps: caps ?? {}, edges, ...(decl.pack === undefined ? {} : { pack: decl.pack }), ...(decl.personas === undefined ? {} : { personas: [...decl.personas] }), ...(decl.skills === undefined ? {} : { skills: [...decl.skills] }), ...(decl.optional === undefined ? {} : { optional: [...decl.optional] }), ...(decl.routes_back === undefined ? {} : { routes_back: { ...decl.routes_back } }), ...(decl.lessons === undefined ? {} : { lessons: decl.lessons }), ...(decl.sections === undefined ? {} : { sections: { required: [...decl.sections.required], optional: [...decl.sections.optional] } }), ...(decl.research === undefined ? {} : { research: decl.research }) };
 }
 export interface ResolvedLoop { manifest: LoopManifest; pipeline: Pipeline; profile: Profile; components: Components; lock: LoopLock }
 export interface LoopCaps { max_depth: number; max_children: number;

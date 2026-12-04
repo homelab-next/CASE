@@ -23,6 +23,7 @@ import type { Registry } from "../../modules/registry";
 import type { Components } from "../components";
 import { memoryUses } from "../loops";
 import { questionsPart } from "../questions";
+import { unrunPart } from "../planned";
 
 export type AgentStageEnd = { kind: "output"; output: Json; calls: CallRecord[] } | Exclude<StageEnd, { kind: "finished" }>;
 
@@ -112,6 +113,11 @@ export async function stageAgent(env: StageEnv, opts: {
       ...stageParts(from, deps.profile, stage.id, { schema: stage.schema, objective: state.meta?.objective ?? null, ...(opts.narrow === undefined ? {} : { narrow: opts.narrow }) }), casePart(state),
       ...memoryParts(session, stage.id, uses, deps.registry), ...(asked === null ? [] : [asked]), ...opts.extras,
     ];
+    // planned research: the stages that judge or write from the cards are told what the plan held and did not run
+    if (deps.pipeline.flow?.research === "planned" && (stage.role === "assemble" || stage.role === "evaluate" || stage.role === "challenge")) {
+      const unrun = unrunPart(session, deps.registry);
+      if (unrun !== null) parts.push(unrun);
+    }
     if (stage.schema !== null) schema = opts.narrow === undefined ? schemaOf(from, stage.schema, stage.id) : opts.narrow(schemaOf(from, stage.schema, stage.id));
     pack = assemblePack(parts, { budget: packBudget(fast === null ? who.context : Math.min(who.context, fast.context)), case_marking: state.meta!.marking, max_marking: Object.hasOwn(state.pack_limits, stage.id) ? state.pack_limits[stage.id]! : null });
   } catch (err) {

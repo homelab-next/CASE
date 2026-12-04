@@ -22,6 +22,7 @@ import { EMPTY_MEANS, MARKINGS, WHERES, isMarking } from "pivot/types";
 import type { Coverage, Cost, EmptyMeans, Marking, Observable, Observed, TimeWindow, Where } from "pivot/types";
 import type { CostClass, GateReason, Grade } from "pivot/plan/explorer-types";
 import type { PlanSummary } from "pivot/plan/finalplan";
+import type { PlannedRecord } from "./planned";
 export { EMPTY_MEANS, MARKINGS, MAX_POINTS, MAX_SIGHTINGS, PARTIAL_REASONS, WHERES, isMarking } from "pivot/types";
 export type { Coverage, Cost, EmptyMeans, Marking, Observable, Observed, Sighting, Span, TimeWindow, Where } from "pivot/types";
 
@@ -296,7 +297,9 @@ export interface Payloads {
   /** `by` is "workbench" when code ran the step at the start of its job, with no model choosing the lookup. */
   "step.started": { step: string; by?: "workbench" };
   /** `reused`: the query whose recorded answer finished the step, when none was run for it. */
-  "step.finished": { step: string; outcome: StepOutcome; cards: string[]; note: string; reused?: string };
+  "step.finished": { step: string; outcome: StepOutcome; cards: string[]; note: string; reused?: string;
+    /** A step code ran under a loop with flow.research planned (src/core/planned.ts): what it looked up and what it did not; absent otherwise. */
+    planned?: PlannedRecord };
   /** A person asked for the price of a costly step before accepting the plan. `query` is the estimate query the source answered, when there was one. */
   "step.estimated": { step: string; estimate: Cost | null; query: string | null };
   // queries
@@ -306,7 +309,9 @@ export interface Payloads {
     /** In a case on a simulated clock (slice 20): the window as asked, present only when the clamp changed it; `window` is the one used. */
     clamped?: TimeWindow;
     /** In a setup that records effects (slice 25): the action store's head when the query was issued, so verify can say which world it saw; absent otherwise. */
-    world?: { head: { seq: number; hash: string } } };
+    world?: { head: { seq: number; hash: string } };
+    /** A lookup code ran because the accepted plan holds it (flow.research planned): that plan's id; absent for every other query. */
+    planned?: { plan: string } };
   "query.result": { query: string; result: BlobRef; rows: number; rows_hash: string; coverage: Coverage; duration_ms: number; cost: Cost | null };
   "query.failed": { query: string; error: string };
   /** The end of a route the person asked for: what it reached, which pivots ran dry, what the answer rests on, and the cards its lookups made. The lookups themselves are the query entries that carry `job`. */

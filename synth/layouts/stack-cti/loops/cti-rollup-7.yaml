@@ -1,0 +1,87 @@
+# Synthetic, a cti setup only: version 7 of the CTI rollup. The stages and the flow of version 6, except that code runs the accepted plan's lookups (flow.research: planned) and the researcher reads them. A new file: version 6 keeps its bytes and its hash.
+kind: loop
+id: cti-rollup-7
+title: CTI rollup, version 7
+about: >-
+  What do the sources hold about one threat question, and how sure are we? Frame the question, plan and run the lookups, look at the dead ends once, assemble ICD 203 findings, check, evaluate and challenge them,
+  publish at a person's gate and check what landed.
+version: 7
+profile: cti-rollup-7
+entry: frame
+stages:
+  - frame
+  - plan
+  - id: research
+    title: Research
+    order: 3
+    phase: collection
+    runs: agent
+    role: research
+    gate: null
+    reviews: false
+    tools: [find_routes, run_pivot, run_query, list_cards, read_card, ask_person]
+    schema: research-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: loose-ends
+    on_fail: plan
+  - loose-ends
+  - assemble
+  - checks
+  - evaluate
+  - challenge
+  - id: publish
+    title: Publish
+    order: 8
+    phase: dissemination
+    runs: agent
+    role: publish
+    gate: publish
+    reviews: false
+    tools: []
+    schema: publish-output
+    model: { provider: scripted, model: sample-run, effort: null }
+    on_pass: validate
+    on_fail: assemble
+  - id: validate
+    title: Validate
+    order: 9
+    phase: dissemination
+    runs: script
+    role: validate
+    gate: null
+    reviews: false
+    tools: []
+    schema: null
+    model: null
+    on_pass: feedback
+    on_fail: null
+  - feedback
+flow:
+  research: planned
+  caps:
+    replans: 2
+    loose_ends_passes: 1
+    loose_ends_per_pass: 3
+    senior_data_requests: 1
+    adversarial_routebacks: 3
+    total_backedges: 7
+    parallel_analysts: 2
+    token_budget: 600000
+    soft_budget_fraction: 0.8
+  pack: digest
+  routes_back: { evidence: research, reasoning: assemble, bias: assemble, fallacy: assemble }
+  checks: [bluf-noted, banned-phrases, section-lengths, hypothesis-comparison, ach, read-before-cite]
+  personas: [analyst, osint-analyst]
+  skills: [writing-guide, sat-ach]
+  optional: [loose-ends]
+  sections:
+    required: [narrative, sources]
+    optional: [executive_summary, active_exploitation, vulnerabilities, ransomware, supply_chain, outlook]
+inputs:
+  question: { type: question, required: true }
+  observables: { type: observables, required: true }
+  window: { type: window, required: true }
+outputs:
+  product: { from: product }
+  findings: { from: findings }
+  cards: { from: cards.kept }

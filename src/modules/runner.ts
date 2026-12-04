@@ -65,6 +65,8 @@ export interface RunQueryInput {
    * is never an agent's and never spends a budget: a costly one is not priced or sent, it waits (needs_budget, with no proposal).
    */
   purpose?: "playbook";
+  /** Set by the research stage of a loop with planned research: the lookup is the accepted plan's, run by code; recorded on every query.issued of it. */
+  planned?: { plan: string } | null;
 }
 
 export type RunQueryResult =
@@ -183,7 +185,7 @@ export async function runQuery(session: CaseSession, deps: RunnerDeps, input: Ru
     return refusedBy(err);
   }
   const title = titleOf(input, source, pivot, bound, deps.registry.rootOf(source.dir)?.trusted === true);
-  const base = { source, connector, actor: input.actor, step: input.step ?? null, subgoal: input.subgoal ?? null, link };
+  const base = { source, connector, actor: input.actor, step: input.step ?? null, subgoal: input.subgoal ?? null, link, ...(input.planned == null ? {} : { planned: input.planned }) };
 
   const weight = pivot !== null ? pivotWeight(pivot, source) : source.cost.weight;
   let estimate: Cost | null = null;
@@ -321,6 +323,7 @@ interface Issue {
   cause: number | null; link: { run: string | null; stage: string | null; job: string | null }; makeCard: boolean; title: string;
   /** The window as asked, when it is not the request's own (a main query's, whose request carries the clamped one); slice 20. */
   asked?: TimeWindow;
+  planned?: { plan: string };
 }
 
 /**
@@ -364,6 +367,7 @@ async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Pr
         ...(inv === null ? {} : { inventory: { id: inv.id, hash: inv.hash, complete: inv.complete } }),
         ...(clamped === null ? {} : { clamped }),
         ...(world === null ? {} : { world: { head: world } }),
+        ...(q.planned === undefined ? {} : { planned: { plan: q.planned.plan } }),
       },
     }];
   }, at === undefined ? {} : { at })[0]!;

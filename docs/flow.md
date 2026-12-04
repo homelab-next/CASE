@@ -23,9 +23,10 @@ flow:
   personas: [analyst, osint-analyst]
   skills: [writing-guide, sat-ach]
   optional: [checks]
+  research: planned
 ```
 
-Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections)`. A key written twice is refused too, even where YAML would keep the last one silently.
+Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research)`. A key written twice is refused too, even where YAML would keep the last one silently.
 
 ## Caps
 
@@ -92,7 +93,7 @@ The BLUF rule, the banned-phrase list and the section caps are SAMPLE content, f
 
 ## Improve loop's save check
 
-`flowSaveProblem` decides whether a candidate flow may be saved over its base. A candidate may lower or keep a cap, never raise one, and may not drop a cap (dropping it lifts it to the ceiling). It may narrow the persona and skill lists and add only what `loops.flow_allow` lists. Its `routes_back`, `pack` and `optional` must stay as they were. A candidate may not add a flow to a loop that has none, nor remove the flow of a loop that caps its work.
+`flowSaveProblem` decides whether a candidate flow may be saved over its base. A candidate may lower or keep a cap, never raise one, and may not drop a cap (dropping it lifts it to the ceiling). It may narrow the persona and skill lists and add only what `loops.flow_allow` lists. Its `routes_back`, `pack`, `optional`, `checks`, `lessons`, `sections` and `research` must stay as they were. A candidate may not add a flow to a loop that has none, nor remove the flow of a loop that caps its work.
 
 ## Providers: max_concurrent
 
@@ -111,6 +112,19 @@ A loop with a flow lets the planner state its hypotheses and name what it needs.
 An analyst may log `issues` for its sub-goal: at most 8, each with a `kind` of `blocked`, `gap`, `conflict` or `weak-source`, a `text` of 1 to 300 characters, and an optional `step` that names a step of that sub-goal.
 
 When a sub-goal ends blocked, research sends the work back to plan, if the loop's `replans` cap is above 0. The reason begins `A sub-goal is not met:` and names each blocked sub-goal, and the edge is counted with the glean send-backs under `replans`. The planner's pack then carries a part, "What was not met", listing each blocked sub-goal with the issues its analyst logged.
+
+## Planned research (`flow.research`)
+
+`research: planned` is the only value. It needs a research stage. In such a loop code runs the lookups of the accepted plan, and the researcher only reads them. A loop without the key is as it was.
+
+- **What runs.** For each sub-goal, each accepted step in the sub-goal's order, each hop of a route. A step runs through `run_step`, the same call a model makes: the acceptance, the pins, the signed scope, the guard, the runner's refusals, reuse of a recorded answer, and a costly step's proposal paid only by the budget the person signed.
+- **Later hops.** A step with no value of its own follows what the nearest earlier accepted step of its sub-goal found of its type: the columns that step's pivot yields as that type, read from every row, in the order returned. A discarded card is not followed, nor one whose marking the Research stage's model may not receive.
+- **Caps** (`src/core/planned.ts`, constants). At most 5 values a hop, 1 for a costly step (the plan's budget pays a step once), 20 lookups a sub-goal. What is left is counted in the record and said in the step's note.
+- **Record.** `step.started` is marked `by: workbench`; `step.finished` holds `planned`: the plan, where the values came from, each value with its query and how it ended, how many were not of the type or left over a cap, and why a step ran nothing. Every `query.issued` of such a lookup, a person's budgeted one too, carries `planned: { plan }`, and its why says that code ran it under the signed plan. A step ends `answered` or `empty` only when every value was looked up in full.
+- **What did not run** becomes an issue of the sub-goal, written by code ahead of the researcher's own, and a part of the assemble, evaluate and challenge packs. A blocked sub-goal still sends the work back to plan as below.
+- **The researcher** takes one turn per sub-goal with the cards and what did not run, and answers in the same schema. It has no `run_step`. The stage's other tools are as listed, so it may look something more up with `run_pivot`; such a lookup is its own and carries no mark. A playbook step runs as before, with no researcher. A question sent back by a later stage is researched by the model as before.
+- **Restart.** A finished step is not run again. A step left half done reads back the answered values and sends the rest.
+- **Verify** (`verifyPlanned`) recomputes it from the ledger: each marked query is of an accepted step, on its pivot and window and on the plan's value or one the earlier step returned; each record accounts for every such value within the caps; no step lookup is unmarked; a research pass leaves no accepted step without a record; and a mark or record in a loop that did not opt in is named. Not proved: that a value counted as not of the type is not, or why a changed pivot or a refusal stopped a step.
 
 ## Hypotheses part and ACH matrix (product)
 
@@ -133,7 +147,7 @@ A loop with a `loose-ends` stage (role `loose-ends`) looks at the dead ends of t
 
 ## Verifying
 
-`verifyFlow` checks a run's flow against the loop's lock. `verifyHypotheses` checks the hypotheses part and the matrix. `verifyLooseEnds` checks the loose-ends passes. All three report in sentences, and a ledger that passes them is one the rules above hold for.
+`verifyFlow` checks a run's flow against the loop's lock. `verifyPlanned` checks planned research. `verifyHypotheses` checks the hypotheses part and the matrix. `verifyLooseEnds` checks the loose-ends passes. All three report in sentences, and a ledger that passes them is one the rules above hold for.
 
 ## Pin moves
 

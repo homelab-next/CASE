@@ -14,6 +14,10 @@ import { stepLine } from "../../agents/tools/research";
 import { stepPins } from "../../modules/pins";
 import { beginPlaybook, runPlaybook } from "../../modules/playbook-run";
 import { spendPlanBudget } from "../plans";
+import { mergedIssues, plannedIssues } from "../planned";
+import { plannedWhy } from "../../core/planned";
+import type { PlannedRecord } from "../../core/planned";
+import { mayGo, tooStrict } from "../../agents/pack";
 import { DEFAULT_GLEAN_SENDBACKS, gleanOf, gleanSendBack } from "../glean";
 import { issuesProblem, issuesSchema, unmetSendBack } from "../unmet";
 import type { Issue } from "../unmet";
@@ -76,6 +80,8 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
   const accepted = (g: { steps: string[] }): string[] => g.steps.filter((s) => plan.accepted_steps.includes(s));
   const statusOf = (step: string): string => (Object.hasOwn(session.state.plan.steps, step) ? session.state.plan.steps[step]!.status : "pending");
   const goals = current.subgoals.filter((g) => accepted(g).length > 0);
+  /** flow.research planned: code runs every lookup the accepted steps hold, every hop, and each researcher takes one turn to read them. */
+  const planned = deps.pipeline.flow?.research === "planned";
   const actorId = (suffix: string): string => `${deps.profile.stages[stage.id]?.agent ?? "researcher"}-${suffix}`;
 
   const units: Unit[] = [];
@@ -121,13 +127,17 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
       }
     } else {
       for (const g of goals) {
-        if (accepted(g).every((s) => DONE.has(statusOf(s)))) continue;
+        const own = current.steps.filter((s) => accepted(g).includes(s.id));
+        // planned research reads what code ran even when every step finished: only a finished job of this run's carries the sub-goal
+        if ((!planned || own.some((s) => s.playbook !== undefined)) && accepted(g).every((s) => DONE.has(statusOf(s)))) continue;
         if (carried.has(g.id)) continue;
         const steps = current.steps.filter((s) => accepted(g).includes(s.id));
         const playbook = steps.length === 1 && steps[0]!.playbook !== undefined ? steps[0]! : null;
         units.push({
           playbook, actor_id: actorId(g.id), title: `Research: ${g.title}`, subgoal: g.id, question: null,
-          task: `Research sub-goal ${g.id}. ${TASK} The accepted steps it lists were run before you were asked, where they could be: what each returned is in the part titled "What the accepted steps returned", with their cards. Run with run_step, by its id, only a step that part says is not yet run, then report what the steps found.`,
+          task: planned
+            ? `Research sub-goal ${g.id}. ${TASK} The lookups of its accepted steps were run by code under the signed plan before you were asked: what each returned, and why any did not run, is in the part titled "What the accepted steps returned", with their cards. Do not run them again. Read them and report what they found and what did not run; state nothing they do not show. Look up something more with run_pivot only if the answer depends on it.`
+            : `Research sub-goal ${g.id}. ${TASK} The accepted steps it lists were run before you were asked, where they could be: what each returned is in the part titled "What the accepted steps returned", with their cards. Run with run_step, by its id, only a step that part says is not yet run, then report what the steps found.`,
           // the steps carry the planner's values, source and pivot: they are as strict as the question
           part: questionPart(`question-${g.id}`, [`Sub-goal ${g.id}: ${g.title}`, g.question, "Accepted steps:", ...steps.map(describeStep)].join("\n"), planRequests),
         });
@@ -154,7 +164,12 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
     const { window, limits } = frameOf(env);
     const ctx: ToolContext = {
       session, deps: deps.runner, seeker: deps.seeker, actor: who.actor, link: { run: session.state.run.id, stage: stage.id, job },
-      draft: null, draft_hash: null, subgoal: u.subgoal, window, limits, onNeedsBudget: (p, step) => spendPlanBudget(session, deps.runner, p, step), in_code: true,
+      draft: null, draft_hash: null, subgoal: u.subgoal, window, limits, onNeedsBudget: (p, step) => spendPlanBudget(session, deps.runner, p, step, planned ? { plan: current.id } : undefined), in_code: true,
+      ...(planned ? { planned: {
+        plan: current.id,
+        // a value is passed on only where the researcher's own model could have been given the card it came from
+        follows: (marking: Marking): boolean => mayGo(marking, who.actor.where, deps.config.marking_policy) && !tooStrict(marking, Object.hasOwn(session.state.pack_limits, stage.id) ? session.state.pack_limits[stage.id]! : null),
+      } } : {}),
     };
     const lines: string[] = [];
     const markings: Marking[] = [];
@@ -162,10 +177,18 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
       // a step left running is one an interrupted attempt started: at the start of its sub-goal's job no other job owns it, so it runs again
       // (an answered lookup is read back, not sent again)
       const unrun = statusOf(step.id) === "pending" || statusOf(step.id) === "running";
-      if (unrun && step.from.value !== "" && session.state.run.status !== "paused" && session.state.run.status !== "finished") {
-        const args = { step: step.id, why: `accepted plan step ${step.id}, run by the workbench before the researcher was asked` };
+      if (unrun && (planned || step.from.value !== "") && session.state.run.status !== "paused" && session.state.run.status !== "finished") {
+        const args = { step: step.id, why: planned ? plannedWhy(current.id, step.id) : `accepted plan step ${step.id}, run by the workbench before the researcher was asked` };
         const r = await execTool(ctx, { tool: TOOLS.run_step, name: "run_step", args, why: args.why, error: null });
         if (r.marking !== null) markings.push(r.marking);
+        // a planned step refused before it started is recorded with the reason: it is never left unsaid
+        if (planned && !r.ok && statusOf(step.id) === "pending") {
+          const refused: PlannedRecord = { plan: current.id, from: null, lookups: [], skipped: 0, left: 0, unrun: "refused" };
+          session.commit(() => [
+            { type: "step.started", actor: ctx.actor, ...ctx.link, payload: { step: step.id, by: "workbench" } },
+            { type: "step.finished", actor: ctx.actor, ...ctx.link, payload: { step: step.id, outcome: "blocked", cards: [], note: `not run: ${r.summary}`, planned: refused } },
+          ]);
+        }
       }
       const st = Object.hasOwn(session.state.plan.steps, step.id) ? session.state.plan.steps[step.id]! : null;
       const status = st === null ? "pending" : st.status;
@@ -215,8 +238,8 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
           narrow: (sc: Schema) => issuesSchema(sc, stepsOf(u.subgoal!)),
           explain: (a: Json) => { const p = isPlainObject(a) && Object.hasOwn(a, "issues") ? issuesProblem(a.issues, stepsOf(u.subgoal!)) : null; return p === null ? [] : [p]; },
         }),
-        // a researcher sent back for a question has no sub-goal: it may not run plan steps or spend a plan budget
-        ...(u.sent_back === true ? { omit_tools: ["run_step"] as const } : { onNeedsBudget: (p: string, step: string | null) => spendPlanBudget(session, deps.runner, p, step) }),
+        // a researcher sent back for a question has no sub-goal: it may not run plan steps or spend a plan budget. In planned research code has run the steps: there is no run_step to call
+        ...(u.sent_back === true ? { omit_tools: ["run_step"] as const } : { ...(planned ? { omit_tools: ["run_step"] as const } : {}), onNeedsBudget: (p: string, step: string | null) => spendPlanBudget(session, deps.runner, p, step) }),
       });
     } catch (err) {
       close("failed");
@@ -324,7 +347,9 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
     const steps = accepted(g);
     const cards = [...new Set(steps.flatMap((s) => (Object.hasOwn(session.state.plan.steps, s) ? session.state.plan.steps[s]!.cards : [])))];
     const outcome = subgoalAnswered(session.state, g) ? "answered" : "blocked";
-    const issues = carried.has(g.id) ? [] : issuesOf(results[units.findIndex((u) => u.subgoal === g.id)]);
+    const said = carried.has(g.id) ? [] : issuesOf(results[units.findIndex((u) => u.subgoal === g.id)]);
+    // code's own record of what did not run comes first, whatever the researcher said
+    const issues = planned ? mergedIssues(plannedIssues(session.entries(), current.id, steps), said) : said;
     return { id: g.id, title: g.title, outcome, cards, note: noteFor(g.id), ...(issues.length === 0 ? {} : { issues }) };
   });
   const requested = [...answeredBefore.map((a) => ({ question: a.question, note: "" })), ...units.flatMap((u, i) => (u.question === null ? [] : [{ question: u.question, note: noteOf(results[i]) }]))];

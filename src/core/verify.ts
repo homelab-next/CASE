@@ -19,6 +19,8 @@ import { isFired, isFiredRegister, isFollowed, isSkipped, occurrences, registerO
 import { baseOf, foldRegister } from "./register";
 import { isClockBound, isInstant } from "./clock";
 import { capHit, overCapSentence, overConstantSentence } from "./flow";
+import { candidatesOf, plannedCap, plannedOutcome, PLANNED_UNRUN, sourceStepOf, subgoalSteps } from "./planned";
+import type { PlannedRecord } from "./planned";
 import { checkPublication, citedByDraft, plainBytes, publishedFolder, validatedProblem } from "./validate";
 import { explainProblem, lessonReasons, NO_REASON } from "./lessons-structured";
 import { boundTargets, gapSentence, gapsRecorded, recomputedMops } from "./mops";
@@ -62,7 +64,7 @@ import type { OutputScore, ProbeOutput } from "./state/improve";
 import type { LedgerRow, RowFault } from "./ledger";
 import type { CaseState } from "./state";
 import { BLOB_FIELDS, blobFieldNullable, nestedBlobValues, SECTIONS, strictest } from "./types";
-import type { Actor, Card, Entry, EntryType } from "./types";
+import type { Actor, Card, Entry, EntryType, Plan } from "./types";
 import type { PublishedReport } from "./wire";
 
 export interface VerifyReport {
@@ -3501,4 +3503,224 @@ export function verifySections(caseDir: string): SectionsReport {
 export function sectionsLines(r: SectionsReport): string[] {
   if (r.ok && !r.checked) return [];
   return [r.ok ? "sections: ok, every draft holds the sections the loop this run bound declares" : `sections: BROKEN: ${r.problems[0] ?? "it differs"}`, ...(r.omitted.length === 0 ? [] : [omittedLine(r.omitted)])];
+}
+
+// ---------- planned research (flow.research: planned) ----------
+
+/** The research stages a bound lock of a loop with planned research names; null when the loop did not opt in. */
+function lockPlannedOf(lock: unknown): string[] | null {
+  if (!isObj(lock) || !isObj(lock.flow) || (lock.flow as Record<string, unknown>).research !== "planned") return null;
+  const stages = (lock as Record<string, unknown>).research_stages;
+  return Array.isArray(stages) ? stages.filter((s): s is string => typeof s === "string") : [];
+}
+
+interface PlannedQuery { id: string; seq: number; step: string | null; value: unknown; plan: string; purpose: unknown }
+interface PlannedSeen {
+  id: string; seq: number; step: string | null; pivot: unknown; value: unknown; window: unknown; plan: string | null; result: { blob: unknown; rows: number; rows_hash: string; coverage: unknown } | null; failed: boolean;
+}
+
+/**
+ * Planned research recomputed from the ledger, by the rules the research tool runs by (src/core/planned.ts). In a loop that opted in: every query marked as run by code is for an accepted step of the accepted plan, on that
+ * step's pivot, source and window, and on the plan's value or one the step's source step returned (read from the stored rows); every step's record accounts for each such value (looked up, over a cap, or not of the type), within the
+ * caps, with a marked query behind each lookup; no step lookup is sent unmarked; and no research pass finishes with an accepted step it never recorded. In a loop that did not opt in, any mark or record is named.
+ * Not proved: that a value counted as not of its type is not (no pattern is in the case), or why a changed pivot or a refusal stopped a step.
+ */
+export function verifyPlanned(caseDir: string): FlowReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let checked = false;
+  let research: string[] | null = null;
+  const plans = new Map<string, Plan>();
+  let accepted: { plan: Plan; steps: string[] } | null = null;
+  const cards = new Map<string, Record<string, unknown>>();
+  const discarded = new Set<string>();
+  /** The cards discarded when each step last started: a step reads the values it follows before its start is written. */
+  const discardedAt = new Map<string, Set<string>>();
+  const queries = new Map<string, PlannedSeen>();
+  let pending: PlannedQuery[] = [];
+  const records = new Map<string, PlannedRecord>();
+  const stepCards = new Map<string, string[]>();
+  const same = (a: unknown, b: unknown): boolean => canonical((a ?? null) as Json) === canonical((b ?? null) as Json);
+
+  /** The full rows of a card's query, or its preview; `whole` says whether every row was read. */
+  const tableOf = (card: Record<string, unknown>): { columns: string[]; rows: unknown[][]; whole: boolean } => {
+    const preview = { columns: Array.isArray(card.columns) ? (card.columns as string[]) : [], rows: Array.isArray(card.rows) ? (card.rows as unknown[][]) : [] };
+    const q = queries.get(String(card.query));
+    if (q?.result != null) {
+      const back = rowsBack(caseDir, entries, { issued_seq: q.seq, result: q.result.blob, rows: q.result.rows, rows_hash: q.result.rows_hash } as unknown as CaseState["queries"][string]);
+      if (back !== null) return { ...back, whole: true };
+    }
+    return { ...preview, whole: Number(card.row_count) <= preview.rows.length };
+  };
+
+  const judge = (seq: number, step: string, p: Record<string, unknown>): void => {
+    const bad = (what: string): void => { problems.push(`entry ${seq}: planned step ${step}: ${what}`); };
+    const rec = p.planned as PlannedRecord;
+    if (!isObj(rec) || !Array.isArray(rec.lookups) || !rec.lookups.every(isObj) || !Number.isInteger(rec.left) || !Number.isInteger(rec.skipped) || rec.left < 0 || rec.skipped < 0
+      || !(rec.unrun === null || (PLANNED_UNRUN as readonly string[]).includes(rec.unrun)) || !(rec.from === null || (isObj(rec.from) && Array.isArray(rec.from.columns) && Array.isArray(rec.from.cards)))) return bad("its record is not a record of a planned step");
+    if (accepted === null || rec.plan !== accepted.plan.id) return bad(`its record names the plan ${String(rec.plan)}, and the accepted plan is ${accepted?.plan.id ?? "none"}`);
+    const def = accepted.plan.steps.find((s) => s.id === step);
+    if (def === undefined || !accepted.steps.includes(step)) return bad("it is not an accepted step of the accepted plan");
+    const used = subgoalSteps(accepted.plan, accepted.steps, def.subgoal).reduce((n, s) => n + (s === step ? 0 : records.get(s)?.lookups.length ?? 0), 0);
+    const cap = plannedCap(def, used);
+    const values = rec.lookups.map((l) => String(l.value));
+    if (values.length > cap) bad(`it looked up ${values.length} values, over the cap of ${cap}`);
+    if (new Set(values).size !== values.length) bad("it records a value twice");
+    if (rec.unrun !== null && values.length > 0) bad("it records lookups and also that it ran none");
+    if (rec.unrun === null && values.length === 0) bad("it records no lookup and no reason");
+
+    const source = def.from.value !== "" ? null : sourceStepOf(accepted.plan, accepted.steps, def);
+    let candidates: string[] | null = null;
+    let whole = true;
+    if (rec.unrun === "no-earlier-step") {
+      if (def.from.value !== "" || source !== null) bad(`it records that no earlier step finds a ${def.from.type}, and ${source === null ? "the plan gives the value" : `step ${source.id} does`}`);
+    } else if (rec.unrun !== "pins" && rec.unrun !== "refused") {
+      if (def.from.value !== "") {
+        if (rec.from !== null) bad("the plan gives its value, and its record reads values from another step");
+        candidates = [def.from.value];
+      } else if (source === null || rec.from === null || rec.from.step !== source.id) {
+        bad(`its values are to come from ${source === null ? "no step" : `step ${source.id}`}, and its record names ${rec.from === null ? "none" : rec.from.step}`);
+      } else {
+        const found = stepCards.get(source.id) ?? [];
+        const tables: { columns: string[]; rows: unknown[][] }[] = [];
+        for (const id of rec.from.cards) {
+          const card = cards.get(id);
+          if (card === undefined || !found.includes(id)) { bad(`it follows card ${id}, which is no card of step ${source.id}`); continue; }
+          if ((discardedAt.get(step) ?? discarded).has(id)) bad(`it follows card ${id}, which a person had discarded`);
+          const table = tableOf(card);
+          whole &&= table.whole;
+          const types = Array.isArray(card.column_types) ? (card.column_types as unknown[]) : [];
+          for (const column of rec.from.columns) {
+            const at = table.columns.indexOf(column);
+            if (at >= 0 && types[at] !== def.from.type) bad(`it reads the column ${column} of card ${id}, which is not a ${def.from.type} column`);
+          }
+          tables.push(table);
+        }
+        candidates = candidatesOf(tables, rec.from.columns);
+      }
+    }
+    if (candidates !== null) {
+      let at = 0;
+      for (const value of values) {
+        const next = candidates.indexOf(value, at);
+        if (next >= 0) { at = next + 1; continue; }
+        if (whole) bad(source === null ? `it looked up ${value}, which is not the value the plan gives (${def.from.value})` : `it looked up ${value}, which is not a value step ${source.id} returned, in the order it returned them`);
+      }
+      if (whole && rec.unrun !== "no-values" && values.length + rec.left + rec.skipped !== candidates.length) bad(`it records ${values.length} looked up, ${rec.left} left and ${rec.skipped} not of the type, of ${candidates.length} values`);
+      if (rec.left > 0 && values.length < cap) bad(`it left ${rec.left} values under the cap: it looked up ${values.length}, fewer than the cap of ${cap}`);
+      if (rec.unrun === "no-values" && whole && (rec.left !== 0 || rec.skipped !== candidates.length)) bad(`it records nothing to follow, and ${source === null ? "the plan gives a value" : `step ${source.id} returned ${candidates.length} values`}`);
+      if (rec.unrun === "cap" && cap !== 0) bad("it records the cap as used up, and it is not");
+    }
+
+    const listed = new Set<string>();
+    for (const l of rec.lookups) {
+      if (l.query === null) {
+        if (l.outcome !== "refused" && l.outcome !== "needs_budget") bad(`it records ${String(l.value)} as ${String(l.outcome)} with no query`);
+        continue;
+      }
+      listed.add(l.query);
+      const q = queries.get(l.query);
+      if (q === undefined) { bad(`it lists the query ${l.query}, which the case has not`); continue; }
+      if (q.pivot !== def.pivot || !same(q.window, def.window) || (q.value !== undefined && q.value !== l.value)) bad(`the query ${l.query} it lists is not its pivot on ${String(l.value)} over its window`);
+      if (l.reused !== true && (q.plan !== rec.plan || q.step !== step)) bad(`the query ${l.query} it lists is not marked as run by code for this step`);
+      const ran = q.failed ? "failed" : q.result === null ? null : isObj(q.result.coverage) && q.result.coverage.kind === "partial" ? "partial" : q.result.rows === 0 ? "empty" : "answered";
+      if (ran !== l.outcome) bad(`it records ${String(l.value)} as ${String(l.outcome)}, and the query ${l.query} ended ${ran ?? "with nothing recorded"}`);
+    }
+    const outcome = rec.unrun === null ? plannedOutcome(rec.lookups, rec.left) : "blocked";
+    if (p.outcome !== outcome) bad(`it finished ${String(p.outcome)}, and its lookups make it ${outcome}`);
+    // a lookup of this step the record does not list: only one an interrupted attempt left (failed, partial or unfinished) on one of its values, or the price of one
+    for (const q of pending) {
+      if (q.step !== step || q.plan !== rec.plan || listed.has(q.id)) continue;
+      const seen = queries.get(q.id)!;
+      const kept = seen.result !== null && isObj(seen.result.coverage) && seen.result.coverage.kind === "full";
+      const ofStep = candidates === null || q.value === undefined || candidates.includes(String(q.value));
+      if (!ofStep) problems.push(`entry ${q.seq}: ${q.id}: run by code for step ${step} on ${String(q.value)}, which is not one of its values`);
+      else if (q.purpose !== "estimate" && kept) problems.push(`entry ${q.seq}: ${q.id}: run by code for step ${step}, and the step's record does not list it`);
+    }
+    pending = pending.filter((q) => !(q.step === step && q.plan === rec.plan));
+  };
+
+  for (const e of entries) {
+    const p = isObj(e.payload) ? (e.payload as Record<string, unknown>) : null;
+    if (p === null) continue;
+    if (e.type === "loop.bound") {
+      const bytes = blobOf(caseDir, p.lock);
+      research = null;
+      if (bytes !== null) try { research = lockPlannedOf(JSON.parse(new TextDecoder().decode(bytes))); } catch { research = null; }
+      if (research !== null) checked = true;
+    } else if (e.type === "plan.proposed" && isObj(p.plan)) {
+      const plan = p.plan as unknown as Plan;
+      if (Array.isArray(plan.steps) && Array.isArray(plan.subgoals)) plans.set(String(plan.id), plan);
+    } else if (e.type === "plan.accepted") {
+      const plan = plans.get(String(p.plan));
+      accepted = plan === undefined || !Array.isArray(p.steps) ? null : { plan, steps: p.steps as string[] };
+      records.clear();
+      stepCards.clear();
+      pending = [];
+    } else if (e.type === "card.created" && isObj(p.card)) {
+      cards.set(String((p.card as Record<string, unknown>).id), p.card as Record<string, unknown>);
+    } else if (e.type === "card.discarded") {
+      discarded.add(String(p.card));
+    } else if (e.type === "card.restored") {
+      discarded.delete(String(p.card));
+    } else if (e.type === "step.started") {
+      discardedAt.set(String(p.step), new Set(discarded));
+    } else if (e.type === "query.issued") {
+      const mark = isObj(p.planned) ? String((p.planned as Record<string, unknown>).plan) : null;
+      const id = String(p.query);
+      const step = typeof p.step === "string" ? p.step : null;
+      const value = isObj(p.bound) ? (p.bound as Record<string, unknown>).value : undefined;
+      const window = isObj(p.clamped) ? p.clamped : p.window;
+      queries.set(id, { id, seq: e.seq, step, pivot: p.pivot, value, window, plan: mark, result: null, failed: false });
+      const bad = (what: string): void => { problems.push(`entry ${e.seq}: ${id}: ${what}`); };
+      if (Object.hasOwn(p, "planned")) {
+        checked = true;
+        if (research === null) { bad("it is marked as run by code, and the loop this run bound did not opt in to planned research"); continue; }
+        if (accepted === null || mark !== accepted.plan.id) { bad(`it is marked as run by code for the plan ${String(mark)}, and the accepted plan is ${accepted?.plan.id ?? "none"}`); continue; }
+        const def = accepted.plan.steps.find((s) => s.id === step);
+        if (def === undefined || !accepted.steps.includes(def.id)) { bad(`it is run by code for the step ${String(step)}, which is not an accepted step of the accepted plan`); continue; }
+        if (p.purpose !== "estimate") {
+          if (p.pivot !== def.pivot) bad(`it is run by code for step ${def.id} on the pivot ${String(p.pivot)}, and the step's is ${def.pivot}`);
+          if (!same(window, def.window)) bad(`it is run by code for step ${def.id} over another window than the step's`);
+        }
+        if (def.from.value !== "" && value !== undefined && value !== def.from.value) bad(`it is run by code for step ${def.id} on ${String(value)}, and the plan gives ${def.from.value}`);
+        pending.push({ id, seq: e.seq, step, value, plan: accepted.plan.id, purpose: p.purpose });
+      } else if (research !== null && step !== null && p.purpose === "result" && isObj(e.actor) && (e.actor as { kind?: unknown }).kind === "agent") {
+        bad(`a lookup of step ${step} was sent with no plan mark; in planned research only code runs a step`);
+      }
+    } else if (e.type === "query.result") {
+      const q = queries.get(String(p.query));
+      if (q !== undefined) q.result = { blob: p.result, rows: Number(p.rows), rows_hash: String(p.rows_hash), coverage: p.coverage };
+    } else if (e.type === "query.failed") {
+      const q = queries.get(String(p.query));
+      if (q !== undefined) q.failed = true;
+    } else if (e.type === "step.finished") {
+      const step = String(p.step);
+      if (Object.hasOwn(p, "planned")) {
+        checked = true;
+        if (research === null) problems.push(`entry ${e.seq}: step ${step} records a lookup run by code, and the loop this run bound did not opt in to planned research`);
+        else {
+          judge(e.seq, step, p);
+          const rec = p.planned as PlannedRecord;
+          if (isObj(rec) && Array.isArray(rec.lookups)) records.set(step, rec);
+        }
+      } else if (research !== null && accepted !== null && accepted.steps.includes(step) && !(isObj(e.actor) && (e.actor as { id?: unknown }).id === "playbook")) {
+        problems.push(`entry ${e.seq}: step ${step} finished with no record of what code ran, and the loop this run bound plans its research`);
+      }
+      if (Array.isArray(p.cards)) stepCards.set(step, p.cards as string[]);
+    } else if (e.type === "stage.finished" && research !== null && accepted !== null && typeof p.stage === "string" && research.includes(p.stage) && p.outcome !== "declined") {
+      for (const step of accepted.plan.steps) {
+        if (accepted.steps.includes(step.id) && step.playbook === undefined && !stepCards.has(step.id)) {
+          problems.push(`entry ${e.seq}: the research stage finished, and the accepted step ${step.id} was never run: there is no record of it`);
+        }
+      }
+    }
+  }
+  return { ok: problems.length === 0, checked, problems };
+}
+
+/** No line for a case with nothing to check; else `planned research: ok` or `planned research: BROKEN: <the first difference>`. */
+export function plannedLines(r: FlowReport): string[] {
+  if (r.ok && !r.checked) return [];
+  return [r.ok ? "planned research: ok, every lookup run by code is one the accepted plan holds, and none it holds is left unsaid" : `planned research: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }

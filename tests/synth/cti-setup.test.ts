@@ -81,6 +81,7 @@ test("only the cti setup has the planning content: the two new loop versions, th
     const gates = (Bun.YAML.parse(text(cti!, "orgs", "acme.yaml")) as { gates: { loop: string; stage: string; signers: unknown }[] }).gates;
     expect(gates.filter((g) => g.loop.startsWith("cti-")).map((g) => [g.loop, g.stage, g.signers])).toEqual([
       ["cti-lite-2", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-6", "publish", { seats: ["threat-analyst"] }],
+      ["cti-lite-3", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-7", "publish", { seats: ["threat-analyst"] }],
     ]);
   } finally {
     composed.close();
@@ -115,6 +116,54 @@ test("the planner of the new CTI loops is told a plan that needs lookups has a r
   expect(failed).toBeNull();
   expect(text(cti!, "context", "skills", "cti-planning.md")).toContain("A plan for a question that needs lookups MUST have at least one route sub-goal");
   for (const f of ["cti-lite-2-profile.yaml", "cti-rollup-6-profile.yaml"]) expect(text(cti!, "context", f), f).toContain("at least one sub-goal with a route");
+});
+
+const PLANNED = ["loops/cti-lite-3.yaml", "loops/cti-rollup-7.yaml", "context/cti-lite-3-profile.yaml", "context/cti-rollup-7-profile.yaml",
+  "context/skills/cti-planning-routes.md", "context/skills/cti-collection-planned.md", "context/procedures/research-planned.md"];
+
+test("the planned-research versions are a cti setup's only: they opt in, offer no run_step, and their guidance names the report-to-indicator pivots that exist", () => {
+  expect(failed).toBeNull();
+  for (const rel of PLANNED) {
+    expect(existsSync(join(cti!.dir, "root", rel)), rel).toBe(true);
+    expect(existsSync(join(plain.dir, "root", rel)), rel).toBe(false);
+  }
+  const config = loadConfig({ path: cti!.config, env: {}, home: tmp });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, memory: config.memory.store });
+  const composed = compose(config, wb);
+  try {
+    for (const id of ["cti-lite-3", "cti-rollup-7"]) {
+      expect(composed.deps.loops!.problems(id), id).toEqual([]);
+      const loop = composed.deps.loops!.current(id)!;
+      expect(loop.pipeline.flow?.research, id).toBe("planned");
+      expect(loop.pipeline.stages.find((s) => s.role === "research")!.tools, id).not.toContain("run_step");
+    }
+    for (const id of ["cti-lite-2", "cti-rollup-6"]) expect(composed.deps.loops!.current(id)!.pipeline.flow?.research, id).toBeUndefined();
+    const planning = text(cti!, "context", "skills", "cti-planning-routes.md");
+    for (const id of ["report_to_addresses", "report_to_domains", "report_to_hashes"]) {
+      expect(planning, id).toContain(id);
+      expect(composed.deps.registry.pivot(id), id).not.toBeNull();
+    }
+    for (const f of ["cti-planning-routes.md", "cti-collection-planned.md"]) {
+      for (const [id] of text(cti!, "context", "skills", f).matchAll(/\b[a-z]+_to_[a-z]+\b/g)) expect(composed.deps.registry.pivot(id), `${f} ${id}`).not.toBeNull();
+      expect(text(cti!, "context", "skills", f), f).not.toMatch(/no (planned route|pivot leads)/i);
+    }
+    // the route the guidance gives is one the finder offers
+    const routes = composed.deps.seeker.routes(["nation"], "address", { allow_unconfirmed: false, max_weight: null, max_hops: 4 }).map((r) => r.hops.map((h) => h.pivot).join(" "));
+    expect(routes).toContain("nation_to_reports report_to_addresses");
+    // the guidance shows a plan the planner can copy: every sub-goal holds a route list (empty for a playbook), no value is a placeholder, and each route is one the finder offers
+    const example = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(planning)?.[1] ?? "{}") as { subgoals?: { have: { type: string; value: string }[]; route: string[]; playbook?: string }[] };
+    expect(example.subgoals?.length ?? 0).toBeGreaterThan(2);
+    for (const g of example.subgoals!) {
+      expect(Array.isArray(g.route)).toBe(true);
+      expect(g.have.map((h) => h.type)).toEqual(["nation"]);
+      if (g.playbook !== undefined) { expect(g.route).toEqual([]); expect(composed.deps.registry.playbook(g.playbook)).not.toBeNull(); continue; }
+      const last = composed.deps.registry.pivot(g.route.at(-1)!)!.to;
+      expect(composed.deps.seeker.routes(["nation"], last, { allow_unconfirmed: false, max_weight: null, max_hops: 4 }).map((r) => r.hops.map((h) => h.pivot).join(" "))).toContain(g.route.join(" "));
+    }
+  } finally {
+    composed.close();
+    wb.close();
+  }
 });
 
 test("the build is refused unless the layout is stack, or when cti is not a boolean; a setup file with another cti is not a setup", () => {

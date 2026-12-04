@@ -763,9 +763,9 @@ test("a ground-truth file is read only by src/synth/tasks.ts, answer.ts, seed.ts
 
 test("src/modules/runner.ts is pinned, including catalogue-only lookups in a scope-required case", () => {
   /* Its literal hash pins the runner behavior that decides what reaches a connector. Slice 24 moved it aab113c8... -> 379fdab1 by one deliberate change: a case whose evidence set is being frozen (from the first
-     sign-off) refuses every lookup before anything else is looked at (frozenRefusal; tests/modules/runner-frozen.test.ts). Nothing else in the file changed. Slice 25 moved it 379fdab1... -> c63a0570 by one deliberate change: in a setup that records effects (the runner is given a world head) each query.issued records its world head (the world key), the action store's head when it was issued; with none the entry is as it was (tests/modules/runner-world.test.ts). */
+     sign-off) refuses every lookup before anything else is looked at (frozenRefusal; tests/modules/runner-frozen.test.ts). Nothing else in the file changed. Slice 25 moved it 379fdab1... -> c63a0570 by one deliberate change: in a setup that records effects (the runner is given a world head) each query.issued records its world head (the world key), the action store's head when it was issued; with none the entry is as it was (tests/modules/runner-world.test.ts). 0.36.0 moved it c63a0570... -> 039ede29 by one deliberate change: a lookup the research stage runs for the accepted plan (flow.research planned) records that plan on each query.issued (`planned`); with none the entry is as it was, and nothing about what reaches a connector changed (tests/pipeline/research-planned.test.ts). */
   const bytes = readFileSync(join(SRC, "modules", "runner.ts"));
-  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("c63a05700ed0b73130d94700a2423089caeb9fae4ba65f8e79fd136728dfac22");
+  expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe("039ede294721c45b602d8cdc84ae4d096ccccbeccf3f7d37361b94dac64c3013");
 });
 
 test("src/synth names no network API", () => {

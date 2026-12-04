@@ -1,11 +1,13 @@
 import type { Json } from "../../core/canonical";
+import { candidatesOf, plannedCap, plannedOutcome, plannedWhy, PLANNED_PER_HOP, PLANNED_PER_SUBGOAL, sourceStepOf, subgoalSteps } from "../../core/planned";
+import type { PlannedRecord, PlannedUnrun } from "../../core/planned";
 import type { CaseSession } from "../../core/session";
-import type { Plan, PlanStep, StepOutcome, TimeWindow } from "../../core/types";
+import type { Marking, Plan, PlanStep, StepOutcome, TimeWindow } from "../../core/types";
 import { strictest } from "../../core/types";
 import { pivotWeight } from "../../modules/manifests";
 import { stepPins } from "../../modules/pins";
 import { bindPivot, runPivot, yielded } from "../../modules/pivots";
-import { answeredBefore, reuseNote } from "../../modules/reuse";
+import { answeredBefore, reuseNote, storedRows } from "../../modules/reuse";
 import type { Reused } from "../../modules/reuse";
 import type { PivotManifest } from "../../modules/registry";
 import { previewCell, runQuery } from "../../modules/runner";
@@ -150,10 +152,11 @@ async function runStepTool(ctx: ToolContext, args: Record<string, Json>): Promis
     const note = `the pivot ${step.pivot} changed since the plan was accepted; re-plan to use it`;
     ctx.session.commit(() => [
       { type: "step.started", actor: ctx.actor, ...ctx.link, payload: { step: id, ...by } },
-      { type: "step.finished", actor: ctx.actor, ...ctx.link, payload: { step: id, outcome: "blocked", cards: [], note } },
+      { type: "step.finished", actor: ctx.actor, ...ctx.link, payload: { step: id, outcome: "blocked", cards: [], note, ...(ctx.planned === undefined ? {} : { planned: unrunRecord(ctx.planned.plan, "pins") }) } },
     ]);
     return { ok: true, summary: note, view: { status: "blocked", step: id, note }, marking: null };
   }
+  if (ctx.planned !== undefined) return runPlannedStep(ctx, plan, step);
   const value = step.from.value !== "" ? step.from.value : str(args.value);
   if (value === "") throw new ToolError("this step needs a value from an earlier step");
   const pivot = ctx.deps.registry.pivot(step.pivot);
@@ -198,6 +201,142 @@ async function runStepTool(ctx: ToolContext, args: Record<string, Json>): Promis
     }
     throw err;
   }
+}
+
+const unrunRecord = (plan: string, unrun: PlannedUnrun): PlannedRecord => ({ plan, from: null, lookups: [], skipped: 0, left: 0, unrun });
+
+/** The lookups already recorded for the sub-goal's other steps under this plan. */
+function plannedUsed(ctx: ToolContext, plan: string, steps: readonly string[], step: string): number {
+  return ctx.session.entries().reduce((n, e) => (e.type === "step.finished" && e.payload.planned?.plan === plan && e.payload.step !== step && steps.includes(e.payload.step) ? n + e.payload.planned.lookups.length : n), 0);
+}
+
+/**
+ * The values an earlier step found for a later hop: the columns its pivot yields that type in, read from every row of its cards. A card a person discarded, or whose
+ * marking may not reach the Research stage's model (that model could not have passed its values on), is not followed.
+ */
+function plannedValues(ctx: ToolContext, source: PlanStep, type: string): { columns: string[]; cards: string[]; withheld: number; values: string[] } {
+  const pivot = ctx.deps.registry.pivot(source.pivot);
+  const columns = pivot === null ? [] : Object.keys(pivot.yields).filter((c) => pivot.yields[c] === type);
+  const state = ctx.session.state;
+  const found = Object.hasOwn(state.plan.steps, source.id) ? state.plan.steps[source.id]!.cards : [];
+  const cards = found.filter((c) => Object.hasOwn(state.cards, c) && !state.discarded.includes(c) && ctx.planned!.follows(state.cards[c]!.marking));
+  const tables = cards.map((c) => {
+    const card = state.cards[c]!;
+    const q = card.query !== null && Object.hasOwn(state.queries, card.query) ? state.queries[card.query]! : null;
+    return (q?.result == null ? null : storedRows(ctx.session, ctx.deps.registry, q.result.blob)) ?? { columns: card.columns, rows: card.rows };
+  });
+  return { columns, cards, withheld: found.length - cards.length, values: candidatesOf(tables, columns) };
+}
+
+const stoppedRun = (ctx: ToolContext): boolean => ctx.session.state.run.status === "paused" || ctx.session.state.run.status === "finished";
+
+/**
+ * One accepted step of a plan run by code (flow.research planned): every value the plan gives, or the earlier step found, up to the caps, each through the same lookup a model's run_step
+ * makes (a recorded answer read back, else runPivot; a costly one spends only the plan's budget). The step finishes once, with its cards and the record of what ran and what did not.
+ * A run paused or finished part way leaves the step running: the next attempt reads the answered values back.
+ */
+async function runPlannedStep(ctx: ToolContext, plan: Plan, step: PlanStep): Promise<ToolResult> {
+  const { plan: planId } = ctx.planned!;
+  const id = step.id;
+  const accepted = ctx.session.state.plan.accepted_steps;
+  const had = Object.hasOwn(ctx.session.state.plan.steps, id) ? ctx.session.state.plan.steps[id]! : null;
+  const earlier = had === null ? [] : had.cards;
+  const pivot = ctx.deps.registry.pivot(step.pivot);
+  const sourceId = pivot === null ? step.source : pivot.source;
+  const type = step.from.type;
+  const record: PlannedRecord = { plan: planId, from: null, lookups: [], skipped: 0, left: 0, unrun: null };
+  const cards = [...earlier];
+  const reasons: string[] = [];
+  let said: string | null = null;
+  let reused: { query: string; card_seq: number } | null = null;
+
+  let values: string[] = [];
+  let why = "";
+  const source = step.from.value !== "" ? null : sourceStepOf(plan, accepted, step);
+  if (step.from.value === "" && source === null) {
+    record.unrun = "no-earlier-step";
+    why = `not run: no earlier accepted step of this sub-goal finds a ${type}`;
+  } else {
+    let candidates = [step.from.value];
+    let withheld = 0;
+    if (source !== null) {
+      const found = plannedValues(ctx, source, type);
+      candidates = found.values;
+      withheld = found.withheld;
+      record.from = { step: source.id, columns: found.columns, cards: found.cards };
+    }
+    const matching = candidates.filter((v) => ctx.deps.observables.matches(type, v));
+    const cap = plannedCap(step, plannedUsed(ctx, planId, subgoalSteps(plan, accepted, step.subgoal), id));
+    values = matching.slice(0, cap);
+    record.skipped = candidates.length - matching.length;
+    record.left = matching.length - values.length;
+    if (matching.length === 0) {
+      record.unrun = "no-values";
+      why = source === null ? `not run: the plan's value is not a ${type}` : `not run: step ${source.id} before it returned no ${type} to look up${withheld === 0 ? "" : ` (${withheld} of its cards may not be followed)`}`;
+    } else if (values.length === 0) {
+      record.unrun = "cap";
+      why = `not run: the cap of ${PLANNED_PER_SUBGOAL} lookups a sub-goal is used up (${record.left} values left)`;
+    }
+  }
+
+  ctx.session.commit(() => [{ type: "step.started", actor: ctx.actor, ...ctx.link, payload: { step: id, by: "workbench" } }]);
+  const finish = (outcome: StepOutcome, note: string): void => {
+    ctx.session.commit(() => [{
+      type: "step.finished", actor: ctx.actor, ...ctx.link, ...(reused === null ? {} : { cause: reused.card_seq }),
+      payload: { step: id, outcome, cards, note, ...(reused === null ? {} : { reused: reused.query }), planned: record },
+    }]);
+  };
+  const markings = (): Marking | null => {
+    const found = [ctx.deps.registry.source(sourceId)?.marking, ...cards.map((c) => ctx.session.state.cards[c]?.marking)].filter((m) => m !== undefined);
+    return found.length === 0 ? null : strictest(...found);
+  };
+  try {
+    for (const value of values) {
+      if (stoppedRun(ctx)) return { ok: true, summary: "stopped", view: { status: "stopped", step: id }, marking: null };
+      const before = reusable(ctx, pivot, value, step.window);
+      let r: RunQueryResult = before ?? await runPivot(ctx.session, ctx.deps, {
+        pivot: step.pivot, value, window: step.window, why: plannedWhy(planId, id), actor: ctx.actor, step: id, subgoal: step.subgoal, planned: { plan: planId }, ...ctx.link,
+      });
+      if (r.status === "needs_budget" && r.proposal !== null && ctx.onNeedsBudget !== undefined) {
+        const paid = await ctx.onNeedsBudget(r.proposal, id);
+        if (paid !== null) r = paid;
+      }
+      const result = resultOf(ctx, r, pivot, sourceId);
+      said = before === null ? result.summary : `${reuseNote(before)}`;
+      if (values.length === 1 && before !== null) reused = { query: before.query, card_seq: before.reused.card_seq };
+      record.lookups.push({
+        value, query: r.status === "done" || r.status === "failed" ? r.query : null,
+        outcome: r.status === "done" ? r.outcome : r.status, reused: before !== null,
+      });
+      if (r.status === "done") { if (r.card !== null && !cards.includes(r.card)) cards.push(r.card); } else reasons.push(result.summary);
+    }
+  } catch (err) {
+    // the record still accounts for every value: the ones not reached count as not sent
+    record.lookups.push(...values.slice(record.lookups.length).map((value) => ({ value, query: null, outcome: "refused" as const, reused: false })));
+    try {
+      finish(plannedOutcome(record.lookups, record.left), scrub(ctx.deps.registry, (err instanceof Error ? err.message : String(err)).split("\n")[0]!));
+    } catch {
+      // the record refused it as well; the original error is what is told
+    }
+    throw err;
+  }
+  // a run stopped while the last value was being priced or sent leaves the step running too
+  if (stoppedRun(ctx) && record.lookups.some((l) => l.outcome === "needs_budget" || l.outcome === "refused")) return { ok: true, summary: "stopped", view: { status: "stopped", step: id }, marking: null };
+
+  const outcome = plannedOutcome(record.lookups, record.left);
+  let note = why;
+  if (record.unrun === null) {
+    if (values.length === 1 && record.left === 0) note = said!;
+    else {
+      const counts = (["answered", "empty", "partial", "failed", "refused", "needs_budget"] as const)
+        .flatMap((o) => { const n = record.lookups.filter((l) => l.outcome === o).length; return n === 0 ? [] : [`${n} ${o === "needs_budget" ? "waiting for a budget" : o}`]; });
+      note = [`looked up ${record.lookups.length} ${type} ${record.lookups.length === 1 ? "value" : "values"}${source === null ? "" : ` from ${source.id}`}: ${counts.join(", ")}`,
+        ...(reasons.length === 0 ? [] : [reasons[0]!]),
+        ...(record.left === 0 ? [] : [`${record.left} more not looked up (${step.free ? `the cap is ${PLANNED_PER_HOP} a hop and ${PLANNED_PER_SUBGOAL} a sub-goal` : "a costly step follows one value: the plan's budget pays once"})`])].join("; ");
+    }
+  }
+  finish(outcome, note);
+  return { ok: true, summary: note, view: { status: outcome, step: id, note }, marking: markings() };
 }
 
 async function runQueryTool(ctx: ToolContext, args: Record<string, Json>): Promise<ToolResult> {

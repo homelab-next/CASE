@@ -678,7 +678,7 @@ export function requestReplan(session: CaseSession, input: { note: string; actor
  * Runs the proposal a costly step raised, once per step under this plan's acceptance (checked from the ledger: a proposal.accepted it caused),
  * with the budget the person gave that step when accepting the plan and in that person's name. Null when the step has no budget, the proposal is not open or not for that step, or the step's budget was used.
  */
-export async function spendPlanBudget(session: CaseSession, deps: RunnerDeps, proposal: string, step: string | null): Promise<RunQueryResult | null> {
+export async function spendPlanBudget(session: CaseSession, deps: RunnerDeps, proposal: string, step: string | null, planned?: { plan: string }): Promise<RunQueryResult | null> {
   const { plan } = session.state;
   if (step === null || plan.current === null || plan.status !== "accepted") return null;
   const planId = plan.current.id;
@@ -702,7 +702,7 @@ export async function spendPlanBudget(session: CaseSession, deps: RunnerDeps, pr
     if (now.status === "finished" || now.status === "paused") return `the run is ${now.status}`;
     return null;
   };
-  return runProposal(session, deps, { proposal, budget: accepted.payload.budgets[step]!, actor: accepted.actor, cause: accepted.seq, guard });
+  return runProposal(session, deps, { proposal, budget: accepted.payload.budgets[step]!, actor: accepted.actor, cause: accepted.seq, guard, ...(planned === undefined ? {} : { planned }) });
 }
 
 /**

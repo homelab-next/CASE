@@ -10,6 +10,8 @@ export interface RunProposalInput {
   proposal: string; budget: number; actor: Actor; cause?: number | null;
   /** Asked just before the acceptance is written: a reason means the case has moved on, and nothing is accepted or run. */
   guard?: () => string | null;
+  /** See RunQueryInput.planned. */
+  planned?: { plan: string } | null;
 }
 
 /**
@@ -37,6 +39,6 @@ export async function runProposal(session: CaseSession, deps: RunnerDeps, input:
   }
   return runQuery(session, deps, {
     source: source.id, text: p.text, bound: { ...p.bound } as Bound, window: { ...p.window }, why: p.why, actor: input.actor, pivot,
-    title: p.title, step: p.step, subgoal: p.subgoal, budget: input.budget, accept: { proposal: p.id, ...(input.cause != null ? { cause: input.cause } : {}), ...(input.guard === undefined ? {} : { guard: input.guard }) },
+    title: p.title, step: p.step, subgoal: p.subgoal, budget: input.budget, ...(input.planned == null ? {} : { planned: input.planned }), accept: { proposal: p.id, ...(input.cause != null ? { cause: input.cause } : {}), ...(input.guard === undefined ? {} : { guard: input.guard }) },
   });
 }
