@@ -129,3 +129,6 @@ Parts score them in code ([docs/known-answers.md](docs/known-answers.md)); no mo
 
 No pivot leads from a report or a claim to its indicators: they are columns of the report rows, and the researcher looks each one up with `run_pivot`.
 
+Both loops list the check `bluf-noted` in place of `bluf`: `checks/18-bluf-noted.yaml` of the overlay runs the sample's `12-bluf.ts` with `blocking: false`, so a failure is a noted exception and never sends the draft back. The sample rule is the owner's to replace. The other loops keep `bluf`, which blocks.
+
+A plan for a question that needs lookups should have at least one route sub-goal, so a researcher runs (a playbook alone runs in code). This is guidance only, in the `cti-planning` skill and the plan goal of the two profiles: a loop or playbook file has no way to require it, and no code refuses a plan without one.

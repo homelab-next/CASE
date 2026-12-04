@@ -13,7 +13,7 @@ stages:
   plan:
     agent: planner
     persona: planner
-    goal: Break each goal into sub-goals and choose a route of pivots for each.
+    goal: Break each goal into sub-goals and choose a route of pivots for each. A question that needs lookups gets at least one sub-goal with a route, so a researcher runs; a playbook alone is not enough.
     skills: [ask-the-person, cti-planning]
   research:
     agent: researcher

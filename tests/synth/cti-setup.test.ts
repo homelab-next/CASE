@@ -8,6 +8,7 @@ import { TINY_PARAMS } from "pivot/synth/params";
 import { readGroundTruth } from "pivot/synth/truth";
 import { partsProblem } from "../../src/core/parts";
 import { compose } from "../../src/cli/compose";
+import { loadChecks } from "../../src/pipeline/manifests";
 import { Workbench } from "../../src/core/workbench";
 import { loadConfig } from "../../src/modules/config";
 import { buildSetup } from "../../src/synth/build";
@@ -55,7 +56,7 @@ test("only the cti setup has the case type and the two product fields, its analy
 
 const CTI_ONLY = [
   "loops/cti-lite-2.yaml", "loops/cti-rollup-6.yaml", "context/cti-lite-2-profile.yaml", "context/cti-rollup-6-profile.yaml",
-  "context/skills/cti-planning.md", "context/skills/cti-collection.md", "playbooks/cti-actor-reporting.yaml", "playbooks/cti-cve-reporting.yaml", "playbooks/cti-nation-reporting.yaml",
+  "context/skills/cti-planning.md", "context/skills/cti-collection.md", "checks/18-bluf-noted.yaml", "playbooks/cti-actor-reporting.yaml", "playbooks/cti-cve-reporting.yaml", "playbooks/cti-nation-reporting.yaml",
 ];
 
 test("only the cti setup has the planning content: the two new loop versions, their skills, the reporting playbooks, and a publish seat a persona can sign for", () => {
@@ -85,6 +86,35 @@ test("only the cti setup has the planning content: the two new loop versions, th
     composed.close();
     wb.close();
   }
+});
+
+test("the new CTI loops note the BLUF check and are not sent back by it; the older loops keep the blocking check", () => {
+  expect(failed).toBeNull();
+  const config = loadConfig({ path: cti!.config, env: {}, home: tmp });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, memory: config.memory.store });
+  const composed = compose(config, wb);
+  try {
+    const { opt_in: checks, problems } = loadChecks(composed.deps.registry);
+    expect(problems).toEqual([]);
+    const of = (id: string) => checks.find((c) => c.id === id);
+    expect(of("bluf-noted")).toMatchObject({ blocking: false, opt_in: true, script: "12-bluf.ts" });
+    expect(of("bluf")).toMatchObject({ blocking: true, opt_in: true, script: "12-bluf.ts" });
+    const listed = (loop: string): string[] => (Bun.YAML.parse(text(cti!, "loops", `${loop}.yaml`)) as { flow: { checks: string[] } }).flow.checks;
+    for (const id of ["cti-lite-2", "cti-rollup-6"]) {
+      expect(listed(id), id).toContain("bluf-noted");
+      expect(listed(id), id).not.toContain("bluf");
+    }
+    for (const id of ["cti-lite", "cti-rollup-5"]) expect(listed(id), id).toContain("bluf");
+  } finally {
+    composed.close();
+    wb.close();
+  }
+});
+
+test("the planner of the new CTI loops is told a plan that needs lookups has a route sub-goal, not a playbook alone", () => {
+  expect(failed).toBeNull();
+  expect(text(cti!, "context", "skills", "cti-planning.md")).toContain("A plan for a question that needs lookups MUST have at least one route sub-goal");
+  for (const f of ["cti-lite-2-profile.yaml", "cti-rollup-6-profile.yaml"]) expect(text(cti!, "context", f), f).toContain("at least one sub-goal with a route");
 });
 
 test("the build is refused unless the layout is stack, or when cti is not a boolean; a setup file with another cti is not a setup", () => {

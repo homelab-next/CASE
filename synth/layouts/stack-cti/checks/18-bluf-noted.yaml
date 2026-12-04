@@ -1,0 +1,10 @@
+# Synthetic, a cti setup only: the sample BLUF rule (12-bluf.ts, the owner's to replace) as a warning. A failure is noted and never sends the draft back. A new manifest: check "bluf" keeps its bytes, its hash and its blocking.
+kind: check
+id: bluf-noted
+title: The summary opens with the headline judgment (noted, not blocking)
+order: 12
+script: 12-bluf.ts
+runner: bun
+timeout_ms: 10000
+opt_in: true
+blocking: false

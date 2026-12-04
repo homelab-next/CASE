@@ -1,4 +1,4 @@
-# Synthetic, a cti setup only: version 6 of the CTI rollup. The stages and the flow of version 5; its profile adds the planning and collection skills. A new file: version 5 keeps its bytes and its hash.
+# Synthetic, a cti setup only: version 6 of the CTI rollup. The stages and the flow of version 5, except that its BLUF check only warns; its profile adds the planning and collection skills. A new file: version 5 keeps its bytes and its hash.
 kind: loop
 id: cti-rollup-6
 title: CTI rollup, version 6
@@ -69,7 +69,7 @@ flow:
     soft_budget_fraction: 0.8
   pack: digest
   routes_back: { evidence: research, reasoning: assemble, bias: assemble, fallacy: assemble }
-  checks: [bluf, banned-phrases, section-lengths, hypothesis-comparison, ach, read-before-cite]
+  checks: [bluf-noted, banned-phrases, section-lengths, hypothesis-comparison, ach, read-before-cite]
   personas: [analyst, osint-analyst]
   skills: [writing-guide, sat-ach]
   optional: [loose-ends]

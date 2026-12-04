@@ -9,6 +9,6 @@ To follow from one lookup to the next, use one sub-goal that starts from a known
 
 Playbook for rolling up reporting, by the type the question starts from: cti-actor-reporting (actor), cti-cve-reporting (cve), cti-nation-reporting (nation). Give it as "playbook" with an empty route and the starting value in "have".
 
-A playbook runs with no researcher, so nothing in it looks further. Also plan one route sub-goal from the same starting value (the one pivot that gets its reports, for example actor_to_reports): its researcher reads what came back and looks up the indicators named there. No pivot leads from a report or a claim to its indicators, so do not plan a route that tries to.
+A playbook runs with no researcher, so nothing in it looks further. A plan for a question that needs lookups MUST have at least one route sub-goal (a sub-goal with a "route" and no "playbook"), even when it also names a playbook: a plan of playbooks alone is incomplete. Plan it from the same starting value, with the one pivot that gets its reports (for a reported operator: "route": ["actor_to_reports"]; for a vulnerability: ["cve_to_reports"]). Its researcher reads what came back and looks up the indicators named there. No pivot leads from a report or a claim to its indicators, so do not plan a route that tries to.
 
-Two such sub-goals are usually enough. Never send a sub-goal with an empty "have", or with an empty "route" and no playbook.
+Two such sub-goals (the playbook and the route) are usually enough. Never send a sub-goal with an empty "have", or with an empty "route" and no playbook.

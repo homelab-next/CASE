@@ -1,4 +1,4 @@
-# Synthetic, a cti setup only: version 2 of the lite CTI rollup. The stages and the flow of cti-lite; its profile adds the planning and collection skills. A new file: cti-lite keeps its bytes and its hash.
+# Synthetic, a cti setup only: version 2 of the lite CTI rollup. The stages and the flow of cti-lite, except that its BLUF check only warns; its profile adds the planning and collection skills. A new file: cti-lite keeps its bytes and its hash.
 kind: loop
 id: cti-lite-2
 title: CTI rollup, lite, version 2
@@ -85,7 +85,7 @@ flow:
     parallel_analysts: 2
     token_budget: 600000
   pack: digest
-  checks: [bluf, banned-phrases, section-lengths, hypothesis-comparison, ach, read-before-cite]
+  checks: [bluf-noted, banned-phrases, section-lengths, hypothesis-comparison, ach, read-before-cite]
   lessons: structured
   personas: [analyst, osint-analyst]
   skills: [writing-guide, sat-ach]
