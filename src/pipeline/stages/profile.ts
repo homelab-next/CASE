@@ -8,6 +8,7 @@ import type { Json } from "../../core/canonical";
 import { bucketCount, queryRowLimit, span } from "../../core/compare";
 import type { Actor, Plan, Where } from "../../core/types";
 import { proposeProfilePlan } from "../plans";
+import { subgoalCapProblem } from "../../core/planned";
 import type { StageEnd, StageEnv } from "../engine";
 import { frameOf, titleOf } from "./agent";
 
@@ -56,6 +57,8 @@ export async function profileRunner(env: StageEnv): Promise<StageEnd> {
   const research = researchWhere(env);
   const built = proposeProfilePlan("", spec, deps, frame, research);
   if ("errors" in built) return { kind: "stalled", reason: `${titleOf(env)}: ${built.errors.join("; ")}` };
+  const wide = subgoalCapProblem(built, deps.pipeline.flow);
+  if (wide !== null) return { kind: "stalled", reason: `${titleOf(env)}: ${wide}` };
   const cut = cutWindow(env, built);
   if (cut !== null) return { kind: "stalled", reason: `${titleOf(env)}: ${cut}` };
   session.commit((s, ids) => {

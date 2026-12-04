@@ -3507,11 +3507,15 @@ export function sectionsLines(r: SectionsReport): string[] {
 
 // ---------- planned research (flow.research: planned) ----------
 
-/** The research stages a bound lock of a loop with planned research names; null when the loop did not opt in. */
-function lockPlannedOf(lock: unknown): string[] | null {
+/** What a bound lock of a loop with planned research says: its research stages and its two plan-wide caps (null: it names no number). Null when the loop did not opt in. */
+interface PlannedLock { stages: string[]; lookups: number | null; subgoals: number | null }
+function lockPlannedOf(lock: unknown): PlannedLock | null {
   if (!isObj(lock) || !isObj(lock.flow) || (lock.flow as Record<string, unknown>).research !== "planned") return null;
   const stages = (lock as Record<string, unknown>).research_stages;
-  return Array.isArray(stages) ? stages.filter((s): s is string => typeof s === "string") : [];
+  const given = (lock.flow as Record<string, unknown>).caps;
+  const caps = isObj(given) ? (given as Record<string, unknown>) : {};
+  const num = (x: unknown): number | null => (typeof x === "number" ? x : null);
+  return { stages: Array.isArray(stages) ? stages.filter((s): s is string => typeof s === "string") : [], lookups: num(caps.planned_lookups), subgoals: num(caps.plan_subgoals) };
 }
 
 interface PlannedQuery { id: string; seq: number; step: string | null; value: unknown; plan: string; purpose: unknown }
@@ -3529,7 +3533,7 @@ export function verifyPlanned(caseDir: string): FlowReport {
   const entries = entriesOf(join(caseDir, "ledger.sqlite"));
   const problems: string[] = [];
   let checked = false;
-  let research: string[] | null = null;
+  let research: PlannedLock | null = null;
   const plans = new Map<string, Plan>();
   let accepted: { plan: Plan; steps: string[] } | null = null;
   const cards = new Map<string, Record<string, unknown>>();
@@ -3538,6 +3542,8 @@ export function verifyPlanned(caseDir: string): FlowReport {
   const discardedAt = new Map<string, Set<string>>();
   const queries = new Map<string, PlannedSeen>();
   let pending: PlannedQuery[] = [];
+  /** The values code sent lookups for under the accepted plan, by step: a re-sent one counts once. */
+  let sent = new Set<string>();
   const records = new Map<string, PlannedRecord>();
   const stepCards = new Map<string, string[]>();
   const same = (a: unknown, b: unknown): boolean => canonical((a ?? null) as Json) === canonical((b ?? null) as Json);
@@ -3562,9 +3568,12 @@ export function verifyPlanned(caseDir: string): FlowReport {
     const def = accepted.plan.steps.find((s) => s.id === step);
     if (def === undefined || !accepted.steps.includes(step)) return bad("it is not an accepted step of the accepted plan");
     const used = subgoalSteps(accepted.plan, accepted.steps, def.subgoal).reduce((n, s) => n + (s === step ? 0 : records.get(s)?.lookups.length ?? 0), 0);
-    const cap = plannedCap(def, used);
+    const others = [...records].reduce((n, [s, r]) => n + (s === step ? 0 : r.lookups.length), 0);
+    const most = research?.lookups ?? 0;
+    const cap = plannedCap(def, used, most - others);
     const values = rec.lookups.map((l) => String(l.value));
     if (values.length > cap) bad(`it looked up ${values.length} values, over the cap of ${cap}`);
+    if (others + values.length > most) bad(`the plan's records now hold ${others + values.length} lookups, over the cap of ${most} a plan`);
     if (new Set(values).size !== values.length) bad("it records a value twice");
     if (rec.unrun !== null && values.length > 0) bad("it records lookups and also that it ran none");
     if (rec.unrun === null && values.length === 0) bad("it records no lookup and no reason");
@@ -3654,6 +3663,11 @@ export function verifyPlanned(caseDir: string): FlowReport {
     } else if (e.type === "plan.accepted") {
       const plan = plans.get(String(p.plan));
       accepted = plan === undefined || !Array.isArray(p.steps) ? null : { plan, steps: p.steps as string[] };
+      if (research !== null && accepted !== null) {
+        if (research.lookups === null || research.subgoals === null) problems.push(`entry ${e.seq}: the loop this run bound plans its research and names no cap on its plan`);
+        else if (accepted.plan.subgoals.length > research.subgoals) problems.push(`entry ${e.seq}: ${accepted.plan.id} has ${accepted.plan.subgoals.length} sub-goals, over the cap of ${research.subgoals} (flow.caps.plan_subgoals)`);
+      }
+      sent = new Set();
       records.clear();
       stepCards.clear();
       pending = [];
@@ -3685,6 +3699,10 @@ export function verifyPlanned(caseDir: string): FlowReport {
         }
         if (def.from.value !== "" && value !== undefined && value !== def.from.value) bad(`it is run by code for step ${def.id} on ${String(value)}, and the plan gives ${def.from.value}`);
         pending.push({ id, seq: e.seq, step, value, plan: accepted.plan.id, purpose: p.purpose });
+        if (p.purpose !== "estimate") {
+          sent.add(`${def.id}\n${String(value)}`);
+          if (research.lookups !== null && sent.size === research.lookups + 1) bad(`code has sent ${sent.size} lookups under ${accepted.plan.id}, over the cap of ${research.lookups} a plan`);
+        }
       } else if (research !== null && step !== null && p.purpose === "result" && isObj(e.actor) && (e.actor as { kind?: unknown }).kind === "agent") {
         bad(`a lookup of step ${step} was sent with no plan mark; in planned research only code runs a step`);
       }
@@ -3708,7 +3726,7 @@ export function verifyPlanned(caseDir: string): FlowReport {
         problems.push(`entry ${e.seq}: step ${step} finished with no record of what code ran, and the loop this run bound plans its research`);
       }
       if (Array.isArray(p.cards)) stepCards.set(step, p.cards as string[]);
-    } else if (e.type === "stage.finished" && research !== null && accepted !== null && typeof p.stage === "string" && research.includes(p.stage) && p.outcome !== "declined") {
+    } else if (e.type === "stage.finished" && research !== null && accepted !== null && typeof p.stage === "string" && research.stages.includes(p.stage) && p.outcome !== "declined") {
       for (const step of accepted.plan.steps) {
         if (accepted.steps.includes(step.id) && step.playbook === undefined && !stepCards.has(step.id)) {
           problems.push(`entry ${e.seq}: the research stage finished, and the accepted step ${step.id} was never run: there is no record of it`);

@@ -13,6 +13,7 @@ import type { RunnerDeps, RunQueryResult } from "../modules/runner";
 import type { Hop, SeekLimits } from "../modules/seeker";
 import type { EngineDeps } from "./engine";
 import { planFromEdit } from "./explorer";
+import { subgoalCapProblem } from "../core/planned";
 import type { ProfileSpec } from "./manifests";
 import { ClockBehindError } from "../core/ledger";
 import { planTerms } from "../core/plan-terms";
@@ -596,6 +597,8 @@ function explorerProposal(
     make: (id) => {
       const built = planFromEdit(id, input.edit, prior, deps, frame, research);
       if ("errors" in built) throw new PlanRefused(built.errors.join("; "));
+      const wide = subgoalCapProblem(built, (deps as { pipeline?: EngineDeps["pipeline"] }).pipeline?.flow);
+      if (wide !== null) throw new PlanRefused(wide);
       return built;
     },
   };

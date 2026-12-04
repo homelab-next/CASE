@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { plannedLines, verifyPlanned } from "../../src/core/verify";
 import { answered, human, planOut, say } from "../helpers/flow-rig";
 import type { FlowRig } from "../helpers/flow-rig";
-import { fanPlan, PLANNED_FLOW, runPlanned } from "../helpers/planned-rig";
+import { fanPlan, planCaps, PLANNED_FLOW, runPlanned } from "../helpers/planned-rig";
 
 let rig: FlowRig | null = null;
 afterEach(() => { rig?.close(); rig = null; });
@@ -108,10 +108,56 @@ test("run again after its researcher failed, the stage sends no lookup twice", a
 });
 
 test("a loop that does not opt in is as it was: no mark, no record, run_step offered, later hops left to the researcher", async () => {
-  rig = await runPlanned({ flow: { caps: PLANNED_FLOW.caps } });
+  rig = await runPlanned({ flow: { caps: { token_budget: PLANNED_FLOW.caps.token_budget } } });
   expect(queries().some((q) => Object.hasOwn(q, "planned"))).toBe(false);
   expect(rig.ofType("step.finished").some((e) => Object.hasOwn(e.payload, "planned"))).toBe(false);
   expect(queries().filter((q) => q.step === "s2")).toEqual([]);
   expect(requests()[0]!.payload.tools).toContain("run_step");
   expect(verifyPlanned(caseDir())).toEqual({ ok: true, checked: false, problems: [] });
+});
+
+/** `n` sub-goals, each the same two hops from one address. */
+const many = (n: number) => ({ goal: "g", subgoals: Array.from({ length: n }, (_, i) => ({ title: `Goal ${i + 1}`, question: "Which accounts?", have: [{ type: "address", value: "192.0.2.17" }], want: "account", route: ["address_to_asset", "asset_to_accounts"] })) });
+const lookupsRecorded = (): number => rig!.ofType("step.finished").reduce((n, e) => n + (e.payload.planned?.lookups.length ?? 0), 0);
+
+test("a plan of as many sub-goals as the cap is proposed; one over is refused with a sentence the planner is told, and asked again", async () => {
+  rig = await runPlanned({ flow: planCaps(40, 2), plan: many(2) });
+  expect(rig.ofType("plan.proposed")).toHaveLength(1);
+  expect(rig.s.state.plan.current!.subgoals).toHaveLength(2);
+  rig.close();
+  rig = await runPlanned({ flow: planCaps(40, 2), plan: many(2), replies: { planner: [say(many(3)), say(many(3))] } });
+  expect(rig.ofType("plan.proposed")).toHaveLength(0);
+  expect(rig.s.state.run.status).toBe("paused");
+  expect(rig.ofType("run.paused").at(-1)!.payload.reason).toContain("the plan has 3 sub-goals, and this loop's plan holds at most 2 (flow.caps.plan_subgoals)");
+  expect(rig.ofType("model.request").filter((e) => e.actor.id === "planner")).toHaveLength(2);
+});
+
+test("code runs as many lookups as the plan-wide cap and no more: what is left is recorded, said as unrun, and verifies", async () => {
+  // two sub-goals of two hops each: four lookups
+  rig = await runPlanned({ flow: planCaps(4), plan: many(2) });
+  expect(lookupsRecorded()).toBe(4);
+  expect(rig.ofType("step.finished").some((e) => e.payload.planned!.unrun === "cap")).toBe(false);
+  expect(verifyPlanned(caseDir()).problems).toEqual([]);
+  rig.close();
+  rig = await runPlanned({ flow: planCaps(3), plan: many(2) });
+  expect(lookupsRecorded()).toBe(3);
+  const cut = rig.ofType("step.finished").filter((e) => e.payload.planned!.unrun === "cap");
+  expect(cut).toHaveLength(1);
+  expect(cut[0]!.payload.note).toBe("not run: the cap of 3 lookups a plan is used up (1 value left)");
+  const issues = researchOut().subgoals.flatMap((g) => g.issues ?? []);
+  expect(issues).toEqual([{ kind: "blocked", text: `${cut[0]!.payload.step}: ${cut[0]!.payload.note}`, step: cut[0]!.payload.step }]);
+  expect(verifyPlanned(caseDir()).problems).toEqual([]);
+});
+
+test("a fan-out is cut at the plan-wide room, and the plan-wide cap holds across sub-goals run side by side", async () => {
+  rig = await runPlanned({ flow: planCaps(4), plan: fanPlan("www.example.com") });
+  expect(record("s2").lookups).toHaveLength(3);
+  expect(record("s2").left).toBeGreaterThan(0);
+  expect(finished("s2").payload.note).toContain("4 a plan");
+  expect(lookupsRecorded()).toBe(4);
+  expect(verifyPlanned(caseDir()).problems).toEqual([]);
+  rig.close();
+  rig = await runPlanned({ flow: planCaps(5), plan: many(4), parallel: 3 });
+  expect(lookupsRecorded()).toBe(5);
+  expect(verifyPlanned(caseDir()).problems).toEqual([]);
 });

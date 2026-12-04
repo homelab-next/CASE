@@ -64,7 +64,7 @@ test("a cap at the ceiling is accepted and one over is refused; 0 is a cap", () 
 });
 
 test("a padded or differently cased cap key, an unknown cap, and a cap in another place are each refused naming the key", () => {
-  const CAPS = "replans, loose_ends_passes, loose_ends_per_pass, senior_data_requests, adversarial_routebacks, total_backedges, parallel_analysts, token_budget, soft_budget_fraction";
+  const CAPS = "replans, loose_ends_passes, loose_ends_per_pass, senior_data_requests, adversarial_routebacks, total_backedges, parallel_analysts, token_budget, soft_budget_fraction, plan_subgoals, planned_lookups";
   expect(refusal(caps('" replans": 1'))).toBe(`the loop's flow.caps names " replans", which is no cap (the caps are ${CAPS})`);
   expect(refusal(caps("Replans: 1"))).toBe(`the loop's flow.caps names "Replans", which is no cap (the caps are ${CAPS})`);
   expect(refusal(caps("max_everything: 1"))).toBe(`the loop's flow.caps names "max_everything", which is no cap (the caps are ${CAPS})`);

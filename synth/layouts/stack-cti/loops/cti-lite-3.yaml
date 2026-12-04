@@ -84,6 +84,8 @@ flow:
     senior_data_requests: 1
     total_backedges: 3
     parallel_analysts: 2
+    plan_subgoals: 6
+    planned_lookups: 40
     token_budget: 600000
   pack: digest
   checks: [bluf-noted, banned-phrases, section-lengths, hypothesis-comparison, ach, read-before-cite]

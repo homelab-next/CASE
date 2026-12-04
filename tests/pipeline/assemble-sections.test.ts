@@ -166,3 +166,21 @@ test("verify names a card named and not cited, a lowered marking and an invisibl
   expect(first((p) => { p.marking = "TLP:CLEAR"; })).toContain("the product is marked TLP:CLEAR, which is less restrictive than c");
   expect(first((p) => { narrative(p).text = "\u200b"; })).toBe('section "narrative" has no text');
 });
+
+test("an optional section the answer gives with no text is left out and recorded as omitted, however often; a required one with none is still refused", async () => {
+  const empty = (id: string, t = "") => ({ id, text: t, cites: [] });
+  await toAssemble([...BODY, out({ sections: [NAR, empty("outlook"), empty("ransomware", "  "), empty("outlook")] })]);
+  const d = latestDraft(rig!.s.state)!;
+  expect(d.product.sections!.map((x) => x.id)).toEqual(["narrative", "sources"]);
+  expect(d.product.sections_omitted).toEqual(["outlook", "ransomware"]);
+  expect(verifySections(rig!.s.dir).problems).toEqual([]);
+  const at = await toAssemble([...BODY, out({ sections: [empty("narrative")] }), out({ sections: [empty("narrative")] })]);
+  expect(at.pause_reason).toBe('Assemble: section "narrative" has no text');
+});
+
+test("a named section proposed with propose_narrative is refused saying where it goes", async () => {
+  await toAssemble([calls(text("narrative", "what happened", ["c1"]), text("nonsense", "x")), ...BODY, out({ sections: [NAR] })]);
+  const said = rig!.ofType("tool.returned").map((e) => e.payload.summary).filter((x) => x.startsWith("refused"));
+  expect(said[0]).toContain('the named sections (narrative, outlook, ransomware) are not set with this tool: give them in your final answer\'s "sections"');
+  expect(latestDraft(rig!.s.state)!.product.sections!.map((x) => x.id)).toContain("narrative");
+});

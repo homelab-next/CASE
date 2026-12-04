@@ -451,6 +451,12 @@ function warningParameters(): Schema {
   }, ["variant", "level", "indicators", "scope"]);
 }
 
+/** A refused narrative in a loop with named sections says where those go: they are the answer's, and no tool sets one. */
+const refusedNarrative = (ctx: ToolContext, reason: string): string => {
+  const said = refusedProposal(ctx, reason);
+  return ctx.named_sections === undefined ? said : `${said}; the named sections (${ctx.named_sections.join(", ")}) are not set with this tool: give them in your final answer's "sections"`;
+};
+
 export const ANALYSIS_TOOLS: ToolDef[] = [
   {
     name: "propose_assessment",
@@ -462,7 +468,7 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
   {
     name: "propose_narrative", description: "Write one section of the draft: summary, gaps_and_limits, alternatives or assessment. A card with no rows that is not a proven negative with full coverage is a gap: name it only in gaps_and_limits.",
     parameters: params({ section: { type: "string", enum: SECTIONS.filter((s) => s !== "key_findings") }, text, cites }, ["section", "text", "cites"]),
-    call: proposeNarrative, refused: refusedProposal,
+    call: proposeNarrative, refused: refusedNarrative,
   },
   {
     name: "propose_facts",

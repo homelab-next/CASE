@@ -24,6 +24,7 @@ import type { Components } from "../components";
 import { memoryUses } from "../loops";
 import { questionsPart } from "../questions";
 import { unrunPart } from "../planned";
+import { writtenSections } from "../../core/sections";
 
 export type AgentStageEnd = { kind: "output"; output: Json; calls: CallRecord[] } | Exclude<StageEnd, { kind: "finished" }>;
 
@@ -148,6 +149,7 @@ export async function stageAgent(env: StageEnv, opts: {
       ...(opts.onNeedsBudget === undefined ? {} : { onNeedsBudget: opts.onNeedsBudget }),
       max_open_questions: deps.config.questions.max_open, max_notes: deps.config.memory.max_notes,
       ...(deps.pipeline.flow?.routes_back !== undefined && stage.role === "challenge" ? { challenge_classes: true } : {}),
+      ...(deps.pipeline.flow?.sections !== undefined && stage.role === "assemble" ? { named_sections: writtenSections(deps.pipeline.flow.sections) } : {}),
       ...(opts.builder === undefined ? {} : { builder: opts.builder }),
     },
   });

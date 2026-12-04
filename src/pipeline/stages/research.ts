@@ -166,7 +166,7 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
       session, deps: deps.runner, seeker: deps.seeker, actor: who.actor, link: { run: session.state.run.id, stage: stage.id, job },
       draft: null, draft_hash: null, subgoal: u.subgoal, window, limits, onNeedsBudget: (p, step) => spendPlanBudget(session, deps.runner, p, step, planned ? { plan: current.id } : undefined), in_code: true,
       ...(planned ? { planned: {
-        plan: current.id,
+        plan: current.id, max: deps.pipeline.flow!.caps.planned_lookups!,
         // a value is passed on only where the researcher's own model could have been given the card it came from
         follows: (marking: Marking): boolean => mayGo(marking, who.actor.where, deps.config.marking_policy) && !tooStrict(marking, Object.hasOwn(session.state.pack_limits, stage.id) ? session.state.pack_limits[stage.id]! : null),
       } } : {}),
@@ -212,6 +212,15 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
     return [said, ...cards];
   };
 
+  // planned research runs one sub-goal's steps at a time, so each step's room under the plan-wide cap is what the records before it leave; the researchers' turns still run side by side
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = (u: Unit, job: string): Promise<PackPart[]> => {
+    if (!planned) return runStepsInCode(u, job);
+    const made = last.then(() => runStepsInCode(u, job));
+    last = made.catch(() => undefined);
+    return made;
+  };
+
   /** The ids of a sub-goal's accepted steps: what an issue's `step` may name. */
   const stepsOf = (subgoal: string): string[] => accepted(current.subgoals.find((g) => g.id === subgoal)!);
   const runUnit = async (u: Unit): Promise<AgentStageEnd> => {
@@ -226,7 +235,7 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
     };
     let end: AgentStageEnd;
     try {
-      const ran = u.sent_back === true ? [] : await runStepsInCode(u, job);
+      const ran = u.sent_back === true ? [] : await inTurn(u, job);
       if (session.state.run.status === "paused" || session.state.run.status === "finished") {
         close("failed");
         return { kind: "stopped" };

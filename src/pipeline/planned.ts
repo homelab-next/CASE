@@ -30,7 +30,7 @@ export function plannedIssues(entries: readonly Entry[], plan: string, steps: re
     const lost = r.lookups.filter((l) => l.outcome === "failed" || l.outcome === "refused" || l.outcome === "needs_budget").length;
     if (r.unrun !== null) add("blocked", note);
     else if (lost > 0) add("blocked", r.lookups.length === 1 ? note : `${lost} of ${r.lookups.length} lookups did not run: ${note}`);
-    if (r.unrun === null && r.left > 0) add("gap", `${r.left} more values were not looked up (caps: ${PLANNED_PER_HOP} a hop, ${PLANNED_PER_SUBGOAL} a sub-goal, 1 for a costly step)`);
+    if (r.unrun === null && r.left > 0) add("gap", `${r.left} more values were not looked up (over a cap: ${PLANNED_PER_HOP} a hop, ${PLANNED_PER_SUBGOAL} a sub-goal, the plan's own, 1 for a costly step)`);
   }
   return out;
 }

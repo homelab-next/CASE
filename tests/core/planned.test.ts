@@ -1,14 +1,15 @@
 // Planned research (`flow.research: planned`): the manifest key and the pure rules the runner and verify share.
 import { expect, test } from "bun:test";
-import { flowProblem, flowSaveProblem } from "../../src/core/flow";
+import { DEFAULT_FLOW_CEILING, flowProblem, flowSaveProblem } from "../../src/core/flow";
 import { candidatesOf, plannedCap, plannedOutcome, PLANNED_PER_HOP, PLANNED_PER_SUBGOAL, sourceStepOf } from "../../src/core/planned";
 import type { Plan, PlanStep } from "../../src/core/types";
 
 const ids = ["frame", "plan", "research"];
+const CAPS = { plan_subgoals: 6, planned_lookups: 40 };
 const stage = (id: string) => ({ role: id, on_fail: null });
 
 test("flow.research is `planned` or left out, spelt exactly", () => {
-  expect(flowProblem({ research: "planned" }, ids, "frame", { stage })).toEqual({ flow: { research: "planned" } });
+  expect(flowProblem({ research: "planned", caps: CAPS }, ids, "frame", { stage })).toEqual({ flow: { research: "planned", caps: CAPS } });
   for (const bad of ["Planned", "planned ", "code", true, null, ["planned"]]) {
     expect(flowProblem({ research: bad }, ids, "frame", { stage }), JSON.stringify(bad)).toBe(`the loop's flow.research is ${JSON.stringify(bad)}; it is planned or left out`);
   }
@@ -47,8 +48,10 @@ test("the candidates are the distinct strings of the named columns, table by tab
 
 test("the caps: 5 a hop, 1 for a costly hop, 20 a sub-goal", () => {
   expect([PLANNED_PER_HOP, PLANNED_PER_SUBGOAL]).toEqual([5, 20]);
-  expect([0, 14, 15, 17, 20, 25].map((used) => plannedCap({ free: true }, used))).toEqual([5, 5, 5, 3, 0, 0]);
-  expect([0, 20].map((used) => plannedCap({ free: false }, used))).toEqual([1, 0]);
+  expect([0, 14, 15, 17, 20, 25].map((used) => plannedCap({ free: true }, used, 100))).toEqual([5, 5, 5, 3, 0, 0]);
+  expect([0, 20].map((used) => plannedCap({ free: false }, used, 100))).toEqual([1, 0]);
+  // the room the plan-wide cap leaves binds as well, at it and one over
+  expect([5, 4, 1, 0, -1].map((room) => plannedCap({ free: true }, 0, room))).toEqual([5, 4, 1, 0, 0]);
 });
 
 test("a step is answered or empty only when every value was looked up in full", () => {
@@ -62,4 +65,15 @@ test("a step is answered or empty only when every value was looked up in full", 
   expect(plannedOutcome(of("failed", "refused"), 0)).toBe("failed");
   expect(plannedOutcome(of("needs_budget"), 0)).toBe("blocked");
   expect(plannedOutcome([], 0)).toBe("blocked");
+});
+
+test("a planned loop names both plan-wide caps, under the ceilings; a loop that does not plan its research names neither", () => {
+  const of = (flow: unknown) => flowProblem(flow, ids, "frame", { stage, ceiling: DEFAULT_FLOW_CEILING });
+  for (const [name, caps] of [["planned_lookups", { plan_subgoals: 6 }], ["plan_subgoals", { planned_lookups: 40 }]] as const) {
+    expect(of({ research: "planned", caps })).toBe(`the loop's flow.research is planned, and flow.caps names no ${name}: every planned loop caps its plan`);
+    expect(of({ caps: { [name]: 3 } })).toBe(`the loop's flow.caps.${name} is for a loop with flow.research planned`);
+  }
+  expect(of({ research: "planned", caps: { plan_subgoals: 8, planned_lookups: 100 } })).toHaveProperty("flow");
+  expect(of({ research: "planned", caps: { plan_subgoals: 9, planned_lookups: 100 } })).toBe("the loop's flow.caps.plan_subgoals is 9, over the ceiling of 8 (loops.flow_ceiling)");
+  expect(of({ research: "planned", caps: { plan_subgoals: 8, planned_lookups: 101 } })).toBe("the loop's flow.caps.planned_lookups is 101, over the ceiling of 100 (loops.flow_ceiling)");
 });

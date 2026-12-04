@@ -40,8 +40,17 @@ export function candidatesOf(tables: readonly { columns: readonly string[]; rows
   return [...seen];
 }
 
-/** The most values a step may follow when `used` lookups of its sub-goal are already recorded. */
-export const plannedCap = (step: Pick<PlanStep, "free">, used: number): number => Math.max(0, Math.min(step.free ? PLANNED_PER_HOP : 1, PLANNED_PER_SUBGOAL - used));
+/**
+ * The most values a step may follow: its hop's cap, what is left of its sub-goal's after the `used` lookups already recorded, and `room`, what is left of the plan-wide cap (flow.caps.planned_lookups)
+ * after the lookups of every other step recorded under the plan. Research runs the planned steps of one sub-goal at a time, so each record is made against the records before it.
+ */
+export const plannedCap = (step: Pick<PlanStep, "free">, used: number, room: number): number => Math.max(0, Math.min(step.free ? PLANNED_PER_HOP : 1, PLANNED_PER_SUBGOAL - used, room));
+
+/** Why a plan of a loop with planned research has too many sub-goals (flow.caps.plan_subgoals), or null: every sub-goal is work code and a model will do. */
+export function subgoalCapProblem(plan: { subgoals: readonly unknown[] }, flow: { research?: "planned"; caps?: { plan_subgoals?: number } } | undefined): string | null {
+  const max = flow?.research === "planned" ? flow.caps?.plan_subgoals : undefined;
+  return max === undefined || plan.subgoals.length <= max ? null : `the plan has ${plan.subgoals.length} sub-goals, and this loop's plan holds at most ${max} (flow.caps.plan_subgoals): keep the sub-goals the answer needs most`;
+}
 
 /** The `why` of a lookup code ran: a reader of the query or its card sees that code ran it under the signed plan. */
 export const plannedWhy = (plan: string, step: string): string => `plan ${plan} step ${step}: run by code under the signed plan`;

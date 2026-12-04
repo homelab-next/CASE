@@ -136,6 +136,11 @@ export function sourcesSection(cited: readonly string[], card: SectionsCtx["card
   return { id: SOURCES_SECTION, text: lines.join("\n"), cites: known };
 }
 
+/**
+ * The sections an answer states: an optional one given with no text a reader can see is not stated (it is then recorded as omitted); every other is kept as given, for the rule to judge.
+ */
+export const statedSections = <T extends { id: string; text: string }>(decl: SectionsDecl, given: readonly T[]): T[] => given.filter((s) => !(decl.optional.includes(s.id) && !visible(s.text)));
+
 /** The declared optional sections a list of sections leaves out, in the declared order. */
 export const omittedSections = (decl: SectionsDecl, present: readonly { id: unknown }[]): string[] => decl.optional.filter((id) => !present.some((s) => s.id === id));
 
@@ -205,7 +210,7 @@ export function productSectionsProblem(product: Record<string, unknown>, decl: S
 /** The answer's part of a sections declaration, as the model sees it: only the ids it may write. */
 export function sectionsAskSentence(decl: SectionsDecl): string {
   const mine = (xs: readonly string[]): string => named(xs.filter((id) => id !== SOURCES_SECTION));
-  return `This loop's draft has named sections, given in your answer's "sections" as { id, text, cites }, each id once with these exact ids: required ${mine(decl.required)}; optional ${mine(decl.optional)} (leave out any you cannot support). Each text is at most ${SECTION_TEXT_MAX} characters.${decl.required.includes(SOURCES_SECTION) ? " Code builds the sources section from the cards the draft cites: do not write it, and cite at least one card." : ""}`;
+  return `This loop's draft has named sections, given in your answer's "sections" as { id, text, cites }, each id once with these exact ids: required ${mine(decl.required)}; optional ${mine(decl.optional)} (leave out any you cannot support; propose_narrative sets none of these). Each text is at most ${SECTION_TEXT_MAX} characters.${decl.required.includes(SOURCES_SECTION) ? " Code builds the sources section from the cards the draft cites: do not write it, and cite at least one card." : ""}`;
 }
 
 /** The product schema the checks are given, with a loop's two section fields admitted; the rule itself is productSectionsProblem's. */

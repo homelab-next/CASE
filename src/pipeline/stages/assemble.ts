@@ -12,7 +12,7 @@ import type { DecisionBasis, HandoffBasis, ReportBasis, TriageBasis } from "../.
 import type { CompareInputs } from "../../core/compare";
 import { envelopeProblem } from "../../core/envelope";
 import { hypothesesSchema, hypothesisIds } from "../../core/hypotheses";
-import { namedCards, productSectionsProblem, sectionCards, SECTION_CITES_MAX, sectionsAskSentence, SOURCES_SECTION, sourcesCited, withSections, writtenSections } from "../../core/sections";
+import { namedCards, productSectionsProblem, sectionCards, SECTION_CITES_MAX, sectionsAskSentence, SOURCES_SECTION, sourcesCited, statedSections, withSections, writtenSections } from "../../core/sections";
 import type { ProductSection, SectionsDecl } from "../../core/sections";
 import type { HypComparison, HypMatrix } from "../../core/hypotheses";
 import type { DrGate } from "../../core/envelope";
@@ -390,7 +390,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     work.factCites = [...new Set([...work.factCites, ...cites])];
   }
 
-  const given = declared === null ? [] : (output.sections ?? []).map((s) => ({ id: s.id, text: s.text, cites: [...s.cites] }));
+  const given = declared === null ? [] : statedSections(declared, output.sections ?? []).map((s) => ({ id: s.id, text: s.text, cites: [...s.cites] }));
   if (given.some((s) => s.id === SOURCES_SECTION)) return { kind: "stalled", reason: `${titleOf(env)}: ${typedSources}` };
 
   if (work.research.length > 0) {

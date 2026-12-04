@@ -9,7 +9,9 @@ import type { SectionsDecl } from "./sections";
 /** The constant ceiling of one edge's send-backs (the engine's SEND_BACK_CAP): a manifest cap can only be lower. */
 export const FLOW_EDGE_CONSTANT = 3;
 
-export const FLOW_CAPS = ["replans", "loose_ends_passes", "loose_ends_per_pass", "senior_data_requests", "adversarial_routebacks", "total_backedges", "parallel_analysts", "token_budget", "soft_budget_fraction"] as const;
+export const FLOW_CAPS = ["replans", "loose_ends_passes", "loose_ends_per_pass", "senior_data_requests", "adversarial_routebacks", "total_backedges", "parallel_analysts", "token_budget", "soft_budget_fraction", "plan_subgoals", "planned_lookups"] as const;
+/** The plan-wide caps of planned research: every planned loop names both, and no other loop may. */
+const PLANNED_CAPS = ["plan_subgoals", "planned_lookups"] as const;
 export type FlowCapName = (typeof FLOW_CAPS)[number];
 /** The caps that bind a group of edges (the back-edges of one kind); `total_backedges` binds them all. */
 export const FLOW_GROUPS = ["replans", "loose_ends_passes", "senior_data_requests", "adversarial_routebacks"] as const;
@@ -61,7 +63,7 @@ export type FlowLock = FlowDecl & {
 
 /** The person-owned ceilings of the integer caps (`loops.flow_ceiling`). */
 export type FlowCeiling = Record<Exclude<FlowCapName, "soft_budget_fraction">, number>;
-export const DEFAULT_FLOW_CEILING: FlowCeiling = { replans: 3, loose_ends_passes: 2, loose_ends_per_pass: 3, senior_data_requests: 2, adversarial_routebacks: 3, total_backedges: 8, parallel_analysts: 3, token_budget: 2000000 };
+export const DEFAULT_FLOW_CEILING: FlowCeiling = { replans: 3, loose_ends_passes: 2, loose_ends_per_pass: 3, senior_data_requests: 2, adversarial_routebacks: 3, total_backedges: 8, parallel_analysts: 3, token_budget: 2000000, plan_subgoals: 8, planned_lookups: 100 };
 /** The persona and skill ids the improve loop may add to a flow (`loops.flow_allow`). */
 export interface FlowAllow { personas: string[]; skills: string[] }
 
@@ -302,6 +304,12 @@ export function flowProblem(raw: unknown, ids: readonly string[], entry: string,
     if (r !== "planned") return `the loop's flow.research is ${shown(r)}; it is planned or left out`;
     if (stageOf !== undefined && !ids.some((id) => stageOf(id)?.role === "research")) return "the loop's flow.research is planned, and the loop has no research stage";
     flow.research = r;
+  }
+
+  for (const name of PLANNED_CAPS) {
+    const named = flow.caps?.[name] !== undefined;
+    if (flow.research === "planned" && !named) return `the loop's flow.research is planned, and flow.caps names no ${name}: every planned loop caps its plan`;
+    if (flow.research === undefined && named) return `the loop's flow.caps.${name} is for a loop with flow.research planned`;
   }
 
   if (Object.hasOwn(given, "lessons")) {

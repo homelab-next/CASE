@@ -205,9 +205,9 @@ async function runStepTool(ctx: ToolContext, args: Record<string, Json>): Promis
 
 const unrunRecord = (plan: string, unrun: PlannedUnrun): PlannedRecord => ({ plan, from: null, lookups: [], skipped: 0, left: 0, unrun });
 
-/** The lookups already recorded for the sub-goal's other steps under this plan. */
-function plannedUsed(ctx: ToolContext, plan: string, steps: readonly string[], step: string): number {
-  return ctx.session.entries().reduce((n, e) => (e.type === "step.finished" && e.payload.planned?.plan === plan && e.payload.step !== step && steps.includes(e.payload.step) ? n + e.payload.planned.lookups.length : n), 0);
+/** The lookups already recorded under this plan for steps other than `step`: all of them, or those of `steps`. */
+function plannedUsed(ctx: ToolContext, plan: string, step: string, steps?: readonly string[]): number {
+  return ctx.session.entries().reduce((n, e) => (e.type === "step.finished" && e.payload.planned?.plan === plan && e.payload.step !== step && (steps === undefined || steps.includes(e.payload.step)) ? n + e.payload.planned.lookups.length : n), 0);
 }
 
 /**
@@ -236,7 +236,7 @@ const stoppedRun = (ctx: ToolContext): boolean => ctx.session.state.run.status =
  * A run paused or finished part way leaves the step running: the next attempt reads the answered values back.
  */
 async function runPlannedStep(ctx: ToolContext, plan: Plan, step: PlanStep): Promise<ToolResult> {
-  const { plan: planId } = ctx.planned!;
+  const { plan: planId, max } = ctx.planned!;
   const id = step.id;
   const accepted = ctx.session.state.plan.accepted_steps;
   const had = Object.hasOwn(ctx.session.state.plan.steps, id) ? ctx.session.state.plan.steps[id]! : null;
@@ -266,7 +266,9 @@ async function runPlannedStep(ctx: ToolContext, plan: Plan, step: PlanStep): Pro
       record.from = { step: source.id, columns: found.columns, cards: found.cards };
     }
     const matching = candidates.filter((v) => ctx.deps.observables.matches(type, v));
-    const cap = plannedCap(step, plannedUsed(ctx, planId, subgoalSteps(plan, accepted, step.subgoal), id));
+    const used = plannedUsed(ctx, planId, id, subgoalSteps(plan, accepted, step.subgoal));
+    const room = max - plannedUsed(ctx, planId, id);
+    const cap = plannedCap(step, used, room);
     values = matching.slice(0, cap);
     record.skipped = candidates.length - matching.length;
     record.left = matching.length - values.length;
@@ -275,7 +277,7 @@ async function runPlannedStep(ctx: ToolContext, plan: Plan, step: PlanStep): Pro
       why = source === null ? `not run: the plan's value is not a ${type}` : `not run: step ${source.id} before it returned no ${type} to look up${withheld === 0 ? "" : ` (${withheld} of its cards may not be followed)`}`;
     } else if (values.length === 0) {
       record.unrun = "cap";
-      why = `not run: the cap of ${PLANNED_PER_SUBGOAL} lookups a sub-goal is used up (${record.left} values left)`;
+      why = `not run: the cap of ${room <= 0 ? `${max} lookups a plan` : `${PLANNED_PER_SUBGOAL} lookups a sub-goal`} is used up (${record.left} ${record.left === 1 ? "value" : "values"} left)`;
     }
   }
 
@@ -332,7 +334,7 @@ async function runPlannedStep(ctx: ToolContext, plan: Plan, step: PlanStep): Pro
         .flatMap((o) => { const n = record.lookups.filter((l) => l.outcome === o).length; return n === 0 ? [] : [`${n} ${o === "needs_budget" ? "waiting for a budget" : o}`]; });
       note = [`looked up ${record.lookups.length} ${type} ${record.lookups.length === 1 ? "value" : "values"}${source === null ? "" : ` from ${source.id}`}: ${counts.join(", ")}`,
         ...(reasons.length === 0 ? [] : [reasons[0]!]),
-        ...(record.left === 0 ? [] : [`${record.left} more not looked up (${step.free ? `the cap is ${PLANNED_PER_HOP} a hop and ${PLANNED_PER_SUBGOAL} a sub-goal` : "a costly step follows one value: the plan's budget pays once"})`])].join("; ");
+        ...(record.left === 0 ? [] : [`${record.left} more not looked up (${step.free ? `the cap is ${PLANNED_PER_HOP} a hop, ${PLANNED_PER_SUBGOAL} a sub-goal and ${max} a plan` : "a costly step follows one value: the plan's budget pays once"})`])].join("; ");
     }
   }
   finish(outcome, note);

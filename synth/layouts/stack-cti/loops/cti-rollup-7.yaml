@@ -66,6 +66,8 @@ flow:
     adversarial_routebacks: 3
     total_backedges: 7
     parallel_analysts: 2
+    plan_subgoals: 6
+    planned_lookups: 40
     token_budget: 600000
     soft_budget_fraction: 0.8
   pack: digest

@@ -27,7 +27,7 @@ beforeAll(async () => {
   tmp = scratchDir("planned-forgery-");
   honest = await keep({}, "honest");
   fan = await keep({ plan: fanPlan("www.example.com") }, "fan");
-  plain = await keep({ flow: { caps: PLANNED_FLOW.caps } }, "plain");
+  plain = await keep({ flow: { caps: { token_budget: PLANNED_FLOW.caps.token_budget } } }, "plain");
 });
 afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
@@ -169,4 +169,23 @@ test("a card followed is judged as it was when the step started: discarded befor
   });
   expect(problems(discardAt("step.finished"))).toEqual([]);
   named(problems(discardAt("step.started")), /s2: it follows card .*discarded/);
+});
+
+/** The case under a lock whose plan-wide caps are changed. */
+const capped = (from: string, caps: Record<string, number | undefined>): string => forge(from, (es, blobs) => {
+  const bound = es.find((e) => e.type === "loop.bound")!;
+  const doc = JSON.parse(blobs.text(bound.payload.lock.blob));
+  doc.flow.caps = { ...doc.flow.caps, ...caps };
+  bound.payload.lock = blobs.put(JSON.stringify(doc), "application/json");
+  return es;
+});
+
+test("a ledger at the plan-wide caps verifies; one lookup or one sub-goal over is named", () => {
+  const es = entriesOf(join(honest, "ledger.sqlite")) as unknown as E[];
+  const lookups = es.reduce((n, e) => n + (e.type === "step.finished" ? e.payload.planned.lookups.length : 0), 0);
+  expect(lookups).toBe(3);
+  expect(verifyPlanned(capped(honest, { planned_lookups: 3, plan_subgoals: 2 })).problems).toEqual([]);
+  named(verifyPlanned(capped(honest, { planned_lookups: 2 })).problems, /3 lookups, over the cap of 2 a plan/);
+  named(verifyPlanned(capped(honest, { plan_subgoals: 1 })).problems, /plan-1 has 2 sub-goals, over the cap of 1/);
+  named(verifyPlanned(capped(honest, { planned_lookups: undefined })).problems, /names no cap/);
 });

@@ -6,6 +6,7 @@ import type { Registry } from "../../modules/registry";
 import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
 import { buildPlan, loopPlanProblem } from "../plans";
+import { subgoalCapProblem } from "../../core/planned";
 import { HYP_ASSUMPTIONS_MAX, HYP_IDS, HYP_MAX, HYP_TEXT_MAX, planHypothesesProblem } from "../../core/hypotheses";
 import type { NeedsAllow } from "../../core/hypotheses";
 import { gapsPart, gleanPart } from "../glean";
@@ -211,6 +212,9 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
       const problem = loopPlanProblem(session.state.loop.bound?.loop ?? session.state.loop.id ?? "", built, deps.registry);
       if (problem !== null) built = { errors: [problem] };
     }
+    // planned research: a plan is no wider than the loop's cap, and the planner is told so and asked again
+    const wide = "errors" in built ? null : subgoalCapProblem(built, deps.pipeline.flow);
+    if (wide !== null) built = { errors: [wide] };
     if (!("errors" in built)) {
       session.commit((s, ids) => {
         // a person stopped the run while the planner was answering: nothing is proposed
