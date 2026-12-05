@@ -82,9 +82,12 @@ function evalRounds(state: Readonly<CaseState>, entries: readonly Entry[]): Eval
   return rounds;
 }
 
+/** Text a model wrote, on one line, so none of it can start a heading or a section of the part it is put in. */
+export const flat = (text: string): string => text.replace(/[\s\u0085\u2028\u2029]+/g, " ").trim();
+
 const evalLines = (title: string, r: EvalRound, withAnswer: boolean): string[] => r.findings.map((x) => {
   const answer = !withAnswer || r.answered === null ? "" : `. Answered in draft ${r.answered.n}: ${r.answered.changes.length === 0 ? "no finding changed" : r.answered.changes.map(sayChange).join("; ")}`;
-  return `- ${title}, on draft ${r.n}, at ${x.where}: ${x.message}${answer}`;
+  return `- ${title}, on draft ${r.n}, at ${flat(x.where)}: ${flat(x.message)}${answer}`;
 });
 
 const draftN = (state: Readonly<CaseState>, hash: string): string => String(state.drafts.find((d) => d.hash === hash)?.n ?? "?");
@@ -98,8 +101,8 @@ function challengeLines(state: Readonly<CaseState>, title: string, latest: strin
     const open = c.status === "open" && (c.draft_hash === latest || (run !== null && c.run === run && c.severity === "must_address"));
     const answered = c.status === "answered" && run !== null && c.run === run;
     if (!((which !== "answered" && open) || (which !== "open" && answered))) continue;
-    const answer = c.status === "answered" ? `. Answered (${c.action}): ${c.answer}` : "";
-    lines.push(`- ${title} ${c.id} (${c.severity}, on draft ${draftN(state, c.draft_hash)}): ${c.text}${answer}`);
+    const answer = c.status === "answered" ? `. Answered (${c.action}): ${flat(c.answer ?? "")}` : "";
+    lines.push(`- ${title} ${c.id} (${c.severity}, on draft ${draftN(state, c.draft_hash)}): ${flat(c.text)}${answer}`);
     ids.push(c.id);
   }
   return { lines, ids };
@@ -195,7 +198,7 @@ export function reviewPointsPart(session: CaseSession, pipeline: Pipeline, view:
     const back = asm === undefined ? null : pendingSendBack(state, entries, asm.id);
     if (back !== null) {
       const from = state.run.stages.find((s) => s.id === back.payload.from)?.title ?? back.payload.from;
-      sections.push(`Why the work came back to you (from ${from}): ${back.payload.reason}`);
+      sections.push(`Why the work came back to you (from ${from}): ${flat(back.payload.reason)}`);
       by.push(...sendBackWriters(entries, back));
     }
     if (open.length > 0) sections.push(["Open (answer each):", ...open].join("\n"));

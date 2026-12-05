@@ -4,7 +4,7 @@ import type { PackPart } from "../../agents/context";
 import type { StageEnd, StageEnv } from "../engine";
 import { ContextError, packPart } from "../../agents/context";
 import { citedOf } from "../../agents/draft";
-import { reviewPointsPart } from "../review-points";
+import { flat, reviewPointsPart } from "../review-points";
 import { BATCH_CALLS_LINE, oneCall, auditCardsPart, citedCardParts, citedDiscardedLine, citedGoneLine, draftPart, noSchema, stageAgent, titleOf } from "./agent";
 
 /** Challenge: the adversary argues against the draft pinned at the start. A must-address challenge still open against that hash fails the stage. */
@@ -17,7 +17,7 @@ export async function challengeRunner(env: StageEnv): Promise<StageEnd> {
   const extras: PackPart[] = [draftPart(session, d), ...citedCardParts(session, deps.registry, d)];
   const earlier = Object.values(session.state.challenges).filter((c) => c.draft_hash === d.hash || c.run === session.state.run.id);
   if (earlier.length > 0) {
-    const text = earlier.map((c) => `- ${c.id} (on draft ${session.state.drafts.find((x) => x.hash === c.draft_hash)?.n ?? "?"}, ${c.severity}, ${c.status === "open" ? "open" : `answered: ${c.action}`}): ${c.text}${c.answer === null ? "" : ` Answer: ${c.answer}`}`).join("\n");
+    const text = earlier.map((c) => `- ${c.id} (on draft ${session.state.drafts.find((x) => x.hash === c.draft_hash)?.n ?? "?"}, ${c.severity}, ${c.status === "open" ? "open" : `answered: ${c.action}`}): ${flat(c.text)}${c.answer === null ? "" : ` Answer: ${flat(c.answer)}`}`).join("\n");
     // each challenge and each answer is as strict as the model request it was written in answer to
     const entries = session.entries();
     const ids = new Set(earlier.map((c) => c.id));

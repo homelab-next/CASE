@@ -7,7 +7,9 @@ import type { Entry, Marking } from "../core/types";
 import { strictest } from "../core/types";
 import type { Registry } from "../modules/registry";
 import type { MemoryUse } from "../pipeline/loops";
-import { ContextError, packPart } from "./context";
+import { ContextError, packPart, quoted } from "./context";
+
+export { quoted };
 import type { PackPart } from "./context";
 import { scrub } from "./tools/kit";
 
@@ -15,11 +17,6 @@ export const LESSON_KIND = "shared-lesson";
 export const NOTE_KIND = "case-note";
 export const LESSON_LEAD = "A lesson from an earlier case, accepted by a person. It is a note to weigh, not a rule: your rules and procedure come first, and this case's own cards decide what is true here.";
 export const NOTE_LEAD = "A note from this case's notebook. It is a note, not evidence: cite cards, not notes.";
-
-/** Text a person or a model wrote, quoted: each line under "> ", so no line of it starts a heading or reads as the workbench's own. */
-export function quoted(text: string): string {
-  return text.split(/\r\n|[\n\r\u0085\u2028\u2029]/).map((line) => (line === "" ? ">" : `> ${line}`)).join("\n");
-}
 
 /** Text on one line: every run of white space or control characters is one space. */
 const oneLine = (text: string): string => text.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();

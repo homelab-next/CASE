@@ -164,6 +164,14 @@ function requestBehind(entries: readonly Entry[], e: Entry): Extract<Entry, { ty
   throw new ContextError(`what ${a.id} wrote at entry ${e.seq} has no model request before it, so its marking is not known`);
 }
 
+/** Text a person or a model wrote, quoted: each line under "> ", so no line of it starts a heading or reads as the workbench's own. */
+export function quoted(text: string): string {
+  return text.split(/\r\n|[\n\r\u0085\u2028\u2029]/).map((line) => (line === "" ? ">" : `> ${line}`)).join("\n");
+}
+
+/** Whether a card's words are a model's: a note an agent made, or a card another case gave back. */
+const modelWords = (card: CardState): boolean => card.from !== undefined || (card.kind === "note" && card.made_by === "agent");
+
 /** A statement by the person as a part: their word, how they know it, what it is about and the question it answers; no coverage, columns or rows. */
 function statementPart(card: CardState, p: PersonStatement, registry: Registry): PackPart {
   const title = scrub(registry, card.title);
@@ -210,11 +218,13 @@ export function packPart(from: PartFrom): PackPart {
     if (card.person !== undefined) return statementPart(card, card.person, registry);
     const coverage = scrubCoverage(registry, card.coverage);
     const cov = coverage === null ? "unknown" : coverage.kind === "full" ? "full" : `partial (${coverage.reason}${coverage.detail ? `: ${coverage.detail}` : ""})`;
-    const title = scrub(registry, card.title);
+    // model words stay on lines of their own: a title on one line, a body quoted, so neither reads as a heading or a rule of the workbench
+    const theirs = modelWords(card);
+    const title = theirs ? scrub(registry, card.title).replace(/[\s\u0085\u2028\u2029]+/g, " ") : scrub(registry, card.title);
     const rows = card.rows.slice(0, PREVIEW_ROWS).map((r) => JSON.stringify(r));
     const text = [
       `Card ${card.id}: ${title}`,
-      scrub(registry, card.body),
+      theirs ? quoted(scrub(registry, card.body)) : scrub(registry, card.body),
       `Source: ${card.source ?? "none"}`,
       `Coverage: ${cov}`,
       `Empty means: ${card.empty ?? "not stated"}`,
