@@ -489,3 +489,23 @@ test("a step recorded without pins runs as before", async () => {
     expect(issued()).toHaveLength(1);
   } finally { pivot.hash = hash; }
 });
+
+test("a person's plan budget is not spent on a value no earlier step found: run_step refuses it before anything is asked", async () => {
+  f.close();
+  f = fixture(false);
+  f.s.commit((_st, ids) => {
+    const plan = PLAN(ids.next("plan"));
+    return [{ type: "plan.proposed", actor: agent, payload: { plan: { ...plan, steps: plan.steps.map((s) => (s.id === "s3" ? { ...s, from: { type: "address", value: "" } } : s)) } } }];
+  });
+  f.s.commit(() => [{ type: "plan.accepted", actor: person, payload: { plan: "plan-1", steps: ["s1", "s2", "s3", "s4"], budgets: { s3: 1 } } }]);
+  let paid = 0;
+  f.ctx.onNeedsBudget = async () => { paid += 1; return null; };
+  const r = await f.call("run_step", { step: "s3", value: "203.0.113.77", why: "w" });
+  expect(r.ok).toBe(false);
+  expect(r.summary).toBe("step s3 spends a person's budget, so its value is one an earlier step found, or one the case starts from");
+  expect(paid).toBe(0);
+  expect(f.s.entries().filter((e) => ["step.started", "query.issued", "proposal.created", "proposal.accepted"].includes(e.type))).toEqual([]);
+  // a value the case starts from still runs
+  await f.call("run_step", { step: "s3", value: START, why: "w" });
+  expect(paid).toBe(1);
+});

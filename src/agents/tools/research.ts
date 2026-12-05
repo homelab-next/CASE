@@ -159,6 +159,10 @@ async function runStepTool(ctx: ToolContext, args: Record<string, Json>): Promis
   if (ctx.planned !== undefined) return runPlannedStep(ctx, plan, step);
   const value = step.from.value !== "" ? step.from.value : str(args.value);
   if (value === "") throw new ToolError("this step needs a value from an earlier step");
+  // a value the model gives for a later hop may not draw on the person's plan budget unless the case holds it: it is not the model's to make up
+  if (step.from.value === "" && Object.hasOwn(ctx.session.state.plan.budgets, id) && !heldValues(ctx, plan, step).includes(value)) {
+    throw new ToolError(`step ${id} spends a person's budget, so its value is one an earlier step found, or one the case starts from`);
+  }
   const pivot = ctx.deps.registry.pivot(step.pivot);
   const earlier = had === null ? [] : had.cards;
 
@@ -203,6 +207,14 @@ async function runStepTool(ctx: ToolContext, args: Record<string, Json>): Promis
   }
 }
 
+/** The values a later hop may be given from the case: what the earlier step of its sub-goal found for it, and the case's starting values of its type. */
+function heldValues(ctx: ToolContext, plan: Plan, step: PlanStep): string[] {
+  const type = step.from.type;
+  const source = sourceStepOf(plan, ctx.session.state.plan.accepted_steps, step);
+  const starting = (ctx.session.state.meta?.starting ?? []).filter((o) => o.type === type).map((o) => o.value);
+  return [...starting, ...(source === null ? [] : plannedValues(ctx, source, type).values)];
+}
+
 const unrunRecord = (plan: string, unrun: PlannedUnrun): PlannedRecord => ({ plan, from: null, lookups: [], skipped: 0, left: 0, unrun });
 
 /** The lookups already recorded under this plan for steps other than `step`: all of them, or those of `steps`. */
@@ -219,7 +231,7 @@ function plannedValues(ctx: ToolContext, source: PlanStep, type: string): { colu
   const columns = pivot === null ? [] : Object.keys(pivot.yields).filter((c) => pivot.yields[c] === type);
   const state = ctx.session.state;
   const found = Object.hasOwn(state.plan.steps, source.id) ? state.plan.steps[source.id]!.cards : [];
-  const cards = found.filter((c) => Object.hasOwn(state.cards, c) && !state.discarded.includes(c) && ctx.planned!.follows(state.cards[c]!.marking));
+  const cards = found.filter((c) => Object.hasOwn(state.cards, c) && !state.discarded.includes(c) && (ctx.planned?.follows(state.cards[c]!.marking) ?? true));
   const tables = cards.map((c) => {
     const card = state.cards[c]!;
     const q = card.query !== null && Object.hasOwn(state.queries, card.query) ? state.queries[card.query]! : null;

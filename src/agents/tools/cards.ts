@@ -1,7 +1,7 @@
 import type { Json } from "../../core/canonical";
 import type { CardState } from "../../core/state/types";
 import { strictest } from "../../core/types";
-import type { Payloads, PersonStatement } from "../../core/types";
+import type { Entry, Marking, Payloads, PersonStatement } from "../../core/types";
 import { BASIS_TEXT } from "../../core/state/person";
 import type { Registry } from "../../modules/registry";
 import { revalidateCard } from "../../modules/revalidate";
@@ -44,6 +44,14 @@ const personView = (registry: Registry, p: PersonStatement): Json => json({
   about: p.about.map((o) => ({ type: o.type, value: scrub(registry, o.value) })), answers: p.answers,
 });
 
+/** The marking of the model request an agent was answering when it wrote this entry; null for an entry no model request is behind. */
+function requestBefore(ctx: ToolContext, entry: Entry): Marking | null {
+  const a = entry.actor;
+  if (a.kind !== "agent") return null;
+  const request = ctx.session.entries().findLast((x) => x.seq < entry.seq && x.type === "model.request" && x.actor.kind === "agent" && x.actor.id === a.id && x.actor.stage === a.stage);
+  return request === undefined || request.type !== "model.request" ? null : request.payload.marking;
+}
+
 async function readCard(ctx: ToolContext, args: Record<string, Json>): Promise<ToolResult> {
   const id = str(args.card);
   const c = Object.hasOwn(ctx.session.state.cards, id) ? ctx.session.state.cards[id]! : null;
@@ -53,11 +61,15 @@ async function readCard(ctx: ToolContext, args: Record<string, Json>): Promise<T
   const trusted = source !== null && ctx.deps.registry.rootOf(source.dir)?.trusted === true;
   const notes = source === null ? [] : source.quality_notes.filter((n) => c.quality_notes.includes(n.id)).map((n) => (trusted ? scrub(ctx.deps.registry, n.text) : "quality note withheld: untrusted root"));
   let provenance: Json = null;
+  // the query's reason and bound values are the words of the request that asked: as strict as that request, though the rows are the source's
+  let marking = c.marking;
   const q = c.query !== null && Object.hasOwn(ctx.session.state.queries, c.query) ? ctx.session.state.queries[c.query]! : null;
   if (q !== null) {
     const entry = ctx.session.entries().find((e) => e.seq === q.issued_seq);
     if (entry !== undefined && entry.type === "query.issued") {
       const p = entry.payload as Payloads["query.issued"];
+      const asked = requestBefore(ctx, entry);
+      if (asked !== null) marking = strictest(marking, asked);
       provenance = json({
         query: p.query, source: p.source, source_hash: p.source_hash, text: !trusted ? "query text withheld: untrusted root" : scrub(ctx.deps.registry, p.connector === "http" ? withoutLocation(p.text, ctx.deps.registry.source(p.source)?.location ?? null) : p.text, { backstop: false }), bound: p.bound,
         window: p.window, why: p.why, by: entry.actor.id, issued: entry.ts, result_sha256: q.result === null ? null : q.result.blob, rows_hash: q.rows_hash,
@@ -72,7 +84,7 @@ async function readCard(ctx: ToolContext, args: Record<string, Json>): Promise<T
     // the title again under `card`, so a script's {{card:<title>}} can name this card
     card: [{ id: c.id, title }],
   };
-  return { ok: true, summary: `${title}: ${body}`, view: json(view), marking: c.marking };
+  return { ok: true, summary: `${title}: ${body}`, view: json(view), marking };
 }
 
 async function verifyCard(ctx: ToolContext, args: Record<string, Json>): Promise<ToolResult> {

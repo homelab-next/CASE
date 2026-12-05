@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Json } from "../../src/core/canonical";
 import { startStandin } from "../helpers/http-standin";
 import { runQuery } from "../../src/modules/runner";
-import { fixture, person, START, WINDOW } from "../helpers/tools-fixture";
+import { agent, fixture, person, START, WINDOW } from "../helpers/tools-fixture";
 import type { Fixture } from "../helpers/tools-fixture";
 import { addStatement } from "../../src/pipeline/person";
 
@@ -135,4 +135,15 @@ test("list_cards marks a statement and read_card says how the person knows; othe
   // the result card reads as it did before the statement was added
   expect(await f.call("read_card", { why: "w", card: "c1" })).toEqual(other);
   expect("person" in view(other)).toBe(false);
+});
+
+test("read_card marks the query's reason and bound values at least as the model request that wrote them", async () => {
+  f.s.commit((_s, ids) => [{
+    type: "model.request", actor: agent,
+    payload: { request: ids.next("request"), provider: "scripted", model: "m", effort: null, where: "machine", marking: "TLP:RED", pack: [], left_out: [], messages: f.s.blobs.put("{}"), tools: [] },
+  }]);
+  await f.call("run_pivot", { pivot: "address_to_domains", value: START, why: "a reason written after reading a stricter card" });
+  const id = f.s.entries().findLast((e) => e.type === "card.created")!;
+  const r = await f.call("read_card", { why: "w", card: (id.payload as { card: { id: string } }).card.id });
+  expect(r.marking).toBe("TLP:RED");
 });
