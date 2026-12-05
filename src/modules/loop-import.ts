@@ -49,7 +49,8 @@ const isMapping = (x: unknown): x is Record<string, Json> => typeof x === "objec
 
 /**
  * A source manifest's text as a shape: location "unset", no credential, user or tls_verify, confirmed false; everything else written again from its
- * parsed content with the workbench's own YAML writer, so no comment, anchor or layout of the person's file travels. Throws LoopFileError for a source
+ * parsed content with the workbench's own YAML writer, so no comment, anchor or layout of the person's file travels. A file with front matter is
+ * written as its front matter alone: the Markdown body, and anything after the closing line, is the person's notes and stays. Throws LoopFileError for a source
  * that repeats one of its place values in another field (a title made from an anchor on its location, say).
  */
 export function sourceShape(text: string): string {
@@ -64,7 +65,7 @@ export function sourceShape(text: string): string {
   for (const [k, v] of placed) if (rest.includes(JSON.stringify(v).slice(1, -1))) throw new LoopFileError(`a source repeats its ${k} in another field; it is not exported as a shape`);
   const shaped = toYaml(want as Json);
   if (fm === null) return shaped;
-  return `${fm[1]}${shaped}${fm[3]}${plain.slice(fm[0].length)}`;
+  return `${fm[1]}${shaped}${fm[3]}`;
 }
 
 /** Whether a manifest the registry holds has the content of a file of a loop file: the same body (and text), or for a source the same shape. */

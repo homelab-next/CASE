@@ -381,10 +381,34 @@ test("a source's shape carries none of its comments: a comment that names a host
   const out = sourceShape(text);
   for (const leak of ["old-lake", "lake.internal.example", "svc_reader", "LAKE_PW", "#", "reader account", "big one"]) expect(out).not.toContain(leak);
   expect(Bun.YAML.parse(out)).toEqual({ kind: "source", id: "lake", marking: "TLP:GREEN", title: "Lake", location: "unset", confirmed: false });
-  // front matter keeps its body text, and the shape is written again in it
+  // the shape of a source with front matter is its front matter: the body is the person's notes and does not travel
   const md = sourceShape(`---\nkind: source\nid: s\n# at 192.0.2.10\nlocation: http://192.0.2.10\ntitle: S\n---\nNotes.\n`);
   expect(md).not.toContain("192.0.2.10");
-  expect(md.endsWith("---\nNotes.\n")).toBe(true);
+  expect(md.endsWith("---\n")).toBe(true);
+  expect(md).not.toContain("Notes.");
+});
+
+test("an exported source written as Markdown carries its front matter only", async () => {
+  rmSync(join(root, "sources", "warehouse.yaml"));
+  writeFileSync(join(root, "sources", "warehouse.md"), [
+    "---", "kind: source", "id: warehouse", "title: Event warehouse", "connector: trino", `location: "https://${HOST}:8443"`, "credential: lake", `user: ${USER}`,
+    'marking: "TLP:GREEN"', "where: network", "cost: { weight: 1, unit: rows }", "---", `Reached at https://${HOST}:8443 as ${USER}.`, "",
+  ].join("\n"));
+  const { path } = await exported();
+  const text = tarText(path);
+  expect(text).not.toContain(HOST);
+  expect(text).not.toContain(USER);
+});
+
+test("a source's body and what follows its front matter do not travel, and the shape still counts as the person's own source", () => {
+  const md = sourceShape("---\nkind: source\nid: s\ntitle: S\nlocation: https://intranet.example.net:8443\nuser: svc-reader\n---\nReached at https://intranet.example.net:8443 as svc-reader.\n");
+  expect(md).not.toContain("intranet.example.net");
+  expect(md).not.toContain("svc-reader");
+  const yaml = sourceShape("---\nkind: source\nid: s\ntitle: S\n---\n# ask svc-reader for access\n");
+  expect(yaml).not.toContain("svc-reader");
+  const mine = { kind: "source", id: "s", title: "S", location: "https://intranet.example.net:8443", user: "svc-reader" } as Record<string, Json>;
+  const front = Bun.YAML.parse(md.replace(/^---\n|---\n$/g, "")) as Record<string, Json>;
+  expect(sameContent({ kind: "source", body: mine, text: "Sign in.\n" }, { kind: "source", body: front, text: "" })).toBe(true);
 });
 
 test("a source whose place value is repeated in another field (an anchor on location reused by title) is refused, not exported with it", () => {
