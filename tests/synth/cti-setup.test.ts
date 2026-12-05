@@ -84,6 +84,7 @@ test("only the cti setup has the planning content: the two new loop versions, th
       ["cti-lite-3", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-7", "publish", { seats: ["threat-analyst"] }],
       ["cti-lite-4", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-8", "publish", { seats: ["threat-analyst"] }],
       ["cti-lite-5", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-9", "publish", { seats: ["threat-analyst"] }],
+      ["cti-lite-6", "publish", { seats: ["threat-analyst"] }], ["cti-rollup-10", "publish", { seats: ["threat-analyst"] }],
     ]);
   } finally {
     composed.close();
@@ -216,6 +217,26 @@ test("the revision-keeping versions keep the batch flow and add revisions keep; 
   for (const [, field, cap] of caps) expect(told, field).toContain(`${field} ${cap}`);
   const banned = JSON.parse(/const BANNED = (\[.*\]);/.exec(text(cti!, "checks", "13-banned-phrases.ts"))![1]!) as string[];
   expect(told).toContain(banned.join(", "));
+});
+
+test("the versions that ask for the audit while drafting require it, hold the caps the setup's own length check holds and batch the review calls; their predecessors do not", () => {
+  expect(failed).toBeNull();
+  const config = loadConfig({ path: cti!.config, env: {}, home: tmp });
+  const wb = Workbench.open(config.data_dir, { synthetic: config.synthetic, store: config.cases.store, memory: config.memory.store });
+  const composed = compose(config, wb);
+  const caps = Object.fromEntries([.../\["(\w+)", (\d+)\]/g[Symbol.matchAll](text(cti!, "checks", "14-section-lengths.ts"))].map((m) => [m[1], Number(m[2])]));
+  try {
+    for (const [id, before] of [["cti-lite-6", "cti-lite-5"], ["cti-rollup-10", "cti-rollup-9"]] as const) {
+      expect(composed.deps.loops!.problems(id), id).toEqual([]);
+      const flow = composed.deps.loops!.current(id)?.pipeline.flow;
+      expect(flow, id).toMatchObject({ drafting: "batch", revisions: "keep", audit: "required", review_calls: "batch", section_caps: caps });
+      const was = composed.deps.loops!.current(before)!.pipeline.flow!;
+      expect([was.audit, was.section_caps, was.review_calls], before).toEqual([undefined, undefined, undefined]);
+    }
+  } finally {
+    composed.close();
+    wb.close();
+  }
 });
 
 test("the build is refused unless the layout is stack, or when cti is not a boolean; a setup file with another cti is not a setup", () => {

@@ -68,8 +68,8 @@ test("a padded or differently cased cap key, an unknown cap, and a cap in anothe
   expect(refusal(caps('" replans": 1'))).toBe(`the loop's flow.caps names " replans", which is no cap (the caps are ${CAPS})`);
   expect(refusal(caps("Replans: 1"))).toBe(`the loop's flow.caps names "Replans", which is no cap (the caps are ${CAPS})`);
   expect(refusal(caps("max_everything: 1"))).toBe(`the loop's flow.caps names "max_everything", which is no cap (the caps are ${CAPS})`);
-  expect(refusal("flow:\n  replans: 1\n")).toBe(`the loop's flow names "replans", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups, revisions)`);
-  expect(refusal("flow:\n  caps: { replans: 1 }\n  extra: 1\n")).toBe(`the loop's flow names "extra", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups, revisions)`);
+  expect(refusal("flow:\n  replans: 1\n")).toBe(`the loop's flow names "replans", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups, revisions, audit, section_caps, review_calls)`);
+  expect(refusal("flow:\n  caps: { replans: 1 }\n  extra: 1\n")).toBe(`the loop's flow names "extra", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups, revisions, audit, section_caps, review_calls)`);
 });
 
 test("a repeated key in the flow block is refused (YAML keeps the last one silently)", () => {
@@ -182,4 +182,15 @@ test("revisions takes one value and is for batch drafting", () => {
   expect(typeof refusal("flow:\n  drafting: batch\n  revisions: keep\n")).toBe("object");
   expect(refusal("flow:\n  drafting: batch\n  revisions: Keep\n")).toBe(`the loop's flow.revisions is "Keep"; it is keep or left out`);
   expect(refusal("flow:\n  revisions: keep\n")).toBe("the loop's flow.revisions is for a loop with flow.drafting batch");
+});
+
+test("audit and section_caps are for batch drafting, and each takes the values it names; review_calls takes batch", () => {
+  expect(typeof refusal("flow:\n  drafting: batch\n  audit: required\n  section_caps: { summary: 600 }\n  review_calls: batch\n")).toBe("object");
+  expect(refusal("flow:\n  drafting: batch\n  audit: true\n")).toBe("the loop's flow.audit is true; it is required or left out");
+  expect(refusal("flow:\n  audit: required\n")).toBe("the loop's flow.audit is for a loop with flow.drafting batch");
+  expect(refusal("flow:\n  section_caps: { summary: 600 }\n")).toBe("the loop's flow.section_caps is for a loop with flow.drafting batch");
+  expect(refusal("flow:\n  drafting: batch\n  section_caps: { outlook: 600 }\n")).toBe(`the loop's flow.section_caps names "outlook", which is not one of summary, gaps_and_limits, alternatives, assessment`);
+  expect(refusal("flow:\n  drafting: batch\n  section_caps: { summary: 0 }\n")).toBe("the loop's flow.section_caps.summary is 0; it is a whole number from 1 to 4000");
+  expect(refusal("flow:\n  drafting: batch\n  section_caps: 600\n")).toBe("the loop's flow.section_caps must name sections and their most characters");
+  expect(refusal("flow:\n  review_calls: one\n")).toBe(`the loop's flow.review_calls is "one"; it is batch or left out`);
 });

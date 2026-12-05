@@ -5,6 +5,7 @@ import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/ty
 import type { Schema } from "../../core/schema";
 import { SECTION_CITES_MAX, statedSections } from "../../core/sections";
 import { CHALLENGE_QUOTE_MAX, decideChallenge } from "../../core/challenge";
+import { capProblem } from "../../core/drafting-limits";
 import { FLOW_CLASSES } from "../../core/flow";
 import type { FlowClass } from "../../core/flow";
 import type { Challenge } from "../../core/types";
@@ -100,6 +101,9 @@ async function proposeNarrative(ctx: ToolContext, a: Record<string, Json>): Prom
   const section = str(a.section) as TextSection;
   const said = str(a.text);
   const named = ctx.named_by_tool === true && ctx.named_sections!.includes(section);
+  // flow.section_caps: said at the call, with the count, rather than by the checks after the whole pass (src/core/drafting-limits.ts)
+  const over = ctx.section_caps === undefined ? null : capProblem(section, said, ctx.section_caps);
+  if (over !== null) throw new ToolError(`${over}: shorten it and send it again`);
   // a section other than gaps_and_limits that names a card not seen would use it as evidence (check 8 fails it)
   if (section !== "gaps_and_limits") {
     for (const c of Object.values(ctx.session.state.cards)) {

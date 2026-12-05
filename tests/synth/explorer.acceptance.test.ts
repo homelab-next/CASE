@@ -244,5 +244,5 @@ test("the README and the GUI guide describe the explorer at the plan gate: its t
   const guide = readFileSync(join(repo, "docs", "gui-guide.md"), "utf8");
   for (const text of [readme, guide]) for (const w of ["Edit in explorer", "Accept edited plan", "Propose only", "probe child"]) expect({ w, named: text.includes(w) }).toEqual({ w, named: true });
   for (const w of ["/api/cases/:id/explorer/", "separation of duties", "`via`", "pinned"]) expect({ w, named: readme.includes(w) }).toEqual({ w, named: true });
-  expect(JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).version).toBe("0.38.0");
+  expect(JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).version).toBe("0.39.0");
 });

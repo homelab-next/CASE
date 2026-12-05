@@ -26,7 +26,7 @@ flow:
   research: planned
 ```
 
-Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups, revisions)`. A key written twice is refused too, even where YAML would keep the last one silently.
+Any other key under `flow` is refused: `the loop's flow names "x", which is no part of a flow (caps, routes_back, pack, personas, skills, optional, checks, lessons, sections, research, drafting, empty_lookups, revisions, audit, section_caps, review_calls)`. A key written twice is refused too, even where YAML would keep the last one silently.
 
 ## Caps
 
@@ -93,7 +93,7 @@ The BLUF rule, the banned-phrase list and the section caps are SAMPLE content, f
 
 ## Improve loop's save check
 
-`flowSaveProblem` decides whether a candidate flow may be saved over its base. A candidate may lower or keep a cap, never raise one, and may not drop a cap (dropping it lifts it to the ceiling). It may narrow the persona and skill lists and add only what `loops.flow_allow` lists. Its `routes_back`, `pack`, `optional`, `checks`, `lessons`, `sections`, `research`, `drafting`, `empty_lookups` and `revisions` must stay as they were. A candidate may not add a flow to a loop that has none, nor remove the flow of a loop that caps its work.
+`flowSaveProblem` decides whether a candidate flow may be saved over its base. A candidate may lower or keep a cap, never raise one, and may not drop a cap (dropping it lifts it to the ceiling). It may narrow the persona and skill lists and add only what `loops.flow_allow` lists. Its `routes_back`, `pack`, `optional`, `checks`, `lessons`, `sections`, `research`, `drafting`, `empty_lookups`, `revisions`, `audit`, `section_caps` and `review_calls` must stay as they were. A candidate may not add a flow to a loop that has none, nor remove the flow of a loop that caps its work.
 
 ## Providers: max_concurrent
 
@@ -150,6 +150,17 @@ Nothing about the ledger, the product or any check changes. A loop without the k
 - a finding proposed again in the same words keeps its id, so a kept comparison still names it.
 
 The text sections and stated facts were kept before this. Findings are not: a draft holds the findings proposed for it, and so does a conformance report its stated items. A person's edit states the whole product. `verify` rebuilds every revision of such a loop by the same function (`revisions: ok` or `revisions: BROKEN: ...`).
+
+## Held while drafting (`flow.audit`, `flow.section_caps`)
+
+Both are for a loop with `drafting: batch`. The rules are in `src/core/drafting-limits.ts`; the assemble stage and its tools refuse by them and `verify` judges the ledger by the same functions (`drafting: ok` or `drafting: BROKEN: ...`).
+
+- `audit: required`. When the case's cards hold claim ids (a `claim_id` column), the answer schema requires `claims` and its example shows one marked `unverified`. The task says that no tool takes the audit and that prose in a section does not replace it. An answer with no audit, or with none of the cards' claim ids in it, is asked for it again in the same turn. What is asked names no count and nothing an answer is graded on, and `unverified` is always accepted. A revision that keeps an earlier audit (`revisions: keep`) is not made to give it again. A case whose cards hold no claim id asks for none. `verify` checks each assessment an analyst wrote; a person's edit states its own.
+- `section_caps: { summary: 600, ... }` names the most characters of `summary`, `assessment`, `alternatives` or `gaps_and_limits`. `propose_narrative` refuses a longer text with the count and the limit. The checks still run on the finished draft. The caps are written in the loop, so a setup that changes its length check changes them too.
+
+## Review replies (`flow.review_calls`)
+
+`review_calls: batch` is the only value. The challenge stage, and a researcher sent back for a question, are told to put every call into one reply, and after a reply that held one call are told so again. A reply could always hold up to 16 calls; this only asks for them.
 
 ## Recorded gaps (`flow.empty_lookups`)
 

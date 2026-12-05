@@ -124,13 +124,15 @@ Parts score them in code ([docs/known-answers.md](docs/known-answers.md)); no mo
 
 `synth tasks --only intel-actor --loop cti-lite --start` makes a task case on a named loop and starts it; `synth triage` takes `--loop`, `--only q-...` and `--start` the same way, so two loops are measured on the same items, each with its own data folder over one lake. `synth answer` prints each part's score for a rollup. `synth discipline` takes a cti setup and writes, under `flow` in `score-discipline.json`, what each case of a loop with a flow took, from its ledger alone: stage passes, back-edges, caps hit, tokens by stage, pauses and stalls.
 
-## Planning content of a cti setup (`cti-lite-2` to `cti-lite-5`, `cti-rollup-6` to `cti-rollup-9`)
+## Planning content of a cti setup (`cti-lite-2` to `cti-lite-6`, `cti-rollup-6` to `cti-rollup-10`)
 
 `synth build --cti` also copies `synth/layouts/stack-cti/` over the stack overlay; a setup without it is as it was. It holds two loop versions, `cti-lite-2` and `cti-rollup-6` (the stages and flow of `cti-lite` and `cti-rollup-5`), whose profiles give the planner the `cti-planning` skill and the researcher the `cti-collection` skill, and the playbooks `cti-actor-reporting`, `cti-cve-reporting` and `cti-nation-reporting` (the reports naming the value, then every claim of each report). The build adds a publish gate for each of the two loops to the setup's org, signed by a `threat-analyst` seat: the synthetic user holds none, so a persona signs (`synth sign CASE-N --persona persona-cti`), recorded simulated. The plan gate has no seats; a persona cannot pass a plan gate alone, so the person accepts the plan.
 
 From PATH v0.14.1, `report_to_addresses`, `report_to_domains` and `report_to_hashes` lead from a report to the indicators its claims name. The skills of `cti-lite-2` and `cti-rollup-6` were written before that and still say no planned route reaches an indicator: they are left as they are, so those two versions keep their hashes.
 
-`cti-lite-5` and `cti-rollup-9` are the versions to use. Each is `cti-lite-4` or `cti-rollup-8` with [revisions that keep their parts](flow.md#what-a-revision-keeps-flowrevisions), the procedure `assemble-batch-sop-2`, which states the length caps and banned phrases of the sample's form checks (a test holds the two together), and `research-planned-2`, which asks for every call in one reply (0.38.0).
+`cti-lite-6` and `cti-rollup-10` are the versions to use. Each is `cti-lite-5` or `cti-rollup-9` with the claim audit [asked for while drafting](flow.md#held-while-drafting-flowaudit-flowsection_caps), the sample's section caps held at the drafting call, and [review calls asked for together](flow.md#review-replies-flowreview_calls) (0.39.0).
+
+`cti-lite-5` and `cti-rollup-9` are each `cti-lite-4` or `cti-rollup-8` with [revisions that keep their parts](flow.md#what-a-revision-keeps-flowrevisions), the procedure `assemble-batch-sop-2`, which states the length caps and banned phrases of the sample's form checks (a test holds the two together), and `research-planned-2`, which asks for every call in one reply (0.38.0).
 
 `cti-lite-4` and `cti-rollup-8` are each `cti-lite-3` or `cti-rollup-7` with [batch drafting](flow.md#batch-drafting-flowdrafting) and [recorded gaps](flow.md#recorded-gaps-flowempty_lookups), and a profile whose assembly procedure is `assemble-batch-sop` (0.37.0).
 

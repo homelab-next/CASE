@@ -20,6 +20,8 @@ import { baseOf, foldRegister } from "./register";
 import { isClockBound, isInstant } from "./clock";
 import { capHit, overCapSentence, overConstantSentence } from "./flow";
 import { carriedParts } from "./carry";
+import { auditProblem, capProblem, claimIdsOf } from "./drafting-limits";
+import type { SectionCaps } from "./drafting-limits";
 import type { AnswerParts } from "./carry";
 import { candidatesOf, plannedCap, plannedOutcome, PLANNED_UNRUN, sourceStepOf, subgoalSteps } from "./planned";
 import type { PlannedRecord } from "./planned";
@@ -3823,4 +3825,55 @@ export function verifyRevisions(caseDir: string): FlowReport {
 
 export function revisionLines(r: FlowReport): string[] {
   return r.ok && !r.checked ? [] : [r.ok ? "revisions: ok, every revision holds the parts it was to keep" : `revisions: BROKEN: ${r.problems[0] ?? "it differs"}`];
+}
+
+// ---------- what a draft is held to while it is written (flow.audit, flow.section_caps) ----------
+
+/**
+ * Every draft an analyst wrote in a loop that requires an audit holds one, and every section call accepted in a loop with section caps is within its cap: both by the functions the assemble stage
+ * and propose_narrative refuse by (src/core/drafting-limits.ts).
+ */
+export function verifyDrafting(caseDir: string): FlowReport {
+  const entries = entriesOf(join(caseDir, "ledger.sqlite"));
+  const problems: string[] = [];
+  let checked = false;
+  let audit = false;
+  let caps: SectionCaps | null = null;
+  /** The section calls not yet returned. */
+  const calls = new Map<string, { section: string; text: string }>();
+  for (const e of entries) {
+    const p = isObj(e.payload) ? (e.payload as Record<string, unknown>) : null;
+    if (p === null) continue;
+    if (e.type === "loop.bound") {
+      const bytes = blobOf(caseDir, p.lock);
+      let lock: unknown = null;
+      if (bytes !== null) try { lock = JSON.parse(new TextDecoder().decode(bytes)); } catch { lock = null; }
+      const flow = isObj(lock) && isObj(lock.flow) ? (lock.flow as Record<string, unknown>) : null;
+      audit = flow?.audit === "required";
+      caps = flow !== null && isObj(flow.section_caps) ? (flow.section_caps as SectionCaps) : null;
+    } else if (e.type === "tool.called" && p.tool === "propose_narrative" && caps !== null) {
+      let args: unknown = p.args;
+      const stored = blobOf(caseDir, args);
+      if (stored !== null) try { args = JSON.parse(new TextDecoder().decode(stored)); } catch { args = null; }
+      if (isObj(args)) calls.set(String(p.call), { section: String((args as Record<string, unknown>).section), text: String((args as Record<string, unknown>).text ?? "") });
+    } else if (e.type === "tool.returned" && caps !== null) {
+      const made = calls.get(String(p.call));
+      if (made === undefined || p.ok !== true) continue;
+      checked = true;
+      const over = capProblem(made.section, made.text, caps);
+      if (over !== null) problems.push(`entry ${e.seq}: a section call was accepted over its cap: ${over}`);
+    } else if (e.type === "draft.revised" && audit && isObj(p.draft) && isObj((p.draft as Record<string, unknown>).product)) {
+      const draft = p.draft as Record<string, unknown>;
+      const product = draft.product as Record<string, unknown>;
+      if ((e.actor as { kind?: unknown } | null)?.kind !== "agent" || product.kind !== undefined) continue;
+      checked = true;
+      const why = auditProblem(product.claims, claimIdsOf(fold(entries, e.seq - 1).cards));
+      if (why !== null) problems.push(`entry ${e.seq}: draft ${String(draft.n)} ${why.replace(/^the draft /, "")}`);
+    }
+  }
+  return { ok: problems.length === 0, checked, problems };
+}
+
+export function draftingLines(r: FlowReport): string[] {
+  return r.ok && !r.checked ? [] : [r.ok ? "drafting: ok, every draft holds the audit it was to hold and every accepted section is within its cap" : `drafting: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }

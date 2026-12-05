@@ -156,7 +156,7 @@ export async function stageAgent(env: StageEnv, opts: {
       max_open_questions: deps.config.questions.max_open, max_notes: deps.config.memory.max_notes,
       ...(deps.pipeline.flow?.routes_back !== undefined && stage.role === "challenge" ? { challenge_classes: true } : {}),
       ...(deps.pipeline.flow?.sections !== undefined && stage.role === "assemble" ? { named_sections: writtenSections(deps.pipeline.flow.sections), ...(deps.pipeline.flow.drafting === "batch" ? { named_by_tool: true } : {}) } : {}),
-      ...(deps.pipeline.flow?.drafting === "batch" && stage.role === "assemble" ? { batch_drafting: true, ...(deps.pipeline.flow.revisions === "keep" ? { keep_parts: true } : {}) } : {}),
+      ...(deps.pipeline.flow?.drafting === "batch" && stage.role === "assemble" ? { batch_drafting: true, ...(deps.pipeline.flow.revisions === "keep" ? { keep_parts: true } : {}), ...(deps.pipeline.flow.section_caps === undefined ? {} : { section_caps: deps.pipeline.flow.section_caps }) } : {}),
       ...(opts.builder === undefined ? {} : { builder: opts.builder }),
     },
   });
@@ -178,6 +178,12 @@ export async function stageAgent(env: StageEnv, opts: {
       return { kind: "stalled", reason: `${title}: the agent used all its turns without an answer` };
   }
 }
+
+/** flow.review_calls batch: what the task of a challenge, and of a researcher sent back for a question, says of its replies. */
+export const BATCH_CALLS_LINE = "Each reply you give is a new request that sends you all of this again, and the run has a token budget. Put every call you can into one reply (at most 16): do not send one call at a time. Read or verify every card you need in one reply, and make every other call you have decided on in one reply.";
+/** flow.review_calls batch: said after a reply that held a single call. */
+export const oneCall = (ran: readonly CallRecord[]): { say: string; complete: boolean } | null =>
+  (ran.length === 1 ? { say: "That reply held one call. Each reply is a new request: put every call you still need into your next reply, together, or reply with the output.", complete: false } : null);
 
 /** The stall for a stage whose manifest names no output schema, or null when it names one. */
 export function noSchema(env: StageEnv): StageEnd | null {

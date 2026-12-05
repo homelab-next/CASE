@@ -1,4 +1,5 @@
 import type { Json } from "../../core/canonical";
+import { AUDIT_NEEDED, auditProblem, claimIdsOf } from "../../core/drafting-limits";
 import { isPlainObject } from "../../core/canonical";
 import { activeOverrules, latestDraft, loopOf, openMustAddress, openQuestions, caseLabels } from "../../core/state";
 import type { Actor, Draft, Entry, EntryInput, Product } from "../../core/types";
@@ -263,8 +264,25 @@ function reasonFor(env: StageEnv): string {
   return "revised";
 }
 
+/** flow.audit required: the answer schema made to hold the audit, so that the example under it shows one. A schema with no claims is left as it is. */
+function auditSchema(schema: Schema): Schema {
+  const claims = schema.properties?.claims;
+  if (claims === undefined || claims.items === undefined) return schema;
+  const items = claims.items;
+  return {
+    ...schema, required: [...(schema.required ?? []), "claims"],
+    properties: {
+      ...schema.properties,
+      claims: {
+        ...claims, minItems: 1, description: `your claim audit, each claim id once: ${AUDIT_NEEDED}`,
+        items: { ...items, properties: { ...items.properties, claim_id: { ...items.properties?.claim_id, default: "a claim id from the cards" }, verdict: { ...items.properties?.verdict, default: "unverified" } } },
+      },
+    },
+  } as Schema;
+}
+
 /** flow.drafting batch: what the analyst is told of how to work. Each reply is a request that resends everything, so the calls go in as few replies as can be. */
-function batchLines(session: CaseSession, declared: SectionsDecl | null, hypIds: readonly string[]): string[] {
+function batchLines(session: CaseSession, declared: SectionsDecl | null, hypIds: readonly string[], audit: boolean): string[] {
   const open = Object.values(session.state.challenges).some((c) => c.status === "open" && c.run === session.state.run.id);
   // every section by its own name: a model told "every section" has taken a loop's named ones to be the four under other names
   const required = [...REQUIRED_SECTIONS, ...(declared === null ? [] : writtenSections({ required: declared.required, optional: [] }))];
@@ -272,6 +290,7 @@ function batchLines(session: CaseSession, declared: SectionsDecl | null, hypIds:
   return [
     "Each reply you give is a new request that sends you all of this again, and the run has a token budget. Put every call you can into one reply (at most 16): do not send one call at a time.",
     `In one reply: propose_assessment for every finding (each finding once); one propose_narrative call for each of these section values: ${required.join(", ")} (each is a section of its own)${optional.length === 0 ? "" : `, and for each of these you can support: ${optional.join(", ")}`}; and any other proposal this draft needs. Do not set again what was accepted; correct only what a call's refusal names. Then reply with the output.`,
+    ...(audit ? [`The output also holds your claim audit, which no tool takes and prose in a section does not replace: in the output, ${AUDIT_NEEDED}. Give judgments there too if the question asks for them.`] : []),
     open ? "Answer each open challenge with answer_challenge in that same reply." : "There is no open challenge, so do not call answer_challenge: what sent the work back is fixed by revising the draft.",
     // the product's own rules for the comparison (src/core/hypotheses.ts), said before the answer rather than only when it breaks one
     ...(hypIds.length === 0 ? [] : [`In your answer compare each hypothesis (${hypIds.join(", ")}) once. A refuted one cites at least one card. A supported and a refuted one may not rest on the same findings unless an open one over those findings states the doubt.`]),
@@ -377,13 +396,17 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     for (const c of live) extras.push(packPart({ card: c, registry: deps.registry }));
   }
 
+  // flow.audit required: the claim ids the cards hold; with none, or with an audit kept from the draft before, the output is not made to hold one
+  const claimIds = deps.pipeline.flow?.audit === "required" && stage.product === undefined ? claimIdsOf(state.cards) : new Set<string>();
+  const auditAsked = claimIds.size > 0 && !(keep && (latest?.product.claims?.length ?? 0) > 0);
+
   // CTI flow, task 2: a loop with a flow, whose accepted plan holds hypotheses, lets the answer compare them: added to the schema in code, narrowed to the plan's own ids
   const hypIds = deps.pipeline.flow !== undefined && state.plan.status === "accepted" && state.plan.current !== null ? hypothesisIds(state.plan.current) : [];
   const task = [
     "Assemble the draft.",
     `The question asked: ${m.asked}`,
     latest === null ? "There is no draft yet." : `Start from draft ${latest.n}; change only what needs changing. Its sections are kept unless you set them again. Its findings are not kept: this draft holds only the findings you propose now, so propose again each one you keep (name it in replaces to keep its id).`,
-    ...(batch ? batchLines(session, declared, hypIds) : ["Propose one finding at a time, set each section, answer each open challenge, then reply with the output."]),
+    ...(batch ? batchLines(session, declared, hypIds, auditAsked) : ["Propose one finding at a time, set each section, answer each open challenge, then reply with the output."]),
     ...(declared === null ? [] : [batch ? sectionsToolSentence(declared) : sectionsAskSentence(declared)]),
     ...(keep && latest !== null ? [
       `This is a revision. Claims, judgments, hypotheses, matrix and named sections you leave out are kept from draft ${latest.n} as they are. Give one to replace it whole; give claims, judgments or matrix as empty to remove it; set an optional named section's text to - to remove it.`,
@@ -403,16 +426,18 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     if (!isPlainObject(a)) return [];
     const given = a as Record<string, Json>;
     return [
+      ...(auditAsked && !Object.hasOwn(given, "claims") ? [`the output holds no claim audit: ${AUDIT_NEEDED}`] : []),
       ...(terms !== null && nothing && typeof given.change_kind === "string" && given.change_kind !== terms.first_change ? [nothingPublished(terms.first_change)] : []),
       ...(declared !== null && Array.isArray(given.sections) && given.sections.some((s) => isPlainObject(s) && (s as Record<string, Json>).id === SOURCES_SECTION) ? [typedSources] : []),
     ];
   };
-  const narrowing = byTerms === null && hypIds.length === 0 && declared === null ? {} : {
+  const narrowing = byTerms === null && hypIds.length === 0 && declared === null && !auditAsked ? {} : {
     narrow: (s: Schema): Schema => {
-      const made = hypothesesSchema(byTerms === null ? s : byTerms(s), hypIds);
+      const compared = hypothesesSchema(byTerms === null ? s : byTerms(s), hypIds);
+      const made = auditAsked ? auditSchema(compared) : compared;
       return declared === null || batch ? made : sectionsSchema(made, declared);
     },
-    ...((terms !== null && nothing) || declared !== null ? { explain } : {}),
+    ...((terms !== null && nothing) || declared !== null || auditAsked ? { explain } : {}),
   };
   // an answer over an empty required section or no finding is not accepted; a request for research is not a draft, so it is not held to it
   const lacking = (): string[] => (work.research.length > 0 ? [] : lackingOf(work));
@@ -432,15 +457,19 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     const clean = ran.every((c) => c.ok);
     const next = !clean ? "Correct only what was refused, in one reply."
       : missing.length > 0 ? "Propose what is missing now, in one reply."
-        : "Unless you have a fact or an optional section you have not sent, reply now with the output and no tool call.";
+        : `Unless you have a fact or an optional section you have not sent, reply now with the output and no tool call.${auditAsked ? ` The output must hold your claim audit: ${AUDIT_NEEDED}.` : ""}`;
     const left = missing.length > 0 ? `Still missing: ${missing.join(", ")}.` : "Nothing required is missing.";
     return { say: `Kept: ${draftState(work)}. Do not send again what you have sent and had accepted. ${left} ${next}`, complete: clean && missing.length === 0 };
   };
   // flow.drafting batch: a comparison the product could not hold is asked for again with the rule's own sentence, rather than ending the stage after the answer
   const problem = (answer: Json): string[] => {
-    if (hypIds.length === 0 || work.research.length > 0 || !isPlainObject(answer)) return [];
+    if (work.research.length > 0 || !isPlainObject(answer)) return [];
     const given = answer as Record<string, Json>;
     const held = (keep ? carriedParts(latest?.product ?? null, given as AnswerParts, [], null, hypIds) : given) as AnswerParts;
+    // flow.audit required: the one rule verify holds the draft to
+    const unaudited = auditProblem(held.claims, claimIds);
+    if (unaudited !== null) return [unaudited];
+    if (hypIds.length === 0) return [];
     const part: Record<string, unknown> = { key_findings: work.findings, ...(held.hypotheses === undefined ? {} : { hypotheses: held.hypotheses }), ...(held.matrix === undefined ? {} : { matrix: held.matrix }) };
     const why = productHypothesesProblem(part, { ids: hypIds, card: (id) => (Object.hasOwn(session.state.cards, id) ? { live: session.state.cards[id]!.place !== "discarded" } : null) });
     if (why !== null) return [why];

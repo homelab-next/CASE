@@ -3,6 +3,8 @@
 // holds in the ledger. Every typed value is compared EXACTLY (no coercion, no case folding, no trimming); each refusal is a sentence. Pure: no clock, no model, no random draw.
 import { isPlainObject } from "./canonical";
 import type { Json } from "./canonical";
+import { CAPPED_SECTIONS, SECTION_CAP_MAX } from "./drafting-limits";
+import type { SectionCaps } from "./drafting-limits";
 import { sectionsDeclProblem } from "./sections";
 import type { SectionsDecl } from "./sections";
 
@@ -18,7 +20,7 @@ export const FLOW_GROUPS = ["replans", "loose_ends_passes", "senior_data_request
 export type FlowGroup = (typeof FLOW_GROUPS)[number];
 export const FLOW_CLASSES = ["evidence", "reasoning", "bias", "fallacy"] as const;
 export type FlowClass = (typeof FLOW_CLASSES)[number];
-export const FLOW_KEYS = ["caps", "routes_back", "pack", "personas", "skills", "optional", "checks", "lessons", "sections", "research", "drafting", "empty_lookups", "revisions"] as const;
+export const FLOW_KEYS = ["caps", "routes_back", "pack", "personas", "skills", "optional", "checks", "lessons", "sections", "research", "drafting", "empty_lookups", "revisions", "audit", "section_caps", "review_calls"] as const;
 export const FLOW_PACKS = ["digest", "full"] as const;
 
 /** The `flow` block as a manifest declares it. */
@@ -43,6 +45,12 @@ export interface FlowDecl {
   empty_lookups?: "gap";
   /** Batch drafting only: a revision keeps the claims audit, judgments, comparison and named sections it does not replace or remove (src/core/carry.ts). */
   revisions?: "keep";
+  /** Batch drafting only: a draft of a case whose cards hold claim ids is not accepted without a claims audit (src/core/drafting-limits.ts). */
+  audit?: "required";
+  /** Batch drafting only: the most characters of a text section, refused at the drafting call. */
+  section_caps?: SectionCaps;
+  /** The challenge stage, and a researcher sent back for a question, are asked for every call in one reply. */
+  review_calls?: "batch";
 }
 /** What the engine needs of a flow while it runs: the caps and, for every edge the loop can take, the group it counts against (null: only the total and the constant). */
 export interface FlowRuntime {
@@ -63,6 +71,9 @@ export interface FlowRuntime {
   drafting?: "batch";
   empty_lookups?: "gap";
   revisions?: "keep";
+  audit?: "required";
+  section_caps?: SectionCaps;
+  review_calls?: "batch";
 }
 /** The flow as a loop's lock records it: the declaration and the edges, for verify to hold a ledger to without the stage files. */
 export type FlowLock = FlowDecl & {
@@ -336,6 +347,30 @@ export function flowProblem(raw: unknown, ids: readonly string[], entry: string,
     flow.revisions = r;
   }
 
+  if (Object.hasOwn(given, "audit")) {
+    const a = given.audit;
+    if (a !== "required") return `the loop's flow.audit is ${shown(a)}; it is required or left out`;
+    if (flow.drafting !== "batch") return "the loop's flow.audit is for a loop with flow.drafting batch";
+    flow.audit = a;
+  }
+
+  if (Object.hasOwn(given, "section_caps")) {
+    const c = given.section_caps;
+    if (flow.drafting !== "batch") return "the loop's flow.section_caps is for a loop with flow.drafting batch";
+    if (!isPlainObject(c) || Object.keys(c).length === 0) return "the loop's flow.section_caps must name sections and their most characters";
+    for (const [name, n] of Object.entries(c)) {
+      if (!(CAPPED_SECTIONS as readonly string[]).includes(name)) return `the loop's flow.section_caps names ${shown(name)}, which is not one of ${CAPPED_SECTIONS.join(", ")}`;
+      if (!isCapInteger(n) || n < 1 || n > SECTION_CAP_MAX) return `the loop's flow.section_caps.${name} is ${shown(n)}; it is a whole number from 1 to ${SECTION_CAP_MAX}`;
+    }
+    flow.section_caps = { ...(c as SectionCaps) };
+  }
+
+  if (Object.hasOwn(given, "review_calls")) {
+    const r = given.review_calls;
+    if (r !== "batch") return `the loop's flow.review_calls is ${shown(r)}; it is batch or left out`;
+    flow.review_calls = r;
+  }
+
   if (Object.hasOwn(given, "empty_lookups")) {
     const e = given.empty_lookups;
     if (e !== "gap") return `the loop's flow.empty_lookups is ${shown(e)}; it is gap or left out`;
@@ -479,7 +514,7 @@ export function flowSaveProblem(base: FlowDecl | undefined, candidate: FlowDecl 
       if (!had.includes(id) && !listed.includes(id)) return `a candidate may add only a ${kind} the configuration allows (loops.flow_allow.${key}): ${shown(id)} is not listed`;
     }
   }
-  for (const key of ["routes_back", "pack", "optional", "checks", "lessons", "sections", "research", "drafting", "empty_lookups", "revisions"] as const) {
+  for (const key of ["routes_back", "pack", "optional", "checks", "lessons", "sections", "research", "drafting", "empty_lookups", "revisions", "audit", "section_caps", "review_calls"] as const) {
     if (JSON.stringify(base[key] ?? null) !== JSON.stringify(candidate[key] ?? null)) return `a candidate changes the caps, personas and skills of a flow only (lower caps, fewer personas and skills): not its ${key}`;
   }
   return null;

@@ -1,0 +1,45 @@
+# Synthetic, a cti setup only: the profile of cti-lite-6: that of cti-lite-5, under its own id. A profile file is immutable data, so that one keeps its bytes and its hash.
+kind: profile
+id: cti-lite-6
+title: CTI rollup, lite, version 6
+rules: base-rules
+framework: intel-cycle
+standard: icd203
+stages:
+  frame:
+    agent: orchestrator
+    persona: orchestrator
+    goal: Turn the threat question into goals, a time window and limits on how far to reach.
+  plan:
+    agent: planner
+    persona: planner
+    goal: Break each goal into sub-goals and choose a route of pivots for each. Code runs exactly the lookups your routes hold, so put every lookup the answer needs in a route; a playbook alone is not enough.
+    skills: [ask-the-person, cti-planning-routes]
+  research:
+    agent: researcher
+    persona: osint-analyst
+    goal: Read what the plan's lookups returned, and say what was found and what was not.
+    procedure: research-planned-2
+    skills: [ask-the-person, cti-collection-planned]
+  assemble:
+    agent: analyst
+    persona: analyst
+    goal: Write the findings from the cards, with likelihood and confidence, and name the gaps.
+    procedure: assemble-batch-sop-2
+    skills: [ask-the-person, writing-guide, sat-ach]
+  evaluate:
+    agent: evaluator
+    persona: evaluator
+    goal: Check the draft against its cards and report what does not hold.
+  publish:
+    agent: publisher
+    persona: publisher
+    goal: Give the reviewed product a title and a short note for its bundle.
+  feedback:
+    agent: reviewer
+    persona: evaluator
+    goal: Say what went wrong in this run and what would fix it, from what code found.
+  agent:
+    agent: assistant
+    persona: assistant
+    goal: Answer the analyst's questions from the case as it stands. Cite cards as [c1]. Say what is not known. You propose; the analyst decides.

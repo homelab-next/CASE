@@ -22,7 +22,7 @@ import { DEFAULT_GLEAN_SENDBACKS, gleanOf, gleanSendBack } from "../glean";
 import { issuesProblem, issuesSchema, unmetSendBack } from "../unmet";
 import type { Issue } from "../unmet";
 import type { StageEnd, StageEnv } from "../engine";
-import { frameOf, lastPass, noSchema, requestsOfPass, resolveAgent, stageAgent, stageOfRole, titleOf } from "./agent";
+import { BATCH_CALLS_LINE, oneCall, frameOf, lastPass, noSchema, requestsOfPass, resolveAgent, stageAgent, stageOfRole, titleOf } from "./agent";
 import type { AgentStageEnd } from "./agent";
 
 const ENGINE: Actor = { kind: "system", id: "engine" };
@@ -122,7 +122,7 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
         n++;
         if (e.seq > lastFinished && (doneRequests.has(e.seq) || doneTitles.has(`Research: ${e.payload.question}`))) answeredBefore.push({ question: e.payload.question });
         else if (e.seq > lastFinished) {
-          units.push({ sent_back: true, playbook: null, actor_id: actorId(`r${n}`), title: `Research: ${e.payload.question}`, subgoal: null, question: e.payload.question, request: e.seq, task: TASK, part: questionPart(`question-r${n}`, e.payload.question, writersOf(entries, e)) });
+          units.push({ sent_back: true, playbook: null, actor_id: actorId(`r${n}`), title: `Research: ${e.payload.question}`, subgoal: null, question: e.payload.question, request: e.seq, task: deps.pipeline.flow?.review_calls === "batch" ? `${TASK}\n${BATCH_CALLS_LINE}` : TASK, part: questionPart(`question-r${n}`, e.payload.question, writersOf(entries, e)) });
         }
       }
     } else {
@@ -242,6 +242,7 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
       }
       end = await stageAgent(env, {
         actor_id: u.actor_id, task: u.task, extras: [u.part, ...ran], subgoal: u.subgoal, job,
+        ...(u.sent_back === true && deps.pipeline.flow?.review_calls === "batch" ? { after: oneCall } : {}),
         // a loop with a flow lets the analyst log issues for its sub-goal: added to the answer schema in code, and held to the shared rule on a re-ask
         ...(deps.pipeline.flow === undefined || u.subgoal === null ? {} : {
           narrow: (sc: Schema) => issuesSchema(sc, stepsOf(u.subgoal!)),

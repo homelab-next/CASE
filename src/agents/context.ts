@@ -249,6 +249,9 @@ export const SCHEMA_LEAD = "Reply with one JSON object that matches this schema 
  */
 export function exampleOf(schema: Schema): Json {
   if (schema.const !== undefined) return schema.const as Json;
+  // a default the schema states is the example: it shows the field's meaning where the first enum value would suggest an answer
+  const stated = (schema as { default?: unknown }).default;
+  if (stated !== undefined) return stated as Json;
   if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0] as Json;
   if (Array.isArray(schema.anyOf) && schema.anyOf.length > 0) return exampleOf(schema.anyOf[0]!);
   const t = Array.isArray(schema.type) ? schema.type[0] : schema.type;

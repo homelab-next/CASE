@@ -1,5 +1,6 @@
 import type { Json } from "../../core/canonical";
 import { isPlainObject, parseJson } from "../../core/canonical";
+import type { SectionCaps } from "../../core/drafting-limits";
 import type { Schema } from "../../core/schema";
 import { validate } from "../../core/schema";
 import type { CaseSession } from "../../core/session";
@@ -78,6 +79,8 @@ export interface ToolContext {
   batch_drafting?: boolean;
   /** Set with it in a loop with flow.revisions keep: a finding said again in the words of the draft before keeps its id. */
   keep_parts?: boolean;
+  /** Set with batch_drafting in a loop with flow.section_caps: propose_narrative refuses a section over its cap. */
+  section_caps?: SectionCaps;
   /** At most this many unanswered questions to the person in a run (the config's questions.max_open); DEFAULT_MAX_OPEN when absent. */
   max_open_questions?: number;
   /** At most this many live notes in a notebook (the config's memory.max_notes); DEFAULT_MAX_NOTES when absent. */
