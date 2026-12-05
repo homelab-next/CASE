@@ -85,7 +85,7 @@ export interface EngineDeps {
   loops?: LoopCatalog; components?: Components; content?: BlobStore;
   /** Where problems that do not stop the work are reported (a failed anchor, a leftover folder, a missing objective); stderr when absent. */
   onError?: (error: unknown) => void;
-  anchor?: (a: { case: string; seq: number; hash: string; why: "published" | "closed" }) => void;
+  anchor?: (a: { case: string; seq: number; hash: string; why: "published" | "closed"; origin?: string }) => void;
   /** Called once when a run ends published or completed, with the outputs its loop declares (outputsOf the case's state at its end). */
   onOutputs?: (o: { case: string; loop: string; run: string; head: { seq: number; hash: string }; outcome: "published" | "completed"; marking: Marking; compartments?: Compartment[]; outputs: Record<string, Json>; failed_validation?: FailedValidation }) => void;
   /**
@@ -1033,9 +1033,17 @@ export class Engine {
     const declared = this.deps.loops === undefined ? {} : (this.held?.loop ?? this.current())?.manifest.outputs ?? {};
     const loop = this.deps.loops === undefined ? d.pipeline.id : loopOf(before, this.deps.config.loops.default);
     const written = this.session.commit((s) => [{ type: "run.finished", actor: ENGINE, payload: { outcome, ...failedMark(s) }, run: s.run.id }]);
-    // a published run was anchored when the person approved the product; only a run that ends without one is anchored here
+    // a published run was anchored when the person approved the product, and is again here: what came after the approval (feedback, validation,
+    // the run's end) is held too
     if (outcome === "stopped") this.anchorCase("closed");
-    else if (written.length > 0) this.outputs(d, loop, written[0]!.run ?? before.run.id ?? "", outcome, declared);
+    else if (written.length > 0 && outcome === "published") {
+      try {
+        this.anchorCase("published");
+      } catch (err) {
+        (d.onError ?? logToStderr("anchor"))(err);
+      }
+    }
+    if (outcome !== "stopped" && written.length > 0) this.outputs(d, loop, written[0]!.run ?? before.run.id ?? "", outcome, declared);
     if (written.length > 0) this.improveEnded(written[0]!.run ?? before.run.id, d.pipeline);
     this.bind();
   }
@@ -1052,8 +1060,13 @@ export class Engine {
     }
   }
 
+  /** The hash of the case's entry 1, which tells it from another case of the same id. */
+  private originHash(): string {
+    return this.session.entries(0, 1)[0]!.hash;
+  }
+
   private anchorCase(why: "published" | "closed"): void {
     const head = this.session.head();
-    this.deps.anchor?.({ case: this.session.id, seq: head.seq, hash: head.hash, why });
+    this.deps.anchor?.({ case: this.session.id, seq: head.seq, hash: head.hash, why, origin: this.originHash() });
   }
 }

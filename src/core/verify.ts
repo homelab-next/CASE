@@ -4,7 +4,7 @@ import { descriptorProblem, matchOfInputs, matchOutputProblem, registryProblem }
 import type { Descriptor, MatchOutput, RegistryExercise } from "./match";
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { PLACEHOLDER } from "pivot/connectors/placeholders";
 import { rowsOfBlob } from "pivot/connectors/rows";
 import type { SourceManifest } from "pivot/catalogue/manifests";
@@ -1823,6 +1823,48 @@ export function gateLines(r: GateReport): string[] {
   if (!r.checked) return [];
   if (r.ok) return ["gates: ok, every gate a person's but a probe child's plan gate and its questions passed over, and every adopted file the probed version's"];
   return r.problems.map((x) => `gates: BROKEN at seq ${x.seq}: ${x.detail}`);
+}
+
+// ---------- anchors ----------
+
+export interface AnchorReport { ok: boolean; matched: number; problems: string[]; notChecked: string[] }
+
+/** The workbench chain a case's folder sits beside, when it sits in a data folder (`<data>/cases/CASE-N`). */
+export const chainBeside = (caseDir: string): string => join(dirname(dirname(resolve(caseDir))), "workbench.sqlite");
+
+/**
+ * Each head of this case the workbench chain anchored (`case.anchored`) must still be an entry of the case with that hash: a case cut back, or
+ * rewritten, after it was published or closed fails. A chain that is not there, or cannot be read, leaves the anchors not checked. An anchor
+ * naming another first entry belongs to another case that had this id; one written before anchors named it is held to this case. Reads only.
+ */
+export function verifyAnchors(caseDir: string, chainPath: string | null): AnchorReport {
+  const report: AnchorReport = { ok: true, matched: 0, problems: [], notChecked: [] };
+  const skip = (why: string): AnchorReport => ({ ...report, notChecked: [why] });
+  if (chainPath === null || !existsSync(chainPath)) return skip("no workbench chain to read this case's anchors from");
+  const held = rowsOf(join(caseDir, "ledger.sqlite"));
+  let anchors: unknown[];
+  try {
+    anchors = rowsOf(chainPath).rows.filter((r) => r.type === "case.anchored").map((r) => r.payload);
+  } catch {
+    return skip("the workbench chain cannot be read");
+  }
+  const hashes = new Map(held.rows.map((r) => [r.seq, r.hash]));
+  let others = 0;
+  for (const a of anchors) {
+    if (!isObj(a) || a.case !== held.case || typeof a.seq !== "number" || typeof a.hash !== "string") continue;
+    if (typeof a.origin === "string" && a.origin !== hashes.get(1)) { others += 1; continue; }
+    if (hashes.get(a.seq) === a.hash) { report.matched += 1; continue; }
+    report.ok = false;
+    report.problems.push(`the workbench chain anchored entry ${a.seq} (${String(a.why)}) with hash ${a.hash.slice(0, 12)}; this case ${hashes.has(a.seq) ? "holds another entry there" : "has no such entry"}`);
+  }
+  if (others > 0) report.notChecked.push(`${others} anchor${others === 1 ? "" : "s"} of ${held.case} on the chain name${others === 1 ? "s" : ""} another case that had this id`);
+  return report;
+}
+
+export function anchorLines(r: AnchorReport): string[] {
+  const out = r.problems.map((p) => `anchors: BROKEN: ${p}`);
+  if (r.ok && r.matched > 0) out.push(`anchors: ok, ${r.matched} head${r.matched === 1 ? " the workbench chain anchored is an entry" : "s the workbench chain anchored are entries"} of this case`);
+  return [...out, ...r.notChecked.map((n) => `anchors: NOT CHECKED: ${n}`)];
 }
 
 // ---------- the memory store (slice 13) ----------

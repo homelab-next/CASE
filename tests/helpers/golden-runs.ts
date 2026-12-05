@@ -153,6 +153,11 @@ async function sampleRuns(fixturePort: number): Promise<{ investigation: Golden;
     composed = compose(config, wb);
     if (composed.problems.length > 0) throw new Error(composed.problems.join("; "));
     const human: Actor = { kind: "human", id: config.user };
+    // The anchor written when a published run finishes is an entry of the workbench chain, not of any pinned case, but it reads the clock and so
+    // would move the time, and the hash, of every later entry the pins hold. It is left out of these runs (tests/pipeline/publish.test.ts holds it).
+    const anchor = composed.deps.anchor!;
+    const cases = wb;
+    composed.deps.anchor = (a) => { if (a.why !== "published" || cases.session(a.case).entries().at(-1)!.type !== "run.finished") anchor(a); };
     const deps = composed.deps;
     host = hostsFor(wb, deps, (e) => { throw e; });
 

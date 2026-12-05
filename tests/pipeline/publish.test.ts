@@ -47,7 +47,7 @@ const TITLES = [1, 2, 3, 4].map((i) => say({ title: `Title ${i}`, note: `Note ${
 let f: Fixture;
 let dir: string;
 let errors: unknown[];
-let anchors: { case: string; seq: number; hash: string; why: string }[];
+let anchors: { case: string; seq: number; hash: string; why: string; origin?: string }[];
 beforeEach(() => { f = fixture(false); dir = mkdtempSync(join(tmpdir(), "publish-")); anchors = []; errors = []; });
 afterEach(() => {
   expect(f.s.state.skipped).toEqual([]);
@@ -325,11 +325,13 @@ test("publishing is anchored on the workbench chain, once", async () => {
   const r = await gated();
   r.engine.approve({ actor: human });
   const head = f.s.head();
-  expect(anchors).toEqual([{ case: f.s.id, seq: head.seq, hash: head.hash, why: "published" }]);
+  expect(anchors).toEqual([{ case: f.s.id, seq: head.seq, hash: head.hash, why: "published", origin: f.s.entries(0, 1)[0]!.hash }]);
   expect(ofType("product.published")[0]!.seq).toBe(head.seq);
   const done = await r.engine.advance();
   expect(done).toMatchObject({ status: "finished", outcome: "published" });
-  expect(anchors.map((a) => a.why)).toEqual(["published"]);
+  // and again when the run finishes, so what came after the approval is held too
+  expect(anchors.map((a) => a.why)).toEqual(["published", "published"]);
+  expect(anchors[1]!.seq).toBe(f.s.head().seq);
 });
 
 test("a second product in the same case is numbered 2", async () => {

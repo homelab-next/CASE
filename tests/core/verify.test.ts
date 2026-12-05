@@ -12,7 +12,7 @@ import { lessonHash } from "../../src/core/lessons";
 import type { LessonDraft, LessonState } from "../../src/core/lessons";
 import { MemoryStore } from "../../src/core/memstore";
 import { forgeCompare } from "../helpers/compare-forge";
-import { formatReport, gateLines, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyCase, verifyGates, verifyLedger, verifyLinks, verifyMemory, verifyMemoryLinks, verifyProbes, verifyPublished, verifyScores, verifyCompare, compareLines } from "../../src/core/verify";
+import { anchorLines, formatReport, gateLines, verifyAnchors, linkLines, probeLines, scoreLines, UnreadableLedgerError, verifyCase, verifyGates, verifyLedger, verifyLinks, verifyMemory, verifyMemoryLinks, verifyProbes, verifyPublished, verifyScores, verifyCompare, compareLines } from "../../src/core/verify";
 import { scoreOutput, scoreSheet } from "../../src/core/score";
 import { fold, probeOutputOf } from "../../src/core/state";
 import type { AnswerCopy, ProbeOutput, ScoreSheet } from "../../src/core/state/improve";
@@ -1424,4 +1424,60 @@ test("a profile and compare case folds from its entries alone to the live state 
   } finally {
     r.close();
   }
+});
+
+// ---------- anchors: heads the workbench chain holds ----------
+
+/** A data folder with one case and the chain beside it, the case's head anchored. */
+function anchoredCase(name: string): { dir: string; chain: string; seq: number } {
+  const data = join(root, name);
+  const dir = join(data, "cases", "CASE-1");
+  mkdirSync(dir, { recursive: true });
+  const ledger = Ledger.open(join(dir, "ledger.sqlite"), "CASE-1");
+  ledger.append({ type: "case.phase_changed", actor: { kind: "system", id: "engine" }, payload: { phase: "one" } });
+  const last = ledger.append({ type: "case.phase_changed", actor: { kind: "system", id: "engine" }, payload: { phase: "two" } });
+  const origin = ledger.read()[0]!.hash;
+  ledger.close();
+  const chain = join(data, "workbench.sqlite");
+  const wb = Ledger.open(chain, "workbench");
+  wb.append({ type: "case.anchored", actor: { kind: "system", id: "engine" }, payload: { case: "CASE-1", seq: last.seq, hash: last.hash, why: "closed", origin } });
+  wb.close();
+  return { dir, chain, seq: last.seq };
+}
+const drop = (ledger: string, seq: number): void => {
+  const db = new Database(ledger);
+  try {
+    for (const t of db.query("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as { name: string }[]) db.exec(`DROP TRIGGER ${t.name}`);
+    db.query("DELETE FROM entries WHERE seq >= ?").run(seq);
+  } finally { db.close(); }
+};
+
+test("a case cut back after its head was anchored fails verification; an untouched one passes", () => {
+  const { dir, chain, seq } = anchoredCase("anchors-1");
+  const whole = verifyAnchors(dir, chain);
+  expect(whole).toMatchObject({ ok: true, matched: 1, problems: [], notChecked: [] });
+  expect(anchorLines(whole)).toEqual(["anchors: ok, 1 head the workbench chain anchored is an entry of this case"]);
+  drop(join(dir, "ledger.sqlite"), seq);
+  expect(verifyCase(dir).ok).toBe(true);
+  const cut = verifyAnchors(dir, chain);
+  expect(cut.ok).toBe(false);
+  expect(anchorLines(cut)[0]).toStartWith(`anchors: BROKEN: the workbench chain anchored entry ${seq} (closed)`);
+});
+
+test("with no chain beside the case its anchors are not checked, and say so", () => {
+  const { dir } = anchoredCase("anchors-2");
+  const r = verifyAnchors(dir, join(root, "no-such-chain.sqlite"));
+  expect(r).toMatchObject({ ok: true, matched: 0 });
+  expect(r.notChecked).toHaveLength(1);
+  expect(anchorLines(r)[0]).toStartWith("anchors: NOT CHECKED: ");
+});
+
+test("an anchor of another case that had this id is not held against this one, and is said", () => {
+  const { dir, chain } = anchoredCase("anchors-3");
+  const wb = Ledger.open(chain, "workbench");
+  wb.append({ type: "case.anchored", actor: { kind: "system", id: "engine" }, payload: { case: "CASE-1", seq: 99, hash: "a".repeat(64), why: "closed", origin: "b".repeat(64) } });
+  wb.close();
+  const r = verifyAnchors(dir, chain);
+  expect(r).toMatchObject({ ok: true, matched: 1 });
+  expect(r.notChecked).toEqual([expect.stringContaining("another case")]);
 });

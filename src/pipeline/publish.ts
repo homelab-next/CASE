@@ -505,7 +505,7 @@ export function approve(session: CaseSession, deps: EngineDeps, input: ApproveIn
     }
     try {
       const now = session.head();
-      deps.anchor?.({ case: session.id, seq: now.seq, hash: now.hash, why: "published" });
+      deps.anchor?.({ case: session.id, seq: now.seq, hash: now.hash, why: "published", origin: session.entries(0, 1)[0]!.hash });
     } catch (err) {
       report(deps, new Error(`the product was published, but anchoring it failed: ${err instanceof Error ? err.message : String(err)}`));
     }

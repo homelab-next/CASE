@@ -1,7 +1,8 @@
 // The verify command's compare line (slice 16): one line for a case with compare cards, none for any other, so a slice 14 or 15 case prints what it printed.
 // And its seats line (slice 17), after the gates lines: one line for a case with a rule or a sign-off, none for any other.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { Ledger } from "../../src/core/ledger";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatReport, verifyCase } from "../../src/core/verify";
@@ -47,7 +48,9 @@ test("the command prints the compare line after the case's own report and exits 
   const { dir } = await healthCase("ok");
   const r = run(dir);
   const lines = r.stdout.toString().split("\n").filter((l) => l !== "");
-  expect(lines.at(-1)).toBe("compare: ok, 1 card recomputed");
+  // copied out of its data folder, so there is no chain to read its anchors from
+  expect(lines.at(-1)).toStartWith("anchors: NOT CHECKED: ");
+  expect(lines.at(-2)).toBe("compare: ok, 1 card recomputed");
   expect(lines.filter((l) => l.startsWith("compare:"))).toHaveLength(1);
   expect(r.exitCode).toBe(0);
 });
@@ -99,3 +102,23 @@ test("a signed case prints the seats line after the gates line and exits 0; a ha
   expect(no.stdout.toString()).toContain(`seats: BROKEN at seq ${seq}: org acme-test lists no persona persona-nobody`);
   expect(no.exitCode).toBe(1);
 }, 60_000);
+
+test("verify holds a case to the heads the workbench chain anchored, and says when there is no chain to read", () => {
+  const data = join(tmp, "anchored");
+  const dir = join(data, "cases", "CASE-1");
+  mkdirSync(dir, { recursive: true });
+  const ledger = Ledger.open(join(dir, "ledger.sqlite"), "CASE-1");
+  const last = ledger.append({ type: "case.phase_changed", actor: { kind: "system", id: "engine" }, payload: { phase: "one" } });
+  ledger.close();
+  mkdirSync(join(dir, "blobs"));
+  const alone = run(dir);
+  expect(alone.stdout.toString()).toContain("anchors: NOT CHECKED: ");
+  expect(alone.exitCode).toBe(0);
+  expect(Bun.spawnSync(["bun", "run", "src/cli/verify.ts", dir, "--strict"], { cwd: join(import.meta.dir, "../.."), env: cleanEnv(tmp) }).exitCode).toBe(1);
+  const chain = Ledger.open(join(data, "workbench.sqlite"), "workbench");
+  chain.append({ type: "case.anchored", actor: { kind: "system", id: "engine" }, payload: { case: "CASE-1", seq: last.seq + 1, hash: "a".repeat(64), why: "closed" } });
+  chain.close();
+  const cut = run(dir);
+  expect(cut.stdout.toString()).toContain("anchors: BROKEN: ");
+  expect(cut.exitCode).toBe(1);
+});

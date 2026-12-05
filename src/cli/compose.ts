@@ -241,7 +241,7 @@ export function compose(config: Config, wb: Workbench, opts: { refuse_hosts?: ()
   const deps: EngineDeps = {
     config, ...holdingRunner(first.built, current.retain), content: wb.chainBlobs, retain: current.retain, synthetic: config.synthetic, standing: standingHostOf(wb),
     anchor: (a) => {
-      wb.chain.append({ type: "case.anchored", actor: { kind: "system", id: "engine" }, payload: { case: a.case, seq: a.seq, hash: a.hash, why: a.why } });
+      wb.chain.append({ type: "case.anchored", actor: { kind: "system", id: "engine" }, payload: { case: a.case, seq: a.seq, hash: a.hash, why: a.why, ...(a.origin === undefined ? {} : { origin: a.origin }) } });
     },
   };
   // the store is taken from the workbench each time (an export or a load reopens it); what a proposal is checked against is the deps' now

@@ -388,7 +388,7 @@ export interface Payloads {
   "module.rejected": { root: string; path: string; error: string };
   "setting.changed": { key: string; value: Json };
   /** Written on the workbench chain only: the head of a case when it was published or closed. A case fold ignores it. */
-  "case.anchored": { case: string; seq: number; hash: string; why: "published" | "closed" };
+  "case.anchored": { case: string; seq: number; hash: string; why: "published" | "closed"; /** The hash of the case's entry 1: ids repeat across workbenches. Absent on entries written before it. */ origin?: string };
   // cases in and out of the working set
   /** The case is being packed into a case file. `store` is the store folder's name only; `head` is the head before this entry. */
   "case.unloaded": { store: string; head: { seq: number; hash: string } };
