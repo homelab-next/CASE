@@ -6,7 +6,7 @@ import type { ExploreGoal, ExplorePlan, ExploreRoute } from "pivot/plan/explore"
 import type { ExploreFilters, ExplorerGraph, ExplorerPivot, NodeRef } from "pivot/plan/explorer-types";
 import { assemblePlan } from "pivot/plan/finalplan";
 import type { DraftHop, DraftStart, FinalPlan, PlanDraft } from "pivot/plan/finalplan";
-import { loadView, saveView } from "pivot/web/session";
+import { loadView } from "pivot/web/session";
 import type { ViewState } from "pivot/web/session";
 import type { ExplorerEdit, ExplorerExploreReq, ExplorerPickIn, ExplorerPrefill, ExplorerStartIn } from "../../core/explorer";
 
@@ -36,16 +36,14 @@ export class ExplorerModel {
   note: string | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly pivots: Map<string, ExplorerPivot>;
-  private readonly storage: Storage | null;
 
-  constructor(readonly graph: ExplorerGraph, readonly prefill: ExplorerPrefill, storage: Storage | null = null) {
-    this.storage = storage;
+  constructor(readonly graph: ExplorerGraph, readonly prefill: ExplorerPrefill) {
     this.starts = copy(prefill.edit.starts);
     this.goals = copy(prefill.edit.goals);
     const agent = new Set(prefill.agent_picks.map(pickKey));
     this.picks = copy(prefill.edit.picks).map((pick) => ({ pick, by: agent.has(pickKey(pick)) ? ("agent" as const) : ("you" as const) }));
     this.pivots = new Map(graph.pivots.map((p) => [p.id, p]));
-    this.view = loadView(storage);
+    this.view = loadView(null);
   }
 
   subscribe(fn: () => void): () => void {
@@ -226,7 +224,6 @@ export class ExplorerModel {
   // ---------- the view ----------
   setView(patch: Partial<ViewState>): void {
     this.view = { ...this.view, ...patch, kinds: { ...this.view.kinds, ...(patch.kinds ?? {}) } };
-    saveView(this.storage, this.view);
     this.emit();
   }
 }

@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { ExplorerModel, pickKey } from "../../src/web/panels/explorer-state";
 import { ADDRESS, explorePlan, GRAPH, PREFILL } from "./explorer-fixture";
 
-const model = (storage: Storage | null = null): ExplorerModel => new ExplorerModel(GRAPH, PREFILL, storage);
+const model = (): ExplorerModel => new ExplorerModel(GRAPH, PREFILL);
 
 test("pre-filled from the plan: its starts, goals and picks, the picks badged as the agent's, and nothing changed yet", () => {
   const m = model();
@@ -109,15 +109,3 @@ test("Apply's edit holds identifiers only: the basis, starts, goals and picks", 
   expect(e.picks.at(-1)).toEqual({ goal: null, hops: ["address_to_wifi"] });
 });
 
-test("the view is kept for the session in storage, and a storage that throws changes nothing", () => {
-  const kept = new Map<string, string>();
-  const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } } as unknown as Storage;
-  const m = model(storage);
-  expect(m.view.view).toBe("all");
-  m.setView({ view: "layers", depth: 2 });
-  expect(model(storage).view).toMatchObject({ view: "layers", depth: 2 });
-  const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } } as unknown as Storage;
-  const b = model(broken);
-  b.setView({ view: "path" });
-  expect(b.view.view).toBe("path");
-});

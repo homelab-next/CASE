@@ -29,7 +29,7 @@ export interface ExplorerOptions {
   /** The seat and note a sign-off carries where the gate has a rule (the Steps lens's seat panel), and why the person may not sign yet. */
   seatArgs(): Record<string, unknown>; stops(): string | null;
   /** Called when a command was accepted: the lens repaints from the fold. */
-  applied(): void; storage?: Storage | null;
+  applied(): void;
 }
 export interface ExplorerPanel extends View { model: ExplorerModel }
 
@@ -47,7 +47,7 @@ export async function openExplorer(ui: Ui, caseId: string, opts: ExplorerOptions
   try {
     const [graph, prefill] = await Promise.all([api.explorerGraph(caseId), api.explorerPrefill(caseId)]);
     if (prefill === null) return "There is no proposed plan to edit.";
-    return makeExplorer(ui, new ExplorerModel(graph, prefill, opts.storage ?? null), caseId, opts);
+    return makeExplorer(ui, new ExplorerModel(graph, prefill), caseId, opts);
   } catch {
     return "The explorer could not be loaded.";
   }
