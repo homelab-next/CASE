@@ -1,6 +1,6 @@
 import type { Json } from "../../core/canonical";
 import { isPlainObject } from "../../core/canonical";
-import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverrule, ruledFindings, rulingText } from "../../core/state";
+import { activeOverrules, isPersonCard, namesFinding, overruleSays, reopensOverrule, ruledFindings } from "../../core/state";
 import { ANSWER_ACTIONS, CONFIDENCES, SECTIONS, SEVERITIES } from "../../core/types";
 import type { Schema } from "../../core/schema";
 import { SECTION_CITES_MAX, statedSections } from "../../core/sections";
@@ -351,8 +351,8 @@ async function raiseChallenge(ctx: ToolContext, a: Record<string, Json>): Promis
   cardsExist(ctx, cites);
   // a finding the person has ruled on is fixed for the run: neither reviewer reopens it
   const said = str(a.text);
-  for (const [finding, c] of ruledFindings(ctx.session.state)) {
-    if (namesFinding(said, finding)) throw new ToolError(`the person has ruled on ${finding} (${rulingText(ctx.session.state, c)}): it may not be reopened`);
+  for (const [finding] of ruledFindings(ctx.session.state)) {
+    if (namesFinding(said, finding)) throw new ToolError(`the person has ruled on ${finding}: it may not be reopened`);
   }
   // an overrule settles only what it set: a point that would move the finding back is refused, any other point on it is taken
   for (const o of activeOverrules(ctx.session.state)) {
@@ -381,11 +381,11 @@ async function raiseChallenge(ctx: ToolContext, a: Record<string, Json>): Promis
 }
 
 const OPEN_LISTED = 20;
-const QUESTION_CHARS = 200;
-/** A text on one line and at most `n` characters, for a refusal the model reads. */
-const oneLine = (t: string, n: number): string => {
+const GIVEN_CHARS = 200;
+/** What the model itself gave, on one line and cut short, for the refusal it reads. */
+const clip = (t: string): string => {
   const flat = t.replace(/\s+/g, " ").trim();
-  return flat.length > n ? `${flat.slice(0, n)}…` : flat;
+  return flat.length > GIVEN_CHARS ? `${flat.slice(0, GIVEN_CHARS)}…` : flat;
 };
 
 async function answerChallenge(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
@@ -397,10 +397,11 @@ async function answerChallenge(ctx: ToolContext, a: Record<string, Json>): Promi
   const byText = byId === undefined ? open.filter((c) => c.text.trim() === given.trim()) : [];
   const c = byId ?? (byText.length === 1 ? byText[0]! : null);
   if (c === null) {
-    const listed = open.slice(0, OPEN_LISTED).map((o) => `${o.id}: ${oneLine(o.text, QUESTION_CHARS)}`);
+    // ids only: a challenge's text may be stricter than what this model may receive, and a refusal carries no marking of it
+    const listed = open.slice(0, OPEN_LISTED).map((o) => o.id);
     const more = open.length > OPEN_LISTED ? `, and ${open.length - OPEN_LISTED} more` : "";
     const why = byText.length > 1 ? "; several open challenges have that text: answer by id" : "";
-    throw new ToolError(`${oneLine(given, QUESTION_CHARS)} is not an open challenge${why}; ${open.length === 0 ? "there is no open challenge" : `open challenges: ${listed.join(", ")}${more}`}`);
+    throw new ToolError(`${clip(given)} is not an open challenge${why}; ${open.length === 0 ? "there is no open challenge" : `open challenges: ${listed.join(", ")}${more}`}`);
   }
   const id = c.id;
   ctx.session.commit(() => [{ type: "challenge.answered", actor: ctx.actor, payload: { challenge: id, answer: str(a.answer), action: str(a.action) as "revised" | "rebutted" } }]);

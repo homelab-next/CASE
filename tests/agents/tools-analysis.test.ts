@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { buildProduct, DraftWork, draftOf, forcedProposal, lackingOf, reportBasis, termsOf } from "../../src/agents/draft";
 import type { DecisionBasis } from "../../src/agents/draft";
 import { ITEMS_MAX } from "../../src/core/envelope";
-import { STAGE_TOOL_NAMES, toolSpecs } from "../../src/agents/tools";
+import { execTool, STAGE_TOOL_NAMES, TOOLS, ToolError, toolSpecs } from "../../src/agents/tools";
 import { agent, person } from "../helpers/tools-fixture";
 import { fixture } from "../helpers/tools-fixture";
 import type { Fixture } from "../helpers/tools-fixture";
@@ -128,6 +128,12 @@ test("answer_challenge closes an open challenge and refuses a closed one", async
   expect(view(again).error).toBe(`${id} is not an open challenge; there is no open challenge`);
   const nope = await f.call("answer_challenge", { why: "w", challenge: "x99", answer: "x", action: "rebutted" });
   expect(view(nope).error).toBe("x99 is not an open challenge; there is no open challenge");
+});
+
+test("a refusal that quotes marked text carries the marking, so the model call is held to it as for a result", async () => {
+  const quoting = { ...TOOLS.read_card, call: async (): Promise<never> => { throw new ToolError("the text on record is: x", "TLP:RED"); } };
+  const out = await execTool(f.ctx, { tool: quoting, name: "read_card", args: {}, why: "w", error: null });
+  expect(out).toMatchObject({ ok: false, marking: "TLP:RED" });
 });
 
 test("a discarded card cannot be cited", async () => {
@@ -297,7 +303,9 @@ test("answer_challenge takes a challenge's id or its exact text, and a miss name
   // neither an id nor the text of an open challenge: the open ones are named, each on the one line
   const miss = await f.call("answer_challenge", { why: "w", challenge: "Why is the peer unexplained", answer: "x", action: "revised" });
   expect(miss.ok).toBe(false);
-  expect(view(miss).error).toBe(`Why is the peer unexplained is not an open challenge; open challenges: ${a}: Why is the peer unexplained?, ${c}: Was the window wide enough?`);
+  expect(view(miss).error).toBe(`Why is the peer unexplained is not an open challenge; open challenges: ${a}, ${c}`);
+  // a refusal quotes no challenge's text: another request, of a stricter marking, may have written it
+  expect(JSON.stringify(miss)).not.toContain("wide enough");
   // an answered challenge's text no longer matches
   const closed = await f.call("answer_challenge", { why: "w", challenge: "Is the asset record current?", answer: "x", action: "revised" });
   expect(view(closed).error).toStartWith("Is the asset record current? is not an open challenge; open challenges: ");
@@ -384,7 +392,7 @@ test("raise_challenge refuses to reopen a finding the person has ruled on", asyn
   } } }]);
   f.s.commit(() => [{ type: "review.ruled", actor: person, payload: { conflict: "k1", follow: "evaluate", note: "" } }]);
   const r = await f.call("raise_challenge", { why: "w", severity: "must_address", text: "F1 still overclaims", cites: ["c1"] });
-  expect(view(r).error).toBe("the person has ruled on f1 (follow Evaluate: almost certain): it may not be reopened");
+  expect(view(r).error).toBe("the person has ruled on f1: it may not be reopened");
   expect(Object.keys(f.s.state.challenges)).toEqual([]);
   // another point may still be raised
   expect((await f.call("raise_challenge", { why: "w", severity: "consider", text: "the peer is unexplained", cites: ["c1"] })).ok).toBe(true);

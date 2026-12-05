@@ -2,12 +2,15 @@ import type { Json } from "../../core/canonical";
 import { realpathSync } from "node:fs";
 import { basename, isAbsolute, resolve } from "node:path";
 import type { Schema } from "../../core/schema";
-import type { Coverage } from "../../core/types";
+import type { Coverage, Marking } from "../../core/types";
 import type { Registry } from "../../modules/registry";
 
-/** A tool's own failure. It becomes a result with ok false; it is never thrown past execTool. */
+/**
+ * A tool's own failure. It becomes a result with ok false; it is never thrown past execTool. The reason goes back to the model, so it quotes no
+ * text the case holds; one that must gives that text's marking, which holds the model call as a result's marking does.
+ */
 export class ToolError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly marking: Marking | null = null) {
     super(message);
     this.name = "ToolError";
   }

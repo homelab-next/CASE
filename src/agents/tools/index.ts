@@ -139,16 +139,16 @@ const firstLine = (err: unknown): string => (err instanceof Error ? err.message 
 
 /** Runs a parsed call. Never throws: an error, from the parse or from the tool, is a result the model can read. */
 export async function execTool(ctx: ToolContext, parsed: ParsedCall): Promise<ToolResult> {
-  const refuse = (reason: string): ToolResult => {
+  const refuse = (reason: string, marking: Marking | null = null): ToolResult => {
     const scrubbed = scrub(ctx.deps.registry, reason);
     const error = parsed.tool?.refused === undefined ? scrubbed : parsed.tool.refused(ctx, scrubbed);
-    return { ok: false, summary: error, view: { error }, marking: null };
+    return { ok: false, summary: error, view: { error }, marking };
   };
   if (parsed.error !== null || parsed.tool === null) return refuse(parsed.error ?? `unknown tool: ${parsed.name}`);
   try {
     return await parsed.tool.call(ctx, parsed.args as Record<string, Json>);
   } catch (err) {
-    return refuse(firstLine(err));
+    return refuse(firstLine(err), err instanceof ToolError ? err.marking : null);
   }
 }
 
