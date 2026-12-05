@@ -118,7 +118,6 @@ export function likelihoodMatches(text: string, terms: StandardTerms): { term: s
   }
   return found.sort((a, b) => a.at - b.at).map(({ term, text: t }) => ({ term, text: t }));
 }
-export const likelihoodTermsIn = (text: string, terms: StandardTerms): string[] => likelihoodMatches(text, terms).map((m) => m.term);
 
 /** Words that may start a claim and are lower-cased inside the composed sentence; any other first word (a name, an address) is kept as written. */
 const LEADING = new Set(["the", "a", "an", "this", "that", "these", "those", "it", "its", "there", "one", "some", "no", "all", "each", "every", "both", "neither", "none"]);

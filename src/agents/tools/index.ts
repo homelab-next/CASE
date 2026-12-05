@@ -102,13 +102,8 @@ export interface ToolDef {
 }
 const parametersOf = (tool: ToolDef, ctx: ToolContext | undefined): Schema => (ctx !== undefined && tool.parametersFor !== undefined ? tool.parametersFor(ctx) : tool.parameters);
 
-const unavailable = (name: ToolName): ToolDef => ({
-  name, description: "Not available yet.", parameters: params(),
-  call: async () => ({ ok: false, summary: "not available", view: { error: "not available" }, marking: null }),
-});
-
 const defs = new Map<string, ToolDef>([...SOURCE_TOOLS, ...RESEARCH_TOOLS, ...CARD_TOOLS, ...ANALYSIS_TOOLS, ...PERSON_TOOLS, ...MEMORY_TOOLS, ...BUILDER_TOOLS].map((t) => [t.name, t]));
-export const TOOLS = Object.fromEntries(TOOL_NAMES.map((n) => [n, defs.get(n) ?? unavailable(n)])) as Record<ToolName, ToolDef>;
+export const TOOLS = Object.fromEntries(TOOL_NAMES.map((n) => [n, defs.get(n)!])) as Record<ToolName, ToolDef>;
 
 /** The specs a model is given; with the agent's context, each tool's parameters as they are in it. */
 export function toolSpecs(names: readonly ToolName[], ctx?: ToolContext): ToolSpec[] {
