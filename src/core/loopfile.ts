@@ -8,7 +8,7 @@ import { canonical } from "./canonical";
 import type { Json } from "./canonical";
 import { WORKBENCH_VERSION } from "./casefile";
 import { sha256Hex } from "./hash";
-import { intoMemory, readPackFile, writePackMembers } from "./packfile";
+import { intoMemory, readPackFile, writePackMembers, pathTooLong } from "./packfile";
 import type { PackEntry, PackKind } from "./packfile";
 import { Refused } from "./refused";
 import { isNum, isObj, isStr } from "./state/guards";
@@ -59,6 +59,7 @@ export function parseLoopFileName(name: string): { loop: string; version: number
 /** Why a path may not be a member of a loop file, in the loop file's words; null when it may. */
 function nameProblem(name: string): string | null {
   if (name === "") return "an empty name";
+  if (pathTooLong(name)) return "too long or too deep a path";
   if (name.includes("\0")) return "a NUL in a path";
   if (name.includes("\\")) return "a backslash in a path";
   if (name.startsWith("/")) return "an absolute path";

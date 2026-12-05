@@ -347,6 +347,8 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
       staged: given.improve?.staged !== undefined ? place(given.improve.staged) : join(data_dir, "staged"),
     },
   };
+  // an import supplies nothing until a person trusts it: a folder of imports inside a root would be read with the root
+  if (config.roots.some((r) => within(resolve(config.loops.imports), resolve(r.path)))) throw new ConfigError(`${path ?? "the default configuration"}: loops.imports may not be or sit inside a module root`);
   const staged = stagedProblem(config);
   if (staged !== null) throw new ConfigError(`${path ?? "the default configuration"}: improve.staged ${staged}`);
   return config;

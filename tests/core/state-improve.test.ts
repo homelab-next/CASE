@@ -807,3 +807,13 @@ test("judge.scored of a repeated run keeps each summary row's runs and per-task 
   expect(s.skipped).toEqual([]);
   expect(s.improve.scored!.summary).toEqual([row("base", 400), row("K1", 900)]);
 });
+
+test("a probe child's mark naming an improve case by anything but a case id is not read", () => {
+  for (const improve of ["../../outside", "CASE-0", "x"]) {
+    const b = new EntryBuilder();
+    b.add("probe.child", mark({ improve }), { actor: { kind: "system", id: "engine" } });
+    const s = fold(b.entries);
+    expect(s.improve.probe_of).toBeNull();
+    expect(s.skipped.map((x) => x.reason)).toEqual(["malformed probe.child"]);
+  }
+});

@@ -326,6 +326,17 @@ test("improve.staged that is the data folder, holds it, or is, holds or sits in 
   }
 });
 
+test("loops.imports that is or sits in a module root is a ConfigError: an import would be live; a trusted import inside it is a root as usual", () => {
+  const dir = tmp();
+  const d = join(dir, "d");
+  const r = join(dir, "mods", "r");
+  for (const imports of [r, join(r, "imported")]) {
+    expect(() => loadConfig({ path: file(dir, "i.yaml", `data_dir: ${d}\nroots:\n  - path: ${r}\nloops:\n  imports: ${imports}\n`), env: {}, home: "/h", repoRoot: "/repo" })).toThrow(/loops\.imports may not be or sit inside a module root/);
+  }
+  const imports = join(dir, "imports");
+  expect(loadConfig({ path: file(dir, "ok.yaml", `data_dir: ${d}\nroots:\n  - path: ${join(imports, "triage-abc")}\nloops:\n  imports: ${imports}\n`), env: {}, home: "/h", repoRoot: "/repo" }).loops.imports).toBe(imports);
+});
+
 test("with no org key the configuration is today's plus org: null and synthetic: false", () => {
   const dir = tmp();
   const p = file(dir, "config.yaml", "data_dir: /d\nuser: analyst\n");

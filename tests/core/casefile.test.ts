@@ -313,3 +313,14 @@ test("a path longer than the name field goes in the prefix field, and one that f
   expect(await refusal(writeCaseFile(caseDir, again, header))).toBe(`published/1/${"f".repeat(101)} is too long a path for a case file`);
   expect(existsSync(again)).toBe(false);
 });
+
+test("a listed path longer or deeper than any case holds is no manifest, and is refused at once however long it is", () => {
+  const entry = (path: string) => ({ ...manifest(), files: [{ path, sha256: H("e"), bytes: 1 }] });
+  expect(isCaseManifest(entry(`blobs/${"a/".repeat(14)}x`))).toBe(true);
+  expect(isCaseManifest(entry(`blobs/${"a/".repeat(15)}x`))).toBe(false);
+  expect(isCaseManifest(entry("a".repeat(256)))).toBe(false);
+  const hostile = entry(`blobs/${"a/".repeat(80_000)}x`);
+  const t0 = performance.now();
+  expect(isCaseManifest(hostile)).toBe(false);
+  expect(performance.now() - t0).toBeLessThan(100);
+});

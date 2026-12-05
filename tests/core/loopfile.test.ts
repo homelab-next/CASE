@@ -269,3 +269,11 @@ test("checkLoopFile writes nothing anywhere", async () => {
   expect(readdirSync(dir, { recursive: true }).sort()).toEqual(before);
   expect(readdirSync(tmpdir()).filter((n) => n === "escaped")).toEqual(tmpBefore.filter((n) => n === "escaped"));
 });
+
+test("a loop file that lists a path longer or deeper than a root holds is refused at once", async () => {
+  const path = join(dir, "deep.loop.tar.gz");
+  rawCaseFile(path, [{ name: "loop.json", body: manifestFor([entryOf(`${"a/".repeat(80_000)}x.yaml`, "x")]) }]);
+  const t0 = performance.now();
+  await expect(checkLoopFile(path)).rejects.toThrow(LoopFileError);
+  expect(performance.now() - t0).toBeLessThan(500);
+});

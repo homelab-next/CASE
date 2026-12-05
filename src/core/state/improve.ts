@@ -122,8 +122,10 @@ const isScored = (x: unknown): x is Payloads["judge.scored"] =>
 const copyRef = (r: BlobRef): BlobRef => (r.media === undefined ? { blob: r.blob, bytes: r.bytes } : { blob: r.blob, bytes: r.bytes, media: r.media });
 const copyHead = (h: { seq: number; hash: string }): { seq: number; hash: string } => ({ seq: h.seq, hash: h.hash });
 
+/** A case id, as casefile.ts spells one (not imported: the page folds this file). The mark's improve case is joined into a folder's path. */
+const IMPROVE_CASE = /^CASE-[1-9][0-9]{0,8}$/;
 const isMark = (x: unknown): x is Payloads["probe.child"] =>
-  isObj(x) && isId(x.improve) && isStr(x.origin) && isId(x.probe) && isId(x.candidate) && isId(x.task) && probeRepeat(x.probe, x.candidate, x.task) !== null
+  isObj(x) && isStr(x.improve) && IMPROVE_CASE.test(x.improve) && isStr(x.origin) && isId(x.probe) && isId(x.candidate) && isId(x.task) && probeRepeat(x.probe, x.candidate, x.task) !== null
   && x.plan_gate === "accept" && isPositive(x.max_lookups);
 
 const withImprove = (s: CaseState, i: Partial<ImproveState>): CaseState => ({ ...s, improve: { ...s.improve, ...i } });

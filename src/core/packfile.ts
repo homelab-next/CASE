@@ -64,9 +64,14 @@ const codeOf = (err: unknown): unknown => (isObj(err) ? err.code : undefined);
 const sha256 = (): Bun.CryptoHasher => new Bun.CryptoHasher("sha256");
 const isCount = (x: unknown, min: number): x is number => isNum(x) && Number.isSafeInteger(x) && x >= min;
 
+/** The most a listed path may be: no folder a pack is made from comes near either, and the folder check below costs by both. */
+export const MAX_PATH_BYTES = 255;
+export const MAX_PATH_DEPTH = 16;
+export const pathTooLong = (path: string): boolean => Buffer.byteLength(path) > MAX_PATH_BYTES || path.split("/", MAX_PATH_DEPTH + 1).length > MAX_PATH_DEPTH;
+
 /** A listed member of a kind: a path the tar reader takes, not the manifest, not a journal, that the kind holds; a hash; a size. */
 export const isPackEntry = (x: unknown, kind: Pick<PackKind<never>, "manifest" | "pathProblem">): x is PackEntry =>
-  isObj(x) && isStr(x.path) && memberProblem(x.path) === null && x.path !== kind.manifest && !JOURNALS.includes(x.path) && kind.pathProblem(x.path) === null
+  isObj(x) && isStr(x.path) && !pathTooLong(x.path) && memberProblem(x.path) === null && x.path !== kind.manifest && !JOURNALS.includes(x.path) && kind.pathProblem(x.path) === null
   && isStr(x.sha256) && HASH.test(x.sha256) && isCount(x.bytes, 0);
 
 /** Sorted with `<`, no path twice, and no path is the folder of another. */
