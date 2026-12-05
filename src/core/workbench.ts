@@ -37,7 +37,8 @@ import type { ReceivedPayload } from "./handoff";
 import { isInstant } from "./clock";
 import { isMarking, strictest } from "./types";
 import type { Actor, BlobRef, Card, Entry, EntryInput, Marking, Observable, Payloads, TimeWindow } from "./types";
-import { formatReport, seatLines, verifyCase, verifyMemory, verifySeats } from "./verify";
+import { formatReport, verifyCase, verifyMemory, chainBeside } from "./verify";
+import { aloneContext, verifyAll } from "./verify-all";
 
 export class CaseNotFoundError extends Error {
   constructor(id: string) {
@@ -1591,9 +1592,9 @@ export class Workbench {
       if (hashAt(join(tmp, "ledger.sqlite"), 1) !== m.origin) throw new CaseFileError("the case does not verify: its first entry is not the one case.json names");
       // a synthetic setup's case (a simulated sign-off, or a synthetic org bound) never loads into a real workbench; read before anything is written
       if (!this.synthetic && readOnly(join(tmp, "ledger.sqlite"), holdsSimulated)) throw new CaseRefused(`${id} cannot be loaded here: ${SIMULATED_CASE}`);
-      // its seats, recomputed from its own ledger and blobs (as verify does): a case whose sign-offs do not verify does not load
-      const seats = verifySeats(tmp);
-      if (!seats.ok) throw new CaseFileError(`the case does not verify: ${seatLines(seats).join("; ")}`);
+      // every check verify makes, from the case's own ledger and blobs and the anchors of this workbench's chain: no sibling case is read
+      const failed = verifyAll(tmp, aloneContext(tmp, chainBeside(tmp))).checks.filter((c) => !c.ok);
+      if (failed.length > 0) throw new CaseFileError(`the case does not verify: ${failed.flatMap((c) => c.lines).filter((l) => !/: ok\b|NOT CHECKED/.test(l)).join("; ") || failed.map((c) => c.id).join(", ")}`);
       // 5. the load, recorded in the case's own ledger
       const ledger = Ledger.open(join(tmp, "ledger.sqlite"), m.chain, { ...(this.now ? { now: this.now } : {}), onError: this.onError });
       let loaded: Entry;

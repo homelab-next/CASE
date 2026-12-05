@@ -4,7 +4,8 @@ import { canonical, parseJson } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import type { CaseSession } from "../core/session";
 import { BLOB_FIELDS, nestedBlobValues } from "../core/types";
-import { verifyCase } from "../core/verify";
+import { verifyAll } from "../core/verify-all";
+import { contextBeside } from "../modules/verify-context";
 import type { Custody } from "../core/wire";
 
 const HASH = /^[0-9a-f]{64}$/;
@@ -95,9 +96,12 @@ export function bundleFile(session: CaseSession, n: string, file: string): Respo
 
 /** What the check of the record found, from verify's own result, with the one sentence that says it. */
 export function custodyOf(session: CaseSession): Custody {
-  const r = verifyCase(session.dir);
+  const all = verifyAll(session.dir, contextBeside(session.dir));
+  const r = all.report;
   const badBundle = r.published.bundles.find((b) => b.state !== "ok");
   let line = `chain intact · ${r.entries} entries`;
+  const failed = all.checks.filter((c) => !c.ok);
+  if (r.ok && failed.length > 0) line = `verification failed: ${failed.map((c) => c.id).join(", ")}`;
   if (!r.ok) {
     if (r.firstBad !== null) line = `chain broken at entry ${r.firstBad.seq} (${r.firstBad.reason})`;
     else if (r.blobs.bad.length > 0) line = `${r.blobs.bad.length} blob(s) missing or corrupt, first at entry ${r.blobs.bad[0]!.seq}`;
@@ -105,7 +109,8 @@ export function custodyOf(session: CaseSession): Custody {
     else line = `published folder ${r.published.unrecorded[0] ?? "?"} is not recorded by any entry`;
   }
   return {
-    ok: r.ok, entries: r.entries, head: r.head, first_bad: r.firstBad === null ? null : { seq: r.firstBad.seq, reason: r.firstBad.reason },
+    checks: all.checks.filter((c) => c.lines.length > 0 || !c.ok),
+    ok: all.ok, entries: r.entries, head: r.head, first_bad: r.firstBad === null ? null : { seq: r.firstBad.seq, reason: r.firstBad.reason },
     bad_blobs: r.blobs.bad, published: r.published, skipped: session.state.skipped.length, line,
   };
 }

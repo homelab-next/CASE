@@ -227,6 +227,22 @@ test("custody names the entry behind a deleted blob", async () => {
   }
 });
 
+test("custody runs every check of verify, and names the one that fails", async () => {
+  const t = await served();
+  try {
+    const own = await t.newCase();
+    await t.toPlanGate(own);
+    const session = t.app.hub.read(own);
+    session.commit(() => [{ type: "gate.passed", actor: sys, payload: { gate: "publish", stage: "publish" } as never }]);
+    const c = (await (await t.get(`/api/cases/${own}/custody`)).json()) as Custody;
+    expect(c.ok).toBe(false);
+    expect(c.checks.filter((x) => !x.ok).map((x) => x.id)).toEqual(["gates"]);
+    expect(c.line).toBe("verification failed: gates");
+  } finally {
+    await t.close();
+  }
+});
+
 test("custody names an edited published file", async () => {
   const t = await served();
   try {

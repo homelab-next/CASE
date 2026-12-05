@@ -519,6 +519,13 @@ test("a file whose every hash matches but whose ledger does not verify is refuse
   await expectRefused(bad, CaseFileError, "the case does not verify: case CASE-1: BROKEN at entry 2 (hash_mismatch)");
 });
 
+test("a case file whose ledger holds a gate passed by code is refused", async () => {
+  const s = newCase();
+  s.commit(() => [{ type: "gate.passed", payload: { gate: "publish", stage: "publish" } as never, actor: code }]);
+  const r = await unloadOk("CASE-1");
+  await expectRefused(r.path, CaseFileError, "the case does not verify: gates: BROKEN");
+});
+
 test("a file whose ledger was cut short, with case.json re-hashed but naming the old head, is refused: the head is not the one case.json names", async () => {
   const s = newCase();
   note(s, "one");

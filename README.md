@@ -349,7 +349,7 @@ When a request must force one tool, a local model is sent `tool_choice: "require
 
 ## Custody
 
-- The chip. The brief at the top of a case shows a custody chip, for example "chain intact · 412 entries", or an amber warning naming the failing entry.
+- The chip. The brief at the top of a case shows a custody chip, for example "chain intact · 412 entries", or an amber warning naming the failing entry. The chip runs every check `verify` runs on a case, not only the chain, and names the checks that fail; loading a case file runs them too (without sibling cases or stores) and refuses a case that fails one.
 - `bun run verify <case folder>` recomputes every hash from the first entry and checks every blob, with no server running. It exits 0 when the chain is intact. A case is anchored on the workbench chain when it is published, when its run finishes and when it is closed, and `verify` checks that each anchored head is still an entry of the case, so a case cut back afterwards is reported. It reads the chain from `../../workbench.sqlite` beside the case (`--chain <file>` names another); with none to read it prints `anchors: NOT CHECKED`, which fails under `--strict`.
 - Verify, on a card, re-runs the card's stored query as a new logged query and compares the result. It says validated, differs (the source may have changed) or could not run. The original is never replaced.
 - Replay, a lens, steps through the case one recorded action at a time.

@@ -32,7 +32,8 @@ async function theLens(path: string): Promise<void> {
   const choose = (selector: string, value: string): Promise<unknown> =>
     tab.evaluate(`(() => { const s = document.querySelector(${JSON.stringify(selector)}); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   await tab.waitFor(`document.querySelector("[data-area=incoming]") !== null`);
-  expect(await text("[data-status=questions]")).toBe("1 question for you");
+  // the entries arrive as a stream: the count is there once the last of them has
+  await tab.waitFor(`document.querySelector("[data-status=questions]")?.textContent === "1 question for you"`);
   await tab.click("[data-status=questions]");
   await tab.waitFor(`document.querySelector('.lens-narrative [data-question="ask-1"]') !== null`);
 
