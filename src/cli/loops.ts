@@ -19,7 +19,7 @@ import { Secrets } from "../modules/secrets";
 import { loadLoops } from "../pipeline/loops";
 import type { LoopCatalog, ResolvedLoop } from "../pipeline/loops";
 import type { ResolveContext } from "../pipeline/components";
-import { latestOutput, recordLoops } from "./compose";
+import { latestOutput, recordLoops, secretValues } from "./compose";
 
 export interface LoopsIO {
   log(line: string): void;
@@ -83,20 +83,10 @@ const hex12 = (h: string): string => h.slice(0, 12);
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** What a loop's pipeline hash and the value of every secret the configuration can name, for an export to search. */
-function secretValues(config: Config, registry: Registry): string[] {
-  const secrets = new Secrets(process.env, config.secrets_file);
-  const names = new Set<string>();
-  for (const r of config.roots) for (const c of r.credentials) names.add(c);
-  for (const s of registry.sources()) if (s.credential !== null && s.credential !== undefined) names.add(s.credential);
-  const out: string[] = [];
-  for (const n of [...names].sort()) {
-    try {
-      const v = secrets.get(n);
-      if (v !== null) out.push(v);
-    } catch { /* a value too short to be a secret is not one the workbench holds */ }
-  }
-  return out;
+/** compose's secret values, refused for a secrets file that cannot be read: an export that cannot search for a secret is not made. */
+function searchedSecrets(config: Config, registry: Registry): string[] {
+  new Secrets(process.env, config.secrets_file);
+  return secretValues(config, registry);
 }
 
 /** The registry and every loop, loaded as compose loads them but never failing on an unusable default; what loaded is recorded on the chain. */
@@ -243,7 +233,7 @@ export async function loops(argv: string[], io: LoopsIO): Promise<number> {
       return 0;
     }
     const to = p.opts.to ?? config.loops.store;
-    const r = await exportLoop({ loops: catalog, registry, secrets: secretValues(config, registry) }, id, to);
+    const r = await exportLoop({ loops: catalog, registry, secrets: searchedSecrets(config, registry) }, id, to);
     io.log(`exported ${id} v${r.manifest.version} to ${r.path}`);
     return 0;
   } catch (err) {

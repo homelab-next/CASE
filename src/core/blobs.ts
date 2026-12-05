@@ -145,7 +145,7 @@ export function readingOver(over: BlobStore, base: BlobStore): BlobStore {
 }
 
 /** Flushes a directory entry (a rename into it). Not every platform can open a directory for this; there it is skipped. */
-function syncDir(dir: string): void {
+export function syncDir(dir: string): void {
   let fd: number;
   try {
     fd = openSync(dir, "r");

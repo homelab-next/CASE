@@ -6,6 +6,7 @@ import type { Dirent } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { canonical } from "./canonical";
 import { CASE_FILE_NAME_FORM, CASE_ID, CaseFileError, caseFileName, parseCaseFileName, readManifest } from "./casefile";
+import { syncDir } from "./blobs";
 import type { CaseManifest } from "./casefile";
 import { isObj, isStr } from "./state/guards";
 
@@ -41,22 +42,6 @@ export function matchesSearch(m: CaseManifest, text: string): boolean {
 /** Newest unload first, then by file name with `<`. */
 const newestFirst = (a: StoredCase, b: StoredCase): number =>
   a.manifest.unloaded_ts > b.manifest.unloaded_ts ? -1 : a.manifest.unloaded_ts < b.manifest.unloaded_ts ? 1 : a.file < b.file ? -1 : a.file > b.file ? 1 : 0;
-
-function syncDir(dir: string): void {
-  let fd: number;
-  try {
-    fd = openSync(dir, "r");
-  } catch {
-    return;
-  }
-  try {
-    fsyncSync(fd);
-  } catch {
-    // some file systems refuse fsync on a directory
-  } finally {
-    closeSync(fd);
-  }
-}
 
 /**
  * Opens deleted.log in a folder another party may share: never through a link (O_NOFOLLOW), never waiting on a FIFO (O_NONBLOCK), and only

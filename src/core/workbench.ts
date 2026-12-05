@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { heldRefusal } from "./hold";
-import { BlobStore } from "./blobs";
+import { BlobStore, syncDir } from "./blobs";
 import { compartmentsProblem, lacking, unionCompartments } from "./compartments";
 import type { Compartment } from "./compartments";
 import { checkedListing, summaryProblem } from "./case-check";
@@ -155,23 +155,6 @@ const STOPPED_AFTER_PUBLISHING = "the workbench stopped before the case was unlo
 
 const numberOf = (id: string): number => Number(id.slice(5));
 const firstLine = (err: unknown): string => (err instanceof Refused ? err.reasons[0]! : err instanceof Error ? err.message : String(err)).split("\n")[0]!;
-
-/** Flushes a folder's entries (a rename in it) to disk; a file system that refuses fsync on a folder is let be. */
-function syncDir(dir: string): void {
-  let fd: number;
-  try {
-    fd = openSync(dir, "r");
-  } catch {
-    return;
-  }
-  try {
-    fsyncSync(fd);
-  } catch {
-    // some file systems refuse fsync on a directory
-  } finally {
-    closeSync(fd);
-  }
-}
 
 /** `read` of the SQLite file at `path`, opened read-only. */
 function readOnly<T>(path: string, read: (db: Database) => T): T {
