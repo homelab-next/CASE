@@ -326,3 +326,27 @@ test("a dropped stream that the server answers 404 makes the store gone, and fol
   }
   expect(drops).toEqual(["gone", "gone"]);
 });
+
+test("a stream that opens again reads as live though the case writes nothing", () => {
+  let up: (() => void) | undefined;
+  let drop: (() => void) | undefined;
+  const source: EntrySource = { open(_id, _after, _onEntry, onDrop, _prefix, onOpen) { up = onOpen; drop = onDrop; return () => {}; } };
+  const { win, run: tick, delays } = fakeWin();
+  const store = new CaseStore("CASE-1");
+  const stop = follow(store, source, win);
+  drop!(); tick(); drop!();
+  expect(store.connection).toBe("reconnecting");
+  tick();
+  up!();
+  expect(store.connection).toBe("live");
+  drop!();
+  expect(delays.at(-1)).toBe(1000);
+  stop();
+});
+
+test("a reset starts a new generation, so what was read of the dropped record is not taken for the new one", () => {
+  const store = new CaseStore("CASE-1");
+  const first = store.generation;
+  store.reset();
+  expect(store.generation).toBe(first + 1);
+});

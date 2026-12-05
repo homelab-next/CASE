@@ -621,13 +621,13 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
   const wantsPreview = (s: CaseState): boolean => !ro() && s.run.waiting === "publish" && latestDraft(s) !== null;
   const ensurePreview = (s: CaseState): void => {
     if (!wantsPreview(s)) return;
-    const seq = store.live.seq;
+    const seq = store.stamp;
     if (asked === seq) return;
     asked = seq;
     const done = (value: Preview | "failed"): void => { if (!destroyed && asked === seq) { preview = { seq, value }; render(); } };
     ui.api.preview(store.id).then(done, () => done("failed"));
   };
-  const currentPreview = (): Preview | "failed" | null => (preview !== null && preview.seq === store.live.seq ? preview.value : null);
+  const currentPreview = (): Preview | "failed" | null => (preview !== null && preview.seq === store.stamp ? preview.value : null);
   const previewView = (): Node[] => {
     const v = currentPreview();
     if (v === null) return [h("section", { class: "preview" }, h("h3", { class: "section-title" }, "Bundle preview"), h("p", { class: "empty" }, "Reading the preview…"))];
@@ -713,7 +713,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
           const reason = rejectReason.trim();
           if (reason === "") return;
           refusals.delete("reject");
-          void ui.send("reject", { reason, stop: stop.checked }, undefined, undefined, (why) => { refusals.set("reject", why); sigs.delete(gateBox); render(); })
+          void ui.send("reject", { reason, stop: stop.checked, draft_hash: d.hash }, undefined, undefined, (why) => { refusals.set("reject", why); sigs.delete(gateBox); render(); })
             .then((r) => { if (r !== null) { rejecting = false; rejectReason = ""; rejectStop = false; render(); } });
         } },
       }, "Reject the draft") as HTMLButtonElement;
@@ -844,7 +844,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
   };
 
   // a preview that could not be read is asked for again when the person comes back to the lens
-  el.addEventListener("focusin", () => { if (preview !== null && preview.value === "failed" && preview.seq === store.live.seq) { asked = -1; preview = null; render(); } });
+  el.addEventListener("focusin", () => { if (preview !== null && preview.value === "failed" && preview.seq === store.stamp) { asked = -1; preview = null; render(); } });
   return {
     el,
     update: render,

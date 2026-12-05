@@ -224,6 +224,19 @@ test("a change with a file decided already offers only Reject, sent as adopt_dec
   }
 });
 
+test("Accept is off while the diffs it would accept are not shown: a read that failed, or a view with no diff of an undecided file", async () => {
+  const id = await improvePage();
+  const entries = pg().s.entries(id);
+  const view = await viewOf(id);
+  const none = lensOver(entries, { ...view, candidates: view.candidates.map((c) => ({ ...c, files: c.files.slice(1) })) });
+  await none.done();
+  expect((none.el.querySelector("[data-action=adopt-accept]") as HTMLButtonElement).disabled).toBe(true);
+  expect((none.el.querySelector("[data-action=adopt-reject]") as HTMLButtonElement).disabled).toBe(false);
+  const whole = lensOver(entries, view);
+  await whole.done();
+  expect((whole.el.querySelector("[data-action=adopt-accept]") as HTMLButtonElement).disabled).toBe(false);
+});
+
 test("a stale file's Accept is disabled and says why", async () => {
   const id = await improvePage();
   const path = join(pg().s.config.roots[0]!.path, ...RESEARCH.split("/"));

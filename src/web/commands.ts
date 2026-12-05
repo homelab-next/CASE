@@ -1,5 +1,6 @@
 import type { CaseStore } from "./store";
 import type { LensId, Nav } from "./app";
+import { LENSES } from "./lenses";
 import type { Ui } from "./ui";
 import { AT_GATE } from "./ui";
 
@@ -18,7 +19,6 @@ export type Intent =
   | { kind: "playbook"; id: string; value: string }
   | { kind: "store" } | { kind: "unload" } | { kind: "load"; id: string };
 
-const LENSES: readonly LensId[] = ["agent", "steps", "timeline", "graph", "narrative", "worklog", "discarded", "jobs", "pipeline", "improve", "replay"];
 const NEEDS_CASE = "Open a case first: investigate CASE-1";
 const CASE_ID = /^case-([0-9]+)$/;
 
@@ -54,7 +54,7 @@ export function parseCommand(text: string, ctx: CommandContext): Intent {
     const rest = prefixed[2]!;
     const byId = caseById(rest);
     if (byId) return byId;
-    if (verb !== "investigate" && (LENSES as readonly string[]).includes(rest)) return inCase({ kind: "lens", id: rest as LensId });
+    if (verb !== "investigate" && LENSES.some((l) => l.id === rest)) return inCase({ kind: "lens", id: rest as LensId });
     if (verb === "investigate") {
       const hits = ctx.cases.filter((c) => c.title.toLowerCase().includes(rest));
       if (hits.length === 1) return { kind: "open_case", id: hits[0]!.id };

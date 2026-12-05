@@ -286,13 +286,15 @@ export function makeImprove(ui: Ui, open: Open, arg: string | null): View {
     const partly = offer.undecided < files.length;
     const off = replaying();
     const why = off ? REPLAY_REFUSAL : undefined;
+    // nothing is accepted unseen: every undecided file's diff is shown, from a read that did not fail
+    const unseen = failed || files.some((f, n) => f.decided === null && vc?.files.find((x) => x.index === n) === undefined);
     const controls = !analyst() ? null : h("div", { class: "adopt-actions" },
       // a change with a file decided already (a ledger from before the whole-candidate rule) is no longer the version probed: it can only be rejected
       partly
         ? h("button", { type: "button", data: { action: "adopt-reject" }, disabled: off || busy, title: why ?? "Reject the files still undecided and leave the loop as it is", on: { click: () => decide("adopt_decide", { change: offer.change, accept: false }) } }, "Reject")
         : [
           h("button", {
-            type: "button", class: "primary", data: { action: "adopt-accept" }, disabled: off || busy || stale > 0 || view === null,
+            type: "button", class: "primary", data: { action: "adopt-accept" }, disabled: off || busy || stale > 0 || view === null || unseen,
             title: why ?? `Write every file of ${offer.candidate} into the loop's root, in your name`, on: { click: () => decide("adopt_decide", { change: offer.change, accept: true }) },
           }, "Accept"),
           " ",

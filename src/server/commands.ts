@@ -253,8 +253,11 @@ defineCommand("send_back_changes", {
   perform: ({ engine, actor }, a) => { engine.sendBackChanges(actor, text(a, "draft_hash")); },
 });
 defineCommand("reject", {
-  args: obj({ reason: str, stop: { type: "boolean" } }), then: then("reject"),
-  perform: ({ engine, actor }, a) => { engine.reject({ actor, reason: text(a, "reason"), stop: a.stop as boolean }); },
+  args: obj({ reason: str, stop: { type: "boolean" }, draft_hash: str }), then: then("reject"),
+  perform: ({ engine, session, actor }, a) => {
+    if (latestDraft(session.state) !== null && latestDraft(session.state)!.hash !== a.draft_hash) throw new SettingRefused("a newer draft arrived; review it before rejecting");
+    engine.reject({ actor, reason: text(a, "reason"), stop: a.stop as boolean });
+  },
 });
 defineCommand("feedback", {
   args: obj({ measure: str, value: { type: ["number", "string"] }, note: str }), then: then("feedback"),

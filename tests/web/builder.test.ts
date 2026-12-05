@@ -298,6 +298,14 @@ test("a probe shows what would run and where; Approve posts the approval, with t
   expect(posted(s, "builderProbe").at(-1)).toEqual(["builderProbe", "BUILD-3", "probe-2", false, null]);
 });
 
+test("a cell that will not turn into a string is drawn as text, and the panel stays", async () => {
+  const s = await stub({ hash: "#/loops/triage", view: withProbes({ approved: true, outcome: "ran", detail: "1 row", card: "c1" }) });
+  s.feed.add("card.created", { card: card("c1", { columns: ["odd"], rows: [[{ toString: "x", valueOf: "y" } as never]], row_count: 1 }) }, { actor: { kind: "human", id: "analyst" } });
+  await openSession(s);
+  expect([...s.q(".builder-probe[data-probe=probe-1]").querySelectorAll(".probe-card td")].map((c) => c.textContent)).toEqual(['{"toString":"x","valueOf":"y"}']);
+  expect(s.q(".builder-probe[data-probe=probe-2] [data-action=approve]")).toBeDefined();
+});
+
 test("a decided probe shows its outcome, and a card's title and first rows when it ran", async () => {
   const s = await stub({ hash: "#/loops/triage", view: withProbes({ approved: true, outcome: "ran", detail: "3 rows", card: "c1" }) });
   s.feed.add("card.created", { card: card("c1", { title: "Tables of flows", columns: ["name"], rows: [["flows"], ["hosts"], ["<b>x</b>"]], row_count: 3, marking: "TLP:GREEN" }) }, { actor: { kind: "human", id: "analyst" } });

@@ -194,6 +194,7 @@ export function makeBrief(ui: Ui, open: Open): View {
   };
 
   checkCustody();
+  let generation = store.generation;
   let published = store.live.published.length;
   let replaying = store.at !== null;
   let wasPacking = packing();
@@ -209,7 +210,11 @@ export function makeBrief(ui: Ui, open: Open): View {
       const unpacked = !packing() && (wasPacking || failed !== lastFailed);
       wasPacking = packing();
       lastFailed = failed;
-      if (n !== published) { published = n; checkCustody(); } else if (back || unpacked || (refused && !packing())) checkCustody();
+      // the store dropped what it held: the check was of that record, and is asked again
+      const dropped = store.generation !== generation;
+      generation = store.generation;
+      if (dropped) custody = null;
+      if (dropped || n !== published) { published = n; checkCustody(); } else if (back || unpacked || (refused && !packing())) checkCustody();
       render();
     },
     destroy() { asked++; links.destroy(); },

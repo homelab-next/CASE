@@ -2,6 +2,7 @@
 // first, and New conversation; the open session's turns as the Agent lens draws them; under the composer, what waits for the person: each proposed
 // change file by file, as a diff to Accept or Reject, and each probe, to Approve or Reject. Every word from the model or a manifest is a text node;
 // nothing is accepted or approved but by the person's own button (Enter in the composer only sends the question).
+import { cellText } from "../derive";
 import { MARKINGS } from "../../core/types";
 import type { CaseState } from "../../core/state";
 import type { Entry, Marking, ModelChoice } from "../../core/types";
@@ -338,7 +339,7 @@ export function builderPanel(shell: Shell, opts: { loop: string | null; onWritte
       h("p", null, h("span", { class: "card-title" }, `${c.id} · ${c.title}`), " ", markingChip(ui, c.marking)),
       c.columns.length === 0 ? null : h("table", null,
         h("thead", null, h("tr", null, c.columns.map((n) => h("th", null, n)))),
-        h("tbody", null, rows.map((row) => h("tr", null, c.columns.map((_n, i) => h("td", null, row[i] === null || row[i] === undefined ? "" : String(row[i]))))))),
+        h("tbody", null, rows.map((row) => h("tr", null, c.columns.map((_n, i) => h("td", null, cellText(row[i]))))))),
       c.row_count > rows.length ? h("p", { class: "muted" }, `first ${rows.length} of ${c.row_count} rows`) : null);
   };
   const probeBlock = (p: Probe): HTMLElement => {

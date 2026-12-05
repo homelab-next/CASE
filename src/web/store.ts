@@ -11,6 +11,8 @@ export class CaseStore {
   readonly entries: Entry[] = [];
   /** "gone": the server says the case is not loaded (it was unloaded while open), so nothing follows it any more. */
   connection: "live" | "reconnecting" | "gone" = "live";
+  /** Counts the resets: what was read of the record before one is not of the record after it, though the seqs read alike. */
+  generation = 0;
   private head: CaseState = initial();
   private pos: number | null = null;
   /** snapshots[i] is the state after entry i * SNAPSHOT_EVERY (snapshots[0] is the empty case). */
@@ -21,6 +23,8 @@ export class CaseStore {
   constructor(id: string) { this.id = id; }
 
   get live(): CaseState { return this.head; }
+  /** The live position, unlike across a reset: what a view caches its server reads by. */
+  get stamp(): number { return this.generation * 1_000_000_000 + this.head.seq; }
   get at(): number | null { return this.pos; }
   get shown(): CaseState {
     if (this.pos === null) return this.head;
@@ -67,6 +71,7 @@ export class CaseStore {
 
   /** Drops every entry and the state they fold to, so the case is read again from 0: what it held is not the server's record. */
   reset(): void {
+    this.generation++;
     this.entries.length = 0;
     this.head = initial();
     this.snapshots.length = 0;
@@ -126,7 +131,12 @@ export function follow(store: CaseStore, source: EntrySource, win: Window, prefi
       // a skipped seq is reopened after the head; anything else that does not follow on is off the chain
       if (result === "gap") lost(entry.case === store.id && entry.seq > store.live.seq + 1 ? undefined : "fork");
       else if (result === "applied") { failures = 0; store.setConnection("live"); }
-    }, lost, prefix);
+    }, lost, prefix, () => {
+      // the stream is open: an idle case writes nothing more, and is not still reconnecting
+      if (stopped || mine !== generation) return;
+      failures = 0;
+      store.setConnection("live");
+    });
     if (lostEarly) closer(); else closeStream = closer;
   };
   open();

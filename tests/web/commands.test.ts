@@ -20,6 +20,7 @@ test.each<[string, Intent]>([
   ["open pipeline", { kind: "lens", id: "pipeline" }],
   ["go to jobs", { kind: "lens", id: "jobs" }],
   ["open graph", { kind: "lens", id: "graph" }],
+  ["open memory", { kind: "lens", id: "memory" }],
   ["run", { kind: "run" }], ["Pause", { kind: "pause" }], ["accept plan", { kind: "accept_plan" }], ["approve", { kind: "approve" }],
   ["verify c12", { kind: "verify", card: "c12" }],
   ["verify c99", { kind: "say", text: "There is no card c99" }],

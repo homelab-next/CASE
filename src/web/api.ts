@@ -10,7 +10,7 @@ export type Fetcher = (req: Request) => Promise<Response>;
  * `onDrop` is told "ahead" when the server says the position is ahead of the case, so what the store holds is not this case's record; "gone" when the
  * server says there is no such case (it was unloaded, or never loaded), so there is nothing to reconnect to.
  */
-export interface EntrySource { open(caseId: string, after: number, onEntry: (entry: Entry) => void, onDrop: (why?: "ahead" | "gone") => void, prefix?: EntryPrefix): () => void }
+export interface EntrySource { open(caseId: string, after: number, onEntry: (entry: Entry) => void, onDrop: (why?: "ahead" | "gone") => void, prefix?: EntryPrefix, onOpen?: () => void): () => void }
 /** Whose entries a stream reads: a case's (/api/cases/<id>/entries, the default) or a builder session's (/api/builders/<id>/entries). */
 export type EntryPrefix = "cases" | "builders";
 /** What a route of the case store answers: done, or refused in the server's words. */
@@ -232,13 +232,14 @@ export function makeApi(fetcher: Fetcher, origin: string, entries: EntrySource):
 /** The browser's source: an EventSource on /api/<prefix>/<id>/entries?after=N (cases unless told builders). It never reconnects by itself; the store's `follow` decides when. */
 export function eventSourceEntries(win: Window, origin: string): EntrySource {
   return {
-    open(caseId, after, onEntry, onDrop, prefix = "cases") {
+    open(caseId, after, onEntry, onDrop, prefix = "cases", onOpen) {
       const Source = (win as Window & typeof globalThis).EventSource;
       const url = `${origin}/api/${prefix}/${seg(caseId)}/entries?after=${after}`;
       const es = new Source(url);
       let done = false;
       let got = false;
       let closed = false;
+      es.addEventListener("open", () => { if (!done) onOpen?.(); });
       es.addEventListener("message", (event) => {
         got = true;
         try { onEntry(JSON.parse(String((event as MessageEvent).data)) as Entry); } catch { es.close(); if (!done) { done = true; onDrop(); } }

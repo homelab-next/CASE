@@ -45,12 +45,12 @@ export function seatsPanel(ui: Ui, store: CaseStore, gate: "plan" | "publish", o
   let painted: unknown[] | null = null;
 
   const waiting = (): boolean => store.live.run.status === "waiting" && store.live.run.waiting === gate && store.live.org.wait !== null && store.live.org.wait.gate === gate;
-  const current = (): GateView | null => (view !== null && view.seq === store.live.seq && view.value !== "failed" ? view.value : null);
+  const current = (): GateView | null => (view !== null && view.seq === store.stamp && view.value !== "failed" ? view.value : null);
   const ro = (): boolean => store.at !== null;
   const bump = (): void => { version++; opts.changed(); };
 
   const read = (): void => {
-    const seq = store.live.seq;
+    const seq = store.stamp;
     if (asked === seq) return;
     asked = seq;
     const done = (value: GateView | "failed"): void => {
