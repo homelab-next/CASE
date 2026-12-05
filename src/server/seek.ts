@@ -139,7 +139,7 @@ defineCommand("run_pivot", {
       ...(a.subgoal === undefined ? {} : { subgoal: text(a, "subgoal") }),
     });
     // the lookup writes to the case as it goes: the hub tracks it, so closing the server waits for it (its outcome is this request's to report)
-    hub.background(work.then(() => undefined, () => undefined));
+    hub.lookup(id, work.then(() => undefined, () => undefined));
     const r = await work;
     if (r.status === "refused") throw new Refused(r.reasons.join("; "), r.reasons);
     if (r.status === "needs_budget") {
@@ -152,7 +152,7 @@ defineCommand("run_pivot", {
 
 defineCommand("verify_card", {
   args: obj({ card: str, budget: { type: "number" } }, ["card"]), then: "nothing",
-  perform: ({ hub, session, deps, actor }, a) => {
+  perform: ({ hub, case: id, session, deps, actor }, a) => {
     const card = text(a, "card");
     if (!Object.hasOwn(session.state.cards, card)) throw new Refused(`unknown card: ${card.slice(0, 40)}`);
     const from = session.state.cards[card]!.from;
@@ -160,6 +160,6 @@ defineCommand("verify_card", {
     const budget = a.budget === undefined ? null : (a.budget as number);
     if (budget !== null && (!Number.isFinite(budget) || budget <= 0)) throw new Refused("the budget must be a number above zero");
     // the re-run asks the source outside the queue; verify.run is written when it ends, whatever it found
-    hub.background(revalidateCard(session, deps.runner, { card, actor, why: `verify card ${card}`, budget }).then(() => undefined, (error: unknown) => { if (!(error instanceof Refused)) throw error; }));
+    hub.lookup(id, revalidateCard(session, deps.runner, { card, actor, why: `verify card ${card}`, budget }).then(() => undefined, (error: unknown) => { if (!(error instanceof Refused)) throw error; }));
   },
 });

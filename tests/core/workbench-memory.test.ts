@@ -167,6 +167,16 @@ test("loadMemory into an empty store makes it the file's store: same origin, hea
   expect(errors).toEqual([]);
 });
 
+test("what loadMemory is asked to check again is asked right before the swap, and a refusal there leaves the store as it was", async () => {
+  share(wb, "Check the lobby access point first");
+  const { path } = await wb.exportMemory(files(), { actor: person });
+  const b = another("b");
+  const before = b.memory.head();
+  await expect(b.loadMemory(path, { actor: person, beforeSwap: () => { throw new Error("a run started"); } })).rejects.toThrow("a run started");
+  expect(b.memory.head()).toEqual(before);
+  expect(ls(join(dir, "b")).filter((n) => n.startsWith(".memory-"))).toEqual([]);
+});
+
 test("loadMemory of this store further on replaces it; of the same head, of an older copy, of a diverged copy and of another store it is refused with its sentence and the store is what it was", async () => {
   share(wb, "Check the lobby access point first");
   const first = await wb.exportMemory(join(files(), "1"), { actor: person });

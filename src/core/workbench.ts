@@ -734,7 +734,13 @@ export class Workbench {
     if (typeof id !== "string" || !BUILD_ID.test(id)) throw new CaseNotFoundError(String(id));
     if (Object.hasOwn(this.builders, id)) return this.builders[id]!;
     if (!existsSync(join(this.dataDir, BUILDERS, id, "ledger.sqlite"))) throw new CaseNotFoundError(id);
-    return this.openBuilder(id, false);
+    const session = this.openBuilder(id, false);
+    // opened from disk: a question this process did not ask has no one left to answer it
+    const pending = session.state.conversation.filter((t) => t.answer === null && t.ended === null);
+    if (pending.length > 0) {
+      session.commit(() => pending.map((t) => ({ type: "agent.ended", actor: { kind: "system", id: "recovery" }, cause: t.asked_seq, payload: { asked: t.asked_seq, reason: "interrupted" } })));
+    }
+    return session;
   }
 
   /** A summary of every builder session, newest first. Reads each ledger and lets it go, as listCases does. */
@@ -1266,7 +1272,7 @@ export class Workbench {
    * MemoryFileError or MemoryRefused, and then the store is what it was. Stores are not merged: a file of another store, of this store behind or
    * beside it, or at its head is refused.
    */
-  async loadMemory(file: string, by: { actor: Actor }): Promise<{ origin: string; head: { seq: number; hash: string }; lessons: number }> {
+  async loadMemory(file: string, by: { actor: Actor; /** Throws to stop the load; asked after everything that is waited for, right before the swap. */ beforeSwap?: () => void }): Promise<{ origin: string; head: { seq: number; hash: string }; lessons: number }> {
     this.open();
     if (typeof file !== "string" || file === "") throw new TypeError("file must be a non-empty string");
     if (by?.actor?.kind !== "human") throw new MemoryRefused("only a person loads a memory store");
@@ -1324,6 +1330,7 @@ export class Workbench {
           throw new MemoryRefused("this workbench's memory store has entries the file does not hold; stores are not merged");
         }
       }
+      by.beforeSwap?.();
       // 5. the swap: the store renamed away, the extracted folder renamed into place
       this.closeMemory();
       const replaced = join(parent, `.memory-replaced-${randomUUID()}`);

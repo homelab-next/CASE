@@ -319,15 +319,19 @@ export function returnsOf(outputs: Record<string, Json>, spec: SubloopSpec, orig
       continue;
     }
     let text: string | null = null;
-    if (isProduct(value) && (NARRATIVE_SECTIONS as readonly string[]).includes(r.section) && typeof value[r.section] === "string") text = value[r.section] as string;
-    else {
+    let marking: Marking | null = null;
+    if (isProduct(value) && (NARRATIVE_SECTIONS as readonly string[]).includes(r.section) && typeof value[r.section] === "string") {
+      text = value[r.section] as string;
+      marking = value.marking as Marking;
+    } else {
       const f = findingsOf(value);
+      if (f !== null) marking = f.marking;
       if (f !== null) text = f.findings.map((x) => `- ${x.statement} (${x.likelihood}; confidence ${x.confidence})`).join("\n");
     }
     if (text === null || text.trim() === "") continue;
     entries.push({
       type: "proposal.created", actor: ENGINE,
-      payload: { proposal: { id: ids.next("proposal"), kind: "narrative", title: `From sub-loop ${origin.loop} (${origin.case})`, by: `sub-loop:${origin.loop}`, section: r.section, text: foreignText(text, origin.case), cites: [] } },
+      payload: { proposal: { id: ids.next("proposal"), kind: "narrative", title: `From sub-loop ${origin.loop} (${origin.case})`, by: `sub-loop:${origin.loop}`, section: r.section, text: foreignText(text, origin.case), cites: [], ...(marking === null ? {} : { marking }) } },
     });
   }
   return { entries, cards };

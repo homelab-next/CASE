@@ -232,6 +232,9 @@ export function proposalMarking(entries: readonly Entry[], proposalSeq: number):
   if (at === undefined || at.type !== "proposal.created") return null;
   const marking = (e: Entry | undefined): Marking | null => (e !== undefined && e.type === "model.request" && isMarking(e.payload.marking) ? e.payload.marking : null);
   const a = at.actor;
+  // text the workbench brought from a child case carries the marking it came with; only the workbench's own entry is believed
+  const said = at.payload.proposal.kind === "narrative" ? at.payload.proposal.marking : undefined;
+  if (a.kind === "system" && said !== undefined) return isMarking(said) ? said : null;
   if (a.kind === "agent") {
     return marking(entries.findLast((x) => x.seq < at.seq && x.type === "model.request" && x.actor.kind === "agent" && x.actor.id === a.id && x.actor.stage === a.stage));
   }

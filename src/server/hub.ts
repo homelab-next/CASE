@@ -321,6 +321,19 @@ export class CaseHub {
     this.follow(id, started);
   }
 
+  /** The lookups on their way for each case: each writes to its case when it ends, so an unload waits for them. */
+  private readonly lookups = new Map<string, Set<Promise<unknown>>>();
+  lookup(id: string, work: Promise<unknown>): void {
+    let set = this.lookups.get(id);
+    if (set === undefined) this.lookups.set(id, set = new Set());
+    const have = set;
+    have.add(work);
+    this.background(work.finally(() => {
+      have.delete(work);
+      if (have.size === 0 && this.lookups.get(id) === have) this.lookups.delete(id);
+    }));
+  }
+
   /** Registers a stream of a case, so it can be ended when the case is unloaded. Returns the function that forgets it. */
   track(id: string, close: (why?: "unloaded") => void): () => void {
     let set = this.streams.get(id);
@@ -406,6 +419,7 @@ export class CaseHub {
    */
   unload(id: string, actor: Actor, opts: { to?: string } = {}): Promise<UnloadResult> {
     return this.serial(id, async () => {
+      while (this.lookups.has(id)) await Promise.allSettled([...this.lookups.get(id)!]);
       const problem = unloadProblem(this.wb.session(id).state);
       if (problem !== null) throw new CaseRefused(problem);
       if ((this.working.get(id) ?? 0) > 0) throw new CaseRefused("the workbench is still working on this case");

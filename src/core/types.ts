@@ -242,7 +242,9 @@ export type Proposal =
     id: string; kind: "costly_query"; title: string; by: string; step: string | null; subgoal: string | null; source: string;
     pivot: string | null; pivot_hash: string | null; source_hash: string; text: string; bound: Record<string, Json>; window: TimeWindow; estimate: Cost | null; why: string;
   }
-  | { id: string; kind: "narrative"; title: string; by: string; section: Section; text: string; cites: string[] };
+  | { id: string; kind: "narrative"; title: string; by: string; section: Section; text: string; cites: string[];
+    /** The marking of text the workbench itself brought here (a sub-loop's returned section): no model request of this case wrote it. */
+    marking?: Marking };
 
 // ---------- entries ----------
 export interface Payloads {

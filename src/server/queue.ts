@@ -2,6 +2,7 @@
 // once its note is published, what the note disposed and where it routed (and the seats acting as the route's kinds in the org the run bound); and,
 // once the person has set a known answer, its score, scored in code. The summary is the class-balanced queue score. The read never holds an answer's
 // parts, claims or text, a truth path or a storyline: a score and the matrix of what was answered against what was known are all it says of them.
+import { CaseRefused } from "../core/workbench";
 import { parseJson } from "../core/canonical";
 import type { Org } from "../core/org";
 import { costOf, producedOf } from "../core/parts";
@@ -100,7 +101,15 @@ export function queueSummary(cases: readonly QueueCase[]): QueueView["summary"] 
 export function queueView(wb: Workbench, hub: CaseHub, scale: readonly string[] | null): QueueView {
   const cases: QueueCase[] = [];
   for (const c of wb.listCases()) {
-    const made = queueCaseOf(hub.read(c.id), c.created_ts, scale);
+    let session: ReturnType<CaseHub["read"]>;
+    try {
+      session = hub.read(c.id);
+    } catch (error) {
+      // being unloaded: it is leaving the queue, and the rest of the queue is still there to answer
+      if (error instanceof CaseRefused) continue;
+      throw error;
+    }
+    const made = queueCaseOf(session, c.created_ts, scale);
     if (made !== null) cases.push(made);
   }
   const rows = cases.map((c) => c.row).sort((a, b) => (a.opened < b.opened ? -1 : a.opened > b.opened ? 1 : a.case.length - b.case.length || (a.case < b.case ? -1 : 1)));

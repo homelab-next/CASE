@@ -495,8 +495,11 @@ test("a builder session's ledger folds the same at every entry as the live sessi
   }
   wb.close();
   wb = Workbench.open(dir, { onError });
-  expect(wb.builder(s.id).state).toEqual(final);
-  expect(verifyCase(s.dir)).toMatchObject({ entries: all.length, firstBad: null, blobs: { bad: [] } });
+  // read again it is as it was, but that the question left unanswered is ended: no process is answering it any more
+  const again = wb.builder(s.id);
+  expect(fold(again.entries(), all.length)).toEqual(final);
+  expect(again.entries().slice(all.length).map((e) => e.type)).toEqual(["agent.ended"]);
+  expect(verifyCase(s.dir)).toMatchObject({ entries: all.length + 1, firstBad: null, blobs: { bad: [] } });
   expect(errors).toEqual([]);
 });
 

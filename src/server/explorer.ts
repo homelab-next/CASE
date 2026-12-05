@@ -54,13 +54,14 @@ export function explorerRoutes(d: ExplorerRouteDeps): ExplorerRoute[] {
   /** The case's engine deps (its bound version's registry) and its frame. */
   const frameOfCase = (id: string): { deps: EngineDeps; session: ReturnType<CaseHub["read"]>; frame: ReturnType<typeof frameOf> } => {
     const session = d.hub.read(id);
-    const deps = d.hub.engine(id).bound;
+    // a GET writes nothing: the case's deps are looked at, not opened through an engine that would recover it
+    const deps = d.hub.depsFor(id);
     return { deps, session, frame: frameOf({ session, deps }) };
   };
   return [
     {
       method: "GET", path: /^\/api\/cases\/([^/]+)\/explorer\/graph$/, needs: { read: "explorer" }, kind: "api",
-      handle: ({ params }) => json(200, explorerGraph(d.hub.engine(params[0]!).bound.registry)),
+      handle: ({ params }) => json(200, explorerGraph(d.hub.depsFor(params[0]!).registry)),
     },
     {
       // the explorer drawn from the plan at the gate: null when no plan is proposed, or in a probe child (its plan is accepted by code)

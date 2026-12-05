@@ -1,3 +1,4 @@
+import { PayloadTooLargeError } from "../core/ledger";
 import { isPlainObject } from "../core/canonical";
 import { Refused } from "../core/refused";
 import { isMarking, MARKINGS } from "../core/types";
@@ -427,6 +428,7 @@ export function createApp(opts: AppOptions): App {
         return secure(res, kind);
       } catch (error) {
         if (error instanceof BodyTooLarge) return secure(refused(413, "the body is larger than 1 MiB"), "api");
+        if (error instanceof PayloadTooLargeError) return secure(refused(400, "the text is too long to be recorded"), "api");
         if (error instanceof Declined) return secure(refused(error.status, ...error.reasons), "api");
         if (error instanceof CaseNotFoundError) return secure(refused(404, "there is no such case"), "api");
         // a case being unloaded, say: the request was fine, the case is not in a state to answer it

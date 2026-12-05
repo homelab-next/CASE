@@ -4,7 +4,7 @@ import type { Json } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
 import { IdAllocator } from "../../src/core/ids";
 import { Refused } from "../../src/core/refused";
-import { apply, cardRefs, fold } from "../../src/core/state";
+import { apply, cardRefs, fold, proposalMarking } from "../../src/core/state";
 import type { CaseState } from "../../src/core/state";
 import type { Card, Draft, Entry, Finding, Product, StageDef } from "../../src/core/types";
 import type { LoopInput } from "../../src/pipeline/loops";
@@ -272,4 +272,13 @@ test("a returned card's body that looks like a tool instruction is still only a 
   expect(s.questions).toEqual({});
   expect(s.run.current).toBe("investigate");
   expect(SYSTEM.kind).toBe("system");
+});
+
+test("a returned draft_section proposal says its marking, so a person can accept it", () => {
+  const out = { product: product({ marking: "TLP:AMBER" }) as unknown as Json };
+  const p = stateOf(parent());
+  const r = returnsOf(out, spec({ returns: { product: { as: "draft_section", section: "assessment" } } }), ORIGIN, new IdAllocator(p));
+  let seq = p.seq;
+  const entries = r.entries.map((e) => ({ seq: ++seq, ts: "2026-11-27T00:00:00.000Z", case: "CASE-1", cause: null, run: null, stage: null, job: null, prev_hash: "", hash: "", ...e }) as Entry);
+  expect(proposalMarking(entries, entries.at(-1)!.seq)).toBe("TLP:AMBER");
 });

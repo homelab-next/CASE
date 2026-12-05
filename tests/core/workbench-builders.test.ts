@@ -143,3 +143,13 @@ test("the workbench closes its builder sessions when it closes", () => {
   expect(wb.builder("BUILD-1").entries().length).toBe(1);
   expect(errors).toEqual([]);
 });
+
+test("a builder conversation's pending turn is ended when the session is opened after a restart", () => {
+  const a = wb.createBuilder({ loop: null, marking: "TLP:GREEN" }, person);
+  a.commit((_s, ids) => [{ type: "agent.asked", actor: person, payload: { turn: ids.next("turn"), text: "q", left_out: [], added: [] } }]);
+  wb.close();
+  wb = Workbench.open(dir, { onError: (e) => void errors.push(e) });
+  const again = wb.builder(a.id);
+  expect(again.state.conversation.map((t) => t.ended)).toEqual(["interrupted"]);
+  expect(again.entries().filter((e) => e.type === "agent.ended")).toHaveLength(1);
+});

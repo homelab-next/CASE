@@ -351,12 +351,15 @@ export function memoryRoutes(d: MemoryRouteDeps): MemoryRoute[] {
         const typed = fields.typed;
         return refusing(() => inLine(async () => {
           // a run reads the store when it binds: none may be running while the store is replaced
-          const running = d.wb.listCases().filter((c) => c.run_status === "running").map((c) => c.id);
-          if (running.length > 0) throw new MemoryRefused(`a memory store is not loaded while a run is running (${running.join(", ")}); pause or stop it first`);
+          const noRun = (): void => {
+            const running = d.wb.listCases().filter((c) => c.run_status === "running").map((c) => c.id);
+            if (running.length > 0) throw new MemoryRefused(`a memory store is not loaded while a run is running (${running.join(", ")}); pause or stop it first`);
+          };
+          noRun();
           const at = join(d.config.memory.files, file);
           const m = await checkMemoryFile(at);
           if (typed.trim().toLowerCase() !== m.head.hash.slice(0, 12)) throw new MemoryRefused("the characters typed are not the first 12 of the file's head; nothing was loaded");
-          const done = await d.wb.loadMemory(at, { actor: d.human() });
+          const done = await d.wb.loadMemory(at, { actor: d.human(), beforeSwap: noRun });
           return json(200, { lessons: done.lessons });
         }));
       },
