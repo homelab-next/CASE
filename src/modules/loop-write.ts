@@ -7,6 +7,7 @@ import type { BlobStore } from "../core/blobs";
 import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
+import { holdsSecret, redactSecrets, stringsIn } from "../core/redact";
 import type { Ledger } from "../core/ledger";
 import { Refused } from "../core/refused";
 import type { Actor } from "../core/types";
@@ -17,7 +18,6 @@ import type { Config, RootConfig } from "./config";
 import { parseManifestFile } from "./manifests";
 import type { Registry } from "./registry";
 import { loadRegistry } from "./registry-record";
-import { MIN_SECRET_LENGTH } from "./secrets";
 import { toYaml } from "./yaml-write";
 import { rootRelative } from "../pipeline/components";
 import type { ResolveContext } from "../pipeline/components";
@@ -102,13 +102,15 @@ interface Planned { path: string; text: string; kind: string; id: string; hash: 
 function inspect(path: string, text: string, secrets: readonly string[]): { kind: string; id: string } | string {
   const problem = pathProblem(path);
   if (problem !== null) return problem;
-  if (secrets.some((s) => s.length >= MIN_SECRET_LENGTH && text.includes(s))) return "it holds the value of a secret the workbench keeps; it is not saved";
+  const kept = "it holds the value of a secret the workbench keeps; it is not saved";
+  if (holdsSecret([text], secrets)) return kept;
   let parsed: ReturnType<typeof parseManifestFile>;
   try {
     parsed = parseManifestFile(path, new TextEncoder().encode(text));
   } catch (err) {
-    return err instanceof Error ? err.message : String(err);
+    return redactSecrets(err instanceof Error ? err.message : String(err), secrets);
   }
+  if (holdsSecret(stringsIn([parsed.body, parsed.text]), secrets)) return kept;
   if (!WRITABLE_KINDS.includes(parsed.kind)) return `a save may not write a ${parsed.kind}`;
   if (parsed.kind === "pivots") {
     const ids = Array.isArray(parsed.body.pivots) ? parsed.body.pivots.map((p) => (typeof p === "object" && p !== null && !Array.isArray(p) && typeof p.id === "string" ? p.id : "")) : [];

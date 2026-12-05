@@ -7,6 +7,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
+import { holdsSecret, stringsIn } from "../core/redact";
 import { LoopFileError, loopFileName, readLoopFile, writeLoopFile } from "../core/loopfile";
 import type { LoopFileEntry, LoopFileManifest } from "../core/loopfile";
 import { writeAll } from "../core/tar";
@@ -24,8 +25,6 @@ const PLACE_KEYS = ["location", "credential", "user", "tls_verify", "confirmed"]
 const NEVER_EXPORTED = ["model", "script"];
 const MANIFEST_FILE = /\.(?:ya?ml|md)$/i;
 const FRONT_MATTER = /^(---\r?\n)([\s\S]*?\r?\n)?(---(?:\r?\n|$))/;
-/** The shortest value that counts as a secret value here: shorter ones would match ordinary text. */
-const MIN_SECRET = 8;
 const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).split("\n")[0]!;
 const codeOf = (err: unknown): unknown => (typeof err === "object" && err !== null ? (err as { code?: unknown }).code : undefined);
@@ -76,13 +75,16 @@ export function sameContent(m: { kind: string; body: Record<string, Json>; text?
 
 // ---------- export ----------
 
-/** Refuses `bytes` when any secret value is in them, naming the file and never the value. */
-function searchSecrets(path: string, bytes: Uint8Array, secrets: readonly string[]): void {
-  const hay = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (const s of secrets) {
-    if (s.length < MIN_SECRET) continue;
-    if (hay.includes(Buffer.from(s, "utf8"))) throw new LoopFileError(`the export is refused: ${path} holds the value of a secret the workbench holds`);
+/** Refuses `bytes` when any secret value is in them, as written, escaped, or as a string of the manifest they parse to, naming the file and never the value. */
+function searchSecrets(path: string, bytes: Uint8Array, secrets: readonly string[], parsed: unknown = null): void {
+  let said = parsed;
+  if (said === null && MANIFEST_FILE.test(path)) {
+    try {
+      const m = parseManifestFile(path, bytes);
+      said = [m.body, m.text];
+    } catch { said = null; }
   }
+  if (holdsSecret([new TextDecoder().decode(bytes), ...stringsIn(said)], secrets)) throw new LoopFileError(`the export is refused: ${path} holds the value of a secret the workbench holds`);
 }
 
 /** The loop and every loop it runs, each once, the loop itself first; refuses a sub-loop that is not usable at the hash the lock names. */
@@ -195,7 +197,7 @@ export async function exportLoop(deps: { loops: LoopCatalog; registry: Registry;
     loop: id, version: loop.lock.version, title: loop.lock.title, about: loop.lock.about, hash: loop.pipeline.hash, legacy_hash: loop.pipeline.legacy_hash ?? null,
     lock: exportedLock(loop.lock) as unknown as Json, subloops: subloops as unknown as Json[],
   };
-  searchSecrets("loop.json", enc.encode(canonical(header as unknown as Json)), deps.secrets);
+  searchSecrets("loop.json", enc.encode(canonical(header as unknown as Json)), deps.secrets, header);
   const file = loopFileName(id, header.version, header.hash);
   const path = join(toDir, file);
   try {

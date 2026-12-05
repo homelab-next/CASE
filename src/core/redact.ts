@@ -16,13 +16,39 @@ const formsOf = (s: string): string[] => {
   return escaped === s ? [s] : [s, escaped];
 };
 
-/** The text with every secret value, as written and as it is escaped inside a JSON string, replaced by REDACTED. */
+/** The text with every secret value, as written and as it is escaped inside a JSON string, replaced by REDACTED: every match is found in the text as it came, and matches that share characters are replaced as one. */
 export function redactSecrets(text: string, secrets: readonly string[]): string {
-  let out = text;
-  for (const s of searched(secrets)) for (const form of formsOf(s)) out = out.split(form).join(REDACTED);
-  return out;
+  const found: [number, number][] = [];
+  for (const s of searched(secrets)) {
+    for (const form of formsOf(s)) for (let at = text.indexOf(form); at >= 0; at = text.indexOf(form, at + 1)) found.push([at, at + form.length]);
+  }
+  if (found.length === 0) return text;
+  found.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  let out = "";
+  let done = 0;
+  let [start, end] = found[0]!;
+  for (const [from, to] of found.slice(1)) {
+    if (from < end) { end = Math.max(end, to); continue; }
+    out += text.slice(done, start) + REDACTED;
+    done = end;
+    [start, end] = [from, to];
+  }
+  return out + text.slice(done, start) + REDACTED + text.slice(end);
 }
 
+/** Every string of a parsed value, keys among them: what a file says once its quoting is undone. */
+export function stringsIn(value: unknown): string[] {
+  const out: string[] = [];
+  const seen = new Set<object>();
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") { out.push(v); return; }
+    if (typeof v !== "object" || v === null || seen.has(v)) return;
+    seen.add(v);
+    for (const [k, x] of Object.entries(v)) { out.push(k); walk(x); }
+  };
+  walk(value);
+  return out;
+}
 /** Whether any of the texts holds a secret value, as written or as it is escaped inside a JSON string. */
 export function holdsSecret(texts: readonly string[], secrets: readonly string[]): boolean {
   const forms = searched(secrets).flatMap(formsOf);

@@ -196,6 +196,14 @@ ${columns}`;
   expect(checkChange(deps(), root, [{ path: "pivots/extra.yaml", text: pivot("extra_ok", "select src as peer, ts from flows where dst = {value} and ts >= {window.from} and ts < {window.to}") }]).problems).toEqual([]);
 });
 
+test("checkChange refuses a secret value however the file quotes it", () => {
+  for (const [secret, quality] of [['qu"ot\\back-7742', JSON.stringify('the token is qu"ot\\back-7742')], ["it's-a-token-0001", "'it''s-a-token-0001'"]] as const) {
+    const check = checkChange({ ...deps(), secrets: [secret] }, root, [{ path: "sources/extra.yaml", text: sourceText("extra", `quality: ${quality}\n`) }]);
+    expect(check.problems).toEqual(["sources/extra.yaml: it holds the value of a secret the workbench keeps; it is not saved"]);
+    expect(JSON.stringify(check)).not.toContain("0001");
+  }
+});
+
 test("checkChange refuses a file that holds a secret value, without repeating the value", () => {
   const secret = "s3cret-value-for-tests";
   const check = checkChange({ ...deps(), secrets: [secret, "short"] }, root, [{ path: "sources/extra.yaml", text: sourceText("extra", `quality: the token is ${secret}\n`) }]);

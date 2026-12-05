@@ -198,6 +198,21 @@ test("a secret value written into a persona refuses the export and leaves no fil
   expect(exportFiles(loop, loops, registry, ["The"]).length).toBeGreaterThan(0);
 });
 
+test("a secret value that a writer would escape refuses the export too, in a file and in the loop's own header", async () => {
+  const odd = 'qu"ot\\back-7742';
+  const source = join(root, "sources", "warehouse.yaml");
+  writeFileSync(source, readFileSync(source, "utf8").replace("title: Event warehouse", `title: ${JSON.stringify(`token ${odd}`)}`));
+  const { registry, loops } = sampleWb();
+  const message = await refused(exportLoop({ loops, registry, secrets: [odd] }, "investigation", join(dir, "out")));
+  expect(message).toContain("sources/warehouse.yaml");
+  expect(message).not.toContain("back-7742");
+  // written in single quotes, the bytes hold neither form of the value: the parsed string does
+  writeFileSync(source, readFileSync(source, "utf8").replace(/^title: .*$/m, "title: 'it''s-a-token-0001'"));
+  const again = sampleWb();
+  expect(await refused(exportLoop({ loops: again.loops, registry: again.registry, secrets: ["it's-a-token-0001"] }, "investigation", join(dir, "out")))).toContain("sources/warehouse.yaml");
+  expect(existsSync(join(dir, "out")) ? readdirSync(join(dir, "out")) : []).toEqual([]);
+});
+
 test("a loop that runs another exports both loops and both locks", async () => {
   const inline = (id: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
     id, title: id, order: 1, runs: "agent", role: "frame", tools: [], schema: "frame-output", model: { provider: "scripted", model: "sample-run", effort: null }, on_pass: null, on_fail: null, ...over,
