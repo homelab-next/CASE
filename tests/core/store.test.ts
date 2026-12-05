@@ -153,13 +153,15 @@ test("path refuses a name with a separator, a leading dot, or another extension"
   expect(STORE_FILE.test("CASE-12.TLP-AMBER+STRICT.tar.gz")).toBe(true);
 });
 
-test("seenNumbers reads the names and deleted.log and unpacks nothing", () => {
-  writeFileSync(join(store, "CASE-2.TLP-GREEN.tar.gz"), "");
-  writeFileSync(join(store, "CASE-7.TLP-RED.tar.gz"), "");
+test("seenNumbers counts the case files by their case.json, and deleted.log; a file that is no case file is not counted", async () => {
+  await pack(TWO);
+  await pack(THREE);
+  writeFileSync(join(store, "CASE-77.TLP-RED.tar.gz"), "");
+  writeFileSync(join(store, "CASE-78.TLP-RED.tar.gz"), "junk");
   writeFileSync(join(store, "notes.txt"), "CASE-40");
   writeFileSync(join(store, "deleted.log"), '{"file":"CASE-9.TLP-AMBER.tar.gz","head":"x","id":"CASE-9","title":"t","when":"w","who":"analyst"}\nnot json\n{"id":"case-11"}\n');
   const errors: unknown[] = [];
-  expect(new CaseStoreFolder(store).seenNumbers((e) => errors.push(e)).sort((a, b) => a - b)).toEqual([2, 7, 9]);
+  expect(new CaseStoreFolder(store).seenNumbers((e) => errors.push(e)).sort((a, b) => a - b)).toEqual([2, 3, 9]);
   // a line that is not JSON is passed over; an id that is not CASE- and one to nine digits is reported and not counted
   expect(errors.map(String)).toEqual(["CaseFileError: the case store's deleted.log names case-11, which is not a case id; it is not counted"]);
 });

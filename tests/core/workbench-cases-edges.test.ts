@@ -183,7 +183,7 @@ const mark = (): string => readFileSync(join(cases(), ".high-water"), "utf8").tr
 test("a store name with the largest number leaves no id to give: a new case is refused and nothing is made", () => {
   wb.createCase(sample, person);
   mkdirSync(join(dir, "store"));
-  writeFileSync(join(dir, "store", "CASE-999999999.TLP-CLEAR.tar.gz"), "junk");
+  rawCaseFile(join(dir, "store", "CASE-999999999.TLP-CLEAR.tar.gz"), [{ name: "case.json", body: JSON.stringify({ id: "CASE-999999999" }) }]);
   const err = (() => { try { wb.createCase(sample, person); return null; } catch (e) { return e; } })();
   expect(err).toBeInstanceOf(CaseRefused);
   expect((err as CaseRefused).message).toBe("every case id up to CASE-999999999 has been given out here; no new case can be made");

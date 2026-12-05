@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,6 +40,11 @@ const mark = (): string => join(cases(), ".high-water");
 const ls = (d: string): string[] => (existsSync(d) ? readdirSync(d).sort() : []);
 const note = (s: CaseSession, text: string): void => void s.commit(() => [{ type: "feedback.recorded", payload: { measure: "m", kind: "mop", value: 1, note: text }, actor: person }]);
 const startRun = (s: CaseSession): void => void s.commit((_, ids) => [{ type: "run.started", payload: { run: ids.next("run"), pipeline: "investigate", pipeline_hash: "a".repeat(64), stages }, actor: code }]);
+/** Unloads past the load's checks, which unload now makes first: the file stands for one that somebody else wrote. */
+const unloadForged = async (id: string, opts: { to?: string } = {}) => {
+  const unchecked = spyOn(wb as unknown as { loadProblem(id: string, dir: string): string | null }, "loadProblem").mockReturnValue(null);
+  try { return await unloadOk(id, opts); } finally { unchecked.mockRestore(); }
+};
 const unloadOk = async (id: string, opts: { to?: string } = {}) => {
   const r = await wb.unloadCase(id, { actor: person, ...opts });
   if (!r.ok) throw new Error(`unload failed: ${r.reason}`);
@@ -85,7 +90,7 @@ test("a new case never takes an id deleted from the store", async () => {
 
 test("a store file with a higher number, put there by hand, moves the counter past it", () => {
   mkdirSync(join(dir, "store"));
-  writeFileSync(join(dir, "store", "CASE-40.TLP-RED.tar.gz"), "");
+  rawCaseFile(join(dir, "store", "CASE-40.TLP-RED.tar.gz"), [{ name: "case.json", body: JSON.stringify({ id: "CASE-40" }) }]);
   expect(newCase().id).toBe("CASE-41");
 });
 
@@ -520,10 +525,41 @@ test("a file whose every hash matches but whose ledger does not verify is refuse
 });
 
 test("a case file whose ledger holds a gate passed by code is refused", async () => {
-  const s = newCase();
-  s.commit(() => [{ type: "gate.passed", payload: { gate: "publish", stage: "publish" } as never, actor: code }]);
+  newCase();
   const r = await unloadOk("CASE-1");
-  await expectRefused(r.path, CaseFileError, "the case does not verify: gates: BROKEN");
+  let head = { seq: 0, hash: "" };
+  const forged = await repack(r.path, (folder) => {
+    const ledger = Ledger.open(join(folder, "ledger.sqlite"), "CASE-1");
+    const e = ledger.append({ type: "gate.passed", payload: { gate: "publish" }, actor: code });
+    head = { seq: e.seq, hash: e.hash };
+    ledger.close();
+  }, (m) => ({ ...m, head, entries: head.seq }));
+  await expectRefused(forged, CaseFileError, "the case does not verify: gates: BROKEN");
+});
+
+test("a case that could not be loaded back is not unloaded: it stays, and nothing is written", async () => {
+  const s = newCase();
+  s.commit(() => [{ type: "product.published", actor: person, payload: { n: 1, draft_hash: "h", head_hash: "h", dir: "published/1", bundle: { blob: "a".repeat(64), bytes: 1 } } }]);
+  const seq = s.state.seq;
+  await expect(wb.unloadCase("CASE-1", { actor: person })).rejects.toThrow(/CASE-1 does not verify, so it could not be loaded back/);
+  expect(wb.session("CASE-1").state.seq).toBe(seq);
+  expect(ls(join(dir, "store"))).toEqual([]);
+});
+
+test("a file in the store that is no case file takes no case id", () => {
+  mkdirSync(join(dir, "store"), { recursive: true });
+  writeFileSync(join(dir, "store", "CASE-999999999.TLP-GREEN.tar.gz"), "");
+  expect(newCase().id).toBe("CASE-1");
+});
+
+test("a case file whose case.json says another failed validation, or another time, than its ledger is refused", async () => {
+  newCase();
+  const r = await unloadOk("CASE-1");
+  const marked = await repack(r.path, () => {}, (m) => ({ ...m, failed_validation: { publication: 1, entry: 2, resumed_by: "analyst" } as never }));
+  rmSync(r.path);
+  await expectRefused(marked, CaseFileError, "failed_validation");
+  const later = await repack(marked, () => {}, (m) => { const { failed_validation: _f, ...rest } = m; return { ...rest, unloaded_ts: "2030-01-01T00:00:00.000Z" }; });
+  await expectRefused(later, CaseFileError, "unloaded_ts");
 });
 
 test("a file whose ledger was cut short, with case.json re-hashed but naming the old head, is refused: the head is not the one case.json names", async () => {
@@ -725,7 +761,7 @@ async function markedFile(mark: "signed" | "bound" | "none"): Promise<{ file: st
     note(s, "nothing simulated");
   }
   expect(s.state.skipped).toEqual([]);
-  return { file: (await unloadOk(s.id)).path, id: s.id };
+  return { file: (await unloadForged(s.id)).path, id: s.id };
 }
 const refusedLoad = async (into: Workbench, file: string): Promise<unknown> => into.loadCase(file, { actor: person }).then(() => null, (e: unknown) => e);
 
@@ -772,7 +808,7 @@ test("a synthetic workbench passes the fence but still checks the seats; a case 
 test("a case with a persona actor on any entry, with no synthetic or simulated mark, is refused by a real workbench before anything is written", async () => {
   const s = newCase();
   s.commit(() => [{ type: "feedback.recorded", payload: { measure: "m", kind: "mop", value: 1, note: "a persona's" }, actor: { kind: "persona", id: "persona-x", seat: "ao" } }]);
-  const { path } = await unloadOk(s.id, { to: join(dir, "files") });
+  const { path } = await unloadForged(s.id, { to: join(dir, "files") });
   const before = ls(cases());
   await expect(wb.loadCase(path, { actor: person })).rejects.toThrow(SIMULATED_CASE);
   expect(ls(cases())).toEqual(before);
@@ -784,7 +820,7 @@ test("a case whose seats do not verify is refused by loadCase", async () => {
   // a sign-off at a gate whose gate.waiting names no seats: seats BROKEN
   s.commit(() => [{ type: "gate.signed", payload: { gate: "publish", stage: "publish", seat: "me", draft_hash: null, plan: null }, actor: person }]);
   s.commit((st) => [{ type: "run.finished", payload: { outcome: "stopped" }, actor: code, run: st.run.id! }]);
-  const { path } = await unloadOk(s.id, { to: join(dir, "files") });
+  const { path } = await unloadForged(s.id, { to: join(dir, "files") });
   const before = ls(cases());
   await expect(wb.loadCase(path, { actor: person })).rejects.toThrow(/seats: BROKEN at seq \d+: a sign-off at a gate whose gate.waiting names no seats/);
   expect(ls(cases())).toEqual(before);

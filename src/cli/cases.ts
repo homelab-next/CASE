@@ -83,6 +83,9 @@ function parse(argv: string[]): Parsed {
 const messageOf = (err: unknown): string =>
   err instanceof CaseFileError ? err.reasons.join("\n") : err instanceof Error ? err.message : String(err);
 
+/** A line to print: a case's title and a file's name are other people's text, and a control character in one speaks to the terminal. */
+const plain = (line: string): string => line.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g, "");
+
 /** Runs one command and returns the exit code: 0 done, 1 refused or failed, 2 usage. `readLine` reads the typed id for store delete. */
 export async function cases(argv: string[], io: CasesIO): Promise<number> {
   let p: Parsed;
@@ -118,17 +121,17 @@ export async function cases(argv: string[], io: CasesIO): Promise<number> {
       io.log(store.dir);
       for (const c of listing.cases) {
         const m = c.manifest;
-        io.log(`${m.id}  ${m.marking}  ${m.status}  ${m.entries} entries  ${m.unloaded_ts}  ${m.title}`);
+        io.log(plain(`${m.id}  ${m.marking}  ${m.status}  ${m.entries} entries  ${m.unloaded_ts}  ${m.title}`));
       }
-      for (const u of listing.unreadable) io.log(`unreadable ${u.file}: ${u.reason}`);
-      for (const f of listing.leftovers) io.log(`leftover ${f}`);
+      for (const u of listing.unreadable) io.log(plain(`unreadable ${u.file}: ${u.reason}`));
+      for (const f of listing.leftovers) io.log(plain(`leftover ${f}`));
       return 0;
     }
     if (p.form === "store delete") {
       const store = new CaseStoreFolder(config.cases.store);
       const found = await store.find(p.arg!);
       const id = found.manifest.id;
-      io.log(`${id}  ${found.manifest.title}  head ${found.manifest.head.hash}  ${found.file}`);
+      io.log(plain(`${id}  ${found.manifest.title}  head ${found.manifest.head.hash}  ${found.file}`));
       const typed = (await io.readLine(`Type ${id} to delete its file: `)).trim();
       if (typed !== id) {
         io.error(`nothing was deleted: ${typed === "" ? "no id was typed" : `${typed} is not ${id}`}`);

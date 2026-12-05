@@ -1,5 +1,6 @@
 // The case store: a folder of case files, read from each file's case.json alone. Server-side core (like workbench.ts): never imported by
 // src/web or src/core/state. Only a person or code deletes from it; no agent tool reaches this module.
+import { constants as zlib, gunzipSync } from "node:zlib";
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readdirSync, readSync, rmSync, writeSync } from "node:fs";
 import type { Dirent } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -89,6 +90,33 @@ function readLog(path: string): string {
     return new TextDecoder().decode(Buffer.concat(parts));
   } finally {
     closeSync(fd);
+  }
+}
+
+/** The most of a case file read to find its case.json, which comes first. */
+const HEAD_BYTES = 262_144;
+
+/** Whether the file begins as a case file of `id`: gzip, its first member a case.json that names the id. Reads the file's start only, and unpacks no member to disk. */
+function startsAsCaseFile(path: string, id: string): boolean {
+  try {
+    if (!lstatSync(path).isFile()) return false;
+    const fd = openSync(path, constants.O_RDONLY);
+    let head: Buffer;
+    try {
+      const buf = Buffer.alloc(HEAD_BYTES);
+      head = buf.subarray(0, readSync(fd, buf, 0, HEAD_BYTES, 0));
+    } finally {
+      closeSync(fd);
+    }
+    const out = gunzipSync(head, { finishFlush: zlib.Z_SYNC_FLUSH, maxOutputLength: 1 << 26 });
+    const field = (from: number, length: number): string => out.subarray(from, from + length).toString("latin1").replace(/\0.*$/s, "");
+    if (field(0, 100) !== "case.json") return false;
+    const size = Number.parseInt(field(124, 12).trim(), 8);
+    if (!(size > 0) || 512 + size > out.length) return false;
+    const manifest: unknown = JSON.parse(out.subarray(512, 512 + size).toString("utf8"));
+    return isObj(manifest) && manifest.id === id;
+  } catch {
+    return false;
   }
 }
 
@@ -191,7 +219,7 @@ export class CaseStoreFolder {
   }
 
   /**
-   * The numbers in the names of the store's case files and in deleted.log. Reads names only; [] when the store cannot be read (the error goes
+   * The numbers in the names of the store's case files and in deleted.log. Reads each file's start, for its case.json; [] when the store cannot be read (the error goes
    * to `onError`). A name or an id that is not CASE- and one to nine digits is not counted, and is reported to `onError` as a CaseFileError.
    */
   seenNumbers(onError?: (error: unknown) => void): number[] {
@@ -206,7 +234,8 @@ export class CaseStoreFolder {
     const seen = new Set<number>();
     for (const e of entries) {
       const parsed = parseCaseFileName(e.name);
-      if (parsed !== null) seen.add(Number(parsed.id.slice(5)));
+      // a name alone takes no id: a file that is no case file of that id is nothing a case could be loaded from
+      if (parsed !== null) { if (startsAsCaseFile(join(this.dir, e.name), parsed.id)) seen.add(Number(parsed.id.slice(5))); }
       else if (CASE_LIKE.test(e.name)) onError?.(new CaseFileError(`the case store holds ${shown(e.name)}, which is not a case file's name (${CASE_FILE_NAME_FORM}); its number is not counted`));
     }
     let log: string | null = null;

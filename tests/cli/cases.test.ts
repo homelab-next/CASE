@@ -207,3 +207,12 @@ test("the unload refusals exit 1 with their sentence: a running run", async () =
   expect(loaded()).toEqual(["CASE-1"]);
   expect(existsSync(store) ? readdirSync(store).filter((n) => n.endsWith(".tar.gz")) : []).toEqual([]);
 });
+
+test("store list prints a title with its control characters taken out", async () => {
+  make("Alpha\u001b[31m\u0007 traffic");
+  await run("unload", "CASE-1");
+  out = [];
+  expect(await run("store", "list")).toBe(0);
+  expect(out.join("\n")).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+  expect(out.some((l) => l.endsWith("Alpha[31m traffic"))).toBe(true);
+});

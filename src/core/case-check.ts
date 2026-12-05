@@ -9,6 +9,7 @@ import type { CaseManifest } from "./casefile";
 import { ledgerSchemaProblem } from "./ledger";
 import type { LedgerRow } from "./ledger";
 import { fold } from "./state";
+import { markOf } from "./state/validation-mark";
 import type { StoreListing } from "./store";
 import type { CaseStoreFolder } from "./store";
 import type { Entry } from "./types";
@@ -25,6 +26,9 @@ export function summaryProblem(m: CaseManifest, entries: Entry[]): string | null
     ["status", s.run.status, m.status],
     ["outcome", s.run.outcome, m.outcome],
     ["published", s.published.map((p) => ({ n: p.n, draft_hash: p.draft_hash })), m.published],
+    ["failed_validation", s.run.failed_validation === undefined ? null : markOf(s.run.failed_validation), m.failed_validation ?? null],
+    // the last entry of a packed ledger is the case.unloaded that case.json's time is
+    ["unloaded_ts", entries.at(-1)?.ts ?? null, m.unloaded_ts],
   ];
   const differ = fields.filter(([, a, b]) => canonical(a as Json) !== canonical(b as Json)).map(([k]) => k);
   return differ.length === 0 ? null : `case.json does not say what its ledger says (${differ.join(", ")})`;

@@ -1440,6 +1440,9 @@ export class Workbench {
       this.open();
       if (problem !== null) throw new CaseRefused(problem);
     }
+    // what a load would refuse is refused now, while the folder is still here: nothing is written
+    const held = unloadProblem(session.state) ?? this.linkProblem(id, session.state) ?? this.loadProblem(id, session.dir);
+    if (held !== null) throw new CaseRefused(held);
     const [entry] = session.commit((state) => {
       const problem = unloadProblem(state) ?? this.linkProblem(id, state);
       if (problem !== null) throw new CaseRefused(problem);
@@ -1513,6 +1516,19 @@ export class Workbench {
       this.reportError(new Error(`case ${id} was unloaded, but ${away} could not be removed (it goes when the workbench next opens): ${firstLine(err)}`, { cause: err }));
     }
     return { ok: true, file, path: dest, head: header.head };
+  }
+
+  /** Why this case's folder would not load back from a case file of it, by the checks a load makes of what is in it; null when it would. */
+  private loadProblem(id: string, dir: string): string | null {
+    let failed: string[];
+    try {
+      const all = verifyAll(dir, aloneContext(dir, chainBeside(dir)));
+      failed = [...(all.report.ok ? [] : [formatReport(all.report).split("\n")[0]!]), ...(all.report.published.ok ? [] : ["a published folder is not as its bundle records"]),
+        ...all.checks.filter((c) => !c.ok).flatMap((c) => c.lines.filter((l) => !/: ok\b|NOT CHECKED/.test(l)))];
+    } catch (err) {
+      failed = [firstLine(err)];
+    }
+    return failed.length === 0 ? null : `${id} does not verify, so it could not be loaded back, and is not unloaded: ${failed.join("; ")}`;
   }
 
   /** The failure path of an unload: the case is still in the working set; its session is opened again (if closed) and the failure recorded. */
