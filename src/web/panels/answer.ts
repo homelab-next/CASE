@@ -5,7 +5,7 @@
 // An answer's parts (slice 16) are listed read-only, by id, scorer, field, weight and the size of their truth, never the truth's values; Save
 // sends them back as they are, so a change of the text keeps them. They are set with `improve answer --parts` or `synth answer`.
 import type { CaseState, KnownAnswerState } from "../../core/state";
-import { CONFIDENCES, MARKINGS } from "../../core/types";
+import { CONFIDENCES, MARKINGS, strictest } from "../../core/types";
 import type { ExpectedFinding, Marking } from "../../core/types";
 import { markingChip } from "../chips";
 import { clear } from "../dom";
@@ -23,8 +23,6 @@ export interface AnswerContext { ui: Ui; store: Pick<CaseStore, "id" | "shown" |
 
 /** `asks`: the claim is the person's to say, so a probe that asks the person about it gets the credit (the answer's `asks: true`). */
 interface Row { el: HTMLElement; claim: HTMLInputElement; likelihood: HTMLSelectElement | HTMLInputElement; confidence: HTMLSelectElement; asks: HTMLInputElement }
-
-const strictest = (a: Marking, b: Marking): Marking => (MARKINGS.indexOf(a) >= MARKINGS.indexOf(b) ? a : b);
 
 /** The marking of published product `n`'s draft; null when the case holds no such product. */
 function productMarking(s: CaseState, n: number): Marking | null {
