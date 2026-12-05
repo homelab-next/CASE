@@ -5,7 +5,7 @@ import type { StageEnd, StageEnv } from "../engine";
 import { ContextError, packPart } from "../../agents/context";
 import { citedOf } from "../../agents/draft";
 import { reviewPointsPart } from "../review-points";
-import { BATCH_CALLS_LINE, oneCall, citedCardParts, citedDiscardedLine, citedGoneLine, draftPart, noSchema, stageAgent, titleOf } from "./agent";
+import { BATCH_CALLS_LINE, oneCall, auditCardsPart, citedCardParts, citedDiscardedLine, citedGoneLine, draftPart, noSchema, stageAgent, titleOf } from "./agent";
 
 /** Challenge: the adversary argues against the draft pinned at the start. A must-address challenge still open against that hash fails the stage. */
 export async function challengeRunner(env: StageEnv): Promise<StageEnd> {
@@ -29,6 +29,8 @@ export async function challengeRunner(env: StageEnv): Promise<StageEnd> {
       throw err;
     }
   }
+  const where = deps.pipeline.flow?.audit === "required" ? auditCardsPart(session, d) : null;
+  if (where !== null) extras.push(where);
   try {
     // the other reviewer's latest points and the analyst's answer
     const other = reviewPointsPart(session, deps.pipeline, "challenge");

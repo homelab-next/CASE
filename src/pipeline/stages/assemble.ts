@@ -418,6 +418,8 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     ...(deps.lock?.flow?.checks?.includes("read-before-cite") === true ? ["Read with read_card each card you will cite that is not in your context in full: a digest line is not a reading."] : []),
   ].join("\n");
   const actorId = deps.profile.stages[stage.id]?.agent ?? "analyst";
+  // flow.audit required: a first comparison (none kept from the draft before) is named with whatever else a refused answer lacks
+  const comparisonAsked = deps.pipeline.flow?.audit === "required" && hypIds.length > 0 && !(keep && latest?.product.hypotheses !== undefined);
   // the change follows the record: with nothing published in this case, the only change is a first judgment
   // the kinds are the standard's change terms; its first is the only one while nothing is published
   const nothing = state.published.length === 0;
@@ -427,6 +429,8 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
     const given = a as Record<string, Json>;
     return [
       ...(auditAsked && !Object.hasOwn(given, "claims") ? [`the output holds no claim audit: ${AUDIT_NEEDED}`] : []),
+      // the one re-ask says this too: it is otherwise found only once the answer fits its schema, when no re-ask is left
+      ...(comparisonAsked && !Object.hasOwn(given, "hypotheses") ? [`the output compares no hypothesis: compare each of ${hypIds.join(", ")} once in hypotheses`] : []),
       ...(terms !== null && nothing && typeof given.change_kind === "string" && given.change_kind !== terms.first_change ? [nothingPublished(terms.first_change)] : []),
       ...(declared !== null && Array.isArray(given.sections) && given.sections.some((s) => isPlainObject(s) && (s as Record<string, Json>).id === SOURCES_SECTION) ? [typedSources] : []),
     ];
@@ -437,7 +441,7 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
       const made = auditAsked ? auditSchema(compared) : compared;
       return declared === null || batch ? made : sectionsSchema(made, declared);
     },
-    ...((terms !== null && nothing) || declared !== null || auditAsked ? { explain } : {}),
+    ...((terms !== null && nothing) || declared !== null || auditAsked || comparisonAsked ? { explain } : {}),
   };
   // an answer over an empty required section or no finding is not accepted; a request for research is not a draft, so it is not held to it
   const lacking = (): string[] => (work.research.length > 0 ? [] : lackingOf(work));

@@ -190,3 +190,32 @@ test("a researcher sent back for a question is asked the same way with review_ca
   // a researcher of the plan's own sub-goal is asked as before
   expect(sent(0, "researcher-g1").messages[1]!.content).not.toContain("Put every call you can");
 });
+
+test("with audit required the reviewers are told which card holds each audited claim id, so an uncited card's claim is not called missing", async () => {
+  const others = { evaluator: [say({ pass: true, findings: [] })], adversary: [say({ done: true, summary: "nothing" })] };
+  const claims = [...CLAIMS, { claim_id: "CL-999999", verdict: "unverified" }];
+  await withClaims([WRITE, out({ claims })], AUDIT, others);
+  const card = Object.values(rig!.s.state.cards).find((c) => c.title === "The claims")!.id;
+  for (const id of ["evaluator", "adversary"]) {
+    const system = sent(0, id).messages[0]!.content;
+    expect(system, id).toContain(`CL-000001: ${card}`);
+    expect(system, id).toContain("CL-999999: in no card of this case");
+    expect(system, id).toContain("a card the draft does not cite");
+  }
+  await withClaims([WRITE, out({ claims: CLAIMS })], BATCH, others);
+  expect(sent(0, "evaluator").messages[0]!.content).not.toContain("a card the draft does not cite");
+});
+
+test("an answer that fails its schema and compares no hypothesis is told both at once", async () => {
+  const hyp = (id: string) => ({ id, statement: `statement ${id}`, assumptions: ["a1"], would_confirm: "c", would_refute: "r" });
+  const compared = ["H1", "H2"].map((id) => ({ id, verdict: "open", finding_ids: [], cites: [] }));
+  rig?.close();
+  const plan = planOut("192.0.2.17", { hypotheses: [hyp("H1"), hyp("H2")] }, { tests: ["H1"] });
+  rig = flowRig({ orchestrator: [say(FRAME)], planner: [say(plan)], "researcher-g1": G1, "researcher-g2": G2, analyst: [WRITE, out({ change_kind: "consistent with" }), out({ hypotheses: compared })] }, AUDIT, { edit: audit });
+  rig.engine.start(human);
+  await rig.engine.advance();
+  rig.engine.acceptPlan({ actor: human, budgets: { s3: 1 } });
+  await rig.engine.advance();
+  expect(last(2)).toContain("the output compares no hypothesis: compare each of H1, H2 once in hypotheses");
+  expect(latestDraft(rig!.s.state)!.product.hypotheses).toEqual(compared as never);
+});

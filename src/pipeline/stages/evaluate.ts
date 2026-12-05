@@ -5,7 +5,7 @@ import type { StageEnd, StageEnv } from "../engine";
 import { ContextError } from "../../agents/context";
 import { citedOf } from "../../agents/draft";
 import { reviewPointsPart } from "../review-points";
-import { agentActor, citedCardParts, citedDiscardedLine, citedGoneLine, draftPart, noSchema, stageAgent, titleOf } from "./agent";
+import { agentActor, auditCardsPart, citedCardParts, citedDiscardedLine, citedGoneLine, draftPart, noSchema, stageAgent, titleOf } from "./agent";
 
 /** Evaluate: checks the draft pinned at the start of the stage against the cards it cites. The verdict is recorded against that draft's hash. */
 export async function evaluateRunner(env: StageEnv): Promise<StageEnd> {
@@ -23,6 +23,8 @@ export async function evaluateRunner(env: StageEnv): Promise<StageEnd> {
   ].join("\n");
   const actorId = deps.profile.stages[stage.id]?.agent ?? "evaluator";
   const extras = [draftPart(session, d), ...citedCardParts(session, deps.registry, d)];
+  const where = deps.pipeline.flow?.audit === "required" ? auditCardsPart(session, d) : null;
+  if (where !== null) extras.push(where);
   try {
     // the other reviewer's points and the analyst's answers
     const other = reviewPointsPart(session, deps.pipeline, "evaluate");

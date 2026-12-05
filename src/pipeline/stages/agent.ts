@@ -1,6 +1,8 @@
 import type { Json } from "../../core/canonical";
 import { parseJson } from "../../core/canonical";
 import type { Schema } from "../../core/schema";
+import { claimIdsOf } from "../../core/drafting-limits";
+import { strictest } from "../../core/types";
 import type { CaseSession } from "../../core/session";
 import { runUsage } from "../../core/state";
 import type { Actor, Draft, Entry, ModelChoice, PackItem, TimeWindow } from "../../core/types";
@@ -177,6 +179,22 @@ export async function stageAgent(env: StageEnv, opts: {
       }
       return { kind: "stalled", reason: `${title}: the agent used all its turns without an answer` };
   }
+}
+
+/**
+ * flow.audit required: where each claim id of the draft's audit is. A reviewer is given the cited cards only, so it would otherwise read a claim of an uncited card as one the case does not hold.
+ * As strict as the strictest card it names. Null for a draft with no audit.
+ */
+export function auditCardsPart(session: CaseSession, draft: Draft): PackPart | null {
+  const claims = draft.product.claims ?? [];
+  if (claims.length === 0) return null;
+  const cards = Object.values(session.state.cards);
+  const held = claims.map((c) => ({ id: c.claim_id, cards: cards.filter((card) => claimIdsOf({ [card.id]: card }).has(c.claim_id)) }));
+  const text = [
+    "The draft's claim audit is the analyst's verdict on claims of the reports, not a finding: no finding has to cite them. A claim id may be in a card the draft does not cite, which you are not given in full; it is not missing from the case for that. Code looked each id up:",
+    ...held.map((h) => `${h.id}: ${h.cards.length === 0 ? "in no card of this case" : h.cards.map((c) => c.id).join(", ")}`),
+  ].join("\n");
+  return packPart({ kind: "note", id: "audit-cards", title: "Where the audited claim ids are", text, fixed: true, entries: session.entries(), written_by: [], floor: strictest(draft.product.marking, ...held.flatMap((h) => h.cards.map((c) => c.marking))) });
 }
 
 /** flow.review_calls batch: what the task of a challenge, and of a researcher sent back for a question, says of its replies. */
