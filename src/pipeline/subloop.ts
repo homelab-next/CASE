@@ -37,6 +37,8 @@ function publishedProduct(state: Readonly<CaseState>): Product | null {
   return state.drafts.findLast((d) => d.hash === last.draft_hash)?.product ?? null;
 }
 
+const PRODUCT_SELECTORS: readonly InputSelector[] = ["findings.latest", "product.latest"];
+
 /** One selector's value from the parent's state; the reason when the parent cannot give it. */
 function select(state: Readonly<CaseState>, sel: InputSelector): Json | { missing: string } {
   const meta = state.meta!;
@@ -102,9 +104,12 @@ export function inputsOf(state: Readonly<CaseState>, spec: SubloopSpec, child: R
   const asked = given("question");
   const starting = given("observables");
   const window = given("window");
-  const marking = strictest(meta.marking, ...cards.map((c) => c.marking));
-  // slice 23: the child carries at least the parent's labels and those of each card it is given
-  const labels = unionCompartments(caseLabels(state), ...cards.map((c) => c.compartments));
+  // what the child is asked can be made of the parent's product (a fan-out's item, or findings or the product handed on): its words carry the product's marking
+  const fromProduct = item !== null || Object.keys(inputs).some((n) => PRODUCT_SELECTORS.includes(spec.inputs[n]!));
+  const product = fromProduct ? latestDraft(state as CaseState)?.product ?? null : null;
+  const marking = strictest(meta.marking, ...cards.map((c) => c.marking), ...(product === null ? [] : [product.marking]));
+  // slice 23: the child carries at least the parent's labels, those of each card it is given and those of the product it is asked from
+  const labels = unionCompartments(caseLabels(state), ...cards.map((c) => c.compartments), product?.compartments);
   const made: NewCase = {
     title: `${meta.title} (from ${meta.id} · ${stageTitle})`,
     asked: typeof asked === "string" ? asked : meta.asked,

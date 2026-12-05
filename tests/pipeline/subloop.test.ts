@@ -141,6 +141,22 @@ test("a required input the parent cannot give is refused by name; an optional on
   expect(inputsOf(stateOf(b), sp, required).inputs.prior).toEqual([finding("f1")] as unknown as Json);
 });
 
+test("a child whose question is made from the product, or that is handed part of it, is marked at least as the product is", () => {
+  const b = parent("TLP:GREEN");
+  b.add("draft.revised", { draft: draft(1, product({ marking: "TLP:RED" })) });
+  const p = stateOf(b);
+  const item = { key: "a", observable: { type: "address", value: "198.51.100.77" }, text: { value: "198.51.100.77", action: "look", target: "", owner: "" } };
+  const asked = inputsOf(p, spec({ fan_out: { per: "entities", cap: 3, question: "What is {value}?" } }), INVESTIGATION, "h", item);
+  expect(asked.case.marking).toBe("TLP:RED");
+  const act = inputsOf(p, spec({ fan_out: { per: "to_change", cap: 3, question: "Carry out: {action}" } }), INVESTIGATION, "h", { ...item, observable: null });
+  expect(act.case.marking).toBe("TLP:RED");
+  const handed = inputsOf(p, spec({ inputs: { ...spec().inputs, prior: "findings.latest" } }), { ...INVESTIGATION, prior: { type: "findings", required: true } });
+  expect(handed.case.marking).toBe("TLP:RED");
+  // handed nothing of the draft, the child is marked as the case and its cards are
+  expect(inputsOf(p, spec(), INVESTIGATION).case.marking).toBe("TLP:GREEN");
+  expect(inputsOf(stateOf(parent("TLP:GREEN")), spec(), INVESTIGATION).case.marking).toBe("TLP:GREEN");
+});
+
 /** A finished child: kept cards, two drafts, the first published. */
 function finishedChild(): EntryBuilder {
   const b = new EntryBuilder("CASE-2");
