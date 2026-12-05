@@ -1753,15 +1753,25 @@ export function verifyGates(caseDir: string): GateReport {
   const improveCase = rows.some((r) => r.type === "improve.requested");
   // a persona's gate.passed is a person's in a synthetic setup only when the seats check finds it completes a quorum under a synthetic org
   const personaPasses = walkSeats(caseDir).personaPasses;
+  // the entries that carry a person's authority, the same ones the fold reads from a person only (authorityVeto)
   for (const r of rows) {
-    if (r.type !== "gate.passed" || !isObj(r.payload)) continue;
+    const p = r.payload;
+    if (!isObj(p)) continue;
+    const said = r.type === "gate.passed" ? `the ${String(p.gate)} gate was passed` : r.type === "plan.accepted" ? "the plan was accepted"
+      : r.type === "proposal.accepted" && p.budget !== null ? `a budget was accepted with proposal ${String(p.proposal)}`
+        : r.type === "product.published" ? "the product was published" : r.type === "card.kept" ? `card ${String(p.card)} was kept` : null;
+    if (said === null) continue;
     const a = actors.get(r.seq);
     if (isObj(a) && a.kind === "human") continue;
-    if (isObj(a) && a.kind === "persona" && personaPasses.has(r.seq)) continue;
+    // a persona's pass is a person's only when the seats check finds it completes a quorum; what its publication writes with it, only beside such a pass
+    if (isObj(a) && a.kind === "persona") {
+      if (r.type === "gate.passed" && personaPasses.has(r.seq)) continue;
+      if ((r.type === "product.published" || r.type === "card.kept") && personaPasses.size > 0) continue;
+    }
     const byProbe = isObj(a) && a.kind === "system" && a.id === "improve-probe";
-    if (byProbe && probeChild && r.payload.gate === "plan") continue;
+    if (byProbe && probeChild && (r.type === "plan.accepted" || (r.type === "gate.passed" && p.gate === "plan"))) continue;
     const who = isObj(a) && typeof a.kind === "string" ? `${a.kind}${typeof a.id === "string" ? ` ${a.id}` : ""}` : "an unreadable actor";
-    problems.push({ seq: r.seq, status: "code_passed_gate", detail: `the ${String(r.payload.gate)} gate was passed by ${who}` });
+    problems.push({ seq: r.seq, status: "code_passed_gate", detail: `${said} by ${who}` });
   }
   problems.push(...resumes.problems);
   problems.sort((a, b) => a.seq - b.seq);

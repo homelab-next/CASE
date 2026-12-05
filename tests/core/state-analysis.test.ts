@@ -347,7 +347,7 @@ const HANDLED = [
 ] as const;
 
 function raw(type: string, payload: unknown): Entry {
-  return { ...new EntryBuilder().add("run.resumed", {}), type, payload } as unknown as Entry;
+  return { ...new EntryBuilder().add(type as never, {} as never), type, payload } as unknown as Entry;
 }
 
 function populated(): CaseState {

@@ -5,13 +5,16 @@ const ZERO = "0".repeat(64);
 
 type Extra = Partial<Pick<Entry, "actor" | "cause" | "run" | "stage" | "job" | "ts">>;
 
+const PERSONS: ReadonlySet<EntryType> = new Set<EntryType>(["plan.accepted", "proposal.accepted", "gate.passed", "product.published", "card.kept"]);
+
 export class EntryBuilder {
   readonly entries: Entry[] = [];
   constructor(private readonly caseId = "case-1") {}
 
   add<T extends EntryType>(type: T, payload: Payloads[T], extra: Extra = {}): Entry {
     const seq = this.entries.length + 1;
-    const actor: Actor = { kind: "system", id: "test" };
+    // the entries that carry a person's authority are a person's unless a test says otherwise: the fold reads them from no one else
+    const actor: Actor = PERSONS.has(type) ? { kind: "human", id: "analyst" } : { kind: "system", id: "test" };
     const entry = {
       seq,
       ts: new Date(BASE_MS + seq * 1000).toISOString(),

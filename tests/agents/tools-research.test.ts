@@ -96,7 +96,7 @@ test("run_step on a later hop needs a value, and takes one", async () => {
 });
 
 test("run_step refuses a step that was not accepted or belongs to another sub-goal", async () => {
-  f.s.commit(() => [{ type: "plan.accepted", actor: agent, payload: { plan: "plan-1", steps: ["s1", "s2"], budgets: {} } }]);
+  f.s.commit(() => [{ type: "plan.accepted", actor: person, payload: { plan: "plan-1", steps: ["s1", "s2"], budgets: {} } }]);
   expect((await f.call("run_step", { step: "s4", value: "192.0.2.17", why: "w" })).summary).toBe("step s4 was not accepted");
   expect((await f.call("run_step", { step: "nope", why: "w" })).summary).toStartWith("unknown step: nope; the plan's steps are ");
   f.ctx.subgoal = "g2";

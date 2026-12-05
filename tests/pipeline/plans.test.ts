@@ -17,9 +17,11 @@ import type { Fixture } from "../helpers/tools-fixture";
 
 let f: Fixture;
 let dir: string;
-beforeEach(() => { f = fixture(false); dir = mkdtempSync(join(tmpdir(), "plans-")); });
+/** The skipped entries a test means to leave. */
+let skips = 0;
+beforeEach(() => { skips = 0; f = fixture(false); dir = mkdtempSync(join(tmpdir(), "plans-")); });
 afterEach(() => {
-  expect(f.s.state.skipped).toEqual([]);
+  expect(f.s.state.skipped).toHaveLength(skips);
   f.close();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -234,6 +236,10 @@ test("a plan.accepted by anything but a person pays for nothing", async () => {
   f.s.commit(() => [{ type: "plan.accepted", actor: agent, payload: { plan: "plan-1", steps: ["s1", "s2", "s3", "s4"], budgets: { s3: 1 } } }]);
   expect(await spendPlanBudget(f.s, f.sample.deps, "p1", "s3")).toBeNull();
   expect(f.s.state.proposals.p1!.status).toBe("open");
+  // and the fold read none of it: the agent's acceptance is the one entry skipped
+  expect(f.s.state.skipped.map((x) => x.reason)).toEqual(["only a person accepts a plan"]);
+  expect(f.s.state.plan.budgets).toEqual({});
+  skips = 1;
 });
 
 test("a budget for a step that was not accepted pays for nothing", async () => {

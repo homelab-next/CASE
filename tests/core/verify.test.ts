@@ -1349,7 +1349,8 @@ test("verifyCompare: a result blob no accepted step's query.result holds, or one
   const byEngine = await healthCase(join(root, "copies"));
   const c4 = compareEntry(byEngine).card;
   rawSql(byEngine, `UPDATE entries SET actor = '{"id":"engine","kind":"system"}' WHERE type = 'plan.accepted'`);
-  expect(verifyCompare(byEngine).problem).toBe(`${c4.id}: the plan it compares was accepted by system engine, not by a person or improve-probe in a probe child`);
+  // the fold does not read an acceptance by code, so there is no accepted plan for the card to be of
+  expect(verifyCompare(byEngine).problem).toBe(`${c4.id}: there was no accepted plan when it was made`);
   // a result blob removed from the folder
   const gone = await healthCase(join(root, "copies"));
   const c5 = compareEntry(gone).card;
@@ -1480,4 +1481,21 @@ test("an anchor of another case that had this id is not held against this one, a
   const r = verifyAnchors(dir, chain);
   expect(r).toMatchObject({ ok: true, matched: 1 });
   expect(r.notChecked).toEqual([expect.stringContaining("another case")]);
+});
+
+test("verifyGates reports each entry that carries a person's authority and is not a person's, as the fold skips it", () => {
+  const dir = join(root, "gates-authority");
+  mkdirSync(join(dir, "blobs"), { recursive: true });
+  const ledger = Ledger.open(join(dir, "ledger.sqlite"), "CASE-1");
+  const engine = { kind: "system", id: "engine" } as const;
+  ledger.append({ type: "plan.accepted", actor: engine, payload: { plan: "plan-1", steps: [], budgets: {} } });
+  ledger.append({ type: "proposal.accepted", actor: engine, payload: { proposal: "p1", budget: 5 } });
+  ledger.append({ type: "proposal.accepted", actor: engine, payload: { proposal: "p2", budget: null } });
+  ledger.append({ type: "product.published", actor: engine, payload: { n: 1, draft_hash: "h", head_hash: "h", dir: "published/1", bundle: { blob: "a".repeat(64), bytes: 1 } } });
+  ledger.append({ type: "card.kept", actor: engine, payload: { card: "c1", lane: "l1", index: null } });
+  ledger.close();
+  const r = verifyGates(dir);
+  expect(r).toMatchObject({ ok: false, checked: true });
+  expect(r.problems.map((x) => x.seq)).toEqual([1, 2, 4, 5]);
+  expect(gateLines(r)[0]).toBe("gates: BROKEN at seq 1: the plan was accepted by system engine");
 });

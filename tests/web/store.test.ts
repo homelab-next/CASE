@@ -197,7 +197,8 @@ function longCase(n: number): CaseStore {
     const type = seq % 3 === 1 ? "card.created" : seq % 3 === 2 ? "card.kept" : "card.moved";
     const card = { id: `C-${k}`, title: "t", body: "b", kind: "result", made_by: "agent", query: null, columns: [], column_types: [], rows: [], row_count: 0, coverage: null, empty: null, marking: "TLP:GREEN", source: null, step: null, subgoal: null, why: "w", event_time: null, quality_notes: [] };
     const payload = type === "card.created" ? { card } : type === "card.kept" ? { card: `C-${k}`, lane: "L-1" } : { card: `C-${k}`, lane: "L-1", index: 0 };
-    const e = chained({ seq, ts: "2026-11-23T20:00:00.000Z", case: "CASE-9", actor, type, payload, cause: null, run: null, stage: null, job: null } as unknown as Omit<Entry, "hash" | "prev_hash">, prev);
+    const by = type === "card.kept" ? { kind: "human", id: "analyst" } : actor;
+    const e = chained({ seq, ts: "2026-11-23T20:00:00.000Z", case: "CASE-9", actor: by, type, payload, cause: null, run: null, stage: null, job: null } as unknown as Omit<Entry, "hash" | "prev_hash">, prev);
     prev = e.hash;
     store.push(e);
   }

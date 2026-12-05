@@ -10,7 +10,7 @@ import { applyDeadline } from "./deadline";
 import { applyActions } from "./actions";
 import { applyEvidence } from "./evidence";
 import { applyHold } from "./hold";
-import { applyImprove, probeVeto } from "./improve";
+import { applyImprove, PROBE_ACTOR_ID, probeVeto } from "./improve";
 import { isObj, isStr, malformed, recordSkip } from "./guards";
 import { applyHandoffs } from "./handoffs";
 import { applyRegisters } from "./register";
@@ -73,6 +73,26 @@ export function applyCase(s: CaseState, entry: Entry): CaseState {
  */
 export const REDUCERS: readonly Reducer[] = [applyCase, applyOrg, applyArchive, applyLoops, applyHandoffs, applyRegisters, applyClock, applyTrigger, applyStanding, applyDeadline, applyEvidence, applyHold, applyActions, applyMemory, applyCards, applyPerson, applyRun, applyAnalysis, applyPlaybooks, applyBuilder, applyImprove];
 
+/**
+ * Why an entry that carries a person's authority is not read from this actor; null when it is. A plan's acceptance and a budget accepted with a
+ * proposal are a person's (a probe child's plan is accepted by improve-probe, which probeVeto holds to such a child); a gate passed, a product
+ * published and a card kept are also a persona's, whose sign-offs verify's seats check holds to a synthetic org. Verify reports the same
+ * entries (verifyGates). Read by no reducer past this: the whole entry is skipped.
+ */
+export function authorityVeto(entry: Pick<Entry, "type" | "actor" | "payload">): string | null {
+  const kind = entry.actor?.kind;
+  if (kind === "human") return null;
+  const probe = entry.actor?.kind === "system" && entry.actor.id === PROBE_ACTOR_ID;
+  switch (entry.type) {
+    case "plan.accepted": return probe ? null : "only a person accepts a plan";
+    case "proposal.accepted": return (entry.payload as { budget?: unknown }).budget === null ? null : "only a person accepts a budget";
+    case "gate.passed": return kind === "persona" || probe ? null : "only a person passes a gate";
+    case "product.published": return kind === "persona" ? null : "only a person publishes a product";
+    case "card.kept": return kind === "persona" ? null : "only a person keeps a card";
+    default: return null;
+  }
+}
+
 /** Leaves everything as it was except seq, head_ts and the record of what was skipped. */
 function skip(state: CaseState, entry: Entry, reason: string): CaseState {
   return recordSkip({ ...state, seq: entry.seq, head_ts: entry.ts }, entry, reason);
@@ -85,7 +105,7 @@ export function applyWith(state: CaseState, entry: Entry, reducers: readonly Red
   if (!isObj(entry.payload)) return skip(state, entry, "malformed payload");
   try {
     // an entry the improve loop's rules refuse whoever reads it (slice 14); none can be in a ledger written before it
-    const veto = probeVeto(state, entry);
+    const veto = probeVeto(state, entry) ?? authorityVeto(entry);
     if (veto !== null) return skip(state, entry, veto);
     // a seats field of the wrong shape (slice 17) skips the whole entry, so no reducer reads the rest of it
     const shape = seatsShapeProblem(entry);

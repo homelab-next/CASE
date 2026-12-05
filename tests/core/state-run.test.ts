@@ -487,7 +487,7 @@ const HANDLED = [
 ] as const;
 
 function raw(type: string, payload: unknown): Entry {
-  return { ...new EntryBuilder().add("run.resumed", {}), type, payload } as unknown as Entry;
+  return { ...new EntryBuilder().add(type as never, {} as never), type, payload } as unknown as Entry;
 }
 
 /** A state with a run, plan, job, query, card and proposal, so reducers have something to damage. */
@@ -941,4 +941,34 @@ test("run.paused with a child hold keeps it, and a resume by code clears the pau
   b.add("run.paused", { reason: "r", hold: { kind: "child", stage: "investigate" } as never });
   b.add("run.paused", { reason: "r", hold: { kind: "child", stage: "investigate", child: 2 } as never });
   expect(fold(b.entries).skipped.map((x) => x.reason)).toEqual(["malformed run.paused", "malformed run.paused"]);
+});
+
+test("the entries that carry a person's authority are read from a person only: another actor's is skipped and changes nothing", () => {
+  const agent = { actor: { kind: "agent", id: "researcher", stage: "research" } as never };
+  const code = { actor: { kind: "system", id: "engine" } as const };
+  const base = (): EntryBuilder => {
+    const b = new EntryBuilder();
+    b.add("plan.proposed", { plan: { id: "plan-1", goal: "g", subgoals: [], steps: [] } as never });
+    b.add("proposal.created", { proposal: { id: "p1", kind: "costly_query", title: "t", by: "x", estimate: { amount: 1, unit: "rows" }, pivot: null, pivot_hash: null, source_hash: "h", text: "q", bound: {}, window: { from: null, to: null }, why: "w" } as never });
+    return b;
+  };
+  for (const [type, payload, who] of [
+    ["plan.accepted", { plan: "plan-1", steps: [], budgets: {} }, [agent, code, { actor: { kind: "persona", id: "persona-ao", seat: "ao" } as never }]],
+    ["proposal.accepted", { proposal: "p1", budget: 5 }, [agent, code]],
+    ["gate.passed", { gate: "publish" }, [agent, code]],
+    ["product.published", { n: 1, draft_hash: "h", head_hash: "h", dir: "published/1", bundle: { blob: "a".repeat(64), bytes: 1 } }, [agent, code]],
+    ["card.kept", { card: "c1", lane: "l1", index: null }, [agent, code]],
+  ] as const) {
+    for (const extra of who) {
+      const b = base();
+      const before = fold(b.entries);
+      b.add(type, payload as never, extra);
+      const after = fold(b.entries);
+      expect(after.skipped.slice(before.skipped.length).map((x) => x.seq)).toEqual([3]);
+      expect({ ...after, seq: 0, head_ts: null, skipped: [] }).toEqual({ ...before, seq: 0, head_ts: null, skipped: [] });
+    }
+    const mine = base();
+    mine.add(type, payload as never);
+    expect(fold(mine.entries).skipped.filter((x) => x.seq === 3)).toEqual([]);
+  }
 });

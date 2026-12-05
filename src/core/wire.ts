@@ -199,7 +199,7 @@ export interface PublishedReport {
 export interface Custody {
   ok: boolean; entries: number; head: string; first_bad: { seq: number; reason: string } | null;
   bad_blobs: { blob: string; state: string; seq: number }[]; published: PublishedReport; skipped: number; line: string;
-  /** Every check of verify that said something of this case, with its lines. */
+  /** Every check of verify that failed, with its lines; empty for a case that passes them all. */
   checks: { id: string; ok: boolean; lines: string[] }[];
 }
 /** The bundle `approve` would write now, or why there is none. Computed from the ledger; it writes nothing. */

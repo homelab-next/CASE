@@ -209,7 +209,8 @@ test("unload_after on the plan gate, on a pass by code, or on a pass the run is 
   const byCode = atPublish();
   byCode.add("gate.passed", { gate: "publish", unload_after: true }, code);
   expect(byCode.state().archive.unload_after).toBe(false);
-  expect(byCode.state().skipped).toEqual([]);
+  // a pass by code is not read at all
+  expect(byCode.state().skipped.map((x) => x.reason)).toEqual(["only a person passes a gate"]);
 
   const { c: idle } = created();
   idle.add("run.started", { run: "run-1", pipeline: "investigate", pipeline_hash: "a".repeat(64), stages });

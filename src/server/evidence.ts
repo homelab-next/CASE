@@ -109,7 +109,7 @@ export function custodyOf(session: CaseSession): Custody {
     else line = `published folder ${r.published.unrecorded[0] ?? "?"} is not recorded by any entry`;
   }
   return {
-    checks: all.checks.filter((c) => c.lines.length > 0 || !c.ok),
+    checks: failed,
     ok: all.ok, entries: r.entries, head: r.head, first_bad: r.firstBad === null ? null : { seq: r.firstBad.seq, reason: r.firstBad.reason },
     bad_blobs: r.blobs.bad, published: r.published, skipped: session.state.skipped.length, line,
   };

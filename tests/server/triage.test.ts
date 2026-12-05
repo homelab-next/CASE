@@ -168,7 +168,7 @@ test("undo after the run is published refuses and moves nothing", async () => {
 
 test("undo of a system entry refuses", async () => {
   const card = state().incoming[0]!;
-  const sys = s.app.hub.read(id).commit(() => [{ type: "card.kept", actor: { kind: "system", id: "engine" }, payload: { card, lane: state().target!, index: null } }])[0]!;
+  const sys = s.app.hub.read(id).commit(() => [{ type: "card.moved", actor: { kind: "system", id: "engine" }, payload: { card, lane: state().target!, index: 0 } }])[0]!;
   expect(state().undoable.some((u) => u.seq === sys.seq)).toBe(true);
   const before = s.entries(id).length;
   expect(await cmd("undo", { target: sys.seq })).toEqual({ status: 409, body: { ok: false, refused: ["that action can no longer be undone"] } });
