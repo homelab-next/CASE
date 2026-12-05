@@ -1,3 +1,4 @@
+import { memberProblem } from "../../src/core/tar";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,7 +6,7 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { BlobStore } from "../../src/core/blobs";
 import {
-  CaseFileError, caseFileName, checkCaseFile, extractCaseFile, isCaseManifest, memberProblem, parseCaseFileName, readManifest, writeCaseFile,
+  CaseFileError, caseFileName, checkCaseFile, extractCaseFile, isCaseManifest, parseCaseFileName, readManifest, writeCaseFile,
 } from "../../src/core/casefile";
 import type { CaseManifest, ManifestHeader } from "../../src/core/casefile";
 import { Ledger } from "../../src/core/ledger";

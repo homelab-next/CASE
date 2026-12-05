@@ -3,11 +3,10 @@
 // reader are packfile.ts's, shared with the memory file: this file holds only the manifest and its words.
 import { isFailedValidation } from "./state/validation-mark";
 import type { FailedValidation } from "./state/validation-mark";
-import { extractPackFile, isPackEntry, listPackFolder, packFilesWellFormed, readPackFile, writePackFile } from "./packfile";
+import { extractPackFile, isPackEntry, packFilesWellFormed, readPackFile, writePackFile } from "./packfile";
 import type { Destination, PackKind } from "./packfile";
 import { Refused } from "./refused";
 import { isNum, isObj, isStr } from "./state/guards";
-import { memberProblem } from "./tar";
 import { isMarking } from "./types";
 import type { Marking, Observable } from "./types";
 
@@ -80,8 +79,6 @@ export function parseCaseFileName(name: string): { id: string; marking: string }
   return m === null ? null : { id: m[1]!, marking: m[2]! };
 }
 
-export { memberProblem };
-
 /** case.json is read into memory to be parsed; one larger than this is not a manifest this workbench wrote. */
 const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
 
@@ -93,11 +90,6 @@ const CASE_KIND: PackKind<CaseManifest> = {
     journal: "the ledger has an unfinished journal",
   },
 };
-
-/** Every regular file under `dir`, hashed. Throws CaseFileError for a link or a special file, naming it. */
-export function listCaseFolder(dir: string): CaseFileEntry[] {
-  return listPackFolder(CASE_KIND, dir);
-}
 
 // ---------- writing ----------
 

@@ -177,13 +177,11 @@ test("a sink's refusal is passed on as it was thrown", async () => {
   expect(caught).toBe(thrown);
 });
 
-test("every case-file test still passes with casefile.ts reading and writing through tar.ts", async () => {
+test("every case-file test still passes with casefile.ts reading and writing through tar.ts", () => {
   // the existing tests/core/casefile.test.ts runs unchanged; this holds casefile.ts to the one tar reader and writer
   const text = readFileSync(join(import.meta.dir, "../../src/core/casefile.ts"), "utf8");
-  expect(text).toMatch(/from "\.\/tar"/);
+  expect(text).toMatch(/from "\.\/packfile"/);
   for (const gone of ["function ustarHeader", "function splitName", "function octalField", "function gzipInto", "class Source", "function readHeader", "function kindProblem", "createGunzip", "createGzip"]) {
     expect({ gone, found: text.includes(gone) }).toEqual({ gone, found: false });
   }
-  const casefile = await import("../../src/core/casefile");
-  expect(casefile.memberProblem).toBe(memberProblem);
 });
