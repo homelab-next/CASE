@@ -225,14 +225,13 @@ export function makePipeline(ui: Ui, open: Open, arg: string | null): View {
     return { state: "loading" };
   };
   const textBlock = (roleName: string, text: string, cls = "message"): HTMLElement => h("div", { class: cls }, h("span", { class: "role" }, roleName), h("pre", null, text));
-  const outcomeWords = (t: TurnRecord): string => t.outcome;
 
   const turnKids = (t: TurnRecord, repaint: () => void): Child[] => {
     const key = t.request;
     const shown = shownTurns.has(key);
     const head = h("div", { class: "turn-head" },
       h("span", { class: "actor" }, t.actor), " · ", h("span", { class: "model" }, `${t.model}${t.effort === null ? "" : ` (${t.effort})`}`), " · ", h("span", { class: "where" }, WHERE[t.where]), " · ",
-      h("span", { class: "marking" }, t.marking), " · ", h("span", { class: "outcome" }, outcomeWords(t)),
+      h("span", { class: "marking" }, t.marking), " · ", h("span", { class: "outcome" }, t.outcome),
       t.reason === null ? null : h("span", { class: "reason" }, ` ${t.reason}`), " ", timeEl(ui, t.ts, "local"), " ",
       h("button", { type: "button", data: { action: "show" }, title: shown ? "Hide the recorded text" : "Fetch and show the recorded text of this turn", on: { click: () => { if (shownTurns.has(key)) shownTurns.delete(key); else shownTurns.add(key); repaint(); } } }, shown ? "Hide" : "Show"));
     const partList = h("div", { class: "parts" },

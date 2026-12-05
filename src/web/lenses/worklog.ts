@@ -5,7 +5,6 @@ import { tag } from "../chips";
 import type { TagKind } from "../chips";
 import { actorLabel, describe } from "../describe";
 import { syncList } from "../dom";
-import { utc } from "../time";
 import type { Ui, View } from "../ui";
 
 type Kind = Entry["actor"]["kind"];
@@ -56,7 +55,7 @@ export function makeWorklog(ui: Ui, open: Open): View {
   const make = (entry: Entry): HTMLElement => {
     const d = describe(entry, ui.ref);
     const kids = [
-      h("time", { title: "UTC" }, utc(entry.ts)), tagKind(entry),
+      h("time", { title: "UTC" }, entry.ts), tagKind(entry),
       " ", h("span", { class: "actor-id" }, actorLabel(entry.actor)), " ", h("span", { class: "what" }, d.what),
       d.detail === "" ? null : h("span", { class: "detail" }, ` ${d.detail}`),
     ];
@@ -71,7 +70,6 @@ export function makeWorklog(ui: Ui, open: Open): View {
   const paint = (node: HTMLElement, entry: Entry): void => {
     const card = node.dataset.about;
     if (card !== undefined) node.classList.toggle("muted", store.shown.cards[card]?.place !== "lane");
-    void entry;
   };
 
   function repaint(): void {

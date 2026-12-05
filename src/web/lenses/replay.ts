@@ -6,7 +6,6 @@ import { clear, fileLink, syncList } from "../dom";
 import type { Child } from "../dom";
 import { isBoundary, matches, seek, step } from "../replay";
 import type { ReplayFilter } from "../replay";
-import { utc } from "../time";
 import type { Ui, View } from "../ui";
 
 const PLAY_MS = 600;
@@ -135,7 +134,7 @@ export function makeReplay(ui: Ui, open: Open, arg: string | null): ReplayView {
       class: e.seq === at() ? "replay-row current" : "replay-row", current: e.seq === at(), role: "listitem", tabindex: 0, data: { seq: String(e.seq) }, title: d.detail,
       on: { click: go, keydown: (ev) => { const k = ev as KeyboardEvent; if (k.key === "Enter" || k.key === " ") { k.preventDefault(); go(); } } },
     },
-    h("span", { class: "mark" }, e.seq === at() ? "▸" : ""), h("span", { class: "seq" }, String(e.seq)), " ", h("time", { title: utc(e.ts) }, `${e.ts.slice(11, 19)} UTC`), " ",
+    h("span", { class: "mark" }, e.seq === at() ? "▸" : ""), h("span", { class: "seq" }, String(e.seq)), " ", h("time", { title: e.ts }, `${e.ts.slice(11, 19)} UTC`), " ",
     h("span", { class: "actor-id" }, actorLabel(e.actor)), " ", h("span", { class: "what" }, d.what), d.detail === "" ? null : h("span", { class: "detail" }, ` ${d.detail}`));
   };
   const paintRow = (n: HTMLElement, e: Entry, here: number | null): void => {
@@ -191,7 +190,7 @@ export function makeReplay(ui: Ui, open: Open, arg: string | null): ReplayView {
       head.textContent = here === null
         ? `Replay · live · ${total()} entries`
         : entry === null ? `Replay · entry ${here} of ${total()} · before the first entry`
-          : `Replay · entry ${here} of ${total()} · ${utc(entry.ts)} · ${entry.actor.kind}: ${actorLabel(entry.actor)}`;
+          : `Replay · entry ${here} of ${total()} · ${entry.ts} · ${entry.actor.kind}: ${actorLabel(entry.actor)}`;
       what.textContent = entry === null ? "" : (() => { const d = describe(entry, ui.ref); return d.detail === "" ? d.what : `${d.what} — ${d.detail}`; })();
       play.hidden = timer !== null; halt.hidden = timer === null;
       (prev as HTMLButtonElement).disabled = here !== null && step(store.entries, here, -1, filter) === null;

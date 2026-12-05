@@ -1,10 +1,5 @@
 import type { Ui } from "./ui";
 
-/** The ISO text with milliseconds, as recorded. */
-export function utc(ts: string): string {
-  return ts;
-}
-
 /** "14:02" today, "23 Nov 14:02" otherwise, in `zone` (the browser's own when omitted). */
 export function shortLocal(ts: string, now: Date, zone?: string): string {
   const when = new Date(ts);
@@ -21,9 +16,9 @@ export function shortLocal(ts: string, now: Date, zone?: string): string {
   return sameDay ? hm : `${a.day} ${a.month} ${hm}`;
 }
 
-/** <time datetime=ts>: mode "utc" shows utc(ts); mode "local" shows shortLocal with utc(ts) as the tooltip. */
+/** <time datetime=ts>: mode "utc" shows the ISO text as recorded; mode "local" shows shortLocal with it as the tooltip. */
 export function timeEl(ui: Ui, ts: string, mode: "utc" | "local"): HTMLElement {
-  const el = ui.h("time", mode === "local" ? { title: utc(ts) } : null, mode === "utc" ? utc(ts) : shortLocal(ts, new Date()));
+  const el = ui.h("time", mode === "local" ? { title: ts } : null, mode === "utc" ? ts : shortLocal(ts, new Date()));
   (el as HTMLTimeElement).dateTime = ts;
   return el;
 }

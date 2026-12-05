@@ -5,7 +5,7 @@ import type { TagKind } from "../../src/web/chips";
 import { clear, fileLink, link, makeH, syncList, TAGS } from "../../src/web/dom";
 import type { H, Props } from "../../src/web/dom";
 import { makePrefs } from "../../src/web/prefs";
-import { shortLocal, timeEl, utc } from "../../src/web/time";
+import { shortLocal, timeEl } from "../../src/web/time";
 import { testUi } from "../helpers/dom";
 
 let win: Window;
@@ -46,7 +46,6 @@ test("a card chip reads the card id, opens it, and is dashed when proposed", () 
 
 test("timeEl shows UTC with milliseconds, or local time with UTC as the tooltip", () => {
   expect(timeEl(ui, "2026-11-23T20:02:11.482Z", "utc").textContent).toBe("2026-11-23T20:02:11.482Z");
-  expect(utc("2026-11-23T20:02:11.482Z")).toBe("2026-11-23T20:02:11.482Z");
   const t = timeEl(ui, "2026-11-23T20:02:11.482Z", "local");
   expect(t.tagName).toBe("TIME");
   expect(t.getAttribute("title")).toBe("2026-11-23T20:02:11.482Z");

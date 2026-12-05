@@ -164,7 +164,6 @@ export function makePivotPanel(ui: Ui, store: CaseStore, nav: Pick<Nav, "focusCa
     const before = store.live.seq;
     const cost = limit();
     const sent = await ui.send("run_route", { have: values, want, window, why: why.trim(), max_weight: cost === "bad" ? null : cost, allow_unconfirmed: unconfirmed });
-    void route;
     if (sent === null) return;
     // a new route starts a new trail: nothing of the last one (budgets typed, lookups run) carries over
     after = before; upTo = sent.seq; job = null; trailSig = ""; routeWindow = window;

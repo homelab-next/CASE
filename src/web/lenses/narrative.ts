@@ -380,15 +380,14 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
     for (const { id, title } of SECTION_TITLES) {
       if (id === "key_findings") {
         sections.push(h("section", { class: "edit-section", data: { section: id } }, h("h3", { class: "section-title" }, title), d.product.key_findings.map((f) => {
-          const field = <E extends HTMLElement>(node: E): E => node;
-          const statement = field(h("textarea", { name: `Statement of ${f.id}`, value: f.statement }) as HTMLTextAreaElement);
-          const likelihood = field(h("input", { type: "text", name: `Likelihood of ${f.id}`, value: f.likelihood }) as HTMLInputElement);
-          const confidence = field(h("select", { name: `Confidence of ${f.id}` }, CONFIDENCES.map((c) => h("option", { value: c }, c))) as HTMLSelectElement);
+          const statement = h("textarea", { name: `Statement of ${f.id}`, value: f.statement }) as HTMLTextAreaElement;
+          const likelihood = h("input", { type: "text", name: `Likelihood of ${f.id}`, value: f.likelihood }) as HTMLInputElement;
+          const confidence = h("select", { name: `Confidence of ${f.id}` }, CONFIDENCES.map((c) => h("option", { value: c }, c))) as HTMLSelectElement;
           confidence.value = f.confidence;
-          const basis = field(h("input", { type: "text", name: `Basis of ${f.id}`, value: f.confidence_basis }) as HTMLInputElement);
-          const cites = field(h("input", { type: "text", name: `Cites of ${f.id}`, value: f.cites.join(", "), placeholder: "c1, c2" }) as HTMLInputElement);
-          const assumptions = field(h("textarea", { name: `Assumptions of ${f.id}`, value: f.assumptions.join("\n"), placeholder: "One per line" }) as HTMLTextAreaElement);
-          const reasoning = field(h("textarea", { name: `Reasoning of ${f.id}`, value: f.reasoning }) as HTMLTextAreaElement);
+          const basis = h("input", { type: "text", name: `Basis of ${f.id}`, value: f.confidence_basis }) as HTMLInputElement;
+          const cites = h("input", { type: "text", name: `Cites of ${f.id}`, value: f.cites.join(", "), placeholder: "c1, c2" }) as HTMLInputElement;
+          const assumptions = h("textarea", { name: `Assumptions of ${f.id}`, value: f.assumptions.join("\n"), placeholder: "One per line" }) as HTMLTextAreaElement;
+          const reasoning = h("textarea", { name: `Reasoning of ${f.id}`, value: f.reasoning }) as HTMLTextAreaElement;
           fields.set(f.id, { statement, likelihood, confidence, basis, cites, assumptions, reasoning });
           const row = (label: string, input: HTMLElement): HTMLElement => h("label", { class: "edit-row" }, h("span", { class: "label" }, label), input);
           return h("fieldset", { class: "edit-finding", data: { finding: f.id } }, h("legend", null, `Finding ${f.id}`),
@@ -529,7 +528,6 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
       } },
       name: `Answer challenge ${id}`,
     }, "Answer") as HTMLButtonElement;
-    void s;
     return h("div", { class: "answer-form" }, box, kind, button, refusalLine(h, refusals.get(`challenge:${id}`), `n:challenge:${id}`));
   };
   /**
@@ -806,7 +804,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
       if (el.querySelector(".no-draft") === null) el.insertBefore(h("p", { class: "empty no-draft" }, "No draft yet."), questionsBox.nextSibling);
     } else {
       el.querySelector(".no-draft")?.remove();
-      paint(toolsBox, [d.hash, edit, ro(), s.run.status, s.cards === s.cards], () => toolsView(s, d));
+      paint(toolsBox, [d.hash, edit, ro(), s.run.status], () => toolsView(s, d));
       seats.update();
       paint(gateBox, [d.hash, s.run, s.reviews, s.challenges, s.published, s.questions, s.overrules, preview, store.live.seq, rejecting, ro(), ui.me.role, inflightVersion, seats.version()], () => gateView(s, d));
       paint(reviewBox, [d.hash, s.reviews, s.challenges, s.conflicts, s.run, s.published, s.cards, ro(), inflightVersion], () => reviewView(s, d));
