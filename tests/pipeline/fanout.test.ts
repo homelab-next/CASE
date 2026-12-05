@@ -309,6 +309,24 @@ test("a stop between two starts: the rerun adopts the first two children and the
   expect(wb.listCases()).toHaveLength(4);
 });
 
+test("a pause stops the fan-out: the child being made is recorded, no further child is made or driven, and a resume makes the rest", async () => {
+  const s = wb.createCase(input, human, { loop: "triage" });
+  sessions.push(s);
+  const e = Engine.open(s, { ...composed.deps, children: host }, { runners: { frame: frameWith(ENTITIES_4) } });
+  engines.push(e);
+  host.afterCreate = () => { host.afterCreate = null; e.pause(human); };
+  e.start(human);
+  await e.advance();
+  expect(s.state.run).toMatchObject({ status: "paused", pause_reason: "paused by analyst" });
+  expect(ofType(s, "subloop.started")).toHaveLength(1);
+  expect(wb.listCases()).toHaveLength(2);
+  expect(ofType(child("CASE-2"), "model.request")).toEqual([]);
+  expect(child("CASE-2").state.run.status).toBe("none");
+  await e.resume(human);
+  expect(ofType(s, "subloop.started").map((x) => [x.payload.slot, x.payload.child])).toEqual([[0, "CASE-2"], [1, "CASE-3"], [2, "CASE-4"]]);
+  expect(host.created).toBe(3);
+});
+
 test("a stopped child fails the collect stage with the child's reason once every child has ended, the finishes recorded", async () => {
   const { s, e } = await startParent(ENTITIES_4);
   await carryChild(e, "CASE-2");

@@ -531,6 +531,9 @@ test("a person's pause made while the child is driven is kept: the stage does no
   e.start(human);
   await e.advance();
   expect(s.state.run).toMatchObject({ status: "paused", pause_reason: "paused by analyst", hold: null });
+  // the child that was being made is recorded, and not driven
+  expect(ofType(s, "subloop.started")).toHaveLength(1);
+  expect(child().state.run.status).toBe("none");
   const n = s.entries().length;
   await e.childSettled("CASE-2");
   expect(s.entries()).toHaveLength(n);

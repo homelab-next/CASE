@@ -19,6 +19,9 @@ const ENGINE: Actor = { kind: "system", id: "engine" };
 export const NO_CHILDREN = "this workbench cannot run a sub-loop here";
 const firstLine = (err: unknown): string => (err instanceof Error ? err.message : String(err)).split("\n")[0]!.slice(0, 300);
 
+/** Whether the run this stage was started in may no longer start anything: paused by a person or a stop, finished, or another run. */
+const halted = (s: Readonly<CaseState>, run: string | null): boolean => s.run.id !== run || s.run.status === "paused" || s.run.status === "finished";
+
 /** What a recorded finish gives the stage: a pass, or a fail with the child's reason when the child was stopped. */
 function endOf(rec: SubloopState, reason: string | null): StageEnd {
   const f = rec.finished!;
@@ -74,6 +77,7 @@ export const subloopRunner: StageRunner = async (env) => {
     }
     // the floor is the parent's case marking; the child's own marking is at least it and at least each card it is given
     const link: ChildLink = { parent: session.id, run, stage: stage.id, attempt, loop: spec.loop, input_hash: made.input_hash, depth, floor: s0.meta!.marking, ...withCompartments(made.case.compartments ?? []) };
+    if (halted(s0, run)) return { kind: "stopped" };
     // a child a stopped process made for this very link, and the parent never recorded, is adopted: never a second one
     const child = children.find(link) ?? children.create(made.case, link, made.cards);
     session.commit((s) => {
@@ -92,6 +96,7 @@ export const subloopRunner: StageRunner = async (env) => {
   const before = children.read(ref);
   if (before === null) return { kind: "waiting_child", child, reason: notTheChild(ref) };
   if (before.state.run.status !== "finished") {
+    if (halted(session.state, run)) return { kind: "stopped" };
     try {
       await children.drive(ref, { loop });
     } catch (err) {
@@ -192,6 +197,7 @@ async function asyncStage(env: StageEnv, spec: SubloopSpec): Promise<StageEnd> {
       if (err instanceof Refused) return { kind: "stalled", reason: `${stage.title}: ${err.message}` };
       throw err;
     }
+    if (halted(session.state, run)) return { kind: "stopped" };
     const link: ChildLink = { parent: session.id, run, stage: stage.id, attempt, loop: spec.loop, input_hash: made.input_hash, depth, floor: s0.meta!.marking, ...withCompartments(made.case.compartments ?? []) };
     const child = children.find(link) ?? children.create(made.case, link, made.cards);
     session.commit((s) => {
@@ -211,6 +217,7 @@ async function asyncStage(env: StageEnv, spec: SubloopSpec): Promise<StageEnd> {
     const ref = childRefOf(session.id, rec);
     const view = children.read(ref);
     if (view === null || view.state.run.status === "finished") continue;
+    if (halted(session.state, run)) return { kind: "stopped" };
     try {
       await children.drive(ref, { loop });
     } catch { /* the collect stage looks again */ }
@@ -264,6 +271,7 @@ async function collectStage(env: StageEnv, spec: SubloopSpec): Promise<StageEnd>
     const before = children.read(ref);
     if (before === null) return { kind: "waiting_child", child: rec.child, reason: notTheChild(ref) };
     if (before.state.run.status !== "finished") {
+      if (halted(session.state, run)) return { kind: "stopped" };
       try {
         await children.drive(ref, { loop });
       } catch (err) {
