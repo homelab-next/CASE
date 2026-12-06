@@ -1,14 +1,11 @@
+import { LENSES } from "./lenses";
+
 /** The keyboard map: the one table both the key handler and the "?" card are made from. */
 export type Area = "anywhere" | "incoming" | "columns" | "lanes" | "lenses" | "replay";
 export interface KeyBinding { area: Area; keys: readonly string[]; action: string; label: string }
 
 const b = (area: Area, keys: readonly string[], action: string, label: string): KeyBinding => ({ area, keys, action, label });
-const LENS_KEYS: readonly [string, string, string][] = [
-  ["a", "agent", "Agent"], ["s", "steps", "Steps"], ["t", "timeline", "Timeline"], ["g", "graph", "Graph"], ["r", "narrative", "Narrative"], ["w", "worklog", "Worklog"], ["m", "memory", "Memory"],
-  ["d", "discarded", "Discarded"], ["b", "jobs", "Jobs"], ["q", "pipeline", "Pipeline"], ["i", "improve", "Improve"], ["e", "replay", "Replay"],
-];
-
-export const KEYMAP: readonly KeyBinding[] = [
+const BEFORE_LENSES: readonly KeyBinding[] = [
   b("anywhere", ["?"], "help", "Show keys"),
   b("anywhere", ["/"], "command_bar", "Command bar"),
   b("anywhere", ["Escape"], "up", "Close, then step up a level"),
@@ -35,11 +32,15 @@ export const KEYMAP: readonly KeyBinding[] = [
   b("lanes", ["x", "Backspace"], "discard", "Discard"),
   b("lanes", ["u"], "undo", "Undo"),
   b("lanes", ["c"], "cite", "Cite"),
-  ...LENS_KEYS.map(([key, id, title]) => b("lenses", [key], `lens_${id}`, title)),
+];
+const AFTER_LENSES: readonly KeyBinding[] = [
   b("lenses", ["v"], "dock_side", "Dock side"),
   b("replay", ["j", "ArrowDown"], "replay_next", "Next entry"),
   b("replay", ["k", "ArrowUp"], "replay_prev", "Previous entry"),
 ];
+
+/** The keyboard map, a lens's key taken from the lens registry (src/web/lenses/index.ts) each time it is read. */
+export const keymap = (): readonly KeyBinding[] => [...BEFORE_LENSES, ...LENSES.map((l) => b("lenses", [l.key], `lens_${l.id}`, l.title)), ...AFTER_LENSES];
 
 /** "j", "J" → "j"; with Shift held a letter is "Shift+H"; " " → "Space"; Shift+Tab and Shift+Enter keep their Shift; everything else as typed. */
 export function keyOf(event: KeyboardEvent): string {
@@ -78,8 +79,9 @@ export function areaOf(target: Element | null): Area | null {
 /** The binding for `key` in the focused area, then (for a column area) "columns", then "lenses", then "anywhere". */
 export function bindingFor(area: Area, key: string): KeyBinding | null {
   const order: Area[] = area === "incoming" || area === "lanes" ? [area, "columns", "lenses", "anywhere"] : area === "anywhere" ? ["lenses", "anywhere"] : [area, "lenses", "anywhere"];
+  const map = keymap();
   for (const a of order) {
-    const hit = KEYMAP.find((x) => x.area === a && x.keys.includes(key));
+    const hit = map.find((x) => x.area === a && x.keys.includes(key));
     if (hit !== undefined) return hit;
   }
   return null;

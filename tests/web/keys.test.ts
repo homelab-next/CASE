@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { page } from "../helpers/dom";
 import type { Page } from "../helpers/dom";
-import { KEYMAP, areaOf, dispatchKey, keyOf } from "../../src/web/keys";
+import { areaOf, dispatchKey, keymap, keyOf } from "../../src/web/keys";
 import { LENSES } from "../../src/web/lenses";
 import type { LensDef } from "../../src/web/lenses";
 
@@ -29,7 +29,7 @@ const EXPECTED = [
   "columns:Tab,l,]:next_column", "columns:Shift+Tab,h,[:prev_column", "columns:0:focus_incoming",
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `columns:${n}:target_${n}`),
   "lanes:j,ArrowDown:next_card", "lanes:k,ArrowUp:prev_card", "lanes:Shift+H:card_left", "lanes:Shift+L:card_right", "lanes:F2:rename_lane", "lanes:Enter:open_card", "lanes:x,Backspace:discard", "lanes:u:undo", "lanes:c:cite",
-  ...[["a", "agent"], ["s", "steps"], ["t", "timeline"], ["g", "graph"], ["r", "narrative"], ["w", "worklog"], ["m", "memory"], ["d", "discarded"], ["b", "jobs"], ["q", "pipeline"], ["i", "improve"], ["e", "replay"]].map(([k, id]) => `lenses:${k}:lens_${id}`),
+  ...[["a", "agent"], ["s", "steps"], ["r", "narrative"], ["t", "timeline"], ["g", "graph"], ["w", "worklog"], ["m", "memory"], ["d", "discarded"], ["b", "jobs"], ["q", "pipeline"], ["i", "improve"], ["e", "replay"]].map(([k, id]) => `lenses:${k}:lens_${id}`),
   "lenses:v:dock_side", "replay:j,ArrowDown:replay_next", "replay:k,ArrowUp:replay_prev",
 ];
 
@@ -68,12 +68,12 @@ const stubTarget = (q: Page, tag: string, props: Record<string, string> = {}): E
 };
 
 test("the map is the one in the plan", () => {
-  expect(KEYMAP.map((b) => `${b.area}:${b.keys.join(",")}:${b.action}`)).toEqual(EXPECTED);
+  expect(keymap().map((b) => `${b.area}:${b.keys.join(",")}:${b.action}`)).toEqual(EXPECTED);
 });
 
 test("no key is bound twice in one area", () => {
-  for (const area of new Set(KEYMAP.map((b) => b.area))) {
-    const keys = KEYMAP.filter((b) => b.area === area).flatMap((b) => b.keys);
+  for (const area of new Set(keymap().map((b) => b.area))) {
+    const keys = keymap().filter((b) => b.area === area).flatMap((b) => b.keys);
     expect(new Set(keys).size).toBe(keys.length);
   }
 });
@@ -110,7 +110,7 @@ test("dispatchKey runs the binding, says whether one ran, and ignores a key with
 
 test("every action in the map has a handler, and every handler is in the map", async () => {
   const q = await open();
-  expect(Object.keys(q.actions()).sort()).toEqual([...new Set(KEYMAP.map((b) => b.action))].sort());
+  expect(Object.keys(q.actions()).sort()).toEqual([...new Set(keymap().map((b) => b.action))].sort());
 });
 
 test("the ? card lists every binding, grouped by area, and nothing else", async () => {
@@ -118,14 +118,14 @@ test("the ? card lists every binding, grouped by area, and nothing else", async 
   const before = focused(q);
   q.press("?");
   const rows = q.all("[role=dialog] tr").map((r) => r.textContent);
-  expect(rows.length).toBe(KEYMAP.length);
+  expect(rows.length).toBe(keymap().length);
   expect(q.all("[role=dialog] h3").map((e) => e.textContent)).toEqual(["Anywhere", "Incoming", "Columns", "Lanes", "Lenses", "Replay"]);
   expect(q.q("[role=dialog]").getAttribute("aria-modal")).toBe("true");
   expect(q.q("[role=dialog]").getAttribute("aria-label")).toBe("Keys");
   expect(q.q("[role=dialog] tr kbd").tagName.toLowerCase()).toBe("kbd");
   expect(focused(q)).toBe(q.q("[role=dialog]"));
-  const labels = KEYMAP.map((b) => b.label);
-  expect(q.all("[role=dialog] tr").map((r) => r.lastElementChild!.textContent)).toEqual(KEYMAP.map((b) => b.label));
+  const labels = keymap().map((b) => b.label);
+  expect(q.all("[role=dialog] tr").map((r) => r.lastElementChild!.textContent)).toEqual(keymap().map((b) => b.label));
   expect(labels.length).toBe(rows.length);
   q.press("Escape");
   expect(q.doc.querySelector("[role=dialog]")).toBeNull();
@@ -287,7 +287,7 @@ test("F2 renames the focused lane", async () => {
 test("each lens letter opens its lens and V flips the dock side", async () => {
   const q = await open();
   const seen: string[] = [];
-  const ids = [["a", "agent"], ["s", "steps"], ["t", "timeline"], ["g", "graph"], ["r", "narrative"], ["w", "worklog"], ["m", "memory"], ["d", "discarded"], ["b", "jobs"], ["q", "pipeline"], ["e", "replay"]] as const;
+  const ids = [["a", "agent"], ["s", "steps"], ["r", "narrative"], ["t", "timeline"], ["g", "graph"], ["w", "worklog"], ["m", "memory"], ["d", "discarded"], ["b", "jobs"], ["q", "pipeline"], ["e", "replay"]] as const;
   for (const [k, id] of ids) lens(id, k, seen);
   first(q).focus();
   for (const [k, id] of ids) { q.press(k); expect(q.store()).not.toBeNull(); expect(seen.at(-1)).toBe(id); }
@@ -471,7 +471,7 @@ test("the ? card says the bar's state word, outside the key table", async () => 
   const q = await open();
   q.press("?");
   expect(q.q("[role=dialog] .command-words").textContent).toBe("state <what you know> in the command bar adds a statement of yours as a card in Incoming");
-  expect(q.all("[role=dialog] tr").length).toBe(KEYMAP.length);
+  expect(q.all("[role=dialog] tr").length).toBe(keymap().length);
 });
 test("the ? card says the bar's answer and overrule words", async () => {
   const q = await open();

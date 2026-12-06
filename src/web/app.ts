@@ -20,7 +20,8 @@ import { makeHelp } from "./views/help";
 import { dispatchKey } from "./keys";
 import { nextThing } from "./derive";
 
-export type LensId = "agent" | "steps" | "timeline" | "graph" | "narrative" | "worklog" | "memory" | "discarded" | "jobs" | "pipeline" | "improve" | "replay";
+/** A lens's id, as its entry in the registry (src/web/lenses/index.ts) names it. */
+export type LensId = string;
 export type Route = { screen: "home" } | { screen: "pick" } | { screen: "new"; loop?: string } | { screen: "store" } | { screen: "soon"; mode: string } | { screen: "case"; id: string; at?: number }
   | { screen: "loops" } | { screen: "loop"; id: string } | { screen: "loop_edit"; id: string } | { screen: "memory" } | { screen: "queue" };
 

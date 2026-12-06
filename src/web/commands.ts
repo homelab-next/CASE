@@ -54,7 +54,7 @@ export function parseCommand(text: string, ctx: CommandContext): Intent {
     const rest = prefixed[2]!;
     const byId = caseById(rest);
     if (byId) return byId;
-    if (verb !== "investigate" && LENSES.some((l) => l.id === rest)) return inCase({ kind: "lens", id: rest as LensId });
+    if (verb !== "investigate" && LENSES.some((l) => l.id === rest)) return inCase({ kind: "lens", id: rest });
     if (verb === "investigate") {
       const hits = ctx.cases.filter((c) => c.title.toLowerCase().includes(rest));
       if (hits.length === 1) return { kind: "open_case", id: hits[0]!.id };

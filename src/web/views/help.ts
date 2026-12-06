@@ -1,5 +1,5 @@
 import { clear } from "../dom";
-import { KEYMAP } from "../keys";
+import { keymap } from "../keys";
 import type { Area } from "../keys";
 import type { Ui } from "../ui";
 
@@ -15,7 +15,7 @@ export function makeHelp(ui: Ui, host: HTMLElement): { open(): void; close(): bo
     h("h2", null, "Keys"),
     SECTIONS.map(([area, title]) => h("section", { class: "help-section" },
       h("h3", null, title),
-      h("table", null, h("tbody", null, KEYMAP.filter((k) => k.area === area).map((k) =>
+      h("table", null, h("tbody", null, keymap().filter((k) => k.area === area).map((k) =>
         h("tr", null, h("td", { class: "keys" }, k.keys.map((key, i) => [i > 0 ? " " : null, h("kbd", null, SHOWN[key] ?? key)])), h("td", null, k.label))))))),
     h("p", { class: "command-words" }, h("code", null, "state <what you know>"), " in the command bar adds a statement of yours as a card in Incoming"),
     h("p", { class: "command-words" }, h("code", null, "answer ask-1 <your answer>"), " answers the question an agent put to you"),
