@@ -30,14 +30,14 @@ export class TarError extends Refused {
   }
 }
 
-/** Why a member name may not be used; null when it may. */
-export function memberProblem(name: string): string | null {
+/** Why a member name may not be used; null when it may. `whole` names what a path must not leave. */
+export function memberProblem(name: string, whole = "the case folder"): string | null {
   if (name === "") return "an empty name";
   if (name.includes("\0")) return "a NUL in a path";
   if (name.includes("\\")) return "a backslash in a path";
   if (name.startsWith("/")) return "an absolute path";
   const segments = name.split("/");
-  if (segments.some((s) => s === "." || s === "..")) return "a path that leaves the case folder";
+  if (segments.some((s) => s === "." || s === "..")) return `a path that leaves ${whole}`;
   if (segments.some((s) => s === "")) return "an empty path segment";
   return null;
 }

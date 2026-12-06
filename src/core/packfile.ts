@@ -69,6 +69,9 @@ export const MAX_PATH_BYTES = 255;
 export const MAX_PATH_DEPTH = 16;
 export const pathTooLong = (path: string): boolean => Buffer.byteLength(path) > MAX_PATH_BYTES || path.split("/", MAX_PATH_DEPTH + 1).length > MAX_PATH_DEPTH;
 
+/** Why a path may not be listed in a pack, or null: the limit on a listed path, then the tar reader's rule, in the words of `whole`. */
+export const listedPathProblem = (name: string, whole: string): string | null => (name !== "" && pathTooLong(name) ? "too long or too deep a path" : memberProblem(name, whole));
+
 /** A listed member of a kind: a path the tar reader takes, not the manifest, not a journal, that the kind holds; a hash; a size. */
 export const isPackEntry = (x: unknown, kind: Pick<PackKind<never>, "manifest" | "pathProblem">): x is PackEntry =>
   isObj(x) && isStr(x.path) && !pathTooLong(x.path) && memberProblem(x.path) === null && x.path !== kind.manifest && !JOURNALS.includes(x.path) && kind.pathProblem(x.path) === null

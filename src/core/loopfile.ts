@@ -8,7 +8,7 @@ import { canonical } from "./canonical";
 import type { Json } from "./canonical";
 import { WORKBENCH_VERSION } from "./casefile";
 import { sha256Hex } from "./hash";
-import { intoMemory, readPackFile, writePackMembers, pathTooLong } from "./packfile";
+import { intoMemory, listedPathProblem, readPackFile, writePackMembers } from "./packfile";
 import type { PackEntry, PackKind } from "./packfile";
 import { Refused } from "./refused";
 import { isNum, isObj, isStr } from "./state/guards";
@@ -56,17 +56,9 @@ export function parseLoopFileName(name: string): { loop: string; version: number
   return m === null ? null : { loop: m[1]!, version: Number(m[2]!), hash12: m[3]! };
 }
 
-/** Why a path may not be a member of a loop file, in the loop file's words; null when it may. */
+/** Why a path may not be a member of a loop file, in the loop file's words; null when it may: the tar reader's rule, and the limit on a listed path. */
 function nameProblem(name: string): string | null {
-  if (name === "") return "an empty name";
-  if (pathTooLong(name)) return "too long or too deep a path";
-  if (name.includes("\0")) return "a NUL in a path";
-  if (name.includes("\\")) return "a backslash in a path";
-  if (name.startsWith("/")) return "an absolute path";
-  const segments = name.split("/");
-  if (segments.some((s) => s === "." || s === "..")) return "a path that leaves the loop file";
-  if (segments.some((s) => s === "")) return "an empty path segment";
-  return null;
+  return listedPathProblem(name, "the loop file");
 }
 
 const isCount = (x: unknown, min: number): x is number => isNum(x) && Number.isSafeInteger(x) && x >= min;
