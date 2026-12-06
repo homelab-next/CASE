@@ -58,9 +58,8 @@ export interface BuilderContext {
   secrets(): readonly string[];
 }
 
-/** The stage of the builder's profile, and the profile. */
+/** The stage of the builder's profile (the profile itself is named by the configuration, builder.profile). */
 export const BUILDER_STAGE = "builder";
-export const BUILDER_PROFILE = "loop-builder";
 export const STALE = "this file changed since it was proposed; ask the builder to propose again";
 const NO_MODEL = "The builder has no model. Choose one for this session.";
 const QUESTION_MAX = 4000;
@@ -402,7 +401,7 @@ export function builderParts(session: CaseSession, deps: EngineDeps, secrets: re
   const { state } = session;
   const registry = deps.runner.registry;
   try {
-    const profile = loadProfile(registry, BUILDER_PROFILE);
+    const profile = loadProfile(registry, deps.config.builder.profile);
     const parts: PackPart[] = [...stageParts(registry, profile, BUILDER_STAGE, { schema: null, objective: null }), casePart(state)];
     const loop = loopPart(session, deps);
     if (loop !== null) parts.push(loop);
@@ -478,7 +477,7 @@ async function answer(ctx: BuilderContext, deps: EngineDeps, secrets: readonly s
   const limit = Object.hasOwn(state.pack_limits, BUILDER_STAGE) ? state.pack_limits[BUILDER_STAGE]! : null;
   const pack = assemblePack(builderParts(session, deps, secrets), { budget: packBudget(who.context), case_marking: builderMarking(state), max_marking: limit });
   if ("too_big" in pack) throw new Error("the fixed context no longer fits the model");
-  const profile = loadProfile(deps.runner.registry, BUILDER_PROFILE);
+  const profile = loadProfile(deps.runner.registry, deps.config.builder.profile);
   const actor: Extract<Actor, { kind: "agent" }> = {
     kind: "agent", id: profile.stages[BUILDER_STAGE]?.agent ?? "builder", stage: BUILDER_STAGE, profile: profile.id, model: who.choice.model, effort: who.choice.effort, where: who.provider.where,
   };

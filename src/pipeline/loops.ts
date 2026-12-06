@@ -46,6 +46,9 @@ export interface LoopManifest {
   uses: { playbooks: string[]; pivots: string[]; sources: string[] };
   /** The case type a case made on this loop takes when the person names none; null when the loop names none. */
   case_type: string | null;
+  /** Whether this loop's cases are the triage queue's, and the pivot its plan must run; written only when the manifest has the key (see isQueueLoop, planFirstOf). */
+  queue?: boolean;
+  plan_runs_first?: string;
   /** The handoffs this loop declares (slice 19), written only when the manifest has the key. */
   handoffs?: HandoffDecl[];
   /** The triggers this loop declares (slice 20), written only when the manifest has the key. */
@@ -160,6 +163,9 @@ const LOOP_SCHEMA: Schema = {
     components: { type: "object", additionalProperties: { type: "object" } },
     uses: { type: "object", additionalProperties: false, properties: { playbooks: strList, pivots: strList, sources: strList } },
     case_type: { type: "string", pattern: CASE_TYPE_ID.source },
+    // this loop's cases are the rows of the triage queue; and the pivot a plan of it must run
+    queue: { type: "boolean" },
+    plan_runs_first: { type: "string", minLength: 1 },
     // checked by handoffProblem, so each refusal has its sentence
     handoffs: { type: "array", items: { type: "object" } },
     // checked by triggerProblem, so each refusal has its sentence
@@ -177,6 +183,17 @@ const LOOP_SCHEMA: Schema = {
     flow: {},
   },
 };
+
+/** What loop files written before `queue` and `plan_runs_first` were held to, by their names: read for a file that does not say. */
+const BEFORE_THE_FIELDS: Record<string, { queue: boolean; plan_runs_first: string }> = {
+  "intake-triage": { queue: true, plan_runs_first: "alert_to_details" },
+  "intake-triage-flow": { queue: false, plan_runs_first: "alert_to_details" },
+};
+const before = (id: string): { queue: boolean; plan_runs_first: string } | null => (Object.hasOwn(BEFORE_THE_FIELDS, id) ? BEFORE_THE_FIELDS[id]! : null);
+/** Whether a loop's cases are rows of the triage queue. */
+export const isQueueLoop = (m: Pick<LoopManifest, "id" | "queue">): boolean => m.queue ?? before(m.id)?.queue ?? false;
+/** The pivot a plan of this loop must run, or null. */
+export const planFirstOf = (m: Pick<LoopManifest, "id" | "plan_runs_first">): string | null => m.plan_runs_first ?? before(m.id)?.plan_runs_first ?? null;
 
 /** An inline stage: a stage body without kind, validated as a stage manifest is; its hash is that of its canonical body. */
 function inlineStage(body: Record<string, Json>): StageManifest | string {
@@ -198,7 +215,7 @@ export function parseLoop(m: LoadedManifest, flow?: FlowCtx): LoopManifest | str
   const b = m.body as unknown as {
     id: string; title: string; about?: string; version: number; profile: string; entry: string; stages: (string | Record<string, Json>)[];
     inputs?: Record<string, { type: LoopInput["type"]; required?: boolean }>; outputs?: Record<string, LoopOutput>; components?: Record<string, Record<string, Json>>;
-    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[]; compartments?: Compartment[]; scope?: "required"; flow?: unknown;
+    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; queue?: boolean; plan_runs_first?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[]; compartments?: Compartment[]; scope?: "required"; flow?: unknown;
   };
   if (b.compartments !== undefined) { const why = compartmentsProblem(b.compartments); if (why !== null) return `the loop's ${why}`; }
   const ids: string[] = [];
@@ -282,6 +299,8 @@ export function parseLoop(m: LoadedManifest, flow?: FlowCtx): LoopManifest | str
     id: b.id, title: b.title, about: b.about ?? "", version: b.version, hash: m.hash, path: m.root === "" ? null : rootRelative(m.root, m.path), root: m.root === "" ? null : m.root,
     implicit: false, profile: b.profile, entry: b.entry, stages: b.stages, inputs, outputs: { ...(b.outputs ?? {}) }, components,
     uses: { playbooks: [...(b.uses?.playbooks ?? [])], pivots: [...(b.uses?.pivots ?? [])], sources: [...(b.uses?.sources ?? [])] }, case_type: b.case_type ?? null,
+    ...(b.queue === undefined ? {} : { queue: b.queue }),
+    ...(b.plan_runs_first === undefined ? {} : { plan_runs_first: b.plan_runs_first }),
     ...(handoffs.length === 0 ? {} : { handoffs }),
     ...(triggers.length === 0 ? {} : { triggers }),
     ...(deadlines.length === 0 ? {} : { deadlines }),

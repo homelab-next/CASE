@@ -228,7 +228,7 @@ export function createApp(opts: AppOptions): App {
     {
       // the triage queue (slice 18): one row per triage case, with the disposition and route of a published note and, once answered, a score
       method: "GET", path: /^\/api\/queue$/, needs: { read: "queue" }, kind: "api",
-      handle: () => json(200, queueView(wb, hub, answerScale(deps))),
+      handle: () => json(200, queueView(wb, hub, answerScale(deps), deps.loops)),
     },
     { method: "GET", path: /^\/api\/reference$/, needs: { read: "reference" }, kind: "api", handle: () => json(200, referenceOf(deps)) },
     {

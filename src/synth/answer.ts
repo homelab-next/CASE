@@ -18,7 +18,7 @@ import type { Actor, Marking } from "../core/types";
 import { CaseNotFoundError, Workbench } from "../core/workbench";
 import type { Config } from "../modules/config";
 import { Engine } from "../pipeline/engine";
-import { queueCaseOf } from "../server/queue";
+import { queueCaseOf, queuedBy } from "../server/queue";
 import type { EngineDeps } from "../pipeline/engine";
 import { AnswerRefused, answerScale, setKnownAnswer } from "../pipeline/improve/answers";
 import { scoreMatter } from "../pipeline/evidence";
@@ -152,7 +152,7 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
       const set = answerFromTruth(session, looking.bound, config, human, opts.product);
       const truth = truthOfCase(session, config);
       // a triage case (slice 18) also says what its published note scores, in code, against the answer just set
-      const score = truth.kind === "triage" ? queueCaseOf(session, "", answerScale(looking.bound))?.row.score ?? null : null;
+      const score = truth.kind === "triage" ? queueCaseOf(session, "", answerScale(looking.bound), queuedBy(looking.bound.loops))?.row.score ?? null : null;
       // slice 24: a matter's product also says what it scores, in code, against the answer just set; a custody break scores 0 (the ledger's lineage, never the truth)
       const matter = matterScoreOf(session, set.product, looking.bound);
       io.log(`known answer set for product ${set.product} of ${session.id} from ${truthLabel(ctx.setup, truth.storyline)} (${set.marking})${score === null ? "" : `; score ${score}`}${matter}${isCtiId(truth.storyline) ? rollupScoreOf(session, set.product, looking.bound) : ""}`);

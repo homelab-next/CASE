@@ -4,7 +4,7 @@
 import { DISPOSITIONS } from "../core/triage";
 import type { Disposition } from "../core/triage";
 import { answerScale } from "../pipeline/improve/answers";
-import { queueCaseOf, queueSummary } from "../server/queue";
+import { queueCaseOf, queuedBy, queueSummary } from "../server/queue";
 import type { QueueCase } from "../server/queue";
 import type { SynthContext } from "./setup";
 import { withWorkbench } from "./workbench";
@@ -30,7 +30,7 @@ export async function synthQueue(ctx: SynthContext, opts: { score: boolean }): P
     const scale = answerScale(deps);
     const cases: QueueCase[] = [];
     for (const c of wb.listCases().sort((a, b) => caseNumber(a.id) - caseNumber(b.id))) {
-      const made = queueCaseOf(wb.session(c.id), c.created_ts, scale);
+      const made = queueCaseOf(wb.session(c.id), c.created_ts, scale, queuedBy(deps.loops));
       if (made !== null) cases.push(made);
     }
     if (cases.length === 0) { io.log("no triage case yet: make some with synth triage"); return 0; }

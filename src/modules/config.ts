@@ -59,9 +59,13 @@ export interface Config {
   triggers: { enabled: boolean };
   /** Limits (slice 20): the most a standing budget may allow per step, in the source's own cost unit (default 5, one small lookup); at most 1000. */
   limits: { standing_step_max: number };
+  /** The loop builder: the profile its requests are made under. */
+  builder: { profile: string };
   loops: {
     /** The loop a case is for when nothing names one. */
     default: string;
+    /** The loop an improve request runs. */
+    improve: string;
     /** The most levels of sub-loop below a case no case started; 0 means no sub-loops. */
     max_depth: number;
     /** The most sub-loops one case may start, over all its runs. */
@@ -169,6 +173,7 @@ const CONFIG_SCHEMA: Schema = {
       additionalProperties: false,
       properties: {
         default: { type: "string", minLength: 1 },
+        improve: { type: "string", minLength: 1 },
         max_depth: { type: "integer", minimum: 0 },
         max_children: { type: "integer", minimum: 1 },
         max_fan_out: { type: "integer", minimum: 1, maximum: 64 },
@@ -179,6 +184,7 @@ const CONFIG_SCHEMA: Schema = {
         imports: { type: "string", minLength: 1 },
       },
     },
+    builder: { type: "object", additionalProperties: false, properties: { profile: { type: "string", minLength: 1 } } },
     registers: {
       type: "object",
       additionalProperties: false,
@@ -272,7 +278,8 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
     cases?: { store?: string; on_complete?: "keep" | "unload"; max_bytes?: number };
     triggers?: { enabled?: boolean };
     limits?: { standing_step_max?: number };
-    loops?: { default?: string; max_depth?: number; max_children?: number; max_fan_out?: number; max_fired_per_tick?: number; flow_ceiling?: Partial<FlowCeiling>; flow_allow?: Partial<FlowAllow>; store?: string; imports?: string };
+    builder?: { profile?: string };
+    loops?: { default?: string; improve?: string; max_depth?: number; max_children?: number; max_fan_out?: number; max_fired_per_tick?: number; flow_ceiling?: Partial<FlowCeiling>; flow_allow?: Partial<FlowAllow>; store?: string; imports?: string };
     registers?: { store?: string };
     actions?: { store?: string };
     memory?: { store?: string; files?: string; max_lessons?: number; max_notes?: number };
@@ -312,9 +319,11 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
       max_bytes: given.cases?.max_bytes ?? DEFAULT_MAX_CASE_BYTES,
     },
     triggers: { enabled: given.triggers?.enabled ?? false },
+    builder: { profile: given.builder?.profile ?? "loop-builder" },
     limits: { standing_step_max: given.limits?.standing_step_max ?? 5 },
     loops: {
       default: given.loops?.default ?? DEFAULT_LOOP,
+      improve: given.loops?.improve ?? "improve",
       max_depth: given.loops?.max_depth ?? 2,
       max_children: given.loops?.max_children ?? 8,
       max_fan_out: given.loops?.max_fan_out ?? 16,

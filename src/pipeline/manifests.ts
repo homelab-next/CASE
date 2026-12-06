@@ -65,6 +65,11 @@ export interface CriterionSpec { controls: string; baseline?: string; /** The cl
 export interface MatchSpec { registry: string }
 /** What a compute stage counts (slice 23, #35): the pivot whose accepted result it counts the records and categories of personal data from. */
 export interface ComputeSpec { pivot: string }
+/** The lookups an intake stage reads: the one whose rows an exhibit is registered from, and the one whose rows a copy is verified from. */
+export interface IntakeSpec { register: string; rows: string }
+/** What an intake stage that names none reads, as one written before it could name them did. */
+export const INTAKE_LOOKUPS: IntakeSpec = { register: "host_to_exhibits", rows: "exhibit_rows" };
+export const intakeLookups = (stage: { intake?: IntakeSpec }): IntakeSpec => stage.intake ?? INTAKE_LOOKUPS;
 /** The product kinds an assemble stage may say it makes; with none it makes an assessment. */
 export const STAGE_PRODUCTS = ["conformance-report", "decision-record", "triage-note", "action-request", "after-action", "status-report", "sitrep"] as const;
 /** A decision gate's record variant is one of the envelope's DR_VARIANTS (one list) and its options, fixed in the loop. */
@@ -95,6 +100,8 @@ export interface StageManifest extends StageDef { hash: string; order: number; r
   match?: MatchSpec;
   /** Set exactly on a stage of role compute (slice 23). */
   compute?: ComputeSpec;
+  /** Only on a stage of role intake, and only when written (see intakeLookups). */
+  intake?: IntakeSpec;
   /** Only on a stage of role assemble, and only when written: the kind of product it makes (absent: an assessment). */
   product?: (typeof STAGE_PRODUCTS)[number];
   /** Only on a stage with product: status-report (slice 20): the report's variant (posture when not written) and the metrics code computes from the kept result cards. */
@@ -182,6 +189,7 @@ const STAGE_SCHEMA: Schema = {
     criterion: { type: "object", additionalProperties: false, required: ["controls"], properties: { controls: { type: "string", minLength: 1 }, baseline: { type: "string", minLength: 1 }, closure: { type: "boolean", enum: [true] } } },
     match: { type: "object", additionalProperties: false, required: ["registry"], properties: { registry: { type: "string", minLength: 1 } } },
     compute: { type: "object", additionalProperties: false, required: ["pivot"], properties: { pivot: { type: "string", minLength: 1 } } },
+    intake: { type: "object", additionalProperties: false, required: ["register", "rows"], properties: { register: { type: "string", minLength: 1 }, rows: { type: "string", minLength: 1 } } },
     product: { type: "string", enum: [...STAGE_PRODUCTS] },
     // checked by routesOf, so each refusal has its sentence
     routes: {},
@@ -202,7 +210,7 @@ type Body = {
   loop?: string; inputs?: Record<string, string>; returns?: Record<string, Record<string, Json>>;
   edge?: "child" | "async"; collect?: string; fan_out?: { per: "entities" | "to_change" | "controls"; roles?: string[]; cap: number; question?: string };
   probe?: { plan_gate?: string } | null;
-  profile?: { sources?: string[] | "all"; pivots?: string[] }; compare?: { rules?: unknown; declared?: boolean; variant?: string }; criterion?: { controls?: string; baseline?: string; closure?: boolean }; match?: { registry?: string }; compute?: { pivot?: string }; product?: (typeof STAGE_PRODUCTS)[number];
+  profile?: { sources?: string[] | "all"; pivots?: string[] }; compare?: { rules?: unknown; declared?: boolean; variant?: string }; criterion?: { controls?: string; baseline?: string; closure?: boolean }; match?: { registry?: string }; compute?: { pivot?: string }; intake?: IntakeSpec; product?: (typeof STAGE_PRODUCTS)[number];
   signers?: Record<string, Json>; decision?: Record<string, Json>; routes?: Json; variant?: string; metrics?: Json;
 };
 
@@ -249,6 +257,7 @@ function profileCompareProblem(b: Body): string | null {
   if (b.criterion !== undefined && b.role !== "criterion") return "only a criterion stage has criterion";
   if (b.match !== undefined && b.role !== "match") return "only a match stage has match";
   if (b.compute !== undefined && b.role !== "compute") return "only a compute stage has compute";
+  if (b.intake !== undefined && b.role !== "intake") return "only an intake stage has intake";
   if (b.product !== undefined && b.role !== "assemble") return "only an assemble stage has product";
   if (b.routes !== undefined && b.product !== "triage-note") return "only a triage-note stage has routes";
   if ((b.variant !== undefined || b.metrics !== undefined) && b.product !== "status-report") return "only a status-report stage has variant and metrics";
@@ -489,6 +498,7 @@ export function stageFrom(body: Record<string, Json>, hash: string, title: strin
   if (b.criterion !== undefined) stage.criterion = { controls: b.criterion.controls!, ...(b.criterion.baseline === undefined ? {} : { baseline: b.criterion.baseline }), ...(b.criterion.closure === true ? { closure: true as const } : {}) };
   if (b.match !== undefined) stage.match = { registry: b.match.registry! };
   if (b.compute !== undefined) stage.compute = { pivot: b.compute.pivot! };
+  if (b.intake !== undefined) stage.intake = { register: b.intake.register, rows: b.intake.rows };
   if (b.product !== undefined) stage.product = b.product;
   if (routes !== null) stage.routes = routes;
   if (b.product === "status-report") {

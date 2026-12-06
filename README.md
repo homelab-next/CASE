@@ -423,11 +423,14 @@ The configuration's `loops` block, with its defaults:
 ```yaml
 loops:
   default: investigation          # the loop of a case made without --loop
+  improve: improve                # the loop an improve request runs
   max_depth: 2                    # the most levels of child cases below a case no case started
   max_children: 8                 # the most child cases one case may start
   store: <data_dir>/loops         # where export writes and the Loops page lists loop files
   imports: <data_dir>/imported    # where an import lands; each folder is a root that is not trusted
 ```
+
+`builder.profile` (default `loop-builder`) names the profile the loop builder works under. A loop may say `queue: true`, so its cases are the rows of the triage queue, and `plan_runs_first: <pivot id>`, so a model's plan without a step on that pivot is refused; a stage of role `intake` may say `intake: { register: <pivot id>, rows: <pivot id> }`. A loop file written before these says none, and is read as it was held: `intake-triage` is the queue's and it and `intake-triage-flow` run `alert_to_details` first; an intake stage reads `host_to_exhibits` and `exhibit_rows`.
 
 A loop may declare a `flow` block that bounds the work it may send backwards: `caps` (each a whole number, held to the person's ceiling in `loops.flow_ceiling`; `replans`, `senior_data_requests`, `adversarial_routebacks` and `loose_ends_passes` are groups, and `total_backedges` binds them all), `routes_back` by challenge class, a `token_budget` set on each run when it starts, `pack: digest` (a code-made line per card, full text only where cited or bearing on an open hypothesis), `personas` and `skills` allow-lists, and `optional` stages. A second send-back on an edge with no new card and no new draft pauses the run. A plan may state up to six hypotheses and the skills and personas it needs, and an analyst may log issues that send a blocked sub-goal back to plan. `loops.flow_allow` limits what the improve loop may add to a flow, and a model manifest's `max_concurrent` limits the requests in flight to its provider. The rules and their refusals are in [docs/flow.md](docs/flow.md). The CTI rollup's stages, caps, validate stage and the lite and triage variants are in [docs/cti-flow.md](docs/cti-flow.md).
 

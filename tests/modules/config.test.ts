@@ -182,13 +182,13 @@ test("write_path is the file the settings came from, or the home file when there
 
 test("loops defaults: default investigation, max_depth 2, max_children 8, store <data_dir>/loops, imports <data_dir>/imported", () => {
   const c = loadConfig({ env: {}, home: "/h", repoRoot: "/repo" });
-  expect(c.loops).toEqual({ default: "investigation", max_depth: 2, max_children: 8, max_fan_out: 16, max_fired_per_tick: 16, store: "/h/.local/share/research-workbench/loops", imports: "/h/.local/share/research-workbench/imported" });
+  expect(c.loops).toEqual({ default: "investigation", improve: "improve", max_depth: 2, max_children: 8, max_fan_out: 16, max_fired_per_tick: 16, store: "/h/.local/share/research-workbench/loops", imports: "/h/.local/share/research-workbench/imported" });
   const dir = tmp();
   const p = file(dir, "conf/c.yaml", "data_dir: /d\nloops:\n  default: triage\n  max_children: 3\n  imports: ./in\n  store: ~/shelf\n");
   expect(loadConfig({ path: p, env: {}, home: "/h", repoRoot: "/repo" }).loops)
-    .toEqual({ default: "triage", max_depth: 2, max_children: 3, max_fan_out: 16, max_fired_per_tick: 16, store: "/h/shelf", imports: join(dir, "conf/in") });
+    .toEqual({ default: "triage", improve: "improve", max_depth: 2, max_children: 3, max_fan_out: 16, max_fired_per_tick: 16, store: "/h/shelf", imports: join(dir, "conf/in") });
   const q = file(dir, "d.yaml", "data_dir: /d\nloops: {}\n");
-  expect(loadConfig({ path: q, env: {}, home: "/h", repoRoot: "/repo" }).loops).toEqual({ default: "investigation", max_depth: 2, max_children: 8, max_fan_out: 16, max_fired_per_tick: 16, store: "/d/loops", imports: "/d/imported" });
+  expect(loadConfig({ path: q, env: {}, home: "/h", repoRoot: "/repo" }).loops).toEqual({ default: "investigation", improve: "improve", max_depth: 2, max_children: 8, max_fan_out: 16, max_fired_per_tick: 16, store: "/d/loops", imports: "/d/imported" });
 });
 
 test("loops.max_fan_out defaults to 16, takes 1 to 64, and refuses 0, 65 and a fraction", () => {
@@ -344,7 +344,7 @@ test("with no org key the configuration is today's plus org: null and synthetic:
   expect(c.org).toBeNull();
   expect(c.synthetic).toBe(false);
   const { org: _org, synthetic: _synthetic, ...rest } = c;
-  expect(Object.keys(rest).sort()).toEqual(["actions", "cases", "data_dir", "glean", "improve", "limits", "loops", "marking_policy", "memory", "path", "questions", "registers", "research", "role", "roots", "secrets_file", "seeker", "server", "triggers", "user", "write_path"]);
+  expect(Object.keys(rest).sort()).toEqual(["actions", "builder", "cases", "data_dir", "glean", "improve", "limits", "loops", "marking_policy", "memory", "path", "questions", "registers", "research", "role", "roots", "secrets_file", "seeker", "server", "triggers", "user", "write_path"]);
   expect(loadConfig({ env: {}, home: "/h", repoRoot: "/repo" })).toMatchObject({ org: null, synthetic: false });
 });
 

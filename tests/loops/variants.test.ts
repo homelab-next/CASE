@@ -12,7 +12,8 @@ import { sha256Hex } from "../../src/core/hash";
 import { Workbench } from "../../src/core/workbench";
 import { loadConfig } from "../../src/modules/config";
 import { Engine } from "../../src/pipeline/engine";
-import { loopPlanProblem, TRIAGE_FIRST_PIVOT } from "../../src/pipeline/plans";
+import { planFirstOf } from "../../src/pipeline/loops";
+import { loopPlanProblem } from "../../src/pipeline/plans";
 import { writeLoopFile } from "../helpers/loop-files";
 import { human, layoutRoot, LAYOUT, liteRig, ofType } from "../helpers/lite-rig";
 import { call, calls, FRAME, G1, G2, planOut, say } from "../helpers/flow-rig";
@@ -24,6 +25,7 @@ const PIN6 = "b0d124abcad877f4f71ffaf2bb18d44c9b935a68860c91da60ca2ee873cc8507";
 const open: (() => void)[] = [];
 afterEach(() => { while (open.length > 0) open.pop()!(); });
 
+const TRIAGE_FIRST_PIVOT = "alert_to_details";
 test("the intake-triage loops of versions 4, 5 and 6 keep their bytes", () => {
   const hash = (p: string): string => sha256Hex(readFileSync(join(SYNTH, p, "loops", "intake-triage.yaml"), "utf8"));
   expect([hash("stack"), hash("stack-org"), hash("stack-insider")]).toEqual([PIN4, PIN5, PIN6]);
@@ -97,8 +99,8 @@ test("intake-triage-flow resolves with no problem and runs to the publish gate o
 
 test("the alert-detail-first plan rule holds for the flow variant as for intake-triage", () => {
   const registry = { pivot: (id: string) => (id === TRIAGE_FIRST_PIVOT ? {} : null) };
-  expect(loopPlanProblem("intake-triage-flow", { steps: [{ pivot: "host_to_ci" }] }, registry)).toContain(TRIAGE_FIRST_PIVOT);
-  expect(loopPlanProblem("intake-triage-flow", { steps: [{ pivot: TRIAGE_FIRST_PIVOT }] }, registry)).toBeNull();
+  expect(loopPlanProblem(planFirstOf({ id: "intake-triage-flow" }), { steps: [{ pivot: "host_to_ci" }] }, registry)).toContain(TRIAGE_FIRST_PIVOT);
+  expect(loopPlanProblem(planFirstOf({ id: "intake-triage-flow" }), { steps: [{ pivot: TRIAGE_FIRST_PIVOT }] }, registry)).toBeNull();
 });
 
 test("structured lessons need a feedback stage that runs an agent", () => {

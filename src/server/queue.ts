@@ -11,14 +11,17 @@ import type { QueueRow } from "../core/queue";
 import { scoreOutput } from "../core/score";
 import type { CaseSession } from "../core/session";
 import { latestDraft } from "../core/state";
+import { isQueueLoop } from "../pipeline/loops";
+import type { LoopCatalog } from "../pipeline/loops";
 import type { AnswerCopy, ProbeOutput } from "../core/state/improve";
 import { kindOf } from "../core/envelope";
 import type { QueueRowView, QueueStatus, QueueView } from "../core/wire";
 import type { CaseHub } from "./hub";
 import type { Workbench } from "../core/workbench";
 
-/** The loop whose cases are the queue's (slice 18, the stack layout's overlay). */
-export const TRIAGE_LOOP = "intake-triage";
+/** Whether a case's loop is one of the queue's: what its manifest says (isQueueLoop), or for a loop not loaded here what its name did. */
+export const queuedBy = (loops: LoopCatalog | undefined) => (id: string | null): boolean =>
+  id !== null && isQueueLoop(loops?.list().find((x) => x.id === id)?.manifest ?? { id });
 const ITEM = /alert group (q-\d{8}-\d{4}) /;
 const SEEDED = /^seeded synthetic task, seed /;
 
@@ -54,13 +57,13 @@ export interface QueueCase { row: QueueRowView; counted: QueueRow | null }
  * The queue's reading of one case: null when it is no row (an improve case, a probe child, a case of another loop whose latest draft is no triage
  * note). A published triage note shows its disposition, route and seats; a known answer on it gives the score, scored in code from the answer alone.
  */
-export function queueCaseOf(session: CaseSession, created_ts: string, scale: readonly string[] | null): QueueCase | null {
+export function queueCaseOf(session: CaseSession, created_ts: string, scale: readonly string[] | null, queued = queuedBy(undefined)): QueueCase | null {
   const state = session.state;
   // an improve case and a probe child are never rows
   if (state.improve.request !== null || state.improve.probe_of !== null || state.meta === null) return null;
   const draft = latestDraft(state);
   const isTn = draft !== null && kindOf(draft.product) === "triage-note";
-  if (state.loop.id !== TRIAGE_LOOP && !isTn) return null;
+  if (!queued(state.loop.id) && !isTn) return null;
   const item = ITEM.exec(state.meta.asked)?.[1] ?? null;
   const seeded = SEEDED.test(state.meta.why);
   const base: QueueRowView = {
@@ -98,7 +101,8 @@ export function queueSummary(cases: readonly QueueCase[]): QueueView["summary"] 
 }
 
 /** The rows of the queue, oldest first, and the summary, from the loaded cases (a case in the store is not read). */
-export function queueView(wb: Workbench, hub: CaseHub, scale: readonly string[] | null): QueueView {
+export function queueView(wb: Workbench, hub: CaseHub, scale: readonly string[] | null, loops?: LoopCatalog): QueueView {
+  const queued = queuedBy(loops);
   const cases: QueueCase[] = [];
   for (const c of wb.listCases()) {
     let session: ReturnType<CaseHub["read"]>;
@@ -109,7 +113,7 @@ export function queueView(wb: Workbench, hub: CaseHub, scale: readonly string[] 
       if (error instanceof CaseRefused) continue;
       throw error;
     }
-    const made = queueCaseOf(session, c.created_ts, scale);
+    const made = queueCaseOf(session, c.created_ts, scale, queued);
     if (made !== null) cases.push(made);
   }
   const rows = cases.map((c) => c.row).sort((a, b) => (a.opened < b.opened ? -1 : a.opened > b.opened ? 1 : a.case.length - b.case.length || (a.case < b.case ? -1 : 1)));

@@ -6,6 +6,7 @@ import type { Registry } from "../../modules/registry";
 import { ContextError, packPart } from "../../agents/context";
 import type { PackPart } from "../../agents/context";
 import { buildPlan, loopPlanProblem } from "../plans";
+import { planFirstOf } from "../loops";
 import { subgoalCapProblem } from "../../core/planned";
 import { HYP_ASSUMPTIONS_MAX, HYP_IDS, HYP_MAX, HYP_TEXT_MAX, planHypothesesProblem } from "../../core/hypotheses";
 import type { NeedsAllow } from "../../core/hypotheses";
@@ -209,7 +210,8 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
     const out = end.output as unknown as PlanOutput;
     let built = buildPlan("", out, deps, frame, research, allow);
     if (!("errors" in built) && ruleApplies(env)) {
-      const problem = loopPlanProblem(session.state.loop.bound?.loop ?? session.state.loop.id ?? "", built, deps.registry);
+      const loop = session.state.loop.bound?.loop ?? session.state.loop.id ?? "";
+      const problem = loopPlanProblem(planFirstOf(deps.loops?.current(loop)?.manifest ?? { id: loop }), built, deps.registry);
       if (problem !== null) built = { errors: [problem] };
     }
     // planned research: a plan is no wider than the loop's cap, and the planner is told so and asked again

@@ -340,7 +340,7 @@ export async function improve(argv: string[], io: ImproveIO, hooks: ImproveHooks
     if (catalog === undefined || !catalog.list().some((x) => x.id === target)) throw new Refused(`no loop "${target}"; \`bun run loops list\` names the loops there are`);
     const problem = targetProblem(catalog, target);
     if (problem !== null) throw new Refused(`loop "${target}" cannot be improved: ${problem}`);
-    if (catalog.current("improve") === null) throw new Refused(`there is no usable improve loop: ${catalog.problems("improve").join("; ") || "none is loaded"}`);
+    if (catalog.current(config.loops.improve) === null) throw new Refused(`there is no usable improve loop: ${catalog.problems(config.loops.improve).join("; ") || "none is loaded"}`);
     const type = p.one.type!;
     if (!(deps.case_types ?? []).some((t) => t.id === type)) throw new Refused(`"${type}" is not a case type`);
     const max = config.improve;
@@ -354,7 +354,7 @@ export async function improve(argv: string[], io: ImproveIO, hooks: ImproveHooks
     if (split !== null) throw new Refused(split);
     const session = wb.createCase(
       { title: `Improve ${target}`, asked: `Make ${type} cases of loop ${target} more correct`, why: "improve", starting: [], window: { from: "", to: "" }, objective: null, marking: p.one.marking as Marking },
-      human, { loop: "improve", type, improve: { target, case_type: type, tasks, candidates, repeats } },
+      human, { loop: config.loops.improve, type, improve: { target, case_type: type, tasks, candidates, repeats } },
     );
     const engine = host.engine(session.id);
     engine.start(human);

@@ -744,18 +744,13 @@ export async function estimateStep(session: CaseSession, deps: RunnerDeps, input
   return result.estimate;
 }
 
-/** The pivot a triage plan must run (the alert's own detail). */
-export const TRIAGE_FIRST_PIVOT = "alert_to_details";
-
-/** The loops held to the alert-detail-first rule: intake-triage and its flow variant (CTI flow, task 5), so the two are compared on the same plan rule. */
-const TRIAGE_LOOPS: readonly string[] = ["intake-triage", "intake-triage-flow"];
 /**
- * Why a plan is refused for its loop alone, or null. Only `intake-triage`: its plan must have a step that reads the alert detail
- * (alert_to_details), since the alert's process, destination and account live there and a plan of context lookups alone never sees them. A registry
- * without that pivot (a setup with no alert index) is not asked for it.
+ * Why a plan is refused for its loop alone, or null: a loop that names a pivot its plan must run (`plan_runs_first`, see planFirstOf) refuses
+ * a plan with no step that runs it. The triage loops name the alert's detail, since the alert's process, destination and account live there
+ * and a plan of context lookups alone never sees them. A registry without that pivot (a setup with no alert index) is not asked for it.
  */
-export function loopPlanProblem(loop: string, plan: { steps: { pivot: string }[] }, registry: { pivot(id: string): unknown }): string | null {
-  if (!TRIAGE_LOOPS.includes(loop) || registry.pivot(TRIAGE_FIRST_PIVOT) === null || registry.pivot(TRIAGE_FIRST_PIVOT) === undefined) return null;
-  if (plan.steps.some((s) => s.pivot === TRIAGE_FIRST_PIVOT)) return null;
-  return `a triage plan must have a step that runs ${TRIAGE_FIRST_PIVOT} on the item's alert ids (a sub-goal that starts from the alerts and reads their detail, before any lookup of the host's context); this plan has none`;
+export function loopPlanProblem(first: string | null, plan: { steps: { pivot: string }[] }, registry: { pivot(id: string): unknown }): string | null {
+  if (first === null || registry.pivot(first) === null || registry.pivot(first) === undefined) return null;
+  if (plan.steps.some((s) => s.pivot === first)) return null;
+  return `a triage plan must have a step that runs ${first} on the item's alert ids (a sub-goal that starts from the alerts and reads their detail, before any lookup of the host's context); this plan has none`;
 }

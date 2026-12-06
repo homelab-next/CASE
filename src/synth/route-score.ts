@@ -7,7 +7,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { roundDiv } from "../core/parts";
 import { answerScale } from "../pipeline/improve/answers";
-import { queueCaseOf } from "../server/queue";
+import { queueCaseOf, queuedBy } from "../server/queue";
 import { readOrg } from "./org-truth";
 import type { RoutingItem } from "./org-truth";
 import { SynthRefused } from "./setup";
@@ -146,7 +146,7 @@ export async function synthRouteScore(ctx: SynthContext): Promise<number> {
     const held = new Map<string, { a: ActualCase; seeded: boolean }>();
     for (const c of wb.listCases().sort((a, b) => Number(a.id.replace(/^\D+/, "")) - Number(b.id.replace(/^\D+/, "")))) {
       const session = wb.session(c.id);
-      const made = queueCaseOf(session, c.created_ts, scale);
+      const made = queueCaseOf(session, c.created_ts, scale, queuedBy(deps.loops));
       if (made === null || made.row.item === null) continue;
       const item = made.row.item;
       // a case a person made is preferred to a seeded one; the first of its kind by case number

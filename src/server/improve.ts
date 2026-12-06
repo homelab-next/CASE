@@ -30,8 +30,6 @@ export class ImproveRefused extends Refused {
   }
 }
 
-/** The one improve loop of a workbench. */
-export const IMPROVE_LOOP = "improve";
 export const NOT_WAITING = "the run is not waiting at the adopt gate";
 export const ADOPT_STALE = "this file changed since the candidate was proposed; run the improve loop again";
 export const NOT_PROBED = "the target loop changed since the candidate was probed; run the improve loop again";
@@ -41,10 +39,11 @@ const clip = (x: unknown, n = 64): string => String(x).slice(0, n);
 function improveLoopProblem(deps: EngineDeps): string | null {
   const loops = deps.loops;
   if (loops === undefined) return "there is no loop catalogue here";
-  const loop = loops.current(IMPROVE_LOOP);
-  if (loop !== null) return isImproveLoop(loop) ? null : `loop "${IMPROVE_LOOP}" has no stage of an improve role`;
-  if (!loops.list().some((x) => x.id === IMPROVE_LOOP)) return `there is no loop "${IMPROVE_LOOP}"`;
-  return loops.problems(IMPROVE_LOOP).find((p) => p !== IMPLICIT_NOTE) ?? `loop "${IMPROVE_LOOP}" is not usable`;
+  const id = deps.config.loops.improve;
+  const loop = loops.current(id);
+  if (loop !== null) return isImproveLoop(loop) ? null : `loop "${id}" has no stage of an improve role`;
+  if (!loops.list().some((x) => x.id === id)) return `there is no loop "${id}"`;
+  return loops.problems(id).find((p) => p !== IMPLICIT_NOTE) ?? `loop "${id}" is not usable`;
 }
 
 /**
@@ -78,7 +77,7 @@ export function createImprove(d: { hub: CaseHub; deps: EngineDeps; wb: Workbench
         starting: [], window: { from: null, to: null }, objective: null, marking,
       },
       // one repeat is written as none, so the request is the entry it always was
-      actor, { loop: IMPROVE_LOOP, type: case_type, improve: { target, case_type, tasks, candidates, ...(repeats === 1 ? {} : { repeats }) } },
+      actor, { loop: deps.config.loops.improve, type: case_type, improve: { target, case_type, tasks, candidates, ...(repeats === 1 ? {} : { repeats }) } },
     );
     return { id: session.id };
   } catch (err) {
