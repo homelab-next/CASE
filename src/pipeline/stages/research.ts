@@ -11,7 +11,7 @@ import type { PackPart } from "../../agents/context";
 import { execTool, TOOLS } from "../../agents/tools";
 import type { ToolContext } from "../../agents/tools";
 import { stepLine } from "../../agents/tools/research";
-import { stepPins } from "../../modules/pins";
+import { pinsHold } from "../../modules/pins";
 import { beginPlaybook, runPlaybook } from "../../modules/playbook-run";
 import { spendPlanBudget } from "../plans";
 import { emptyGap, mergedIssues, plannedIssues } from "../planned";
@@ -269,7 +269,7 @@ export async function researchRunner(env: StageEnv): Promise<StageEnd> {
     const output = (note: string): AgentStageEnd => ({ kind: "output", output: { note }, calls: [] });
     const p = deps.registry.playbook(ref.id);
     // a step recorded with pins is checked against them: a pivot or inventory the playbook uses that changed (or cannot be pinned now) blocks it
-    const pinsMoved = step.pins !== undefined && stepPins(deps.registry, step) !== step.pins;
+    const pinsMoved = step.pins !== undefined && !pinsHold(deps.registry, step, step.pins);
     if (p === null || p.hash !== ref.hash || pinsMoved) {
       const changed = p === null || p.hash !== ref.hash ? `the playbook ${ref.id} changed since the plan was accepted; re-plan to use it`
         : `a pivot of the playbook ${ref.id} changed since the plan was accepted; re-plan to use it`;

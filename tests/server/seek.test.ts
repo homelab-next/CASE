@@ -26,7 +26,7 @@ const open = async (): Promise<string> => {
 const routes = async (q: string): Promise<RouteView[]> => {
   const res = await s.get(`/api/routes?${q}`);
   expect(res.status).toBe(200);
-  return (await res.json()) as RouteView[];
+  return ((await res.json()) as { routes: RouteView[] }).routes;
 };
 const route = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   have: [SAMPLE_START], want: "account", window: SAMPLE_WINDOW, why: "who is behind it", max_weight: null, allow_unconfirmed: false, ...over,

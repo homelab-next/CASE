@@ -7,7 +7,7 @@ import { Registry } from "../../src/modules/registry";
 import { loadRegistry } from "../../src/modules/registry-record";
 import type { RunnerDeps } from "../../src/modules/runner";
 import { Secrets } from "../../src/modules/secrets";
-import { cheapestSeeker } from "../../src/modules/seeker";
+import { offeredSeeker } from "../../src/modules/route-types";
 import type { Seeker } from "../../src/modules/seeker";
 import { startReputationFixture } from "../../sample/fixture/reputation-server";
 
@@ -32,7 +32,7 @@ export function sampleRoot(dir: string): {
   const observables = new Observables(registry.types());
   const pool = new ConnectorPool({ secrets: new Secrets({}, null), observables });
   return {
-    root, registry, deps: { registry, pool, observables }, seeker: cheapestSeeker(registry), fixture,
+    root, registry, deps: { registry, pool, observables }, seeker: offeredSeeker(registry), fixture,
     close(): void { pool.closeAll(); fixture.stop(); },
   };
 }

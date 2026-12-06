@@ -7,6 +7,9 @@ import type { Actor, Cost, EntryInput, Payloads, Plan, PlanStep, TimeWindow, Whe
 import { mayGo } from "../agents/pack";
 import { runPivot } from "../modules/pivots";
 import { stepPins } from "../modules/pins";
+import { handedOn, searchStopped, STOPPED_EARLY } from "../modules/route-types";
+import { reachOf } from "pivot/plan/pivots";
+import type { Registry } from "../modules/registry";
 import { playbookProblem } from "../modules/playbook-run";
 import { runProposal } from "../modules/proposals";
 import type { RunnerDeps, RunQueryResult } from "../modules/runner";
@@ -75,13 +78,13 @@ const MAX_OFFERED = 5;
 
 /** What is wrong with a route's chaining, said with what each pivot goes from and to; or that its hops chain and the finder still does not offer it. */
 function chainProblem(registry: Pick<EngineDeps["registry"], "pivot">, route: string[], held: string[]): string {
-  let at: { id: string; to: string } | null = null;
+  let at: { id: string; to: string; reach: string[] } | null = null;
   for (const id of route) {
     const p = registry.pivot(id);
     if (p === null) return `${id} is not a pivot`;
     if (at === null && !held.includes(p.from)) return `${id} goes from ${p.from} to ${p.to}, which is not a type held (${held.join(", ")})`;
-    if (at !== null && p.from !== at.to) return `${id} goes from ${p.from} to ${p.to}, but ${at.id} before it gives ${at.to}, not ${p.from}`;
-    at = { id, to: p.to };
+    if (at !== null && !at.reach.includes(p.from)) return `${id} goes from ${p.from} to ${p.to}, but ${at.id} before it gives ${at.to}, not ${p.from}`;
+    at = { id, to: p.to, reach: reachOf(p) };
   }
   return "its hops chain, but the finder does not offer them within the limits";
 }
@@ -149,8 +152,8 @@ export function buildPlan(
     }
     const finder = deps.seeker.routes(types, want, frame.limits);
     const listed = finder.slice(0, MAX_OFFERED).map((r) => r.hops.map((h) => h.pivot).join(", "));
-    const routes = `Routes offered from ${types.join(", ")} to ${want}: ${listed.length === 0 ? "none" : listed.join("; ")}`;
-    if (sg.want !== undefined && last !== null && last.to !== sg.want) {
+    const routes = `Routes offered from ${types.join(", ")} to ${want}: ${listed.length === 0 ? "none" : listed.join("; ")}${searchStopped(deps.registry as Registry, types, want, frame.limits) ? ` (${STOPPED_EARLY})` : ""}`;
+    if (sg.want !== undefined && last !== null && !reachOf(last).includes(sg.want)) {
       errors.push(`${name}: the route ${sg.route.join(", ")} is not one the route finder offers from ${types.join(", ")} to ${sg.want}: the last hop, ${last.id}, goes from ${last.from} to ${last.to}, so the want must be ${last.to}. ${routes}`);
       continue;
     }
@@ -161,7 +164,7 @@ export function buildPlan(
     }
     const goalId = `g${i + 1}`;
     const ids: string[] = [];
-    offered.hops.forEach((hop: Hop, n) => {
+    handedOn(offered.hops, want).forEach((hop: Hop, n) => {
       const stepId = `s${steps.length + 1}`;
       ids.push(stepId);
       steps.push(hopStep(stepId, goalId, hop, n === 0 ? sg.have.find((h) => h.type === hop.from)!.value : "", deps, frame.window, research));

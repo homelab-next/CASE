@@ -1,3 +1,4 @@
+import { samePivot } from "./pins";
 import type { CaseSession } from "../core/session";
 import type { Actor } from "../core/types";
 import type { Bound } from "./connectors";
@@ -34,7 +35,7 @@ export async function runProposal(session: CaseSession, deps: RunnerDeps, input:
   let pivot: PivotManifest | null = null;
   if (p.pivot !== null) {
     pivot = deps.registry.pivot(p.pivot);
-    if (pivot === null || pivot.hash !== p.pivot_hash) return refused(`the pivot ${p.pivot} has changed since the proposal`);
+    if (pivot === null || !samePivot(deps.registry, pivot, p.pivot_hash)) return refused(`the pivot ${p.pivot} has changed since the proposal`);
     if (pivot.source !== source.id) return refused(`the pivot ${p.pivot} is now for source ${pivot.source}`);
   }
   return runQuery(session, deps, {

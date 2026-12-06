@@ -1,6 +1,7 @@
 import type { CaseSession } from "../core/session";
 import type { Actor, Cost, Observable, TimeWindow } from "../core/types";
 import { runPivot } from "./pivots";
+import { searchStopped, STOPPED_EARLY } from "./route-types";
 import type { RunnerDeps, RunQueryResult } from "./runner";
 import { DEFAULT_LIMITS } from "./seeker";
 import type { Hop, Seeker, SeekLimits } from "./seeker";
@@ -78,6 +79,7 @@ export async function runRoute(session: CaseSession, deps: RunnerDeps, seeker: S
     }
     caveat(c);
   }
+  if (walked.outcome === "blocked" && searchStopped(deps.registry, [...new Set(input.have.map((o) => o.type))], input.want, limits)) caveat(STOPPED_EARLY);
   return {
     outcome: walked.outcome, reached: walked.reached, trail, cards: trail.flatMap((t) => (t.card === null ? [] : [t.card])), blocked: walked.blocked, caveats,
   };

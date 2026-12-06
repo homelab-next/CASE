@@ -455,12 +455,16 @@ test("every step of a built plan carries pins, and a playbook step's pins change
   expect(plan.steps).toHaveLength(2);
   for (const st of plan.steps) expect(st.pins).toMatch(/^[0-9a-f]{64}$/);
   expect(plan.steps[0]!.pins).toBe(stepPins(f.sample.registry, plan.steps[0]!)!);
-  // a copy of the root with one line appended to pivots.yaml: every pivot's hash is the file's, so each changes
+  // a pivot's hash is its own entry's (PATH 0.17): a copy of the root with a comment appended keeps the pins, one with a pivot of the playbook edited does not
   const root = join(dir, "changed");
   cpSync(f.sample.root, root, { recursive: true });
   appendFileSync(join(root, "pivots.yaml"), "# changed\n");
-  const changed = loadRegistry([{ path: root, trusted: true, credentials: [] }]);
   const pb = plan.steps.find((s) => s.playbook !== undefined)!;
+  expect(stepPins(loadRegistry([{ path: root, trusted: true, credentials: [] }]), pb)).toBe(pb.pins!);
+  const catalogue = join(root, "pivots.yaml");
+  writeFileSync(catalogue, readFileSync(catalogue, "utf8").replace("title: Names that resolved to the address", "title: Names that once resolved to the address"));
+  const changed = loadRegistry([{ path: root, trusted: true, credentials: [] }]);
+  expect(changed.problems).toEqual([]);
   expect(changed.playbook("address-triage")!.hash).toBe(pb.playbook!.hash);
   expect(stepPins(changed, pb)).not.toBe(pb.pins);
 });

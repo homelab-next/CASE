@@ -8,6 +8,12 @@ import { makePlaybookBlock } from "./playbook";
 import type { Nav } from "../app";
 import type { Ui, View } from "../ui";
 
+/** What is said above the routes: that there is none, or that the search stopped before it had walked them all. Null: nothing to say. */
+export function routesNote(stoppedEarly: boolean, found: number, wanted: string): string | null {
+  if (stoppedEarly) return found === 0 ? `The search stopped early, before it found a route to ${wanted}.` : "The search stopped early: some routes may be missing.";
+  return found === 0 ? `No route from these values to ${wanted}.` : null;
+}
+
 export interface PivotPanel extends View { setValues(values: Observable[]): void }
 
 const DAY_MS = 86_400_000;
@@ -26,6 +32,7 @@ export function makePivotPanel(ui: Ui, store: CaseStore, nav: Pick<Nav, "focusCa
   let values: Observable[] = [];
   let want = "";
   let routes: RouteView[] | "loading" | "failed" = [];
+  let stoppedEarly = false;
   let loads = 0;
   let windowKind = "case";
   let from = "", to = "";
@@ -110,12 +117,13 @@ export function makePivotPanel(ui: Ui, store: CaseStore, nav: Pick<Nav, "focusCa
   function reload(): void {
     const mine = ++loads;
     const cost = limit();
-    if (want === "" || values.length === 0 || cost === "bad") { routes = []; paintRoutes(); return; }
+    if (want === "" || values.length === 0 || cost === "bad") { routes = []; stoppedEarly = false; paintRoutes(); return; }
     routes = "loading";
     paintRoutes();
     ui.api.routes({ have: [...new Set(values.map((v) => v.type))], want, max_weight: cost, unconfirmed }).then((list) => {
       if (mine !== loads) return;
-      routes = list;
+      routes = list.routes;
+      stoppedEarly = list.stopped_early;
       paintRoutes();
     }).catch(() => {
       if (mine !== loads) return;
@@ -143,7 +151,8 @@ export function makePivotPanel(ui: Ui, store: CaseStore, nav: Pick<Nav, "focusCa
     if (routes === "loading") { routeBox.append(h("p", { class: "muted" }, "Looking for routes…")); return; }
     if (routes === "failed") { routeBox.append(h("p", { class: "attention" }, "Could not load the routes.")); return; }
     if (limit() === "bad") { routeBox.append(h("p", { class: "attention" }, "Max cost must be a number, or blank for none.")); return; }
-    if (routes.length === 0) { routeBox.append(h("p", { class: "empty" }, `No route from these values to ${typeTitle(want)}.`)); return; }
+    const note = routesNote(stoppedEarly, routes.length, typeTitle(want));
+    if (note !== null) routeBox.append(h("p", { class: stoppedEarly ? "attention" : "empty" }, note));
     routes.forEach((route, n) => {
       const window = windowValue();
       const noWindow = windowKind === "all" && route.hops.some((x) => x.needs_window);

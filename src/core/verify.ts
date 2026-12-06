@@ -2652,6 +2652,14 @@ export function compartmentLines(r: CompartmentReport): string[] {
 /** A sql source records the text it ran with each {name} turned into $name (dots to underscores): the pivot's own text, rendered. */
 const sqlRendered = (text: string): string => text.replace(PLACEHOLDER, (_m, n: string) => "$" + n.split(".").join("_"));
 
+/** A manifest's entry as it is read: keys written with nothing after them left out, at any depth. */
+const withoutEmptyKeys = (x: unknown): unknown => Array.isArray(x) ? x.map(withoutEmptyKeys)
+  : isObj(x) ? Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null).map(([k, v]) => [k, withoutEmptyKeys(v)])) : x;
+/** The hash of one catalogue pivot's own item, as PATH 0.17 states it; null when the item is not plain JSON data. */
+const itemHashOf = (item: unknown): string | null => {
+  try { return sha256Hex(canonical(withoutEmptyKeys(item) as Json)); } catch { return null; }
+};
+
 export interface ScopeReport { ok: boolean; /** True when the case's loop requires a scope or an acceptance carries one. */ checked: boolean; lookups: number; problems: string[] }
 
 /**
@@ -2664,7 +2672,7 @@ export interface ScopeReport { ok: boolean; /** True when the case's loop requir
 export function verifyScope(caseDir: string): ScopeReport {
   const entries = entriesOf(join(caseDir, "ledger.sqlite"));
   const problems: string[] = [];
-  const lockedPivots = new Map<string, { hash: string; text: string }>();
+  const lockedPivots = new Map<string, { file: string; item: string | null; text: string }>();
   let required = false;
   let carried = false;
   for (const e of entries) {
@@ -2683,7 +2691,7 @@ export function verifyScope(caseDir: string): ScopeReport {
           try { parsed = Bun.YAML.parse(new TextDecoder().decode(manifest)); } catch { continue; }
           if (!isObj(parsed) || !Array.isArray(parsed.pivots)) continue;
           for (const pivot of parsed.pivots) if (isObj(pivot) && typeof pivot.id === "string" && typeof pivot.query === "string") {
-            lockedPivots.set(pivot.id, { hash, text: pivot.query });
+            lockedPivots.set(pivot.id, { file: hash, item: itemHashOf(pivot), text: pivot.query });
           }
         }
       } catch { /* the chain check names an unreadable blob */ }
@@ -2717,7 +2725,8 @@ export function verifyScope(caseDir: string): ScopeReport {
       } else {
         const locked = lockedPivots.get(p.pivot);
         if (locked === undefined) problems.push(`entry ${e.seq}: pivot ${p.pivot} is not in the catalogue locked for this case`);
-        else if (p.pivot_hash !== locked.hash || (p.text !== locked.text && p.text !== sqlRendered(locked.text))) problems.push(`entry ${e.seq}: lookup text or pivot hash differs from the catalogue pivot ${p.pivot} locked for this run`);
+        // the rule is versioned by the entry: one that says `item` records the pivot's own hash, one written before says nothing and records its file's
+        else if (p.pivot_hash !== (p.pivot_hash_of === undefined ? locked.file : p.pivot_hash_of === "item" ? locked.item : null) || (p.text !== locked.text && p.text !== sqlRendered(locked.text))) problems.push(`entry ${e.seq}: lookup text or pivot hash differs from the catalogue pivot ${p.pivot} locked for this run`);
       }
       if (p.purpose !== "estimate") {
         lookups += 1;

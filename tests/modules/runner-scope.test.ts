@@ -2,7 +2,7 @@
 // account or host is not listed and every lookup past the cap (at the cap it runs, one over it is refused). A refusal writes nothing. A case whose loop requires none is as before.
 // What a case may query, never who may see it.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonical } from "../../src/core/canonical";
@@ -12,6 +12,7 @@ import type { CaseSession } from "../../src/core/session";
 import type { Actor } from "../../src/core/types";
 import { Workbench } from "../../src/core/workbench";
 import { NO_SCOPE } from "../../src/core/scope";
+import { verifyScope } from "../../src/core/verify";
 import type { ScopeRecord } from "../../src/core/scope";
 import { ConnectorPool } from "../../src/modules/connectors";
 import { Observables } from "../../src/modules/observables";
@@ -198,4 +199,17 @@ test("a re-run of a stored lookup (revalidate) is held to the scope in force, bo
   expect(v).toMatchObject({ outcome: "could_not_run" });
   expect(JSON.stringify(v)).toContain("not in the scope");
   expect(s.entries().filter((e) => e.type === "query.issued")).toHaveLength(before);
+});
+
+test("a lookup records the pivot's item hash and says which rule it is, and verify holds it to the pivot files the run bound", async () => {
+  const s = newCase(true);
+  const files = [...new Set(deps.registry.manifests().filter((m) => m.kind === "pivot").map((m) => m.path))];
+  const catalogue = files.map((p) => s.blobs.put(new Uint8Array(readFileSync(p)), "text/yaml").blob);
+  const lock = s.blobs.put(JSON.stringify({ loop: "inquiry", items: [], scope: "required", pivot_catalogue: catalogue }), "application/json");
+  s.commit(() => [{ type: "loop.bound", payload: { loop: "inquiry", version: 1, hash: "b".repeat(64), lock }, actor: engine }]);
+  sign(s);
+  expect((await ask(s)).status).toBe("done");
+  const issued = s.entries().find((e) => e.type === "query.issued")!.payload as { pivot_hash: string; pivot_hash_of?: string };
+  expect(issued).toMatchObject({ pivot_hash: deps.registry.pivot("scope_lookup")!.hash, pivot_hash_of: "item" });
+  expect(verifyScope(join(dir, "data", "cases", s.id)).problems).toEqual([]);
 });

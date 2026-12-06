@@ -529,7 +529,7 @@ test("a pivot passed with other text lends neither its weight nor its proven neg
 test("an agent on an adhoc source with other text gets the source's weight, not the free pivot's", async () => {
   const adhoc = loadRegistry([{ path: join(dir, "modules"), trusted: true, credentials: ["REP_KEY"] }]);
   const src = adhoc.source("rep")!;
-  const d: RunnerDeps = { ...deps, registry: { ...adhoc, source: (id: string) => (id === "rep" ? { ...src, adhoc: true } : adhoc.source(id)), pivot: (id: string) => adhoc.pivot(id), rootOf: adhoc.rootOf.bind(adhoc) } as unknown as Registry };
+  const d: RunnerDeps = { ...deps, registry: { ...adhoc, source: (id: string) => (id === "rep" ? { ...src, adhoc: true } : adhoc.source(id)), get: () => null, pivot: (id: string) => adhoc.pivot(id), rootOf: adhoc.rootOf.bind(adhoc) } as unknown as Registry };
   const r = await runQuery(s, d, { ...repInput, actor: agent, pivot: adhoc.pivot("free_rep")!, text: "reputation" });
   expect(r.status).toBe("done"); // the pivot's own text: free
   const other = await runQuery(s, d, { ...repInput, actor: agent, pivot: adhoc.pivot("free_rep")!, text: "reputation2" });
@@ -746,9 +746,9 @@ test("only a person may run a proposal; an unknown, changed or unfunded one is r
   expect(await refusal({ proposal: "p9", budget: 2, actor: human })).toBe("unknown proposal: p9");
   for (const budget of [0, -1, NaN]) expect(await refusal({ proposal: "p1", budget, actor: human })).toBe("the budget must be a number above zero");
   const real = registry.pivot("paid_rep")!;
-  const changed = { ...registry, source: registry.source.bind(registry), pivot: (id: string) => (id === "paid_rep" ? { ...real, hash: "other" } : registry.pivot(id)) } as unknown as Registry;
+  const changed = { ...registry, source: registry.source.bind(registry), get: () => null, pivot: (id: string) => (id === "paid_rep" ? { ...real, hash: "other" } : registry.pivot(id)) } as unknown as Registry;
   expect(await refusal({ proposal: "p1", budget: 2, actor: human }, { ...deps, registry: changed })).toBe("the pivot paid_rep has changed since the proposal");
-  const gone = { ...registry, source: () => null, pivot: registry.pivot.bind(registry) } as unknown as Registry;
+  const gone = { ...registry, source: () => null, get: () => null, pivot: registry.pivot.bind(registry) } as unknown as Registry;
   expect(await refusal({ proposal: "p1", budget: 2, actor: human }, { ...deps, registry: gone })).toBe("the source rep is no longer loaded");
   expect(s.head().seq).toBe(before);
   expect(standin.requests).toHaveLength(0);

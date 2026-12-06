@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { SAMPLE_START, SAMPLE_WINDOW } from "../../scripts/make-sample-data";
 import type { Entry } from "../../src/core/types";
+import { routesNote } from "../../src/web/panels/pivot";
 import { routeTrail } from "../../src/web/trail";
 import { EntryBuilder, card } from "../helpers/entries";
 import { page } from "../helpers/dom";
@@ -314,4 +315,11 @@ test("a lookup from the budget block uses the window the route ran with", async 
   const w = sent[0]!.window as { from: string; to: string };
   expect(w.to).toBe(SAMPLE_WINDOW.to!);
   expect(Date.parse(w.to) - Date.parse(w.from)).toBe(7 * 86_400_000);
+});
+
+test("a search that stopped early is said, whether or not it found a route", async () => {
+  expect(routesNote(true, 0, "Account")).toBe("The search stopped early, before it found a route to Account.");
+  expect(routesNote(true, 2, "Account")).toBe("The search stopped early: some routes may be missing.");
+  expect(routesNote(false, 0, "Account")).toBe("No route from these values to Account.");
+  expect(routesNote(false, 2, "Account")).toBeNull();
 });

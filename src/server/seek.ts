@@ -3,7 +3,8 @@ import { Refused } from "../core/refused";
 import type { Schema } from "../core/schema";
 import type { CaseSession } from "../core/session";
 import type { Actor, Observable, TimeWindow } from "../core/types";
-import type { RouteView } from "../core/wire";
+import type { RouteList, RouteView } from "../core/wire";
+import { handedOn, searchStopped } from "../modules/route-types";
 import { runPivot } from "../modules/pivots";
 import { fromElsewhere, revalidateCard } from "../modules/revalidate";
 import { runRoute } from "../modules/routes";
@@ -41,7 +42,7 @@ const typeKnown = (deps: EngineDeps, id: string): boolean => deps.runner.registr
 const typeTitle = (deps: EngineDeps, id: string): string => deps.runner.registry.types().find((t) => t.id === id)?.title ?? id;
 
 /** The routes the finder offers for a question, from the registry alone: no source is asked and nothing is written. The reasons it is refused, else. */
-export function routesFor(deps: EngineDeps, query: URLSearchParams): RouteView[] | string[] {
+export function routesFor(deps: EngineDeps, query: URLSearchParams): RouteList | string[] {
   const have = query.getAll("have");
   const want = query.get("want");
   const reasons: string[] = [];
@@ -59,13 +60,14 @@ export function routesFor(deps: EngineDeps, query: URLSearchParams): RouteView[]
   if (reasons.length > 0) return reasons;
   const limits: SeekLimits = { max_weight: maxWeight, allow_unconfirmed: unconfirmed === "1", max_hops: 4 };
   const { registry } = deps.runner;
-  return deps.seeker.routes(have, want!, limits).map((r): RouteView => ({
+  const routes = deps.seeker.routes(have, want!, limits).map((r): RouteView => ({
     weight: r.weight,
-    hops: r.hops.map((h) => ({
+    hops: handedOn(r.hops, want!).map((h) => ({
       pivot: h.pivot, title: shown(deps, h.title), source: h.source, source_title: shown(deps, registry.source(h.source)?.title ?? h.source), from: h.from, to: h.to,
       free: h.free, weight: h.weight, unit: h.unit, needs_window: h.needs_window, empty_means: h.empty_means, confirmed: h.confirmed,
     })),
   }));
+  return { routes, stopped_early: searchStopped(registry, have, want!, limits) };
 }
 
 /** What the case would write to end a route: only if its job is still running, in one commit. */

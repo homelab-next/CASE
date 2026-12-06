@@ -41,11 +41,12 @@ beforeAll(async () => {
  * these were: investigation 6f93c1ba..., improve 4c9283f1..., health 900d95a7...; a ledger from before folds as it did (FIXTURE_83E2B1F).
  * Re-pinned again (investigation b9ccb6e1..., improve e4280a5f... before): the planner's pack carries the route catalogue, so the recorded model.request
  * hash and every hash after it moved; the fold reads nothing new (health is unchanged).
+ * Re-pinned for PATH 0.17.0: pivot hashes and the plan steps' pins are new, and the hashes after them; the fold reads nothing new.
  */
 const PINNED: Record<"investigation" | "improve" | "health", string> = {
-  investigation: "64feb780fc1aeb71c1d3aecdfd38a09a82629571bdaa35fe4fa2417f957ef2c1",
-  improve: "efd0ebb1a86de83f361723e6738b0d225d1bebe62a3a86d58e1bfb81321b4c36",
-  health: "0e3ffc8c80db20818bd4a2203e6e7e1a6733917f72778db1c8ba2869a52cc800",
+  investigation: "e70cf6ac4b02243042d83b9fd25344278ef3dd3f968fd5ed60f788f356ac9594",
+  improve: "6b5ab4f0f35f0ad7dfb7afafb0be2ecfb6ca22897ddc651e5a0373b1d5911752",
+  health: "0e688a5783474a349c72624e5ec1b2956cea3e00540503a91ebad892704b5997",
 };
 
 for (const name of ["investigation", "improve", "health"] as const) {

@@ -16,7 +16,8 @@ import { Observables } from "../../src/modules/observables";
 import { loadRegistry } from "../../src/modules/registry-record";
 import type { Registry } from "../../src/modules/registry";
 import { Secrets } from "../../src/modules/secrets";
-import { cheapestSeeker, DEFAULT_LIMITS } from "../../src/modules/seeker";
+import { offeredSeeker } from "../../src/modules/route-types";
+import { DEFAULT_LIMITS } from "../../src/modules/seeker";
 import type { Pipeline } from "../../src/pipeline/manifests";
 import { acceptPlan, buildPlan, proposeProfilePlan } from "../../src/pipeline/plans";
 import type { PlanOutput } from "../../src/pipeline/plans";
@@ -54,7 +55,7 @@ const asDeps = (registry: Registry) => {
   const observables = new Observables(registry.types());
   const pool = new ConnectorPool({ secrets: new Secrets({}, null), observables });
   const config = loadConfig({ env: {}, home: tmpdir(), repoRoot: tmpdir() });
-  return { pool, deps: { registry, seeker: cheapestSeeker(registry), config, runner: { registry, pool, observables } } };
+  return { pool, deps: { registry, seeker: offeredSeeker(registry), config, runner: { registry, pool, observables } } };
 };
 
 test("the sample: a route plan and a playbook plan are byte-identical to the pins", () => {

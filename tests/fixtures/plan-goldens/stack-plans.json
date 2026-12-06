@@ -13,7 +13,7 @@
         },
         "id": "s1",
         "needs_window": true,
-        "pins": "be36335b6a43a8de4aa158fc18e30e84010fa2c0168a53be71f9da829520e486",
+        "pins": "b71dd5107193964621ef413e16ea859d8d18db28d0b3cbb5313fbe88dc397585",
         "pivot": "honeypot_profile_hourly",
         "source": "honeypot",
         "subgoal": "g1",
@@ -35,7 +35,7 @@
         },
         "id": "s2",
         "needs_window": true,
-        "pins": "9bae2273a0e8203057c2522decaa523475a52ba687ca384b13d4450ee773936b",
+        "pins": "ba0e723cf67b46c8727642a14c201c3ba63ff211075cad5f2ec4fa1d068f4e0c",
         "pivot": "ocsf_authentication_profile_hourly",
         "source": "ocsf",
         "subgoal": "g2",
@@ -57,7 +57,7 @@
         },
         "id": "s3",
         "needs_window": true,
-        "pins": "06fd2a216707654aacc47042989beedeb76adff2da90d926856a5322fbcc4fdd",
+        "pins": "8f5fa9152bc00c1271e569a5b91783c14cdf0aa8097bd4d81ca066175d179f93",
         "pivot": "ocsf_detection_finding_profile_hourly",
         "source": "ocsf",
         "subgoal": "g2",
@@ -79,7 +79,7 @@
         },
         "id": "s4",
         "needs_window": true,
-        "pins": "b9ee25fb678d4192aa878092acfb3fddeaf7306c9aae43553162d04c36d7c159",
+        "pins": "19b187229f924f5eddffe0005541b273acf7d1b505dfc7e4c1ad831b23b2c6e7",
         "pivot": "ocsf_dns_activity_profile_hourly",
         "source": "ocsf",
         "subgoal": "g2",
@@ -101,7 +101,7 @@
         },
         "id": "s5",
         "needs_window": true,
-        "pins": "a5abe0231810e9549bfbd9e7671e67dd7e04342d0958067a6536f0b1fdd7c220",
+        "pins": "245b18700e1f0623b45de7c89439dea127a8c53a5564383e6d54fe6e84e3560b",
         "pivot": "ocsf_file_activity_profile_hourly",
         "source": "ocsf",
         "subgoal": "g2",
@@ -123,7 +123,7 @@
         },
         "id": "s6",
         "needs_window": true,
-        "pins": "a8f98e76029cbd649058c627dc70a9b500719fd3cbfefe0026cec4b655669c63",
+        "pins": "1b02aa6ef1cd4d9e4474e8e2dbe5b3ece1eed312ac084fc7e0913a10256c4c65",
         "pivot": "ocsf_http_activity_profile_hourly",
         "source": "ocsf",
         "subgoal": "g2",
@@ -145,7 +145,7 @@
         },
         "id": "s7",
         "needs_window": true,
-        "pins": "fd233c9289bd5a981cd7f31a53a4b15c4c15673133636ff59b06665371c4e93e",
+        "pins": "03d9b2bf2c2fdf9151b8390a7637f65cff21b02a6f2c042d8ed1242eb905c12b",
         "pivot": "ocsf_network_activity_profile_hourly",
         "source": "ocsf",
         "subgoal": "g2",
@@ -167,7 +167,7 @@
         },
         "id": "s8",
         "needs_window": true,
-        "pins": "c6356bb177924d0cddcf113b1661fe110abbfd9a3f676fb78f60f1942fb8d8bf",
+        "pins": "ad88d11aabcee8b64b9cf19aa76bb1fb0dbc66e38155d8494ee9560a9cb05016",
         "pivot": "ocsf_vulnerability_finding_profile_hourly",
         "source": "ocsf",
         "subgoal": "g2",
@@ -189,7 +189,7 @@
         },
         "id": "s9",
         "needs_window": true,
-        "pins": "d063883c7fffda3eb273939d62efac23873bfa1379288251bd353c68eae0f8ca",
+        "pins": "7acf3e914ec21fd4f059ea00dcfb5b65fc891d7c1f02f5374d5dd563d2ab621c",
         "pivot": "ocsf_network_sensor_daily",
         "source": "ocsf",
         "subgoal": "g2",
@@ -211,7 +211,7 @@
         },
         "id": "s10",
         "needs_window": true,
-        "pins": "193b147965362257a5c9e1b0d43b1893c8b7388450567206e7b10f1264b97132",
+        "pins": "976fabb8654ac3e732c3ecabf76421446f60ba3c4a5062e2568d8a2a5ca4f430",
         "pivot": "safeline_profile_hourly",
         "source": "safeline",
         "subgoal": "g3",
@@ -233,7 +233,7 @@
         },
         "id": "s11",
         "needs_window": true,
-        "pins": "5de82681e83c9a71b28530de1b47994f8cefab7c38c46bab2f404b3f66274f53",
+        "pins": "d2d1f1680ecf2145590cceced55973963396c3ce1a0fc8128ee032f37abf5ab3",
         "pivot": "waf_requests_profile_hourly",
         "source": "safeline",
         "subgoal": "g3",
@@ -255,7 +255,7 @@
         },
         "id": "s12",
         "needs_window": false,
-        "pins": "9c0416a3907278edc547b2e0a816d724b11ae09bbad88a6d8cc302faf883ad53",
+        "pins": "fa828483e26070094c7b5d7d235283c188b52d46b622e2c8301ad6178e5b9a6f",
         "pivot": "wazuh_agents_sites",
         "source": "wazuh-agents",
         "subgoal": "g4",
@@ -277,7 +277,7 @@
         },
         "id": "s13",
         "needs_window": true,
-        "pins": "80695e2c35713cfa3b2215a27972cc579dcf442174f4fbaed3355408bb609900",
+        "pins": "4d3d3336eccfbd7740ef1771ef1a2e0f0b2129a1032da89c944c6a9f094e21eb",
         "pivot": "wazuh_alerts_profile_hourly",
         "source": "wazuh-alerts",
         "subgoal": "g5",
@@ -299,7 +299,7 @@
         },
         "id": "s14",
         "needs_window": true,
-        "pins": "1ebd5ed9cc441960e42b39a8ce8f0d97196816b9d447c79b37407832b7162ca4",
+        "pins": "687e4e63c4861703039dfda79cf1f159e1e50bb515b0abf07abfa82074939c3b",
         "pivot": "wazuh_events_decoder_hourly",
         "source": "wazuh-archive",
         "subgoal": "g6",
@@ -321,7 +321,7 @@
         },
         "id": "s15",
         "needs_window": true,
-        "pins": "aad0edabd8604995979239e0bf680fb4b4410f2525f265eec4ffbfb6fb31ee65",
+        "pins": "fe364e4948a07dcd251dd98ba9ee7969d4265f61a0dac45bc5eb13afd950ad51",
         "pivot": "wazuh_events_duplicate_keys",
         "source": "wazuh-archive",
         "subgoal": "g6",
@@ -399,8 +399,7 @@
     }
   },
   "route": [
-    "address_to_unifi_client",
-    "mac_to_unifi_clients"
+    "address_to_unifi_client"
   ],
   "route_plan": {
     "goal": "g",
@@ -416,30 +415,8 @@
         },
         "id": "s1",
         "needs_window": true,
-        "pins": "19acda3272034f9f95f6620770623830d342189ecb21445d0259ca3552032c87",
+        "pins": "61356c131d6355aafab07d8517a1c419998551df2e9ff011ce0753ab6461b220",
         "pivot": "address_to_unifi_client",
-        "source": "wazuh-archive",
-        "subgoal": "g1",
-        "to": "mac",
-        "warnings": [],
-        "weight": 0.002,
-        "window": {
-          "from": "2026-11-17T00:00:00.000Z",
-          "to": "2026-11-24T00:00:00.000Z"
-        }
-      },
-      {
-        "empty_means": "not-seen",
-        "estimate": null,
-        "free": false,
-        "from": {
-          "type": "mac",
-          "value": ""
-        },
-        "id": "s2",
-        "needs_window": true,
-        "pins": "736ca332393c2070621a87e784b778ec29fd309aaa325384dca4bff8502d6979",
-        "pivot": "mac_to_unifi_clients",
         "source": "wazuh-archive",
         "subgoal": "g1",
         "to": "access_point",
@@ -456,8 +433,7 @@
         "id": "g1",
         "question": "Q",
         "steps": [
-          "s1",
-          "s2"
+          "s1"
         ],
         "title": "T"
       }
@@ -467,256 +443,452 @@
       "to": "2026-11-24T00:00:00.000Z"
     }
   },
-  "routes": [
-    {
-      "hops": [
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "address",
-          "needs_window": true,
-          "pivot": "address_to_unifi_client",
-          "source": "wazuh-archive",
-          "source_title": "Wazuh archive",
-          "title": "UniFi client events of the address",
-          "to": "mac",
-          "unit": "USD",
-          "weight": 0.002
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "mac",
-          "needs_window": true,
-          "pivot": "mac_to_unifi_clients",
-          "source": "wazuh-archive",
-          "source_title": "Wazuh archive",
-          "title": "UniFi client events of the MAC",
-          "to": "access_point",
-          "unit": "USD",
-          "weight": 0.002
-        }
-      ],
-      "weight": 0.004
-    },
-    {
-      "hops": [
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "address",
-          "needs_window": true,
-          "pivot": "address_conns_in",
-          "source": "ocsf",
-          "source_title": "OCSF tables",
-          "title": "Connections to the address, by OCSF network activity",
-          "to": "address",
-          "unit": "USD",
-          "weight": 0.001
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "address",
-          "needs_window": true,
-          "pivot": "address_to_unifi_client",
-          "source": "wazuh-archive",
-          "source_title": "Wazuh archive",
-          "title": "UniFi client events of the address",
-          "to": "mac",
-          "unit": "USD",
-          "weight": 0.002
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "mac",
-          "needs_window": true,
-          "pivot": "mac_to_unifi_clients",
-          "source": "wazuh-archive",
-          "source_title": "Wazuh archive",
-          "title": "UniFi client events of the MAC",
-          "to": "access_point",
-          "unit": "USD",
-          "weight": 0.002
-        }
-      ],
-      "weight": 0.005
-    },
-    {
-      "hops": [
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "address",
-          "needs_window": true,
-          "pivot": "address_conns_out",
-          "source": "ocsf",
-          "source_title": "OCSF tables",
-          "title": "Connections from the address, by OCSF network activity",
-          "to": "address",
-          "unit": "USD",
-          "weight": 0.001
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "address",
-          "needs_window": true,
-          "pivot": "address_to_unifi_client",
-          "source": "wazuh-archive",
-          "source_title": "Wazuh archive",
-          "title": "UniFi client events of the address",
-          "to": "mac",
-          "unit": "USD",
-          "weight": 0.002
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "mac",
-          "needs_window": true,
-          "pivot": "mac_to_unifi_clients",
-          "source": "wazuh-archive",
-          "source_title": "Wazuh archive",
-          "title": "UniFi client events of the MAC",
-          "to": "access_point",
-          "unit": "USD",
-          "weight": 0.002
-        }
-      ],
-      "weight": 0.005
-    },
-    {
-      "hops": [
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "address",
-          "needs_window": true,
-          "pivot": "address_to_dns_queries",
-          "source": "ocsf",
-          "source_title": "OCSF tables",
-          "title": "Names the address looked up, by Zeek",
-          "to": "domain",
-          "unit": "USD",
-          "weight": 0.001
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": true,
-          "from": "domain",
-          "needs_window": true,
-          "pivot": "domain_to_waf_events",
-          "source": "safeline",
-          "source_title": "WAF (SafeLine)",
-          "title": "WAF attack events on the site",
-          "to": "address",
-          "unit": "USD",
-          "weight": 0
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "address",
-          "needs_window": true,
-          "pivot": "address_to_unifi_client",
-          "source": "wazuh-archive",
-          "source_title": "Wazuh archive",
-          "title": "UniFi client events of the address",
-          "to": "mac",
-          "unit": "USD",
-          "weight": 0.002
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "mac",
-          "needs_window": true,
-          "pivot": "mac_to_unifi_clients",
-          "source": "wazuh-archive",
-          "source_title": "Wazuh archive",
-          "title": "UniFi client events of the MAC",
-          "to": "access_point",
-          "unit": "USD",
-          "weight": 0.002
-        }
-      ],
-      "weight": 0.005
-    },
-    {
-      "hops": [
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": true,
-          "from": "address",
-          "needs_window": true,
-          "pivot": "address_to_honeypot",
-          "source": "honeypot",
-          "source_title": "Honeypot",
-          "title": "Honeypot hits from the address",
-          "to": "signature",
-          "unit": "USD",
-          "weight": 0
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "signature",
-          "needs_window": true,
-          "pivot": "signature_to_alerts",
-          "source": "wazuh-alerts",
-          "source_title": "Wazuh alert index",
-          "title": "Suricata alerts of the signature, by the alert index",
-          "to": "address",
-          "unit": "USD",
-          "weight": 0.001
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "address",
-          "needs_window": true,
-          "pivot": "address_to_unifi_client",
-          "source": "wazuh-archive",
-          "source_title": "Wazuh archive",
-          "title": "UniFi client events of the address",
-          "to": "mac",
-          "unit": "USD",
-          "weight": 0.002
-        },
-        {
-          "confirmed": true,
-          "empty_means": "not-seen",
-          "free": false,
-          "from": "mac",
-          "needs_window": true,
-          "pivot": "mac_to_unifi_clients",
-          "source": "wazuh-archive",
-          "source_title": "Wazuh archive",
-          "title": "UniFi client events of the MAC",
-          "to": "access_point",
-          "unit": "USD",
-          "weight": 0.002
-        }
-      ],
-      "weight": 0.005
-    }
-  ],
+  "routes": {
+    "routes": [
+      {
+        "hops": [
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_to_unifi_client",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the address",
+            "to": "access_point",
+            "unit": "USD",
+            "weight": 0.002
+          }
+        ],
+        "weight": 0.002
+      },
+      {
+        "hops": [
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": true,
+            "from": "address",
+            "needs_window": false,
+            "pivot": "address_to_agent",
+            "source": "wazuh-agents",
+            "source_title": "Wazuh agent list",
+            "title": "Agent with the address, by the agent list",
+            "to": "mac",
+            "unit": "USD",
+            "weight": 0
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "mac",
+            "needs_window": true,
+            "pivot": "mac_to_unifi_clients",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the MAC",
+            "to": "access_point",
+            "unit": "USD",
+            "weight": 0.002
+          }
+        ],
+        "weight": 0.002
+      },
+      {
+        "hops": [
+          {
+            "confirmed": true,
+            "empty_means": "proven-negative",
+            "free": true,
+            "from": "address",
+            "needs_window": false,
+            "pivot": "address_to_agent",
+            "source": "wazuh-agents",
+            "source_title": "Wazuh agent list",
+            "title": "Agent with the address, by the agent list",
+            "to": "agent",
+            "unit": "USD",
+            "weight": 0
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": true,
+            "from": "agent",
+            "needs_window": false,
+            "pivot": "agent_to_host",
+            "source": "wazuh-agents",
+            "source_title": "Wazuh agent list",
+            "title": "The host of the agent id",
+            "to": "address",
+            "unit": "USD",
+            "weight": 0
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_to_unifi_client",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the address",
+            "to": "access_point",
+            "unit": "USD",
+            "weight": 0.002
+          }
+        ],
+        "weight": 0.002
+      },
+      {
+        "hops": [
+          {
+            "confirmed": true,
+            "empty_means": "proven-negative",
+            "free": true,
+            "from": "address",
+            "needs_window": false,
+            "pivot": "address_to_agent",
+            "source": "wazuh-agents",
+            "source_title": "Wazuh agent list",
+            "title": "Agent with the address, by the agent list",
+            "to": "agent",
+            "unit": "USD",
+            "weight": 0
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": true,
+            "from": "agent",
+            "needs_window": false,
+            "pivot": "agent_to_host",
+            "source": "wazuh-agents",
+            "source_title": "Wazuh agent list",
+            "title": "The host of the agent id",
+            "to": "mac",
+            "unit": "USD",
+            "weight": 0
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "mac",
+            "needs_window": true,
+            "pivot": "mac_to_unifi_clients",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the MAC",
+            "to": "access_point",
+            "unit": "USD",
+            "weight": 0.002
+          }
+        ],
+        "weight": 0.002
+      },
+      {
+        "hops": [
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": true,
+            "from": "address",
+            "needs_window": false,
+            "pivot": "address_to_agent",
+            "source": "wazuh-agents",
+            "source_title": "Wazuh agent list",
+            "title": "Agent with the address, by the agent list",
+            "to": "host",
+            "unit": "USD",
+            "weight": 0
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": true,
+            "from": "host",
+            "needs_window": false,
+            "pivot": "host_to_agent",
+            "source": "wazuh-agents",
+            "source_title": "Wazuh agent list",
+            "title": "The host's entry in the agent list",
+            "to": "address",
+            "unit": "USD",
+            "weight": 0
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_to_unifi_client",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the address",
+            "to": "access_point",
+            "unit": "USD",
+            "weight": 0.002
+          }
+        ],
+        "weight": 0.002
+      },
+      {
+        "hops": [
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_to_unifi_client",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the address",
+            "to": "mac",
+            "unit": "USD",
+            "weight": 0.002
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "mac",
+            "needs_window": true,
+            "pivot": "mac_to_unifi_clients",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the MAC",
+            "to": "access_point",
+            "unit": "USD",
+            "weight": 0.002
+          }
+        ],
+        "weight": 0.004
+      },
+      {
+        "hops": [
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_conns_in",
+            "source": "ocsf",
+            "source_title": "OCSF tables",
+            "title": "Connections to the address, by OCSF network activity",
+            "to": "address",
+            "unit": "USD",
+            "weight": 0.001
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_to_unifi_client",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the address",
+            "to": "mac",
+            "unit": "USD",
+            "weight": 0.002
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "mac",
+            "needs_window": true,
+            "pivot": "mac_to_unifi_clients",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the MAC",
+            "to": "access_point",
+            "unit": "USD",
+            "weight": 0.002
+          }
+        ],
+        "weight": 0.005
+      },
+      {
+        "hops": [
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_conns_out",
+            "source": "ocsf",
+            "source_title": "OCSF tables",
+            "title": "Connections from the address, by OCSF network activity",
+            "to": "address",
+            "unit": "USD",
+            "weight": 0.001
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_to_unifi_client",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the address",
+            "to": "mac",
+            "unit": "USD",
+            "weight": 0.002
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "mac",
+            "needs_window": true,
+            "pivot": "mac_to_unifi_clients",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the MAC",
+            "to": "access_point",
+            "unit": "USD",
+            "weight": 0.002
+          }
+        ],
+        "weight": 0.005
+      },
+      {
+        "hops": [
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_to_dns_queries",
+            "source": "ocsf",
+            "source_title": "OCSF tables",
+            "title": "Names the address looked up, by Zeek",
+            "to": "domain",
+            "unit": "USD",
+            "weight": 0.001
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": true,
+            "from": "domain",
+            "needs_window": true,
+            "pivot": "domain_to_waf_events",
+            "source": "safeline",
+            "source_title": "WAF (SafeLine)",
+            "title": "WAF attack events on the site",
+            "to": "address",
+            "unit": "USD",
+            "weight": 0
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_to_unifi_client",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the address",
+            "to": "mac",
+            "unit": "USD",
+            "weight": 0.002
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "mac",
+            "needs_window": true,
+            "pivot": "mac_to_unifi_clients",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the MAC",
+            "to": "access_point",
+            "unit": "USD",
+            "weight": 0.002
+          }
+        ],
+        "weight": 0.005
+      },
+      {
+        "hops": [
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": true,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_to_honeypot",
+            "source": "honeypot",
+            "source_title": "Honeypot",
+            "title": "Honeypot hits from the address",
+            "to": "signature",
+            "unit": "USD",
+            "weight": 0
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "signature",
+            "needs_window": true,
+            "pivot": "signature_to_alerts",
+            "source": "wazuh-alerts",
+            "source_title": "Wazuh alert index",
+            "title": "Suricata alerts of the signature, by the alert index",
+            "to": "address",
+            "unit": "USD",
+            "weight": 0.001
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "address",
+            "needs_window": true,
+            "pivot": "address_to_unifi_client",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the address",
+            "to": "mac",
+            "unit": "USD",
+            "weight": 0.002
+          },
+          {
+            "confirmed": true,
+            "empty_means": "not-seen",
+            "free": false,
+            "from": "mac",
+            "needs_window": true,
+            "pivot": "mac_to_unifi_clients",
+            "source": "wazuh-archive",
+            "source_title": "Wazuh archive",
+            "title": "UniFi client events of the MAC",
+            "to": "access_point",
+            "unit": "USD",
+            "weight": 0.002
+          }
+        ],
+        "weight": 0.005
+      }
+    ],
+    "stopped_early": true
+  },
   "want": "access_point"
 }

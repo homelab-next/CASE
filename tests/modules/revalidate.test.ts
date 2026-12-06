@@ -271,7 +271,7 @@ test("an http query that did not come from a pivot cannot be re-run", async () =
 test("a pivot that changed since the original query could not run", async () => {
   const pivot = registry.pivot("paid_rep")!;
   await runQuery(s, deps, { source: "rep", text: pivot.query, bound: { value: "198.51.100.77", days: 7 }, window: win, why: "w", actor: human, pivot, budget: 10 });
-  const changed = { source: (id: string) => registry.source(id), pivot: (id: string) => ({ ...pivot, id, hash: "changed" }) } as unknown as Registry;
+  const changed = { source: (id: string) => registry.source(id), get: () => null, pivot: (id: string) => ({ ...pivot, id, hash: "changed" }) } as unknown as Registry;
   const r = await revalidateCard(s, { ...deps, registry: changed }, { card: "c1", actor: human, why: "w", budget: 10 });
   expect(r).toMatchObject({ outcome: "could_not_run", detail: "the pivot has changed since the original query", rerun: null });
 });
@@ -340,7 +340,7 @@ test("a changed or missing pivot stops a sql re-run before anything runs", async
   const pivot = registry.pivot("peers")!;
   await runQuery(s, deps, { ...flows, pivot });
   for (const got of [{ ...pivot, hash: "changed" }, null]) {
-    const changed = { source: (id: string) => registry.source(id), pivot: () => got } as unknown as Registry;
+    const changed = { source: (id: string) => registry.source(id), get: () => null, pivot: () => got } as unknown as Registry;
     const r = await revalidateCard(s, { ...deps, registry: changed }, { card: "c1", actor: human, why: "w" });
     expect(r).toMatchObject({ outcome: "could_not_run", detail: "the pivot has changed since the original query", rerun: null });
   }
@@ -372,7 +372,7 @@ test("an agent re-validating a costly card gets a verdict naming the proposal it
 test("a source whose manifest changed since the original query could not run, and says so", async () => {
   await runQuery(s, deps, flows);
   const src = registry.source("flows")!;
-  const edited = { ...registry, source: (id: string) => (id === "flows" ? { ...src, hash: "edited" } : registry.source(id)), pivot: registry.pivot.bind(registry) } as unknown as Registry;
+  const edited = { ...registry, source: (id: string) => (id === "flows" ? { ...src, hash: "edited" } : registry.source(id)), get: () => null, pivot: registry.pivot.bind(registry) } as unknown as Registry;
   const r = verdict(await revalidateCard(s, { ...deps, registry: edited }, { card: "c1", actor: human, why: "w" }));
   expect(r).toEqual({ outcome: "could_not_run", detail: "the source has changed since the original query", rerun: null, proposal: null });
   expect(s.state.queries.q2).toBeUndefined();

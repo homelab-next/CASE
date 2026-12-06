@@ -243,7 +243,7 @@ export function createApp(opts: AppOptions): App {
       method: "GET", path: /^\/api\/routes$/, needs: { read: "routes" }, kind: "api",
       handle: ({ url }) => {
         const made = routesFor(deps, url.searchParams);
-        return made.length > 0 && typeof made[0] === "string" ? refused(400, ...(made as string[])) : json(200, made);
+        return Array.isArray(made) ? refused(400, ...made) : json(200, made);
       },
     },
     {

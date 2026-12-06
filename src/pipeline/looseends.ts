@@ -1,6 +1,7 @@
 // Loose ends (CTI flow, task 3), the CASE side: the pure function and every check live in src/core/looseends.ts (shared with verify); this file builds a pass's input from the case and the registry the run read, and
 // the planner's part. Pure but for the registry reads: no model call, clock read or random draw, no truth reader, no connector.
 export * from "../core/looseends";
+import { followsTo } from "../modules/route-types";
 import { GRADES } from "pivot/plan/explorer-types";
 import { gradeOf } from "pivot/plan/grade";
 import { catalogueOf } from "pivot/catalogue/views";
@@ -34,7 +35,7 @@ export function looseInputOf(state: Readonly<CaseState>, deps: { registry: Regis
     slice.set(id, { id, hash: p.hash, from: p.from, to: p.to, weight: p.free ? 0 : p.weight, grade: GRADES.indexOf(gradeOf(deps.registry, m).evidence) });
   };
   const rows = facts.values.map((f) => {
-    const reaching = wants.flatMap((g) => { const r = deps.seeker.routes([f.type], g.want, limits)[0]; return r === undefined ? [] : [{ goal: g.id, route: r.hops.map((h) => h.pivot), weight: r.weight }]; });
+    const reaching = wants.flatMap((g) => { const r = deps.seeker.routes([f.type], g.want, limits).find((x) => followsTo(x.hops, g.want)); return r === undefined ? [] : [{ goal: g.id, route: r.hops.map((h) => h.pivot), weight: r.weight }]; });
     let route: string[] = [];
     if (reaching.length > 0) route = reaching.reduce((a, b) => (b.weight < a.weight ? b : a)).route;
     else {

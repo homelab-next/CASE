@@ -490,7 +490,7 @@ async function giftFile(members: { path: string; kind: string; id: string; bytes
   await pack(join(s!.config.loops.store, name), { loop: "gift", version: 1, title: "Gift", about: "", hash, legacy_hash: null, lock: {}, subloops: [] } as never, members.map((m) => ({ ...m, origin: null })));
   return name;
 }
-const routePivots = async (): Promise<string[]> => (await getJson<{ hops: { pivot: string }[] }[]>("/api/routes?have=address&want=domain")).flatMap((r) => r.hops.map((h) => h.pivot));
+const routePivots = async (): Promise<string[]> => (await getJson<{ routes: { hops: { pivot: string }[] }[] }>("/api/routes?have=address&want=domain")).routes.flatMap((r) => r.hops.map((h) => h.pivot));
 
 test("an imported source and pivot supply nothing before the folder is trusted: not in the registry, not in the route finder, not run by run_pivot; trusted, they load", async () => {
   s = await served();

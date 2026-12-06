@@ -1,3 +1,4 @@
+import { reachOf } from "pivot/plan/pivots";
 import type { Json } from "../../core/canonical";
 import { candidatesOf, plannedCap, plannedOutcome, plannedWhy, PLANNED_PER_HOP, PLANNED_PER_SUBGOAL, sourceStepOf, subgoalSteps } from "../../core/planned";
 import type { PlannedRecord, PlannedUnrun } from "../../core/planned";
@@ -5,7 +6,7 @@ import type { CaseSession } from "../../core/session";
 import type { Marking, Plan, PlanStep, StepOutcome, TimeWindow } from "../../core/types";
 import { strictest } from "../../core/types";
 import { pivotWeight } from "../../modules/manifests";
-import { stepPins } from "../../modules/pins";
+import { pinsHold } from "../../modules/pins";
 import { bindPivot, runPivot, yielded } from "../../modules/pivots";
 import { answeredBefore, reuseNote, storedRows } from "../../modules/reuse";
 import type { Reused } from "../../modules/reuse";
@@ -91,7 +92,8 @@ async function runPivotTool(ctx: ToolContext, args: Record<string, Json>): Promi
     if (subgoals.length === 0) throw new ToolError(`unknown sub-goal: ${ctx.subgoal}`);
   }
   const goals = subgoals.map((g) => stepById.get(g.steps[g.steps.length - 1] ?? "")?.to).filter((t): t is string => t !== undefined);
-  const leads = goals.some((goal) => pivot.to === goal || ctx.seeker.routes([pivot.to], goal, ctx.limits).length > 0);
+  const reach = reachOf(pivot);
+  const leads = goals.some((goal) => reach.includes(goal) || ctx.seeker.routes(reach, goal, ctx.limits).length > 0);
   if (!leads) throw new ToolError(`${id} does not lead to this sub-goal`);
   // the same lookup answered before in this case is read back, not sent to the source again
   const before = reusable(ctx, pivot, str(args.value), ctx.window);
@@ -148,7 +150,7 @@ async function runStepTool(ctx: ToolContext, args: Record<string, Json>): Promis
   }
   if (ctx.subgoal !== null && step.subgoal !== ctx.subgoal) throw new ToolError(`step ${id} belongs to sub-goal ${step.subgoal}, not ${ctx.subgoal}`);
   // a step recorded with pins runs only on the pivot and inventory the person accepted; one that changed (or cannot be pinned now) blocks it
-  if (step.pins !== undefined && stepPins(ctx.deps.registry, step) !== step.pins) {
+  if (step.pins !== undefined && !pinsHold(ctx.deps.registry, step, step.pins)) {
     const note = `the pivot ${step.pivot} changed since the plan was accepted; re-plan to use it`;
     ctx.session.commit(() => [
       { type: "step.started", actor: ctx.actor, ...ctx.link, payload: { step: id, ...by } },

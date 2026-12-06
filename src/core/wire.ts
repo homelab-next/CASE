@@ -218,6 +218,8 @@ export interface AgentView {
 /** What a re-run of a card's query found against the original, row by row: `removed` is in the original only, `added` in the re-run only. Each list is cut at 200 rows (`cut`). Computed from the two recorded results; it writes nothing. */
 export interface Difference { original: string; rerun: string; columns: string[]; removed: Json[][]; added: Json[][]; same: number; cut: boolean }
 /** A route the finder offers: its hops in order, cheapest route first. */
+/** What `/api/routes` answers: the routes offered, and whether the search stopped at its step cap, so that some may be missing. */
+export interface RouteList { routes: RouteView[]; stopped_early: boolean }
 export interface RouteView {
   weight: number;
   hops: { pivot: string; title: string; source: string; source_title: string; from: string; to: string; free: boolean; weight: number; unit: string; needs_window: boolean; empty_means: EmptyMeans; confirmed: boolean }[];

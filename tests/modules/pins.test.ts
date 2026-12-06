@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonical } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
-import { stepPins } from "../../src/modules/pins";
+import { pinsHold, samePivot, stepPins } from "../../src/modules/pins";
 import { sampleRoot } from "../helpers/sample-root";
 
 let dir: string;
@@ -30,4 +30,21 @@ test("stepPins is a hash of the pivot and its inventory for a route step, of the
   };
   expect(stepPins(registry, { pivot: "", playbook: { id: pb.id, hash: "x", inputs: [] } })).toBe(sha256Hex(canonical([pb.hash, ...pb.steps.map((s) => pin(s.pivot))] as never)));
   expect(stepPins(registry, { pivot: "", playbook: { id: "no-such-playbook", hash: "x", inputs: [] } })).toBeNull();
+});
+
+test("a hash recorded before PATH 0.17 (the pivot file's) still stands for the pivot while the file is unchanged, and no other hash does", () => {
+  const { registry } = sample;
+  const pivot = registry.pivot("address_to_asset")!;
+  const file = registry.get("pivot", pivot.id)!.hash;
+  expect(file).not.toBe(pivot.hash);
+  expect(samePivot(registry, pivot, pivot.hash)).toBe(true);
+  expect(samePivot(registry, pivot, file)).toBe(true);
+  expect(samePivot(registry, pivot, "0".repeat(64))).toBe(false);
+  expect(samePivot(registry, pivot, null)).toBe(false);
+  const inventory = registry.inventory("assets")!;
+  const before = sha256Hex(canonical([pivot.id, file, "assets", inventory.hash]));
+  expect(pinsHold(registry, { pivot: pivot.id }, before)).toBe(true);
+  expect(pinsHold(registry, { pivot: pivot.id }, stepPins(registry, { pivot: pivot.id })!)).toBe(true);
+  expect(pinsHold(registry, { pivot: pivot.id }, "0".repeat(64))).toBe(false);
+  expect(pinsHold(registry, { pivot: "no_such_pivot" }, "0".repeat(64))).toBe(false);
 });

@@ -3,7 +3,7 @@ import type { ExplorerGraph } from "pivot/plan/explorer-types";
 import type { ExplorerExploreReq, ExplorerPrefill } from "../core/explorer";
 import type { LinksView } from "../core/wire";
 import type { Entry, Marking, ModelChoice, Trigger } from "../core/types";
-import type { AgentView, BuilderSummaryView, BuilderView, CaseMemoryView, CaseSummaryView, CommandResult, Custody, Difference, GateView, ImproveView, LoopFileView, LoopSummaryView, LoopView, Me, MemoryView, ModelView, NewCaseInput, NewImproveInput, Preview, QueueView, Reference, RouteView, StoreView } from "../core/wire";
+import type { AgentView, BuilderSummaryView, BuilderView, CaseMemoryView, CaseSummaryView, CommandResult, Custody, Difference, GateView, ImproveView, LoopFileView, LoopSummaryView, LoopView, Me, MemoryView, ModelView, NewCaseInput, NewImproveInput, Preview, QueueView, Reference, RouteList, StoreView } from "../core/wire";
 
 export type Fetcher = (req: Request) => Promise<Response>;
 /**
@@ -28,7 +28,7 @@ export interface Api {
   command(caseId: string, name: string, args: Record<string, unknown>): Promise<CommandResult>;
   agent(caseId: string): Promise<AgentView>;
   /** The routes the finder offers (a read of the registry: no source is asked and nothing is written), cheapest first. */
-  routes(q: { have: string[]; want: string; max_weight: number | null; unconfirmed: boolean }): Promise<RouteView[]>;
+  routes(q: { have: string[]; want: string; max_weight: number | null; unconfirmed: boolean }): Promise<RouteList>;
   /** The explorer at the plan gate (slice 19): the case's catalogue as a graph, the agent's plan drawn as an explorer (null when no plan waits), and a route search. Reads only. */
   explorerGraph(caseId: string): Promise<ExplorerGraph>;
   explorerPrefill(caseId: string): Promise<ExplorerPrefill | null>;
@@ -175,7 +175,7 @@ export function makeApi(fetcher: Fetcher, origin: string, entries: EntrySource):
       params.set("want", q.want);
       if (q.max_weight !== null) params.set("max_weight", String(q.max_weight));
       params.set("unconfirmed", q.unconfirmed ? "1" : "0");
-      return read<RouteView[]>(`/api/routes?${params.toString()}`);
+      return read<RouteList>(`/api/routes?${params.toString()}`);
     },
     difference: (id, card) => read<Difference | { reason: string }>(`/api/cases/${seg(id)}/cards/${seg(card)}/difference`),
     custody: (id) => read<Custody>(`/api/cases/${seg(id)}/custody`),

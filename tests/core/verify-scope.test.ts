@@ -18,7 +18,7 @@ import { scratchDir } from "../helpers/scratch";
 const SCOPE: ScopeRecord = { accounts: ["j.ruiz"], hosts: ["ws-14"], sources: ["badge"], window: { from: "2026-10-05T00:00:00.000Z", to: "2026-10-20T00:00:00.000Z" }, query_cap: 2 };
 const hashOf = (r: unknown): string => sha256Hex(canonical(r as Json));
 const PIVOT_TEXT = "select who from badge where who = {value}";
-const PIVOT_MANIFEST = `kind: pivots\npivots:\n  - id: scope_lookup\n    query: "${PIVOT_TEXT}"\n`;
+const PIVOT_MANIFEST = `kind: pivots\npivots:\n  - id: scope_lookup\n    query: "${PIVOT_TEXT}"\n    title:\n`;
 const issued = (n: number, over: Record<string, unknown> = {}) => ({ type: "query.issued", payload: { query: `q${n}`, source: "badge", pivot: "scope_lookup", pivot_hash: sha256Hex(PIVOT_MANIFEST), text: PIVOT_TEXT, bound: { value: "j.ruiz" }, window: { from: "2026-10-06T00:00:00.000Z", to: "2026-10-07T00:00:00.000Z" }, purpose: "lookup", ...over } });
 const accepted = (scope: unknown = SCOPE, hash: unknown = hashOf(scope)) => ({ type: "plan.accepted", payload: { plan: "p1", steps: ["s1"], budgets: {}, scope, scope_hash: hash } });
 
@@ -66,6 +66,25 @@ test("a case whose loop requires none, and carries none, is not checked and prin
   const dir = make([issued(1, { source: "anything" })], false);
   expect(verifyScope(dir)).toEqual({ ok: true, checked: false, lookups: 0, problems: [] });
   expect(scopeLines(verifyScope(dir))).toEqual([]);
+});
+
+test("the pivot hash rule is versioned: an entry that says `item` records the pivot's own item hash, one that says nothing records its file's", () => {
+  const item = hashOf({ id: "scope_lookup", query: PIVOT_TEXT });
+  expect(problems(make([accepted(), issued(1, { pivot_hash: item, pivot_hash_of: "item" })]))).toBe("");
+  const wrong = "differs from the catalogue pivot scope_lookup locked for this run";
+  expect(problems(make([accepted(), issued(1, { pivot_hash_of: "item" })]))).toContain(wrong);
+  expect(problems(make([accepted(), issued(1, { pivot_hash: item })]))).toContain(wrong);
+  expect(problems(make([accepted(), issued(1, { pivot_hash: item, pivot_hash_of: "other" })]))).toContain(wrong);
+});
+
+test("a case recorded by 0.39.0, before the pivot hash rule changed, still verifies", () => {
+  n += 1;
+  const dir = join(tmp, `old${n}`);
+  mkdirSync(dir, { recursive: true });
+  const tar = Bun.spawnSync(["tar", "-xzf", join(import.meta.dir, "../fixtures/golden/scoped-lookup-0.39.0.tar.gz"), "-C", dir]);
+  expect(tar.exitCode).toBe(0);
+  expect(verifyCase(join(dir, "CASE-1")).ok).toBe(true);
+  expect(verifyScope(join(dir, "CASE-1"))).toEqual({ ok: true, checked: true, lookups: 1, problems: [] });
 });
 
 test("a re-chained ad-hoc query in a scoped case is BROKEN even when its bindings fit", () => {

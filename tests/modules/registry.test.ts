@@ -3,11 +3,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Ledger } from "../../src/core/ledger";
+import { canonical } from "../../src/core/canonical";
+import type { Json } from "../../src/core/canonical";
 import { sha256Hex } from "../../src/core/hash";
 import type { RootConfig } from "../../src/modules/config";
 import { PIVOT_TRUSTED_ONLY, Registry, staysInside, TRUSTED_ONLY_KINDS } from "../../src/modules/registry";
 import { loadRegistry, WORKBENCH_TRUSTED_ONLY } from "../../src/modules/registry-record";
-import { PATTERN_PROBE_LIMIT_MS, probePattern } from "../../src/modules/observables";
+import { withoutNulls } from "../../src/modules/manifests";
 
 const dirs: string[] = [];
 const tmp = (): string => {
@@ -122,7 +124,11 @@ test("each manifest hash is held to the workbench's own sha256 of the file", () 
   const r = loadRegistry([rootA]);
   for (const m of r.manifests()) expect(m.hash).toBe(sha256Hex(readFileSync(m.path)));
   for (const s of r.sources()) expect(s.hash).toBe(sha256Hex(readFileSync(r.get("source", s.id)!.path)));
-  for (const p of r.pivots()) expect(p.hash).toBe(sha256Hex(readFileSync(r.get("pivot", p.id)!.path)));
+  // a pivot's hash is its own item's (PATH 0.17), taken from the file's own bytes; its manifest keeps the file's
+  for (const p of r.pivots()) {
+    const items = (Bun.YAML.parse(readFileSync(r.get("pivot", p.id)!.path, "utf8")) as { pivots: { id: string }[] }).pivots;
+    expect(p.hash).toBe(sha256Hex(canonical(withoutNulls(items.find((x) => x.id === p.id) as unknown as Json))));
+  }
 });
 
 test("a manifest hash that is not the workbench's own refuses the load and records nothing", () => {
@@ -131,6 +137,13 @@ test("a manifest hash that is not the workbench's own refuses the load and recor
   expect(loadSpoiled([rootA], (r) => { r.manifests()[0]!.hash = "0".repeat(64); }, c)).toThrow(/is not the workbench's own sha256/);
   expect(loadSpoiled([rootA], (r) => { (r.source("dns-logs") as { hash: string }).hash = "1".repeat(64); }, c)).toThrow(/source "dns-logs".*is not the workbench's own sha256/);
   expect(loadSpoiled([rootA], (r) => { (r.pivot("address_to_domains") as { hash: string }).hash = "2".repeat(64); }, c)).toThrow(/pivot "address_to_domains".*is not the workbench's own sha256/);
+  // the file's hash is no pivot's, and an item that is not the one in the file is refused whatever hash it is given
+  expect(loadSpoiled([rootA], (r) => { (r.pivot("address_to_domains") as { hash: string }).hash = r.get("pivot", "address_to_domains")!.hash; }, c)).toThrow(/pivot "address_to_domains".*is not the workbench's own sha256/);
+  expect(loadSpoiled([rootA], (r) => {
+    const m = r.get("pivot", "address_to_domains")!;
+    (m.body as Record<string, Json>).query = "select 1";
+    (r.pivot("address_to_domains") as { hash: string }).hash = sha256Hex(canonical(m.body as Json));
+  }, c)).toThrow(/pivot "address_to_domains".*is not the workbench's own sha256/);
   expect(c.read()).toHaveLength(0);
   // a file changed after it was read is the same refusal: the hash would not be of the bytes on disk
   expect(loadSpoiled([rootA], () => { writeFileSync(join(rootA.path, "sources/dns-logs.yaml"), SOURCE + "quality: later\n"); }, c)).toThrow(/is not the workbench's own sha256/);

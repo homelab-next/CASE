@@ -361,7 +361,7 @@ async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Pr
     return [{
       type: "query.issued", actor: q.actor, cause: q.cause, ...link,
       payload: {
-        query, source: source.id, source_hash: source.hash, pivot: pivot?.id ?? null, pivot_hash: pivot?.hash ?? null,
+        query, source: source.id, source_hash: source.hash, pivot: pivot?.id ?? null, pivot_hash: pivot?.hash ?? null, ...(pivot === null ? {} : { pivot_hash_of: "item" as const }),
         connector: source.connector, text: rendered, bound: { ...req.bound }, window: req.window, why: q.why,
         estimate: q.estimate, step: q.step, verifies: q.verifies, purpose: q.purpose,
         ...(inv === null ? {} : { inventory: { id: inv.id, hash: inv.hash, complete: inv.complete } }),

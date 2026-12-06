@@ -14,7 +14,7 @@
       "ccb44235df00cb9a36ac60dcdaf1865fcd37973af1ce0a0122d7fc10110afd18"
     ],
     "proposed": [
-      "421a8a577a25b52e32aefb49aefc561bd8935f9e386140c963e43198bff9ddc0"
+      "451c83d8826744914a4b07db1b9e8fda39ef8f58566173e4405841c9baa12829"
     ]
   },
   "proposed": [
@@ -33,7 +33,7 @@
             },
             "id": "s1",
             "needs_window": false,
-            "pins": "d3ada6cfecfe33082040cb976f3f49678debcf09b3c49f010bd76f91d9eab88f",
+            "pins": "57f3d16a8d49a0eac908964d6826e36a3723be35dda3b461f2e4f8e42a3a69f1",
             "pivot": "address_to_asset",
             "source": "assets",
             "subgoal": "g1",
@@ -55,7 +55,7 @@
             },
             "id": "s2",
             "needs_window": true,
-            "pins": "a7076838763a04c82949ffa75de016eb2a6a453498e568ee6a9ee53284b111e7",
+            "pins": "cd4396b99507a5acebf017f0516674873371e50b6c9ea94f35ac3dd3fcc1f892",
             "pivot": "asset_to_accounts",
             "source": "signins",
             "subgoal": "g1",

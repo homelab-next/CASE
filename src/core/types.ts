@@ -305,7 +305,7 @@ export interface Payloads {
   /** A person asked for the price of a costly step before accepting the plan. `query` is the estimate query the source answered, when there was one. */
   "step.estimated": { step: string; estimate: Cost | null; query: string | null };
   // queries
-  "query.issued": { query: string; source: string; source_hash: string; pivot: string | null; pivot_hash: string | null; connector: string; text: string; bound: Record<string, Json>; window: TimeWindow; why: string; estimate: Cost | null; step: string | null; verifies: string | null; purpose: QueryPurpose;
+  "query.issued": { query: string; source: string; source_hash: string; pivot: string | null; pivot_hash: string | null; /** What pivot_hash is of: the pivot's own item (PATH 0.17). Absent on an older record: its file. */ pivot_hash_of?: "item"; connector: string; text: string; bound: Record<string, Json>; window: TimeWindow; why: string; estimate: Cost | null; step: string | null; verifies: string | null; purpose: QueryPurpose;
     /** The inventory the pivot asks, when it asks one, and whether that inventory is complete (what an empty answer then means). */
     inventory?: { id: string; hash: string; complete: boolean };
     /** In a case on a simulated clock (slice 20): the window as asked, present only when the clamp changed it; `window` is the one used. */

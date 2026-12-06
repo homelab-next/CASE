@@ -9,6 +9,7 @@ import type { Actor } from "../../core/types";
 import type { Config } from "../../modules/config";
 import { checkCandidate, snapshotRegistry, stageCandidate } from "../../modules/loop-stage";
 import { SEEKERS } from "../../modules/seeker";
+import { offeredSeeker } from "../../modules/route-types";
 import type { ChangeCheck, ManifestFile } from "../../modules/loop-write";
 import type { Engine, EngineDeps } from "../engine";
 import { notTheChild, readChild } from "../subloop";
@@ -95,7 +96,7 @@ export function improveHost(opts: { wb: Workbench; deps: () => EngineDeps; engin
       const d = opts.deps();
       const registry = snapshotRegistry(d.config, join(folder(improve), SNAPSHOTS), lock);
       if (typeof registry === "string") return registry;
-      const makeSeeker = Object.hasOwn(SEEKERS, d.config.seeker) ? SEEKERS[d.config.seeker] : undefined;
+      const makeSeeker = d.config.seeker === "cheapest" ? offeredSeeker : Object.hasOwn(SEEKERS, d.config.seeker) ? SEEKERS[d.config.seeker] : undefined;
       if (makeSeeker === undefined) return `the seeker "${d.config.seeker}" is not one this build has`;
       return { registry, runner: { ...d.runner, registry }, seeker: makeSeeker(registry) };
     },

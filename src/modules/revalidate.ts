@@ -1,3 +1,4 @@
+import { samePivot } from "./pins";
 import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import type { CaseSession } from "../core/session";
@@ -75,7 +76,7 @@ export async function revalidateCard(
   };
   if (was.pivot !== null) {
     const pivot = deps.registry.pivot(was.pivot);
-    if (pivot === null || pivot.hash !== was.pivot_hash) return couldNot("the pivot has changed since the original query");
+    if (pivot === null || !samePivot(deps.registry, pivot, was.pivot_hash)) return couldNot("the pivot has changed since the original query");
     try {
       bindPivot(pivot, String(was.bound.value), deps.observables);
     } catch (err) {

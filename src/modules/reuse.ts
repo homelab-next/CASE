@@ -1,3 +1,4 @@
+import { samePivot } from "./pins";
 import { canonical } from "../core/canonical";
 import type { Json } from "../core/canonical";
 import type { CaseSession } from "../core/session";
@@ -40,7 +41,7 @@ export function answeredBefore(session: CaseSession, deps: RunnerDeps, pivot: Pi
     const entry = session.entries(q.issued_seq - 1, 1)[0];
     if (entry === undefined || entry.seq !== q.issued_seq || entry.type !== "query.issued") continue;
     const was = entry.payload as Payloads["query.issued"];
-    if (was.pivot !== pivot.id || was.pivot_hash !== pivot.hash || was.source_hash !== source.hash || canonical(was.bound) !== key) continue;
+    if (was.pivot !== pivot.id || !samePivot(deps.registry, pivot, was.pivot_hash) || was.source_hash !== source.hash || canonical(was.bound) !== key) continue;
     const wasInv = was.inventory ?? null;
     if (inv === null ? wasInv !== null : wasInv === null || wasInv.id !== inv.id || wasInv.hash !== inv.hash) continue;
     let back: ReturnType<typeof rowsOfBlob>;

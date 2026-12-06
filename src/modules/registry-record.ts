@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import type { BlobStore } from "../core/blobs";
+import { canonical } from "../core/canonical";
+import type { Json } from "../core/canonical";
 import { sha256Hex } from "../core/hash";
 import type { Ledger } from "../core/ledger";
 import type { Actor } from "../core/types";
 import type { RootConfig, WorkbenchRoot } from "./config";
+import { parseManifestFile, withoutNulls } from "./manifests";
 import { Registry } from "./registry";
 
 const DEFAULT_ACTOR: Actor = { kind: "system", id: "registry" };
@@ -68,28 +71,43 @@ export function recordRegistry(registry: Registry, chain: Ledger, actor: Actor =
 
 /**
  * Holds every hash the registry carries (module.loaded, and a source's, pivot's, playbook's or inventory's, which the ledger records
- * as source_hash, pivot_hash and the manifest hashes) to the workbench's own sha256 of the file's bytes, so the ledger's meaning of
- * those hashes does not rest on pivot's copy. Throws when one differs; a file changed after pivot read it differs too.
+ * as source_hash, pivot_hash and the manifest hashes) to the workbench's own sha256, so the ledger's meaning of those hashes does not
+ * rest on pivot's copy. A manifest's, source's, playbook's and inventory's hash is its file's. A pivot's (PATH 0.17) is its own item's:
+ * the sha256 of the canonical form of its entry (keys written with nothing after them left out) in the file's bytes, read here and held to the manifest's file hash first;
+ * the entry must also be the one the registry holds. Throws when one differs; a file changed after pivot read it differs too.
  */
 export function checkOwnHashes(registry: Registry): void {
-  const own = new Map<string, string>();
-  const ownOf = (path: string): string => {
-    let h = own.get(path);
-    if (h === undefined) { h = sha256Hex(readFileSync(path)); own.set(path, h); }
-    return h;
+  const files = new Map<string, { bytes: Uint8Array; hash: string }>();
+  const fileOf = (path: string): { bytes: Uint8Array; hash: string } => {
+    let f = files.get(path);
+    if (f === undefined) { const bytes = new Uint8Array(readFileSync(path)); f = { bytes, hash: sha256Hex(bytes) }; files.set(path, f); }
+    return f;
   };
   const refuse = (what: string, path: string): never => {
     throw new Error(`the hash of ${what} (${path}) is not the workbench's own sha256 of the file; it changed while loading, or pivot's hash differs. Nothing was recorded.`);
   };
-  for (const m of registry.manifests()) if (m.hash !== ownOf(m.path)) refuse(`${m.kind} "${m.id}"`, m.path);
+  for (const m of registry.manifests()) if (m.hash !== fileOf(m.path).hash) refuse(`${m.kind} "${m.id}"`, m.path);
   const typed: [string, { id: string; hash: string }[]][] = [
-    ["source", registry.sources()], ["pivot", registry.pivots()], ["playbook", registry.playbooks()], ["inventory", registry.inventories()],
+    ["source", registry.sources()], ["playbook", registry.playbooks()], ["inventory", registry.inventories()],
   ];
   for (const [kind, items] of typed) {
     for (const x of items) {
       const m = registry.get(kind, x.id);
-      if (m === null || x.hash !== ownOf(m.path)) refuse(`${kind} "${x.id}"`, m?.path ?? "no file");
+      if (m === null || x.hash !== fileOf(m.path).hash) refuse(`${kind} "${x.id}"`, m?.path ?? "no file");
     }
+  }
+  const itemsOf = new Map<string, Json[]>();
+  for (const x of registry.pivots()) {
+    const what = `pivot "${x.id}"`;
+    const m = registry.get("pivot", x.id) ?? refuse(what, "no file");
+    let items = itemsOf.get(m.path);
+    if (items === undefined) {
+      const listed = parseManifestFile(m.path, fileOf(m.path).bytes).body.pivots;
+      items = Array.isArray(listed) ? listed : [];
+      itemsOf.set(m.path, items);
+    }
+    const held = canonical(m.body as Json);
+    if (x.hash !== sha256Hex(held) || !items.some((i) => canonical(withoutNulls(i)) === held)) refuse(what, m.path);
   }
 }
 

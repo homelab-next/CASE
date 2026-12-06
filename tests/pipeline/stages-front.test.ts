@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Json } from "../../src/core/canonical";
@@ -695,8 +695,9 @@ test("a playbook step whose pivot changed since acceptance is not run: it finish
   const r = rig({ orchestrator: [say(PB_FRAME)], planner: [say(plan), say(plan)] });
   await toGate(r);
   r.engine.acceptPlan({ actor: person });
-  // every pivot's hash is its file's: one line appended changes them all; the playbook file is untouched
-  appendFileSync(join(f.sample.root, "pivots.yaml"), "# changed\n");
+  // one pivot of the playbook is edited (a pivot's hash is its own entry's); the playbook file is untouched
+  const catalogue = join(f.sample.root, "pivots.yaml");
+  writeFileSync(catalogue, readFileSync(catalogue, "utf8").replace("title: Names that resolved to the address", "title: Names that once resolved to the address"));
   reload(r);
   expect(r.deps.registry.playbook("address-triage")!.hash).toBe(f.s.state.plan.current!.steps[0]!.playbook!.hash);
   await r.engine.advance();

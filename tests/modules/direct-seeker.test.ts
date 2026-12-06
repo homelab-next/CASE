@@ -4,7 +4,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { cheapestSeeker } from "pivot/plan/seeker";
+import type { cheapestSeeker } from "pivot/plan/seeker";
+import { offeredSeeker } from "../../src/modules/route-types";
 import { TINY_PARAMS } from "pivot/synth/params";
 import { loadRegistry } from "../../src/modules/registry-record";
 import * as direct from "../../src/modules/direct-seeker";
@@ -25,7 +26,7 @@ afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 
 const seekerOf = (b: Built, kind: "cheapest" | "direct") => {
   const registry = loadRegistry([{ path: join(b.dir, "root"), trusted: true, credentials: [] }]);
-  return kind === "cheapest" ? cheapestSeeker(registry as never) : (direct as unknown as { directSeeker: (r: never) => ReturnType<typeof cheapestSeeker> }).directSeeker(registry as never);
+  return kind === "cheapest" ? offeredSeeker(registry as never) : (direct as unknown as { directSeeker: (r: never) => ReturnType<typeof cheapestSeeker> }).directSeeker(registry as never);
 };
 const ids = (rs: { hops: { pivot: string }[] }[]): string[] => rs.map((r) => r.hops.map((h) => h.pivot).join(">"));
 

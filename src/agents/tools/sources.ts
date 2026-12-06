@@ -1,3 +1,4 @@
+import { handedOn, searchStopped, STOPPED_EARLY } from "../../modules/route-types";
 import { pivotWeight } from "../../modules/manifests";
 import { maxLookups } from "../../modules/playbooks";
 import type { Json } from "../../core/canonical";
@@ -49,10 +50,12 @@ async function describeSource(ctx: ToolContext, args: Record<string, Json>): Pro
 
 async function findRoutes(ctx: ToolContext, args: Record<string, Json>): Promise<ToolResult> {
   const have = (args.have as { type: string }[]).map((h) => h.type);
-  const routes = ctx.seeker.routes(have, str(args.want), ctx.limits);
+  const want = str(args.want);
+  const routes = ctx.seeker.routes(have, want, ctx.limits);
+  const stopped = searchStopped(ctx.deps.registry, have, want, ctx.limits);
   // a hop as the agent has always been shown it: pivot's hop also names the inventory its pivot asks, which this view leaves out
-  const hops = (r: Route): Omit<Hop, "inventory">[] => r.hops.map(({ inventory: _inventory, ...hop }) => hop);
-  return ok(`${routes.length} routes`, json({ routes: routes.map((r) => ({ weight: r.weight, hops: hops(r) })) }));
+  const hops = (r: Route): Omit<Hop, "inventory">[] => handedOn(r.hops, want).map(({ inventory: _inventory, ...hop }) => hop);
+  return ok(`${routes.length} routes${stopped ? ` (${STOPPED_EARLY})` : ""}`, json({ routes: routes.map((r) => ({ weight: r.weight, hops: hops(r) })), ...(stopped ? { caveats: [STOPPED_EARLY] } : {}) }));
 }
 
 /**

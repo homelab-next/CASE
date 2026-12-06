@@ -3,7 +3,7 @@
 // sixteen), so a direct lookup is never hidden by chains. Nothing else changes: the same enumeration, the same order, the same limits. A setup names it with `seeker: direct`; a setup without the org names none.
 import { enumerate, goalKey } from "pivot/plan/search";
 import type { Goal } from "pivot/plan/search";
-import { cheapestSeeker } from "pivot/plan/seeker";
+import { offeredSeeker } from "./route-types";
 import type { Route, Seeker } from "pivot/plan/seeker";
 import type { Registry } from "./registry";
 
@@ -15,7 +15,7 @@ const MAX_STEPS = 20000;
 const keyOf = (r: Route): string => r.hops.map((h) => h.pivot).join(">");
 
 export function directSeeker(registry: Registry): Seeker {
-  const base = cheapestSeeker(registry as never);
+  const base = offeredSeeker(registry);
   return {
     routes(have, want, limits, blocked = new Set()) {
       const five = base.routes(have, want, limits, blocked);
