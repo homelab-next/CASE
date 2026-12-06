@@ -275,3 +275,8 @@ test("the README and the org-data guide say what --hardened is, when to use it, 
   }
   expect(guide).toContain("measurement");
 });
+
+test("the README says what 0.40.0 changes for an existing data folder: every check at load, unload and the integrity chip, and how to check cases first", () => {
+  expect(README).toContain("## Upgrading to 0.40.0");
+  for (const words of ["load, unload and the integrity chip now run every verification check", "bun run verify", "--chain <data_dir>/workbench.sqlite", "Unload"]) expect({ words, named: README.includes(words) }).toEqual({ words, named: true });
+});

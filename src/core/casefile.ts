@@ -10,7 +10,7 @@ import { isNum, isObj, isStr } from "./state/guards";
 import { isMarking } from "./types";
 import type { Marking, Observable } from "./types";
 
-export const WORKBENCH_VERSION = "0.39.0";
+export const WORKBENCH_VERSION = "0.40.0";
 export const CASE_FILE_FORMAT = 1;
 export const DEFAULT_MAX_CASE_BYTES = 2147483648;
 
