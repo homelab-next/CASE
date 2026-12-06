@@ -18,6 +18,7 @@ import { makeS } from "../svg";
 import type { Ui, View } from "../ui";
 import { makeCanvas } from "./explorer-canvas";
 import { ExplorerModel, nodeKey, nodeLabel, pickKey } from "./explorer-state";
+import { budgetOf } from "../words";
 
 /** What the panel reads from the server: the case's catalogue graph, the agent's plan as an explorer, and a route search. */
 export interface ExplorerApi {
@@ -34,11 +35,6 @@ export interface ExplorerOptions {
 export interface ExplorerPanel extends View { model: ExplorerModel }
 
 const MAX_QUESTION = 2000;
-/** A budget as typed: a number above zero, else null. */
-const budgetOf = (text: string): number | null => {
-  const n = Number(text.trim());
-  return text.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
-};
 const refOf = (v: string): NodeRef | null => (v.startsWith("type:") ? { kind: "type", type: v.slice(5) } : v.startsWith("column:") ? { kind: "column", column: v.slice(7) } : null);
 
 /** Loads what the panel needs and builds it, or says why it cannot. */

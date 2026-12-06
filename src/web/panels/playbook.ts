@@ -7,11 +7,11 @@ import { cardChip } from "../chips";
 import { clear } from "../dom";
 import type { CaseStore } from "../store";
 import type { Ui, View } from "../ui";
+import { plural } from "../words";
 
 
 export interface PlaybookBlock extends View { setValues(values: Observable[]): void }
 
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** The trail of one run, from the fold: the verdict for a does-it-belong run, the status line, each step and lookup with its card chip, the caveats. */
 export function playbookTrail(ui: Ui, run: PlaybookRunState, cards: CaseState["cards"], onCard: (card: string) => void): HTMLElement {

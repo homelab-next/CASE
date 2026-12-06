@@ -13,18 +13,12 @@ import type { Ui, View } from "../ui";
 import { openExplorer } from "../panels/explorer";
 import type { ExplorerPanel } from "../panels/explorer";
 import { seatsPanel } from "../panels/seats";
+import { budgetOf } from "../words";
 
 const PLAN_WORDS = { none: "no plan", proposed: "proposed", accepted: "accepted", denied: "denied", replanning: "re-planning" } as const;
 const STEP_WORDS = { pending: "waiting to run", running: "running", answered: "answered", empty: "empty", partial: "partial", blocked: "blocked", failed: "failed" } as const;
 
 const cost = (c: Cost): string => `${c.amount} ${c.unit}`;
-/** A budget as typed: a number above zero, else null. */
-export function budgetOf(text: string): number | null {
-  const t = text.trim();
-  if (t === "") return null;
-  const n = Number(t);
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
 const joinWords = (ids: string[]): string => (ids.length <= 1 ? (ids[0] ?? "") : `${ids.slice(0, -1).join(", ")} and ${ids[ids.length - 1]}`);
 
 /** A question the person answers in a line before something is sent: its text lives in `texts` so a repaint never loses it. */

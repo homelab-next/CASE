@@ -18,6 +18,7 @@ import { diffLines } from "../diff";
 import { refusalLine } from "../refusal";
 import { AT_GATE, REPLAY_REFUSAL } from "../ui";
 import type { Ui, View } from "../ui";
+import { plural } from "../words";
 
 type CandidateView = ImproveView["candidates"][number];
 type FileView = CandidateView["files"][number];
@@ -30,7 +31,6 @@ const VIEW_TYPES = new Set<string>([
   "stage.finished", "gate.waiting", "gate.passed", "run.finished",
 ]);
 
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 /** The children given, without the ones left out. */
 const present = (...kids: Child[]): Child[] => kids.filter((k) => k !== null && k !== undefined && k !== false);
 

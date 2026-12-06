@@ -9,6 +9,7 @@ import { layoutGraph } from "../graphlayout";
 import type { GraphLayout, PlacedNode } from "../graphlayout";
 import { makeS } from "../svg";
 import type { Ui, View } from "../ui";
+import { plural } from "../words";
 
 const GLYPHS: Record<Verdict, { glyph: string; cls: string }> = {
   "known": { glyph: "✓", cls: "belongs-known" },
@@ -16,7 +17,6 @@ const GLYPHS: Record<Verdict, { glyph: string; cls: string }> = {
   "not seen": { glyph: "?", cls: "belongs-not-seen" },
   "could not tell": { glyph: "?", cls: "belongs-unknown" },
 };
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 /** The links a node's detail lists before it asks to show them all. */
 export const DETAIL_LINKS = 50;
 

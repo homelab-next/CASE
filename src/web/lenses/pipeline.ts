@@ -11,13 +11,13 @@ import { stageRecord } from "../stagerecord";
 import type { StageRecord, TurnRecord } from "../stagerecord";
 import { timeEl } from "../time";
 import type { Ui, View } from "../ui";
+import { plural } from "../words";
 
 const WHERE: Record<Where, string> = { machine: "this machine", network: "your network", hosted: "hosted" };
 const MARK_WORDS: Record<string, string> = { idle: "not started" };
 /** The three gates a stage may wait at (slice 14 adds adopt, an improve loop's). */
 const GATE_WORDS: Record<NonNullable<StageState["gate"]>, string> = { plan: "plan gate", publish: "publish gate", adopt: "adopt gate" };
 
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const size = (chars: number): string => (chars >= 1000 ? `${Math.round(chars / 1000)}k chars` : `${chars} chars`);
 const label = (item: PackItem): string => `${item.kind} ${item.title}`;
 

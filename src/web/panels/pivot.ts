@@ -7,6 +7,7 @@ import { routeTrail } from "../trail";
 import { makePlaybookBlock } from "./playbook";
 import type { Nav } from "../app";
 import type { Ui, View } from "../ui";
+import { plural } from "../words";
 
 /** What is said above the routes: that there is none, or that the search stopped before it had walked them all. Null: nothing to say. */
 export function routesNote(stoppedEarly: boolean, found: number, wanted: string): string | null {
@@ -20,7 +21,6 @@ const DAY_MS = 86_400_000;
 const WINDOWS: [string, string][] = [["case", "The case's window"], ["1d", "Last 1 day"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["custom", "Custom"], ["all", "All time"]];
 const UTC_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const utcMs = (x: string): boolean => UTC_MS.test(x) && Number.isFinite(Date.parse(x)) && new Date(x).toISOString() === x;
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /**
  * The Pivot panel, inside one open card (guide §5.4): the values to start from, what is wanted, the routes the finder offers (read from the
