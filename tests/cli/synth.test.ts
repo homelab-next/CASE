@@ -194,7 +194,7 @@ test("build --layout stack writes a setup whose params hold layout stack, and sh
   expect(stack.code).toBe(0);
   const s = JSON.parse(readFileSync(join(tmp, "stack", "synth.json"), "utf8")) as { params: Record<string, unknown>; pivot: string };
   expect(s.params).toEqual({ seed: 15, start: "2026-10-01", days: 4, users: 12, hosts: 16, sites: 2, volume: 0.05, scale: 50000, layout: "stack" });
-  expect(s.pivot).toBe("0.17.0");
+  expect(s.pivot).toBe("0.18.0");
   expect(stack.out).toContain("layout: stack");
   expect(stack.out).toContain("wazuh_events");
   const shown = run(["show", "--config", join(tmp, "stack", "config.yaml")]);
