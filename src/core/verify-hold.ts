@@ -2,9 +2,8 @@
 // persona in a synthetic setup recorded simulated, a hold on exhibits names exhibits the case registered, and a case with no hold entry prints nothing. Reads the case folder alone.
 import { join } from "node:path";
 import { holdPayloadProblem, isHoldType } from "./hold";
-import { fold } from "./state";
 import { isObj } from "./state/guards";
-import { entriesOf } from "./verify";
+import { entriesOf, foldOfLedger } from "./verify";
 import { orgOfEntry, signOffProblems } from "./verify-evidence";
 
 export interface HoldReport { ok: boolean; checked: boolean; problems: string[] }
@@ -14,7 +13,7 @@ export function verifyHolds(caseDir: string): HoldReport {
   const holds = entries.filter((e) => isHoldType(e.type));
   if (holds.length === 0) return { ok: true, checked: false, problems: [] };
   const problems: string[] = [];
-  const state = fold(entries);
+  const state = foldOfLedger(join(caseDir, "ledger.sqlite"));
   const seqs = new Set(holds.map((e) => e.seq));
   for (const e of holds) {
     const why = isObj(e.payload) ? holdPayloadProblem(e.type as never, e.payload) : "the payload is not a mapping";

@@ -84,6 +84,11 @@ export interface VerifyAllReport { ok: boolean; report: VerifyReport & { publish
 
 /** The chain, blobs and published folders of a case, then every check. A ledger that cannot be read throws, as verifyLedger does; a check that fails to run fails. */
 export function verifyAll(caseDir: string, context: VerifyContext, checks: readonly Check[] = CHECKS): VerifyAllReport {
+  // every check reads one record: each ledger a check opens is read once, and its entries and fold made once
+  return v.sharedReads(() => runAll(caseDir, context, checks));
+}
+
+function runAll(caseDir: string, context: VerifyContext, checks: readonly Check[]): VerifyAllReport {
   const report = v.verifyCase(caseDir);
   const ctx: CaseContext = { ...context, caseDir };
   const outcomes = checks.map((c): CheckOutcome => {

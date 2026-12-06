@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Ledger } from "../../src/core/ledger";
+import { entriesOf, foldOfLedger } from "../../src/core/verify";
 import { aloneContext, check, CHECKS, verifyAll } from "../../src/core/verify-all";
 
 let root: string;
@@ -39,4 +40,25 @@ test("adding a check is one entry of the list, and a check that cannot be made f
     { id: "broken", ok: false, lines: ["broken: BROKEN: the check could not be made (no)"] },
   ]);
   expect(verifyAll(dir, aloneContext(dir, null)).ok).toBe(true);
+});
+
+test("every check of one run reads the same entries and the same fold: the ledger is read once, and folded once", () => {
+  const dir = caseDir(false);
+  const seen: { entries: number; state: unknown }[] = [];
+  const read = (id: string) => check(id, () => {
+    const entries = entriesOf(join(dir, "ledger.sqlite"));
+    seen.push({ entries: entries.length, state: foldOfLedger(join(dir, "ledger.sqlite")) });
+    return { ok: true };
+  }, () => []);
+  const write = check("write", () => {
+    const ledger = Ledger.open(join(dir, "ledger.sqlite"), "CASE-1");
+    ledger.append({ type: "case.phase_changed", actor: { kind: "system", id: "engine" }, payload: { phase: "two" } });
+    ledger.close();
+    return { ok: true };
+  }, () => []);
+  verifyAll(dir, aloneContext(dir, null), [read("first"), write, read("second")]);
+  expect(seen.map((s) => s.entries)).toEqual([1, 1]);
+  expect(seen[1]!.state).toBe(seen[0]!.state);
+  // outside a run nothing is kept
+  expect(entriesOf(join(dir, "ledger.sqlite"))).toHaveLength(2);
 });

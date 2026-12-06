@@ -15,7 +15,7 @@ import type { ScopeRecord } from "./scope";
 import { fold } from "./state";
 import { isObj } from "./state/guards";
 import type { Entry } from "./types";
-import { blobOf, entriesOf, orgsOfRuns, rowsBack } from "./verify";
+import { blobOf, entriesOf, orgsOfRuns, rowsBack, foldOfLedger } from "./verify";
 import { smallOrg } from "./org";
 import { isStr } from "./state/guards";
 
@@ -35,7 +35,7 @@ export function verifyEvidence(caseDir: string): EvidenceReport {
   if (evidence.length === 0) return { ok: true, checked: false, problems: [] };
   const problems: string[] = [];
   const bad = (e: Entry, why: string): void => { problems.push(`entry ${e.seq}: ${why}`); };
-  const state = fold(entries);
+  const state = foldOfLedger(join(caseDir, "ledger.sqlite"));
 
   // every payload is exactly the shape its type defines; an entry the fold refused is a lie too
   for (const e of evidence) {

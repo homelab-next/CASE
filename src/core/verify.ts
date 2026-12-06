@@ -329,16 +329,8 @@ export interface LinkReport { ok: boolean; links: { key: string; child: string; 
 const CHILD_ID = /^CASE-[1-9][0-9]*$/;
 /** Each row's seq, type, hash, run and parsed payload, in order, read-only. */
 function rowsOf(ledgerPath: string): { case: string; rows: { seq: number; type: string; hash: string; run: string | null; payload: unknown }[] } {
-  const db = new Database(ledgerPath, { readonly: true });
-  try {
-    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
-    const meta = db.query("SELECT value FROM meta WHERE key = 'case_id'").get() as { value: string } | null;
-    const rows = (db.query("SELECT seq, type, hash, run, payload FROM entries ORDER BY seq ASC").all() as { seq: number; type: string; hash: string; run: string | null; payload: string }[])
-      .map((r) => ({ seq: r.seq, type: r.type, hash: r.hash, run: r.run, payload: parseJson(r.payload)?.value ?? null }));
-    return { case: meta?.value ?? "", rows };
-  } finally {
-    db.close();
-  }
+  const read = readLedger(ledgerPath);
+  return { case: read.id ?? "", rows: read.rows.map((r) => ({ seq: r.seq, type: r.type, hash: r.hash, run: r.run, payload: parseJson(r.payload)?.value ?? null })) };
 }
 
 /**
@@ -465,19 +457,14 @@ const lockTextIn = (caseDir: string): LockText => (ref) => {
 
 /** The first `seq` rows of a ledger chain, each checked, and the last one's hash `hash`; false when the ledger does not hold exactly that. */
 function prefixHolds(ledgerPath: string, caseId: string, seq: number, hash: string): boolean {
-  const db = new Database(ledgerPath, { readonly: true });
-  try {
-    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
-    let prev = 0, prevHash = GENESIS;
-    for (const row of db.query("SELECT * FROM entries WHERE seq <= ?1 ORDER BY seq ASC").iterate(seq) as Iterable<LedgerRow>) {
-      if (checkRow(row, caseId, prev, prevHash) !== null) return false;
-      prev = row.seq;
-      prevHash = row.hash;
-    }
-    return prev === seq && prevHash === hash;
-  } finally {
-    db.close();
+  let prev = 0, prevHash = GENESIS;
+  for (const row of readLedger(ledgerPath).rows) {
+    if (row.seq > seq) break;
+    if (checkRow(row, caseId, prev, prevHash) !== null) return false;
+    prev = row.seq;
+    prevHash = row.hash;
   }
+  return prev === seq && prevHash === hash;
 }
 
 /**
@@ -1019,16 +1006,11 @@ type Decided = { id: string; edge: string; other: string; status: HandoffLinkSta
 
 interface FullRow { seq: number; ts: string; type: string; hash: string; actor: Actor | null; payload: unknown }
 function fullRows(ledgerPath: string): { case: string; rows: FullRow[] } {
-  const db = new Database(ledgerPath, { readonly: true });
-  try {
-    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
-    const meta = db.query("SELECT value FROM meta WHERE key = 'case_id'").get() as { value: string } | null;
-    const rows = (db.query("SELECT seq, ts, type, hash, actor, payload FROM entries ORDER BY seq ASC").all() as { seq: number; ts: string; type: string; hash: string; actor: string; payload: string }[])
-      .map((r) => ({ seq: r.seq, ts: r.ts, type: r.type, hash: r.hash, actor: (parseJson(r.actor)?.value ?? null) as Actor | null, payload: parseJson(r.payload)?.value ?? null }));
-    return { case: meta?.value ?? "", rows };
-  } finally {
-    db.close();
-  }
+  const read = readLedger(ledgerPath);
+  return {
+    case: read.id ?? "",
+    rows: read.rows.map((r) => ({ seq: r.seq, ts: r.ts, type: r.type, hash: r.hash, actor: (parseJson(r.actor)?.value ?? null) as Actor | null, payload: parseJson(r.payload)?.value ?? null })),
+  };
 }
 
 /**
@@ -1277,14 +1259,9 @@ export function verifyProbes(caseDir: string, casesDir: string): ProbeReport {
 
 /** True when the entry at `seq` of the ledger was written by the system actor improve-probe. */
 function isStrayActor(ledgerPath: string, seq: number): boolean {
-  const db = new Database(ledgerPath, { readonly: true });
-  try {
-    const row = db.query("SELECT actor FROM entries WHERE seq = ?").get(seq) as { actor: string } | null;
-    const actor = row === null ? null : parseJson(row.actor)?.value;
-    return isObj(actor) && actor.kind === "system" && actor.id === "improve-probe";
-  } finally {
-    db.close();
-  }
+  const row = readLedger(ledgerPath).rows.find((r) => r.seq === seq);
+  const actor = row === undefined ? null : parseJson(row.actor)?.value;
+  return isObj(actor) && actor.kind === "system" && actor.id === "improve-probe";
 }
 
 /** One line per probe: `probe <probe>: <child> <status>`. */
@@ -1714,13 +1691,7 @@ export interface GateReport { ok: boolean; checked: boolean; problems: { seq: nu
 
 /** The actor of each entry of a ledger file, by seq, read-only; null where it is not JSON. */
 function actorsOf(ledgerPath: string): Map<number, unknown> {
-  const db = new Database(ledgerPath, { readonly: true });
-  try {
-    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
-    return new Map((db.query("SELECT seq, actor FROM entries ORDER BY seq ASC").all() as { seq: number; actor: string }[]).map((r) => [r.seq, parseJson(r.actor)?.value ?? null]));
-  } finally {
-    db.close();
-  }
+  return new Map(readLedger(ledgerPath).rows.map((r) => [r.seq, parseJson(r.actor)?.value ?? null]));
 }
 
 /** The hashes a staged lock names (its loop file and every item): what the version that was probed covers. Null when the blob is not a lock. */
@@ -1879,24 +1850,58 @@ export function anchorLines(r: AnchorReport): string[] {
 
 // ---------- the memory store (slice 13) ----------
 
-/** Every entry of a ledger file, read-only, as Ledger reads them: a row whose actor or payload is not JSON has them null, so the fold skips it. */
-export function entriesOf(ledgerPath: string): Entry[] {
+// ---------- one reading of a ledger, shared by the checks of one run ----------
+
+interface Read { id: string | null; rows: LedgerRow[]; entries?: Entry[]; state?: CaseState }
+/** The ledgers read so far in a run of sharedReads; null outside one, where every read is fresh. */
+let reads: Map<string, Read> | null = null;
+
+/** Runs `body` with each ledger file read at most once, and its entries and fold made once: every check of one run sees the same record. */
+export function sharedReads<T>(body: () => T): T {
+  if (reads !== null) return body();
+  reads = new Map();
+  try { return body(); } finally { reads = null; }
+}
+
+/** A ledger's case id and rows, in order, read-only. */
+function readLedger(ledgerPath: string): Read {
+  const key = resolve(ledgerPath);
+  const had = reads?.get(key);
+  if (had !== undefined) return had;
   const db = new Database(ledgerPath, { readonly: true });
+  let read: Read;
   try {
     db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
     const meta = db.query("SELECT value FROM meta WHERE key = 'case_id'").get() as { value: string } | null;
-    return (db.query("SELECT * FROM entries ORDER BY seq ASC").all() as LedgerRow[]).map((row): Entry => {
-      const actor = parseJson(row.actor);
-      const payload = parseJson(row.payload);
-      return {
-        seq: row.seq, ts: row.ts, case: meta?.value ?? "", actor: (actor?.value ?? null) as unknown as Actor, type: row.type as EntryType,
-        payload: (actor === null || payload === null ? null : payload.value) as unknown as Entry["payload"],
-        cause: row.cause, run: row.run, stage: row.stage, job: row.job, prev_hash: row.prev_hash, hash: row.hash,
-      } as Entry;
-    });
+    read = { id: meta?.value ?? null, rows: db.query("SELECT * FROM entries ORDER BY seq ASC").all() as LedgerRow[] };
   } finally {
     db.close();
   }
+  reads?.set(key, read);
+  return read;
+}
+
+/** Every entry of a ledger file, read-only, as Ledger reads them: a row whose actor or payload is not JSON has them null, so the fold skips it. */
+export function entriesOf(ledgerPath: string): Entry[] {
+  const read = readLedger(ledgerPath);
+  read.entries ??= read.rows.map((row): Entry => {
+    const actor = parseJson(row.actor);
+    const payload = parseJson(row.payload);
+    return {
+      seq: row.seq, ts: row.ts, case: read.id ?? "", actor: (actor?.value ?? null) as unknown as Actor, type: row.type as EntryType,
+      payload: (actor === null || payload === null ? null : payload.value) as unknown as Entry["payload"],
+      cause: row.cause, run: row.run, stage: row.stage, job: row.job, prev_hash: row.prev_hash, hash: row.hash,
+    } as Entry;
+  });
+  // the list is the caller's own; the entries in it are shared and are read only
+  return [...read.entries];
+}
+
+/** The fold of every entry of a ledger file. Shared in a run of sharedReads: read only. */
+export function foldOfLedger(ledgerPath: string): CaseState {
+  const read = readLedger(ledgerPath);
+  read.state ??= fold(entriesOf(ledgerPath));
+  return read.state;
 }
 
 const NOT_ITS_HASH = "its recorded hash is not the hash of what it says";

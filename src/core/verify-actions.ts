@@ -17,7 +17,7 @@ import { fold } from "./state";
 import { isObj, isStr } from "./state/guards";
 import type { Entry } from "./types";
 import { executionProblems, proofContext, signProblems, storedExecutionProblem } from "./action-proof";
-import { entriesOf, verifyLedger } from "./verify";
+import { entriesOf, verifyLedger, foldOfLedger } from "./verify";
 
 export interface ActionsReport { ok: boolean; checked: boolean; problems: string[]; notChecked: string[] }
 export interface Inventory { hosts: ReadonlySet<string>; accounts: ReadonlySet<string> }
@@ -30,7 +30,7 @@ export function verifyActions(caseDir: string, opts: ActionsOptions = {}): Actio
   const entries = entriesOf(join(caseDir, "ledger.sqlite"));
   const acts = entries.filter((e) => isActionEntryType(e.type));
   const worldQueries = entries.filter((e) => e.type === "query.issued" && isObj(e.payload) && Object.hasOwn(e.payload, "world"));
-  const state = fold(entries);
+  const state = foldOfLedger(join(caseDir, "ledger.sqlite"));
   const verifications = state.published.flatMap((p) => { const d = state.drafts.find((x) => x.hash === p.draft_hash); return d !== undefined && d.product.variant === "verification" ? [{ n: p.n, product: d.product }] : []; });
   if (acts.length === 0 && worldQueries.length === 0 && verifications.length === 0) return { ok: true, checked: false, problems: [], notChecked: [] };
   const problems: string[] = [], notChecked: string[] = [];
