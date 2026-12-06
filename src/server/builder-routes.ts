@@ -1,5 +1,6 @@
 // The loop builder's routes (slice 12, part B): builder sessions beside the Loops page. Each is in app.ts's route table behind the same guard
 // (Host, Origin, JSON) and role check as every other; the server names the actor, so no body may. Every refusal is JSON.
+import { json, refused, fieldsOf } from "./routes";
 import { isPlainObject } from "../core/canonical";
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
@@ -35,17 +36,6 @@ export interface BuilderRoute {
   handle(call: BuilderCall): Response | Promise<Response>;
 }
 
-const json = (status: number, body: unknown): Response => Response.json(body, { status });
-const refused = (status: number, ...reasons: string[]): Response => json(status, { ok: false, refused: reasons });
-
-/** The body as an object with only the given fields, or why it is refused. */
-function fieldsOf(body: unknown, allowed: string[]): Record<string, unknown> | string {
-  if (!isPlainObject(body)) return "the body must be a JSON object";
-  if (Object.hasOwn(body, "actor")) return "the server names the actor";
-  const extra = Object.keys(body).find((k) => !allowed.includes(k));
-  if (extra !== undefined) return `the body has a field it should not have: ${extra.slice(0, 40)}`;
-  return body;
-}
 
 /** The routes of the loop builder, for app.ts's table. */
 export function builderRoutes(d: BuilderRouteDeps): BuilderRoute[] {

@@ -1,6 +1,7 @@
 // The routes that unload a case, read and change the case store, and save the on-complete setting (slice 11). They are routes of their own,
 // not commands: a command answers with the session's head, and an unloaded case has no session. Each sits in app.ts's route table, behind
 // the same guard and role check as every other; the server names the actor, so no body may.
+import { json, refused, fieldsOf } from "./routes";
 import { isPlainObject } from "../core/canonical";
 import { Refused } from "../core/refused";
 import { STORE_FILE } from "../core/store";
@@ -19,18 +20,7 @@ export interface StoreRouteDeps {
   shown: (text: string) => string;
 }
 
-const json = (status: number, body: unknown): Response => Response.json(body, { status });
-const refused = (status: number, ...reasons: string[]): Response => json(status, { ok: false, refused: reasons });
 const SETTING = "cases.on_complete";
-
-/** The body as an object with only the given fields, or why it is refused. */
-function fieldsOf(body: unknown, allowed: string[]): Record<string, unknown> | string {
-  if (!isPlainObject(body)) return "the body must be a JSON object";
-  if (Object.hasOwn(body, "actor")) return "the server names the actor";
-  const extra = Object.keys(body).find((k) => !allowed.includes(k));
-  if (extra !== undefined) return `the body has a field it should not have: ${extra.slice(0, 40)}`;
-  return body;
-}
 
 /** A refusal of the workbench or the store (CaseRefused, CaseFileError, ConfigWriteError) is 409 here; anything else is the caller's to answer. */
 async function refusing(d: StoreRouteDeps, work: () => Promise<Response>): Promise<Response> {

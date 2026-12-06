@@ -1,6 +1,7 @@
 // The explorer's read routes (slice 19): the catalogue graph, the explorer drawn from the plan at the gate, and a route search. All three read the
 // registry and the case's ledger and write nothing; a search asks no source. They are in app.ts's route table behind the same guard and the same
 // read role as /api/routes, and a case-scoped path because the window and limits are the case's frame.
+import { json, refused } from "./routes";
 import { isPlainObject } from "../core/canonical";
 import type { ExplorerExploreReq, ExplorerPrefill } from "../core/explorer";
 import { explore } from "pivot/plan/explore";
@@ -25,8 +26,6 @@ export interface ExplorerRoute {
   handle(call: ExplorerCall): Response | Promise<Response>;
 }
 
-const json = (status: number, body: unknown): Response => Response.json(body, { status });
-const refused = (status: number, ...reasons: string[]): Response => json(status, { ok: false, refused: reasons });
 const isText = (x: unknown): x is string => typeof x === "string";
 
 /** The request as the explorer reads it, or what is wrong with it. Nothing else of the body is read: window and limits are the case's. */

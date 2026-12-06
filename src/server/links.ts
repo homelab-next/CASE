@@ -2,6 +2,7 @@
 // and the request the case awaits (who may decide it, and whether this person may now); it never holds a card, a product or a query. The routes name the actor
 // themselves (a person; a persona only when the body names one of the bound org's and the setup is synthetic), call the workbench's acceptance at the seat's gate
 // and, for an accepted request, start the receiver's run by code. They pass no gate and sign nothing for anyone.
+import { json, refused } from "./routes";
 import { isPlainObject } from "../core/canonical";
 import { signerId } from "../core/org";
 import { Refused } from "../core/refused";
@@ -22,8 +23,6 @@ export type LinksRoute =
   | { method: "GET"; path: RegExp; needs: { read: Reading }; kind: "api"; handle(call: LinksCall): Response | Promise<Response> }
   | { method: "POST"; path: RegExp; needs: { command: string }; kind: "api"; handle(call: LinksCall): Response | Promise<Response> };
 
-const json = (status: number, body: unknown): Response => Response.json(body, { status });
-const refused = (status: number, ...reasons: string[]): Response => json(status, { ok: false, refused: reasons });
 
 /** The request the case awaits or decided, or null when it was handed none to decide. */
 export function awaitingOf(session: CaseSession, deps: EngineDeps, user: string, at: string): AwaitingView | null {

@@ -1,3 +1,5 @@
+import { json, refused, registeredRoutes } from "./routes";
+import type { Call, Kind, Route } from "./routes";
 import { PayloadTooLargeError } from "../core/ledger";
 import { isPlainObject } from "../core/canonical";
 import { Refused } from "../core/refused";
@@ -58,25 +60,12 @@ export interface AppOptions {
 export interface App { readonly hub: CaseHub; handle(req: Request): Promise<Response>; close(): Promise<void> }
 export interface Running { port: number; origin: string; app: App; stop(): Promise<void> }
 
-/** What a handler is given. `body` reads and parses the request's JSON, refusing more than 1 MiB as it reads. */
-interface Call { req: Request; url: URL; params: string[]; body(): Promise<unknown> }
-type Kind = "page" | "api" | "download";
-interface Route {
-  method: "GET" | "POST"; path: RegExp;
-  /** What the route reads, or the command it does: the one thing the role check looks at. */
-  needs: { read: Reading } | { command: string } | { commandInBody: true };
-  kind: Kind;
-  handle(call: Call): Response | Promise<Response>;
-}
-
 class BodyTooLarge extends Error {}
 /** A request the server will not carry out, with its status. */
 class Declined extends Error {
   constructor(readonly status: number, readonly reasons: string[]) { super(reasons[0]); }
 }
 
-const json = (status: number, body: unknown): Response => Response.json(body, { status });
-const refused = (status: number, ...reasons: string[]): Response => json(status, { ok: false, refused: reasons });
 const firstLine = (text: string): string => text.split("\n")[0]!.slice(0, 300);
 
 /** The text of a request body, or BodyTooLarge once it has more than the limit. */
@@ -382,6 +371,7 @@ export function createApp(opts: AppOptions): App {
     ...improveTable,
     ...explorerTable,
     ...linksTable,
+    ...registeredRoutes(),
   ];
 
   async function route(req: Request): Promise<{ res: Response; kind: Kind }> {

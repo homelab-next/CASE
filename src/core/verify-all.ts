@@ -72,6 +72,13 @@ export const CHECKS: Check[] = [
   }, v.anchorLines),
 ];
 
+/** Adds checks to the list the command line, the custody chip and a load run: a name is taken once. Returns the function that takes them out. */
+export function registerChecks(...checks: Check[]): () => void {
+  for (const c of checks) if (CHECKS.some((have) => have.id === c.id)) throw new Error(`check ${c.id} is defined twice`);
+  CHECKS.push(...checks);
+  return () => { for (const c of checks) { const at = CHECKS.indexOf(c); if (at >= 0) CHECKS.splice(at, 1); } };
+}
+
 export interface CheckOutcome { id: string; ok: boolean; lines: string[] }
 export interface VerifyAllReport { ok: boolean; report: VerifyReport & { published: PublishedReport }; checks: CheckOutcome[] }
 

@@ -3,6 +3,7 @@
 // a person's, named by the server (no body may name an actor), and goes through one queue, so two proposals cannot take one id. A lesson is
 // shared only by a person: accept, reject and retire are MemoryStore's, which refuses any other actor. A lesson's text reaches a case's view
 // only when the case's marking allows it.
+import { json, refused, fieldsOf, decoded } from "./routes";
 import { unionCompartments, withCompartments } from "../core/compartments";
 import type { Compartment } from "../core/compartments";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -43,29 +44,9 @@ export interface MemoryRoute {
 /** The queue every write to the store runs in; no case id looks like it. */
 export const MEMORY_LINE = "memory";
 
-const json = (status: number, body: unknown): Response => Response.json(body, { status });
-const refused = (status: number, ...reasons: string[]): Response => json(status, { ok: false, refused: reasons });
 const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const rank = (m: Marking): number => MARKINGS.indexOf(m);
 const NOT_A_FILE = "file must be a memory file's name";
-
-/** The body as an object with only the given fields, or why it is refused. */
-function fieldsOf(body: unknown, allowed: string[]): Record<string, unknown> | string {
-  if (!isPlainObject(body)) return "the body must be a JSON object";
-  if (Object.hasOwn(body, "actor")) return "the server names the actor";
-  const extra = Object.keys(body).find((k) => !allowed.includes(k));
-  if (extra !== undefined) return `the body has a field it should not have: ${extra.slice(0, 40)}`;
-  return body;
-}
-
-/** A path parameter, decoded; null when it does not decode. */
-const decoded = (raw: string): string | null => {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return null;
-  }
-};
 
 /** A memory file's bare name, or null: no separator, no "..", the name exportMemory writes. */
 const memoryFileOf = (x: unknown): string | null =>

@@ -2,6 +2,7 @@
 // the trusted root, export a loop file into the loop store, import one from it, and trust an imported root. They are routes of their own, not
 // case commands, each in app.ts's route table behind the same guard and role check as every other; the server names the actor, so no body may.
 // Every path in an answer is root-relative or a bare file name.
+import { json, refused, fieldsOf, decoded } from "./routes";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { isPlainObject } from "../core/canonical";
@@ -44,27 +45,7 @@ export interface LoopRoute {
   handle(call: LoopCall): Response | Promise<Response>;
 }
 
-const json = (status: number, body: unknown): Response => Response.json(body, { status });
-const refused = (status: number, ...reasons: string[]): Response => json(status, { ok: false, refused: reasons });
 const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-/** The body as an object with only the given fields, or why it is refused. */
-function fieldsOf(body: unknown, allowed: string[]): Record<string, unknown> | string {
-  if (!isPlainObject(body)) return "the body must be a JSON object";
-  if (Object.hasOwn(body, "actor")) return "the server names the actor";
-  const extra = Object.keys(body).find((k) => !allowed.includes(k));
-  if (extra !== undefined) return `the body has a field it should not have: ${extra.slice(0, 40)}`;
-  return body;
-}
-
-/** A path parameter, decoded; null when it does not decode. */
-const decoded = (raw: string): string | null => {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return null;
-  }
-};
 
 // ---------- views ----------
 

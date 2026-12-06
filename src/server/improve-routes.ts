@@ -1,6 +1,7 @@
 // The improve loop's routes and case commands (slice 14). The two routes are in app.ts's route table behind the same guard (Host, Origin, JSON)
 // and role check as every other; the four case commands go through COMMANDS as every case command does. The server names the actor, so no body
 // may; every refusal is JSON.
+import { json, refused } from "./routes";
 import { isPlainObject } from "../core/canonical";
 import type { AnswerPart } from "../core/parts";
 import { Refused } from "../core/refused";
@@ -32,8 +33,6 @@ export interface ImproveRoute {
   handle(call: ImproveCall): Response | Promise<Response>;
 }
 
-const json = (status: number, body: unknown): Response => Response.json(body, { status });
-const refused = (status: number, ...reasons: string[]): Response => json(status, { ok: false, refused: reasons });
 const FIELDS = ["loop", "case_type", "tasks", "candidates", "repeats", "marking"];
 
 /** A new improve request from a body that is a NewImproveInput and nothing else, or why it is refused. */

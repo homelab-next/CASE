@@ -201,3 +201,11 @@ pivots:
     yields: { name: domain }
 ${times === "" ? "" : `    ${times}\n`}`;
 const load = (times: string): Registry => loadRegistry([root({ ...GOOD, "pivots.yaml": TIMED(times) })]);
+
+test("a manifest of a kind nobody here knows is rejected from an untrusted root: such a root supplies only sources and pivots", () => {
+  const files = { "sources/s.yaml": sourceWith("s"), "x.yaml": "kind: field-guide\nid: x\ntitle: T\n" };
+  const r = loadRegistry([root(files, { trusted: false })]);
+  expect(r.manifests().map((m) => m.kind)).toEqual(["source"]);
+  expect(r.problems.map((p) => p.error)).toEqual(["a field-guide manifest is accepted only from a trusted root"]);
+  expect(loadRegistry([root(files)]).get("field-guide", "x")).not.toBeNull();
+});

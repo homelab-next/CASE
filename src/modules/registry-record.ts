@@ -20,6 +20,24 @@ export const WORKBENCH_TRUSTED_ONLY: readonly string[] = [
   "loop", "case-types", "lesson-seeds", "org", "controls", "baseline", "exercise-registry",
 ];
 
+/**
+ * What an untrusted root may supply: sources and pivots, each held further by pivot's own rules. Every other kind, one this list has not heard
+ * of among them, is rejected there, so a kind a later library adds is kept to trusted roots until someone says otherwise.
+ */
+export const UNTRUSTED_MAY_SUPPLY: readonly string[] = ["source", "pivot"];
+
+/** The registry of these roots, with every kind found in an untrusted one that it may not supply refused as the listed kinds are. */
+function loadHeld(from: RootConfig[]): Registry {
+  const untrusted = new Set(from.filter((r) => !r.trusted).map((r) => r.path));
+  const kept = new Set(WORKBENCH_TRUSTED_ONLY);
+  for (;;) {
+    const registry = Registry.load(from, { trustedOnlyKinds: [...kept] });
+    const more = registry.manifests().filter((m) => untrusted.has(m.root) && !UNTRUSTED_MAY_SUPPLY.includes(m.kind) && !kept.has(m.kind));
+    if (more.length === 0) return registry;
+    for (const m of more) kept.add(m.kind);
+  }
+}
+
 const key = (kind: string, id: string): string => `${kind}\0${id}`;
 
 /** Appends module.loaded for each manifest whose content is new to the chain, and module.rejected for each problem not already recorded. */
@@ -102,7 +120,7 @@ export const stagedProblem = (kind: string): string => `a ${kind} manifest from 
 export function loadRegistry(roots: WorkbenchRoot[], opts: { chain?: Ledger; actor?: Actor; content?: BlobStore } = {}): Registry {
   const live = roots.filter((r) => r.staged !== true).map(({ staged: _staged, ...r }) => r);
   const staged = roots.filter((r) => r.staged === true).map(({ staged: _staged, ...r }) => ({ ...r, trusted: false }));
-  const load = (from: RootConfig[]): Registry => Registry.load(from, { trustedOnlyKinds: WORKBENCH_TRUSTED_ONLY });
+  const load = loadHeld;
   const registry = load(live);
   if (staged.length > 0) {
     // looked at beside the live roots (whose types and sources its manifests may name); only what is in a staged root is reported
