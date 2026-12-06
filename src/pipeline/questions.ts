@@ -1,4 +1,4 @@
-// Questions put to the person (slice 8): the person's answer as a card of theirs, and the run's questions as one pack part every agent stage sees.
+// Questions put to the person: the person's answer as a card of theirs, and the run's questions as one pack part every agent stage sees.
 import { ContextError, packPart } from "../agents/context";
 import type { PackPart } from "../agents/context";
 import { CARD_REF, FORM_EXCEPTIONS } from "../agents/draft";

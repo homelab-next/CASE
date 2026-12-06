@@ -1,4 +1,4 @@
-// The memory file (slice 13): the shared lessons store's folder packed as a case is packed: a ustar inside gzip, memory.json first, every other
+// The memory file: the shared lessons store's folder packed as a case is packed: a ustar inside gzip, memory.json first, every other
 // member hashed in it. Server-side core: never imported by src/web or src/core/state. A memory file is untrusted input. The packer and the
 // reader are packfile.ts's, the same as a case file's, so every refusal of a case file is a memory file's too: this file holds only the manifest,
 // the rule that a store folder holds its ledger and its blobs, and the words.

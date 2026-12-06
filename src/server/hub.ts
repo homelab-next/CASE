@@ -255,9 +255,9 @@ export class CaseHub {
   private ticking = false;
 
   /**
-   * A wall-time tick (slice 20): null unless `triggers.enabled` (and a tick already running, or a synthetic setup, which has its clock command instead). Fires the
+   * A wall-time tick: null unless `triggers.enabled` (and a tick already running, or a synthetic setup, which has its clock command instead). Fires the
    * schedule triggers of the loaded loops for occurrences after the first tick began, makes each case in one commit and starts its run to its first gate. It
-   * passes no gate and signs nothing. The only event source here is `register.expiry` (slice 21), read from the register store on wall time, with no backfill: `alert.item` and `register.claim` have none. `now` is for tests.
+   * passes no gate and signs nothing. The only event source here is `register.expiry`, read from the register store on wall time, with no backfill: `alert.item` and `register.claim` have none. `now` is for tests.
    */
   async tickTriggers(now: string = new Date().toISOString()): Promise<TickReport | null> {
     if (this.deps.config.triggers?.enabled !== true || this.deps.synthetic === true || this.ticking) return null;

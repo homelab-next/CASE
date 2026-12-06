@@ -1,4 +1,4 @@
-// The writers of evidence objects (slice 24, src/core/evidence.ts). Each checks what the entry will say, then commits it; verify recomputes the same facts from the case alone. A freeze is signed by two seats
+// The writers of evidence objects (src/core/evidence.ts). Each checks what the entry will say, then commits it; verify recomputes the same facts from the case alone. A freeze is signed by two seats
 // (the custodian and the authorizer) and takes effect for the runner from the first sign-off; an exhibit is registered from the register's row, verified in code and moved by two-person transfers. A
 // person, or a persona the person made act in a synthetic setup, signs; a persona's sign-off is recorded `simulated`. No code path signs for anyone: every function here is called by a person's command.
 import { exhibitHash } from "pivot/synth/evidence/exhibit";
@@ -240,7 +240,7 @@ export function evidenceProblem(session: CaseSession, draft: Draft): string | nu
   return why.length === 0 ? null : why.join("; ");
 }
 
-// ---------- the Judge's custody hard-fail (slice 24, task 5) ----------
+// ---------- the Judge's custody hard-fail ----------
 /** The custody problems of one draft's evidence (the very function verify and the publish check read), bounded to what an output carries: at most 16 sentences of at most 300 characters. [] when the chain holds. */
 export function custodyOf(session: CaseSession, draft: Draft): string[] {
   return lineageProblems(session.state as never, { draft, frozenCards: frozenCardsOf(session) }).slice(0, CUSTODY_MAX).map((c) => (c.length > CUSTODY_CHARS ? `${c.slice(0, CUSTODY_CHARS - 3)}...` : c));

@@ -119,7 +119,7 @@ export function revisionEntries(state: Readonly<CaseState>, pipeline: Pipeline, 
   const lowest = strictest(...(latest === null ? [] : [latest.product.marking]), ...(state.meta === null ? [] : [state.meta.marking]), ...cited.map((id) => state.cards[id]!.marking));
   const marking = strictest(product.marking, lowest);
   const lowered = marking !== product.marking;
-  // slice 23: the labels never go down either: at least the previous draft's, the case's, each cited card's and the edit's own
+  // The labels never go down either: at least the previous draft's, the case's, each cited card's and the edit's own
   const labels = unionCompartments(product.compartments, latest?.product.compartments, caseLabels(state), ...cited.map((id) => state.cards[id]!.compartments));
   const raised = labels.length !== (product.compartments ?? []).length;
   const floor = lowered || raised ? { ...product, marking, ...withCompartments(labels) } : product;

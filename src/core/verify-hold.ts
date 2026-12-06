@@ -1,4 +1,4 @@
-// verify for the legal hold (slice 24, src/core/hold.ts; its own commit): every hold entry's payload is exactly its shape, an entry the fold skipped is named, every sign-off is a person who holds the seat or a
+// verify for the legal hold (src/core/hold.ts; its own commit): every hold entry's payload is exactly its shape, an entry the fold skipped is named, every sign-off is a person who holds the seat or a
 // persona in a synthetic setup recorded simulated, a hold on exhibits names exhibits the case registered, and a case with no hold entry prints nothing. Reads the case folder alone.
 import { join } from "node:path";
 import { holdPayloadProblem, isHoldType } from "./hold";

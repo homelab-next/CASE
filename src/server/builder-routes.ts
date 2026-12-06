@@ -1,4 +1,4 @@
-// The loop builder's routes (slice 12, part B): builder sessions beside the Loops page. Each is in app.ts's route table behind the same guard
+// The loop builder's routes (part B): builder sessions beside the Loops page. Each is in app.ts's route table behind the same guard
 // (Host, Origin, JSON) and role check as every other; the server names the actor, so no body may. Every refusal is JSON.
 import { json, refused, fieldsOf } from "./routes";
 import { isPlainObject } from "../core/canonical";

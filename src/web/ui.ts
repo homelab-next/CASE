@@ -13,7 +13,7 @@ export interface Ui {
   act(command: string, args?: Record<string, unknown>): Promise<boolean>;
   /**
    * The same send, answering what the server said: null when nothing was accepted (refused, replaying, no answer); the toast has been shown. `refusal` replaces the server's words in that toast; `forCase` refuses (with a toast) when another case is open.
-   * `refused` is called with the words of any refusal, so the control that sent the command can show them beside itself (slice 10: a person's command is never refused silently).
+   * `refused` is called with the words of any refusal, so the control that sent the command can show them beside itself (a person's command is never refused silently).
    */
   send(command: string, args?: Record<string, unknown>, refusal?: string, forCase?: string, refused?: (why: string) => void): Promise<Extract<CommandResult, { ok: true }> | null>;
 }

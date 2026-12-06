@@ -31,7 +31,7 @@ export const LENSES: LensDef[] = [
   { id: "discarded", key: "d", title: "Discarded", make: (ui, open) => makeDiscarded(ui, open) },
   { id: "jobs", key: "b", title: "Jobs", make: (ui, open) => makeJobs(ui, open) },
   { id: "pipeline", key: "q", title: "Pipeline", make: (ui, open, arg) => makePipeline(ui, open, arg) },
-  // slice 14: an improve case's lens, offered only in a case made by an improve request
+  // An improve case's lens, offered only in a case made by an improve request
   { id: "improve", key: "i", title: "Improve", make: (ui, open, arg) => makeImprove(ui, open, arg), offered: (s) => s.improve.request !== null },
   { id: "replay", key: "e", title: "Replay", make: (ui, open, arg) => makeReplay(ui, open, arg) },
 ];

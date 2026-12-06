@@ -1,4 +1,4 @@
-// The fold of the standing-budget entries (slice 20): `standing.granted` (a person's, in the grantor's ledger), `.bound` (the engine's, in a fired case's first commit),
+// The fold of the standing-budget entries: `standing.granted` (a person's, in the grantor's ledger), `.bound` (the engine's, in a fired case's first commit),
 // `.drew` (a person's acceptance of a plan, in the drawing case), `.settled` (the engine's mirror in the grantor's ledger) and `.revoked` (a person's). All optional on
 // the state: a ledger with none folds as it always did. The commit rules (granted and drew in the plan.accepted commit) are verify's to recompute.
 import { isBound, isDrew, isGranted, isRevoked, isSettled } from "../standing";

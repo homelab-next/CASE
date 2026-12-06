@@ -1,4 +1,4 @@
-// A decision record (slice 17) as the person reads it: the gate's options with the analyst's analysis of each, the recommendation, the package
+// A decision record as the person reads it: the gate's options with the analyst's analysis of each, the recommendation, the package
 // of statements it rests on with their hashes, and the authority. The decision is never the draft's: once code has recorded it
 // (`decision.recorded`), the option chosen, its conditions, its expiry and who signed are shown from that entry, a simulated sign-off badged.
 import type { Payloads, Product } from "../../core/types";

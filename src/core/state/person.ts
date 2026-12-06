@@ -1,4 +1,4 @@
-// The person (slice 8): questions an agent puts to them, their answers, their statements, and their overrules. Browser-safe: imports only src/core.
+// The person: questions an agent puts to them, their answers, their statements, and their overrules. Browser-safe: imports only src/core.
 import { CONFIDENCES } from "../types";
 import type { Card, Entry, PersonBasis, Product, Question } from "../types";
 import { holds, keepsValue, namesFinding, revisedRulingReason, ruledFindings, rulingText } from "./conflicts";
@@ -186,14 +186,14 @@ export function unheld(state: Readonly<CaseState>, product: Product): string[] {
   return out;
 }
 
-/** A change of the person's since the latest draft was made: what "Send back to Assemble with my changes" sends, each with its reason (slice 10). `text` is
+/** A change of the person's since the latest draft was made: what "Send back to Assemble with my changes" sends, each with its reason. `text` is
  * what the screen shows after the change's label (its finding's id, else its own id). */
 export interface GateChange { kind: "overrule" | "ruling" | "answer"; id: string; finding: string | null; text: string; reason: string; seq: number }
 
 /**
  * The person's changes since the latest draft was made, in the order made: each overrule (the latest of its finding, active or withdrawn), each
  * revised ruling, and each answer to a question. A question's text is a model's, so it is named by id only; the answer is a card the pack carries.
- * At the publish gate none of these sends work back by itself; the person sends them at once (slice 10, which reverses controller ruling 6).
+ * At the publish gate none of these sends work back by itself; the person sends them at once (which reverses controller ruling 6).
  */
 export function gateChanges(state: Readonly<CaseState>, entries: readonly Entry[]): GateChange[] {
   const d = state.drafts.length === 0 ? null : state.drafts[state.drafts.length - 1]!;

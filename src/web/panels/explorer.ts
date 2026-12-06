@@ -1,4 +1,4 @@
-// Slice 19: the explorer at the plan gate, three columns over a final plan. Left: the cost ceiling and weakest link, find a node, describe your
+// The explorer at the plan gate, three columns over a final plan. Left: the cost ceiling and weakest link, find a node, describe your
 // situation, the starts and goals choosers (each category with its real source.table.column fields grouped under it, searchable; a start needs a
 // value), Find paths, Clear. Centre: the graph (All, Layers, Path) and the paths found. Right: the selected node and the columns that carry it.
 // Below: the final plan, pre-filled from the agent's proposal (its picks badged "agent", the person's "you", a removed agent pick struck through),

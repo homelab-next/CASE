@@ -33,11 +33,11 @@ export class PublishRefused extends Refused {
 export interface BundleManifest {
   case: string; n: number; draft: number; draft_hash: string; head: { seq: number; hash: string }; marking: Marking; title: string; note: string;
   files: { name: string; sha256: string; bytes: number }[];
-  /** Slice 17: a persona's sign-off counted toward the gate; written only then. */
+  /** A persona's sign-off counted toward the gate; written only then. */
   simulated?: true;
 }
 /**
- * What a gate with a rule adds to its bundle (slice 17): every sign-off that counted toward it, and at a decision gate the decision code
+ * What a gate with a rule adds to its bundle: every sign-off that counted toward it, and at a decision gate the decision code
  * computed from them. Absent for a gate with no rule, so its bundle is as before.
  */
 export interface Seal { rule: EffectiveRule; signoffs: SignOffState[]; decision: Decision | null }
@@ -138,7 +138,7 @@ function auditMarkdown(p: Draft["product"]): string[] {
   ];
 }
 
-/** The "Disposition" section of a triage note's product.md (slice 18): what was proposed, the seat kinds the route reaches, and what it rests on. */
+/** The "Disposition" section of a triage note's product.md: what was proposed, the seat kinds the route reaches, and what it rests on. */
 function dispositionMarkdown(p: Draft["product"]): string[] {
   if (p.kind !== "triage-note") return [];
   const cites = (ids: string[]): string => ids.map((c) => `[${c}]`).join(" ");
@@ -156,7 +156,7 @@ function dispositionMarkdown(p: Draft["product"]): string[] {
   ];
 }
 
-/** The "Action request" or "After-action" section of an AR's or AA's product.md (slice 19): plain sections; the workbench changes nothing. */
+/** The "Action request" or "After-action" section of an AR's or AA's product.md: plain sections; the workbench changes nothing. */
 function handoffMarkdown(p: Draft["product"]): string[] {
   const cites = (ids: string[]): string => ids.map((c) => `[${c}]`).join(" ");
   if (p.kind === "action-request") {
@@ -179,7 +179,7 @@ function handoffMarkdown(p: Draft["product"]): string[] {
   ];
 }
 
-/** The "Status" section of a status report's product.md and the "Sitrep" section of a sitrep's (slice 20): the numbers are code's, the explanations the analyst's, escaped. */
+/** The "Status" section of a status report's product.md and the "Sitrep" section of a sitrep's: the numbers are code's, the explanations the analyst's, escaped. */
 function statusMarkdown(p: Draft["product"]): string[] {
   const cites = (ids: string[]): string => ids.map((c) => `[${c}]`).join(" ");
   if (p.kind === "status-report") {
@@ -365,7 +365,7 @@ export function previewBundle(session: CaseSession, deps: EngineDeps, seal: Seal
   if (d === null) return { reasons: ["there is no draft to publish"] };
   const problem = draftProblem(d);
   if (problem !== null) return { reasons: [problem] };
-  // slice 24: a forensic or investigative product rests only on the frozen set and a custody chain that holds (lineageProblems, the one function verify and the scorer read)
+  // A forensic or investigative product rests only on the frozen set and a custody chain that holds (lineageProblems, the one function verify and the scorer read)
   const custody = evidenceProblem(session, d);
   if (custody !== null) return { reasons: [custody] };
   const why = blockers(state, d.hash);
@@ -389,13 +389,13 @@ export interface ApproveInput extends SignInput { actor: Actor; unload_after?: b
  * one commit records it, and only then is the folder moved to `published/<n>`, so a folder there always has its entry. `unload_after` is the person's
  * "Unload after publishing": it is recorded on gate.passed only when true, and nothing here unloads (the host does, once the run has finished).
  *
- * At a gate with a rule (slice 17) the approval is a sign-off as a seat, judged at the commit's time: one that leaves the quorum short is a commit
+ * At a gate with a rule the approval is a sign-off as a seat, judged at the commit's time: one that leaves the quorum short is a commit
  * of gate.signed alone and the run keeps waiting; the one that completes it writes gate.signed, gate.passed in the completing signer's name,
  * decision.recorded at a decision gate, then the publish entries, with `simulated` when a persona's sign-off counted. `played_by` is set only
  * by simulateSign, for a persona the person made sign. At a gate with none, a seat, an option or a note is refused and nothing changes.
  */
 export function approve(session: CaseSession, deps: EngineDeps, input: ApproveInput, played_by?: string): Approved {
-  // a probe child (slice 14) ends at its publish gate: the improve case reads its draft, and nothing of it is ever published
+  // a probe child ends at its publish gate: the improve case reads its draft, and nothing of it is ever published
   if (session.state.improve.probe_of !== null) throw new PublishRefused([PROBE_NEVER_PUBLISHES]);
   const { actor } = input;
   const sign: SignInput = {
@@ -440,7 +440,7 @@ export function approve(session: CaseSession, deps: EngineDeps, input: ApproveIn
         return { signed: true, complete: false, draft_hash: d0.hash };
       }
       seal = { rule, signoffs: q.counted, decision: q.decision };
-      // slice 21: the register entries this decision asks for are built here, from what was signed, so a decision that cannot make a clean one refuses the gate before anything is written
+      // The register entries this decision asks for are built here, from what was signed, so a decision that cannot make a clean one refuses the gate before anything is written
       if (q.decision !== null && deps.pipeline.registers !== undefined) {
         try {
           registered = registerRequests({ decls: deps.pipeline.registers, decision: q.decision, signoffs: q.counted, state: session.state, blobs: session.blobs, actor, run: session.state.run.id!, at });

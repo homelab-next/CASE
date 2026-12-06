@@ -1,4 +1,4 @@
-// compare (slice 16): profile results and declared quality notes in, conformance items out. Pure and deterministic: no model, no clock,
+// compare: profile results and declared quality notes in, conformance items out. Pure and deterministic: no model, no clock,
 // no I/O beyond the `rowsOf` callback, which reads a stored result blob (the full rows, never a card's preview). verify runs the same code
 // over the same recorded blobs, so a replay, a live run and a recomputation give the same items.
 //
@@ -13,9 +13,9 @@
 // - duplicate: over the window's buckets (aligned as a gap's), each maximal run of buckets whose count of rows written more than once is
 //   over 0 is a deviate item over those buckets; with none, one conform item. The profile pivot counts per bucket (pivot v0.4.1's
 //   dns_duplicate_keys gives one row per hour), so no duplicate is lost to a row limit however many there are.
-// - no-rows (slice 21): every row of the pivot's result is a deviate item keyed by a named column (the control for critical findings); none gives one conform item.
-// - max (slice 21): per value of a key column, an aggregate (status.ts's `aggregate`) of a column at most N; each value over it is a deviate item.
-// - baseline (slice 21): the members a bound baseline declares of a kind against the values of a key column observed: a declared member not observed is a deviate
+// - no-rows: every row of the pivot's result is a deviate item keyed by a named column (the control for critical findings); none gives one conform item.
+// - max: per value of a key column, an aggregate (status.ts's `aggregate`) of a column at most N; each value over it is a deviate item.
+// - baseline: the members a bound baseline declares of a kind against the values of a key column observed: a declared member not observed is a deviate
 //   item of cause coverage, an observed one not declared of cause other. The three give at most RULE_ITEMS_MAX items; past it, one merged item counts the rest.
 // Declared notes with a kind are declared deviate items; a dated one only when it overlaps the window, clipped to it. A rule whose result did
 // not finish, or may be cut (partial, or as many rows as its row limit), gives an unknown item with cause other.
@@ -34,16 +34,16 @@ export type CompareRule =
   | { rule: "gap"; pivot: string; entity: string; bucket: string; count: string; bucket_ms: number; min: number; from_hour?: number; to_hour?: number }
   | { rule: "coverage"; pivot: string; entity: string; key: string; count: string; expected_pivot: string; expected_key: string }
   | { rule: "duplicate"; pivot: string; entity: string; bucket: string; count: string; bucket_ms: number }
-  /** Slice 21: every row of the pivot's result is a deviate item keyed by `key`; none gives one conform item (the control for critical findings). */
+  /** Every row of the pivot's result is a deviate item keyed by `key`; none gives one conform item (the control for critical findings). */
   | { rule: "no-rows"; pivot: string; entity: string; key: string }
-  /** Slice 21: per value of `key`, the aggregate `agg` of `column` is at most `max`. */
+  /** Per value of `key`, the aggregate `agg` of `column` is at most `max`. */
   | { rule: "max"; pivot: string; entity: string; key: string; column: string; agg: MetricAgg; max: number }
-  /** Slice 21: the members the bound baseline declares of `kind` against the values of `key` the pivot observed. */
+  /** The members the bound baseline declares of `kind` against the values of `key` the pivot observed. */
   | { rule: "baseline"; pivot: string; entity: string; key: string; baseline: string; kind: string };
 export const RULE_KINDS = ["gap", "coverage", "duplicate", "no-rows", "max", "baseline"] as const;
-/** The most items one no-rows, max or baseline rule gives; past it, one merged item names the first of them and counts the rest (slice 21). */
+/** The most items one no-rows, max or baseline rule gives; past it, one merged item names the first of them and counts the rest. */
 export const RULE_ITEMS_MAX = 16;
-/** The rule kinds a compare stage takes (slice 16): the three of its report. The others (slice 21) are a control's test, run by the criterion. */
+/** The rule kinds a compare stage takes: the three of its report. The others are a control's test, run by the criterion. */
 export const COMPARE_STAGE_KINDS = ["gap", "coverage", "duplicate"] as const;
 /** A baseline a rule reads, recorded with the inputs: its id, its content hash and what it declares. */
 export interface BaselineInput { id: string; hash: string; declared: { kind: string; members: string[] }[] }
@@ -74,7 +74,7 @@ export function queryRowLimit(text: string): number | null {
 export interface CompareInputs {
   format: 1; rules: CompareRule[]; declared: { source: string; note: QualityNoteLike }[]; window: { from: string; to: string };
   results: CompareResult[];
-  /** Only when a rule reads one (slice 21). */
+  /** Only when a rule reads one. */
   baseline?: BaselineInput;
 }
 export type RowsOf = (blob: string) => { columns: string[]; rows: Json[][] } | null;

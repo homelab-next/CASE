@@ -156,7 +156,7 @@ function budgetsOf(items: string[]): Record<string, number> {
   return out;
 }
 
-/** A sign-off's fields from the options given (slice 17): the seat signed as, a decision gate's option, conditions and expiry, a note. */
+/** A sign-off's fields from the options given: the seat signed as, a decision gate's option, conditions and expiry, a note. */
 function signOf(p: Parsed): SignInput {
   return {
     ...(p.one.seat === undefined ? {} : { seat: p.one.seat }), ...(p.one.option === undefined ? {} : { option: p.one.option }),
@@ -350,7 +350,7 @@ async function main(argv: string[]): Promise<number> {
         break;
       case "approve":
         // the box's value travels with the approval; neither flag follows cases.on_complete
-        // at a gate with a rule the approval is a sign-off as a seat (slice 17); one short of the quorum is recorded and the run keeps waiting
+        // at a gate with a rule the approval is a sign-off as a seat; one short of the quorum is recorded and the run keeps waiting
         if ("signed" in engine.approve({ actor: human, unload_after: p.flags.has("unload") || (!p.flags.has("keep") && config.cases.on_complete === "unload"), ...signOf(p) })) {
           short = true;
         }

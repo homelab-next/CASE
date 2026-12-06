@@ -1,4 +1,4 @@
-// The fold of the legal hold's entries (slice 24, src/core/hold.ts). A hold stands once both seats (authorizer and counsel, two different signers) have signed it; it is released once both have signed the release.
+// The fold of the legal hold's entries (src/core/hold.ts). A hold stands once both seats (authorizer and counsel, two different signers) have signed it; it is released once both have signed the release.
 // An entry that is not the shape its type defines, or that the rules refuse, is skipped with a reason and changes nothing. Absent until a hold entry is applied.
 import { HOLD_LIMITS, HOLD_SEATS, holdPayloadProblem, isHoldType } from "../hold";
 import { signerKey } from "../org";

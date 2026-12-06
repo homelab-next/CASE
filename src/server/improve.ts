@@ -1,4 +1,4 @@
-// The improve loop on the server (slice 14): a person makes an improve case, reads its view, and decides at its adopt gate. An improve case is an
+// The improve loop on the server: a person makes an improve case, reads its view, and decides at its adopt gate. An improve case is an
 // ordinary case of the loop `improve` with the person's request in its first commit; making it starts nothing. The view holds no known answer: an
 // expected finding is named by its number and every score is code's. At the adopt gate the chosen candidate is accepted or rejected whole (a
 // candidate is adopted all or nothing, and only the version that was probed): every file goes through the builder's own accept, in one save as the

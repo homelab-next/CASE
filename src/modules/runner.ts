@@ -45,7 +45,7 @@ export function previewCell(v: Json): Json {
  */
 export type RunnerDeps = PlanDeps & {
   lease?: () => () => void; secrets?: () => readonly string[];
-  /** In a setup that records effects (slice 25): the action store's head now; each `query.issued` then records it as `world: { head }`. Absent otherwise, and the entry is as it always was. */
+  /** In a setup that records effects: the action store's head now; each `query.issued` then records it as `world: { head }`. Absent otherwise, and the entry is as it always was. */
   world?: () => { seq: number; hash: string };
 };
 
@@ -124,9 +124,9 @@ function refusedBy(err: unknown): RunQueryResult {
  * a costly_query proposal (an open one for the same request is reused), which a person runs with runProposal.
  */
 export async function runQuery(session: CaseSession, deps: RunnerDeps, input: RunQueryInput): Promise<RunQueryResult> {
-  // A persona (slice 17) only signs a seat's gate: it never runs a query.
+  // A persona only signs a seat's gate: it never runs a query.
   if (input.actor.kind === "persona") return { status: "refused", reasons: ["a persona signs a seat's gate; it runs no query"] };
-  // slice 24: a case whose set of cards is being frozen asks nothing more, whatever the lookup is (what a case may ask, never who may see it)
+  // A case whose set of cards is being frozen asks nothing more, whatever the lookup is (what a case may ask, never who may see it)
   const sealed = frozenRefusal(session.state as CaseState);
   if (sealed !== null) return { status: "refused", reasons: [sealed] };
   // A probe child's lookups are capped before anything else is looked at.
@@ -137,7 +137,7 @@ export async function runQuery(session: CaseSession, deps: RunnerDeps, input: Ru
   if (typeof bound === "string") return { status: "refused", reasons: [bound] };
   const asked = checkWindow(input.window);
   if (typeof asked === "string") return { status: "refused", reasons: [asked] };
-  // slice 20: a case on a simulated clock asks no window beyond the clock's now; the instant is the ledger's own, read once
+  // A case on a simulated clock asks no window beyond the clock's now; the instant is the ledger's own, read once
   const clamp = session.state.clock === undefined ? null : clampWindow(asked, session.now());
   if (clamp !== null && "problem" in clamp) return { status: "refused", reasons: [clamp.problem] };
   const window = clamp === null ? asked : clamp.used;
@@ -160,7 +160,7 @@ export async function runQuery(session: CaseSession, deps: RunnerDeps, input: Ru
   if (pivot !== null && pivot.needs_window && (window.from === null || window.to === null)) {
     return { status: "refused", reasons: [`pivot ${pivot.id} needs a window with both ends set`] };
   }
-  // slice 23: a case whose loop requires a scope asks nothing before its plan gate signed one, and nothing outside it after (what a case may query, never who may see it)
+  // A case whose loop requires a scope asks nothing before its plan gate signed one, and nothing outside it after (what a case may query, never who may see it)
   const outside = runnerScopeRefusal(session, { source: source.id, window: asked, bound });
   if (outside !== null) return { status: "refused", reasons: [outside] };
   // A required-scope inquiry may run only reviewed catalogue text. Refuse before pricing, writing a proposal, or issuing a query.
@@ -286,7 +286,7 @@ export async function runQuery(session: CaseSession, deps: RunnerDeps, input: Ru
 }
 
 /**
- * In a probe child (slice 14) whose ledger already holds its `max_lookups` query.issued entries, the refusal; null in every other case. Every
+ * In a probe child whose ledger already holds its `max_lookups` query.issued entries, the refusal; null in every other case. Every
  * query.issued counts, an estimate's too: each is a lookup the source answered.
  */
 function lookupCap(session: CaseSession): Extract<RunQueryResult, { status: "refused" }> | null {
@@ -321,7 +321,7 @@ interface Issue {
   source: SourceManifest; connector: Connector; req: QueryRequest; rendered: string; pivot: PivotManifest | null; actor: Actor;
   why: string; step: string | null; subgoal: string | null; verifies: string | null; purpose: QueryPurpose; estimate: Cost | null;
   cause: number | null; link: { run: string | null; stage: string | null; job: string | null }; makeCard: boolean; title: string;
-  /** The window as asked, when it is not the request's own (a main query's, whose request carries the clamped one); slice 20. */
+  /** The window as asked, when it is not the request's own (a main query's, whose request carries the clamped one). */
   asked?: TimeWindow;
   planned?: { plan: string };
 }
@@ -335,7 +335,7 @@ async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Pr
   let { req, rendered } = q;
   const actor = q.actor;
   if (actor.kind === "persona") throw new Error("a persona runs no query");
-  // slice 20: in a case on a simulated clock the window is clamped to the instant this entry carries: one read, and the entry is appended with it
+  // In a case on a simulated clock the window is clamped to the instant this entry carries: one read, and the entry is appended with it
   let at: string | undefined;
   let clamped: TimeWindow | null = null;
   if (session.state.clock !== undefined) {
@@ -379,7 +379,7 @@ async function issueAndRun(session: CaseSession, deps: RunnerDeps, q: Issue): Pr
 
   const started = Date.now();
   let out: QueryOutcome;
-  // the pool is held while the source works on the request, whoever asked: a person, a playbook, a bound run or one from before slice 12
+  // the pool is held while the source works on the request, whoever asked: a person, a playbook, a bound run or one from before loops
   const release = deps.lease?.() ?? null;
   try {
     out = await connector.run(req);

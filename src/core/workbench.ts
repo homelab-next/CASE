@@ -100,7 +100,7 @@ export interface CaseSummary { id: string; title: string; marking: Marking; crea
   sections_omitted?: string[] }
 /** What a child case's first commit names of the stage that made it: subloop.child's payload. */
 export interface ChildLink { parent: string; run: string; stage: string; attempt: number; loop: string; input_hash: string; depth: number; floor: Marking; compartments?: Compartment[] }
-/** A probe child's mark (slice 14): probe.child's payload, and the token budget recorded as budget.set in the same commit. */
+/** A probe child's mark: probe.child's payload, and the token budget recorded as budget.set in the same commit. */
 export interface ProbeMark { improve: string; origin: string; probe: string; candidate: string; task: string; plan_gate: "accept"; max_lookups: number; max_tokens: number }
 /** What the person asks of an improve case: improve.requested's payload. */
 /** `repeats` (1 to REPEATS_MAX) is written only when more than 1, so a request of one repeat is the entry it always was. */
@@ -119,19 +119,19 @@ export interface WorkbenchOptions {
   max_case_bytes?: number;
   /** The shared store's folder; join(dataDir, "memory") when not given. */
   memory?: string;
-  /** The register store's folder (slice 21); join(dataDir, "registers") when not given. Made only when a case first asks a register for an entry. */
+  /** The register store's folder; join(dataDir, "registers") when not given. Made only when a case first asks a register for an entry. */
   registers?: string;
-  /** The action store's folder (slice 25); join(dataDir, "actions") when not given. Made only when a synthetic effects setup's host asks for it. */
+  /** The action store's folder; join(dataDir, "actions") when not given. Made only when a synthetic effects setup's host asks for it. */
   actions?: string;
   /** For tests: called before each step of an unload with the temporary file's path; a throw is that step failing. */
   beforeUnloadStep?: (step: UnloadStep, part: string) => void;
   /**
-   * True for a synthetic setup's workbench (config.synthetic, slice 17); false by default. A workbench that is not synthetic refuses to load a
+   * True for a synthetic setup's workbench (config.synthetic); false by default. A workbench that is not synthetic refuses to load a
    * case holding a simulated sign-off or a synthetic org.bound: simulated sign-offs never meet real cases.
    */
   synthetic?: boolean;
   /**
-   * A simulated clock (slice 20), for a synthetic setup's workbench only: each case made here binds it (`clock.bound`, the engine's, in the case's
+   * A simulated clock, for a synthetic setup's workbench only: each case made here binds it (`clock.bound`, the engine's, in the case's
    * first commit), and each of its queries is then clamped to the instant of its own entry. Giving it to a workbench that is not synthetic is a TypeError.
    */
   sim_clock?: { start: string };
@@ -166,7 +166,7 @@ function readOnly<T>(path: string, read: (db: Database) => T): T {
   }
 }
 
-/** Why a workbench that is not synthetic refuses a case (slice 17). */
+/** Why a workbench that is not synthetic refuses a case. */
 export const SIMULATED_CASE = "it holds simulated sign-offs from a synthetic setup and loads only into a synthetic workbench";
 /**
  * Whether a ledger holds an org.bound marked synthetic, a gate.signed marked simulated, or any entry whose actor is a persona, marked or not
@@ -264,7 +264,7 @@ function putInPlace(part: string, dest: string, replacing: boolean): void {
 
 /** Why the case may not be unloaded now; null when it may. Pure. */
 export function unloadProblem(state: Readonly<CaseState>): string | null {
-  // slice 24: a case under a legal hold is not unloaded (the operation, by the hold's state: never a read, never by who asks)
+  // A case under a legal hold is not unloaded (the operation, by the hold's state: never a read, never by who asks)
   const held = heldRefusal(state);
   if (held !== null) return held;
   if (state.run.status === "running") return "a run is running; pause or stop it first";
@@ -368,7 +368,7 @@ export class Workbench {
   private readonly onError: ErrorHandler;
   private readonly maxCaseBytes: number;
   private readonly synthetic: boolean;
-  /** Slice 23: the compartment labels a loop declares (its manifest's `compartments`), set by the composition; a case made on the loop carries at least them. None by default. */
+  /** The compartment labels a loop declares (its manifest's `compartments`), set by the composition; a case made on the loop carries at least them. None by default. */
   loopLabels: (loop: string) => readonly Compartment[] = () => [];
   private readonly simClock: { start: string } | null;
   private readonly beforeUnloadStep: ((step: UnloadStep, part: string) => void) | undefined;
@@ -456,7 +456,7 @@ export class Workbench {
    * engine for a child. `type_by`: the system actor that stands for a type the person did not choose (a loop's default, or one inherited from a
    * parent); case.type_set is then by it, not by `actor` or the engine. A type that is not a case type's id, an agent as the actor, a `type_by`
    * that is not a system actor, or a `type_by` with no `type`, is a TypeError.
-   * `probe`: a probe child (slice 14), which needs `link`; probe.child (the mark without `max_tokens`) and budget.set { tokens: max_tokens }
+   * `probe`: a probe child, which needs `link`; probe.child (the mark without `max_tokens`) and budget.set { tokens: max_tokens }
    * follow subloop.child and case.type_set, both by the engine. The mark names the link's parent; when that parent is loaded here it must be an
    * improve case, and the child is marked at least as strictly as it and as the task it probes. `improve`: an improve case, made by a person,
    * for a loop and of the type it improves for; improve.requested by that person is the commit's third entry. Each refuses, as a TypeError and
@@ -468,7 +468,7 @@ export class Workbench {
   ): CaseSession {
     this.open();
     if (!isMarking(input?.marking)) throw new TypeError(`unknown marking ${JSON.stringify(input?.marking)}`);
-    // slice 23: the labels, a sorted set of known ids, never fewer than a link's, a handoff's or a given card's (as for a marking, nothing is lowered in place)
+    // The labels, a sorted set of known ids, never fewer than a link's, a handoff's or a given card's (as for a marking, nothing is lowered in place)
     if (input.compartments !== undefined && !(Array.isArray(input.compartments) && input.compartments.length === 0)) { const why = compartmentsProblem(input.compartments); if (why !== null) throw new TypeError(`a new case's ${why}`); }
     const { loop, link } = opts;
     // a loop's own labels are a floor for every case made on it (its trigger, a handoff, a child, a person: whichever made it), set by the composition
@@ -495,14 +495,14 @@ export class Workbench {
     }
     const { probe, improve, handoff, trigger } = opts;
     if (trigger !== undefined) {
-      // slice 20: a case a trigger fired names its loop, is no child, probe, improve or handoff case, and is marked at least as strictly as its floor
+      // A case a trigger fired names its loop, is no child, probe, improve or handoff case, and is marked at least as strictly as its floor
       if (loop === undefined) throw new TypeError("a case a trigger fired names the loop it is for");
       if (link !== undefined || probe !== undefined || improve !== undefined || handoff !== undefined || opts.requested_by !== undefined) throw new TypeError("a case a trigger fired is no child, probe, improve or handoff case, and names no requester of its own");
       if (actor?.kind !== "system") throw new TypeError("a case a trigger fired is made by the workbench");
       if (strictest(input.marking, trigger.floor) !== input.marking) throw new TypeError(`a case a trigger fired is marked at least ${trigger.floor}, its floor; this one is ${input.marking}`);
     }
     if (handoff !== undefined) {
-      // slice 19: a case made by a handoff names its loop, is no child, probe or improve case, and is marked at least as strictly as the floor it was handed
+      // A case made by a handoff names its loop, is no child, probe or improve case, and is marked at least as strictly as the floor it was handed
       if (loop === undefined) throw new TypeError("a case made by a handoff names the loop it is for");
       if (link !== undefined || probe !== undefined || improve !== undefined || opts.requested_by !== undefined) throw new TypeError("a case made by a handoff is no child, probe or improve case, and names no requester");
       if (strictest(input.marking, handoff.floor) !== input.marking) throw new TypeError(`a case made by a handoff is marked at least ${handoff.floor}, its floor; this one is ${input.marking}`);
@@ -529,8 +529,8 @@ export class Workbench {
     const { default_loop } = opts;
     if (default_loop !== undefined && (typeof default_loop !== "string" || default_loop === "")) throw new TypeError("a default loop is a loop's id");
     const fields = caseFields({ title, asked, why, starting, window, objective, marking, id, ...(compartments === undefined || compartments.length === 0 ? {} : { compartments }) });
-    // slice 17: who asked for the case, when not its creator (a person of the bound org, or a persona in a synthetic setup); set once, here
-    // slice 21: a case a claim fired is asked for by the claimant (the trigger names them, never the caller)
+    // Who asked for the case, when not its creator (a person of the bound org, or a persona in a synthetic setup); set once, here
+    // A case a claim fired is asked for by the claimant (the trigger names them, never the caller)
     const requested_by = opts.requested_by ?? trigger?.requested_by;
     if (requested_by !== undefined) {
       const ok = isPlainObject(requested_by) && Object.keys(requested_by).length === 1
@@ -577,12 +577,12 @@ export class Workbench {
         for (const c of cards) entries.push({ type: "card.created", payload: { card: { ...c, id: ids.next("card") } }, actor: ENGINE });
         if (trigger !== undefined) entries.push({ type: "trigger.fired", payload: trigger.build(trigger.baseline_text === null ? null : session.blobs.put(trigger.baseline_text), at!), actor: ENGINE });
         if (trigger !== undefined && trigger.standing != null) entries.push({ type: "standing.bound", payload: trigger.standing, actor: ENGINE });
-        // slice 20: a deadline that starts at the firing starts in the same commit, its due time the commit's own instant plus its `within`
+        // A deadline that starts at the firing starts in the same commit, its due time the commit's own instant plus its `within`
         if (trigger !== undefined && trigger.deadlines !== undefined) {
           const firedSeq = entries.findIndex((x) => x.type === "trigger.fired") + 1;
           for (const d of trigger.deadlines(at!, firedSeq)) entries.push({ type: "deadline.started", payload: d, actor: ENGINE });
         }
-        // slice 20: a case in a sim workbench binds the clock in its first commit, so a stop cannot leave one without it
+        // A case in a sim workbench binds the clock in its first commit, so a stop cannot leave one without it
         if (this.simClock !== null) entries.push({ type: "clock.bound", payload: { mode: "sim", start: this.simClock.start }, actor: ENGINE });
         return entries;
       }, at === undefined ? {} : { at });
@@ -871,7 +871,7 @@ export class Workbench {
   }
 
   /**
-   * A person revokes a standing budget their case granted (slice 20), at any time: `standing.revoked` in the grant's own case. Nothing binds or draws on it after.
+   * A person revokes a standing budget their case granted, at any time: `standing.revoked` in the grant's own case. Nothing binds or draws on it after.
    * Throws a TypeError for a non-person, an unknown grant, or one already revoked. The next reconcile shows it to every case that was bound to it.
    */
   revokeStanding(caseId: string, grantId: string, actor: Actor, reason: string): void {
@@ -937,7 +937,7 @@ export class Workbench {
         return `${c.child}, a child of this case, is running; wait for it or pause it first`;
       }
     }
-    // slice 19: a request that awaits its seat's acceptance is not unloaded: its sender names it, and it would be gone when the seat looks
+    // A request that awaits its seat's acceptance is not unloaded: its sender names it, and it would be gone when the seat looks
     if (state.handoffs?.received?.status === "requested") return `it holds a request awaiting acceptance by ${state.handoffs.received.rule?.seats.join(" or ") ?? "its seat"}; decide it first`;
     const parentId = state.loop.parent?.case;
     if (parentId !== undefined) {
@@ -1015,7 +1015,7 @@ export class Workbench {
   }
 
   /**
-   * The register store (slice 21), opened (made, with its stamp) on first use and closed with the workbench. Only the workbench writes it, by
+   * The register store, opened (made, with its stamp) on first use and closed with the workbench. Only the workbench writes it, by
    * `reconcileRegisters`; a synthetic workbench stamps it synthetic, and a store stamped the other way is refused.
    */
   get registers(): RegisterStore {
@@ -1024,7 +1024,7 @@ export class Workbench {
     return this.registerStore;
   }
 
-  /** The action store (slice 25), opened (made, with its stamp) on first use and closed with the workbench. Only the workbench's action host writes it; a store stamped the other way than this workbench is refused. */
+  /** The action store, opened (made, with its stamp) on first use and closed with the workbench. Only the workbench's action host writes it; a store stamped the other way than this workbench is refused. */
   get actions(): ActionStore {
     this.open();
     this.actionStore ??= ActionStore.open(this.actionsDir, { synthetic: this.synthetic, ...(this.now ? { now: this.now } : {}), onError: this.onError });
@@ -1032,7 +1032,7 @@ export class Workbench {
   }
 
   /**
-   * The register version a case binds at the instant `at` (slice 21): the canonical hash of the entries active then, the store's head, and the snapshot a
+   * The register version a case binds at the instant `at`: the canonical hash of the entries active then, the store's head, and the snapshot a
    * case keeps as a blob. A workbench that has no register store yet has the empty register (nothing is made by asking).
    */
   registerVersion(at: string, registers?: readonly RegisterName[]): { version: string; head: { seq: number; hash: string }; entries: RegisterEntry[]; snapshot: Snapshot } {
@@ -1047,7 +1047,7 @@ export class Workbench {
     return { version: versionOf(snapshot), head: store.head(), entries, snapshot };
   }
 
-  /** The register store's state (slice 21), or null when this workbench has no store (asking makes none). Read-only: for a source of register events. */
+  /** The register store's state, or null when this workbench has no store (asking makes none). Read-only: for a source of register events. */
   registerState(): Readonly<RegisterState> | null {
     this.open();
     if (this.registerStore === null && !existsSync(join(this.registersDir, "ledger.sqlite"))) return null;
@@ -1055,7 +1055,7 @@ export class Workbench {
   }
 
   /**
-   * Completes every register request of every case (slice 21), idempotently: a `register.requested` a person's gate signed and the store has not entered is
+   * Completes every register request of every case, idempotently: a `register.requested` a person's gate signed and the store has not entered is
    * entered (by the engine, once, by its source), then the source case is told with `register.settled`. A stop between the two is completed by the next call.
    * An entry the store's rules refuse (a persona's in a store not stamped synthetic, a second grant of an active key) is reported and written nowhere. The
    * store is not made unless some case has a request.

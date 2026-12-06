@@ -1,4 +1,4 @@
-// Handoffs (slice 19), pure: the entries a handoff writes in a sender and a receiver, and the check of an acceptance at a seat's gate. Nothing here reads a
+// Handoffs, pure: the entries a handoff writes in a sender and a receiver, and the check of an acceptance at a seat's gate. Nothing here reads a
 // file, a clock or a store: the workbench puts the blobs and writes the entries. A handoff never signs, accepts or publishes for anyone.
 import { unionCompartments, withCompartments } from "../core/compartments";
 import type { Compartment } from "../core/compartments";
@@ -47,7 +47,7 @@ export interface MadeHandoff {
   inputs_text: string;
   delivered_text: string;
   floor: Marking;
-  /** Slice 23: at least the sender case's labels and the product's; empty for none. */
+  /** At least the sender case's labels and the product's; empty for none. */
   compartments: Compartment[];
   /** The sender's `handoff.made`, with the receiver it created (null for a notify or an escalate, which have none). */
   made(inputs: BlobRef, receiver: { case: string; origin: string } | null): MadePayload;
@@ -92,7 +92,7 @@ export function makeHandoff(i: MakeInput): MadeHandoff {
       ? {
         id, edge: decl.edge, sender: { case: i.sender, run: i.run, stage: i.stage }, product_hash, input_hash, floor, ...withCompartments(labels), requested: decl.edge === "request",
         requested_by: decl.edge === "request" ? i.requested_by : null, delivered, ...(rule === undefined ? {} : { rule }),
-        // slice 21: the child of a fan-out per controls is handed its item (control and entities), the subject a register gate of its loop writes about
+        // The child of a fan-out per controls is handed its item (control and entities), the subject a register gate of its loop writes about
         ...(decl.fan_out?.per === "controls" && isSubject(i.item) ? { item: { control: i.item.control, entities: [...i.item.entities] } } : {}),
         ...marked,
       }

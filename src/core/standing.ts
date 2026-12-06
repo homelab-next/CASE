@@ -1,4 +1,4 @@
-// A standing budget (slice 20), pure and browser-safe: a person, at a plan gate of a trigger's case, grants a bounded budget that later runs of the same trigger
+// A standing budget, pure and browser-safe: a person, at a plan gate of a trigger's case, grants a bounded budget that later runs of the same trigger
 // may draw on at THEIR plan gates. It only supplies the budget a person would type there: nothing spends unattended, the plan gate is still passed by a person (a
 // persona in a synthetic setup), and a draw needs the person's own acceptance. Bounded in steps (pivot ids), amount per step, uses and expiry; revocable by a person.
 import { isNum, isObj, isStr, isStrList } from "./state/guards";

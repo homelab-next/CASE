@@ -114,7 +114,7 @@ export async function modelsFor(deps: EngineDeps, marking: Marking, onSlow?: (pr
   return lists.flat();
 }
 
-// ---------- seats (slice 17) ----------
+// ---------- seats ----------
 
 /** Who the person is in the org the configuration names: the org, and the seats they hold at `at`. With none, the small-org default's seat. */
 export function meInOrg(deps: EngineDeps, user: string, at: string): Pick<Me, "org" | "seats"> {

@@ -1,4 +1,4 @@
-// Compare (slice 16): a script stage that turns the accepted profile steps' stored results and the profiled sources' declared quality notes
+// Compare: a script stage that turns the accepted profile steps' stored results and the profiled sources' declared quality notes
 // into conformance items, in code. What it reads is recorded first, in one canonical-JSON inputs blob the compare card names (the rules, the
 // declared notes, the window, and each result's card, step, pivot and blob); the full rows come from the stored result blobs (pivot's
 // rowsOfBlob through storedRows, never a card's preview). verify and a replay run compareRows over the same recorded blobs and get the same card. It passes no
@@ -132,7 +132,7 @@ export async function compareRunner(env: StageEnv): Promise<StageEnd> {
   // a floor: the strictest of the cards it read and of the sources whose declared notes it quotes
   const declaredMarkings = [...new Set(declared.map((d) => d.source))].map((s) => deps.registry.source(s)?.marking ?? null);
   const marking: Marking = strictest(...read.map((c) => c.marking), ...declaredMarkings.filter((m) => m !== null));
-  // slice 23: at least the labels of the cards it read and of the sources whose declared notes it quotes
+  // At least the labels of the cards it read and of the sources whose declared notes it quotes
   const labels = unionCompartments(...read.map((c) => c.compartments), ...[...new Set(declared.map((d) => d.source))].map((s) => deps.registry.source(s)?.compartment));
   const count = (v: CrItem["verdict"]): number => made.items.filter((i) => i.verdict === v).length;
   const written = session.commit((s, ids) => {

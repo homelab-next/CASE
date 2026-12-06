@@ -217,7 +217,7 @@ export function startApp(ui: Ui, root: HTMLElement, opts: AppOptions = {}): { de
         stopWatch = s.subscribe(watch);
         if (s.connection === "gone") void Promise.resolve().then(watch);   // said while opening: acted on once this render is done
       }
-      // an address with an entry (a probe's link to its child, slice 14): replay the case there once that entry has arrived
+      // an address with an entry (a probe's link to its child): replay the case there once that entry has arrived
       stopSeek?.(); stopSeek = null;
       const at = next.at;
       if (at !== undefined) {

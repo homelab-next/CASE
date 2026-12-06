@@ -1,4 +1,4 @@
-// The Feedback stage's question (slice 13): what would have made this case faster or more correct. The model's answer is at most three lessons;
+// The Feedback stage's question: what would have made this case faster or more correct. The model's answer is at most three lessons;
 // code checks each, marks it at least the case's, the product's and the pass's model requests', and files it through the memory host as a
 // proposal from the case. Nothing here accepts: a lesson is shared only by a person. A published run never waits on lessons, so a model that
 // fails, declines or is blocked files nothing and the stage passes with the reason.
@@ -145,7 +145,7 @@ export async function proposeLessons(env: StageEnv): Promise<{ output: Json; rea
 
   // read after the model answered: the pass's requests are part of the floor
   const marking = lessonFloor(session, stage.id);
-  // slice 23: the lesson carries at least the labels of the case and of the product it came from, and names none of the case's people
+  // The lesson carries at least the labels of the case and of the product it came from, and names none of the case's people
   const labels = unionCompartments(caseLabels(state), d.product.compartments);
   const names = namesOfCase(state);
   const from: LessonOrigin = {

@@ -1,4 +1,4 @@
-// The criterion (slice 21), pure and recomputable: the controls a loop declares (a file of `controls`, each with one compare rule as its test), run in code over the
+// The criterion, pure and recomputable: the controls a loop declares (a file of `controls`, each with one compare rule as its test), run in code over the
 // stored results of the accepted profile steps, and a deviation waived (never hidden) by an active exception of the register snapshot a run was bound to. No model states
 // a verdict: every item is `measured`, from the same rules compare runs, and carries its `control`. A waiver is a mark on an item whose verdict stays `deviate`; it is
 // never given to a conform, an unknown or a `stated` item. verify runs the same code over the same recorded inputs.
@@ -93,7 +93,7 @@ export function waiverOf(snapshot: Snapshot | null, control: string, entity: str
 /** What the criterion read, recorded in one blob the card names: the controls (by hash), the baseline, the register snapshot the run was bound to, the window and each result. */
 export interface CriterionInputs {
   format: 1; controls: ControlsInput; baseline: BaselineInput | null; register: { version: string; snapshot: Snapshot } | null; window: { from: string; to: string }; results: CompareResult[];
-  /** Only in a closure case (slice 21): the claimed POA&M items to re-test. Absent in every criterion made before. */
+  /** Only in a closure case: the claimed POA&M items to re-test. Absent in every criterion made before. */
   claims?: ClaimInput[];
 }
 export const CLAIMS_MAX = 16;
@@ -144,7 +144,7 @@ export function criterionRows(inputs: CriterionInputs, rowsOf: RowsOf): { items:
 }
 
 /**
- * The closure variant (slice 21, #17): for each claimed POA&M item, its control's test re-run over the case's own window, in code. `deviate` when an item of that test is
+ * The closure variant (#17): for each claimed POA&M item, its control's test re-run over the case's own window, in code. `deviate` when an item of that test is
  * about one of the claim's entities (or the rule's own entity, which a merged or rule-wide item carries): a false closure. `unknown` when nothing deviates but a result
  * could not be read whole, or the control is not tested: never a closure. `conform` only when the test measured and the claim's entities do not deviate. One item per
  * claim, `measured`, its entity `poam/<key>`; a closure is never waived and no model states a verdict.

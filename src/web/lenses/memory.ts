@@ -32,7 +32,7 @@ export function leftOutWords(l: { marking: number; trigger: number; cap: number 
 }
 
 /**
- * The Memory lens (slice 13): the case's type (with Frame's proposal to confirm), its notebook (the person adds, revises and drops notes; an
+ * The Memory lens: the case's type (with Frame's proposal to confirm), its notebook (the person adds, revises and drops notes; an
  * agent's notes say which stage wrote them), and the shared lessons its run was given, each with the trigger that matched it. The type and the
  * notebook are read from the state on screen, so Replay shows them as they were; the lessons are the server's view of the binding in force,
  * read when the lens opens, again whenever a new binding arrives, and, in Replay, for the entry shown: at entry N the lens lists the lessons of

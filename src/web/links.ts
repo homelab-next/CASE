@@ -1,4 +1,4 @@
-// The workbench's own links to files of this server (slice 12, and slice 13's memory files). Beside dom.ts, the only other place that makes an anchor.
+// The workbench's own links to files of this server (and memory's memory files). Beside dom.ts, the only other place that makes an anchor.
 import type { H } from "./dom";
 
 /** A loop file's download path on this server, as `Api.loopFilePath` makes it: `/api/loop-files/<loop>.v<version>.<12 hex>.loop.tar.gz`, never `..`. */
@@ -19,7 +19,7 @@ function downloadLink(h: H, shape: RegExp, path: string, label: string): HTMLEle
   return el;
 }
 
-/** An anchor that downloads a file of the loop store (slice 12). */
+/** An anchor that downloads a file of the loop store. */
 export const loopFileLink = (h: H, path: string, label: string): HTMLElement => downloadLink(h, LOOP_FILE_PATH, path, label);
-/** An anchor that downloads a file of the memory files folder (slice 13). */
+/** An anchor that downloads a file of the memory files folder. */
 export const memoryFileLink = (h: H, path: string, label: string): HTMLElement => downloadLink(h, MEMORY_FILE_PATH, path, label);

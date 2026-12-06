@@ -1,4 +1,4 @@
-// The fold of the three trigger entries (slice 20): what fired this case (`trigger.fired`, its first commit, once), that a later case followed it
+// The fold of the three trigger entries: what fired this case (`trigger.fired`, its first commit, once), that a later case followed it
 // (`trigger.followed`) and the occurrences a still-open case made another one skip (`trigger.skipped`). All of it is optional on the state: a ledger with no
 // trigger entry folds to the state it always did. `recurrenceLinks` derives the case's recurrence links, both sides, ids and status only.
 import { isFired, isFollowed, isSkipped } from "../trigger";
@@ -55,7 +55,7 @@ export function recurrenceLinks(state: Readonly<CaseState>): LinkRecord[] {
   if (t === undefined) return [];
   const out: LinkRecord[] = [];
   if (t.fired !== null && t.fired.previous !== null) out.push({ id: t.fired.id, edge: "recurrence", direction: "in", case: t.fired.previous.case, loop: t.fired.loop, status: "fired" });
-  // slice 21: a case a register event fired reopens the case that wrote the entry; that case records it was reopened by the new one
+  // A case a register event fired reopens the case that wrote the entry; that case records it was reopened by the new one
   if (t.fired !== null && t.fired.register !== undefined) out.push({ id: t.fired.id, edge: "reopens", direction: "out", case: t.fired.register.source_case, loop: t.fired.loop, status: "fired" });
   for (const f of t.followed) {
     if (f.edge === "reopens") out.push({ id: f.id, edge: "reopens", direction: "in", case: f.next, loop: null, status: "reopened" });

@@ -1,4 +1,4 @@
-// verify for actions (slice 25, task 4): from the case folder alone (and, when it is beside the cases or named, the action store) it recomputes what the writers recorded, trusting no recorded hash. Every payload is exactly the
+// verify for actions: from the case folder alone (and, when it is beside the cases or named, the action store) it recomputes what the writers recorded, trusting no recorded hash. Every payload is exactly the
 // shape its type defines (ids `A-` and four digits, the exact kinds and spellings, no extra key); the request hash and each sign-off's hash are recomputed; the signers are held to the bound org (a person holds the seat, a persona
 // signs only in a synthetic org, simulated, in its own seat) and to the execute stage's rule as the run bound it (each_seat, one signer from each seat kind, none twice); an execution comes after the last approval by sequence, names the
 // connector `simulator`, and its before and after are the fold of the store; every `query.issued` of an effects case carries the world head it saw, a prefix of the store; no entry follows a freeze; the store's mirror of each execution
@@ -202,7 +202,7 @@ export function verifyActionStore(storeDir: string, casesDir: string | null, opt
 
 const citesOf = (xs: unknown): string[] => (Array.isArray(xs) ? xs.filter((c): c is string => typeof c === "string") : []);
 /**
- * A verification product (slice 25): the phase of each card it cites is COMPUTED here, from the world head its lookup recorded and the instant it was issued, against the action the case was fired for (the
+ * A verification product: the phase of each card it cites is COMPUTED here, from the world head its lookup recorded and the instant it was issued, against the action the case was fired for (the
  * occurrence `<action id>/24h` of its trigger, read in the store): POST when the head includes the action, PRE when it does not. The product must cite at least one POST card; what it says remains (its items) rests
  * on POST cards only; a lookup that claims a world with the action in it before the action's instant is a forgery. A claim of a phase anywhere is never read.
  */

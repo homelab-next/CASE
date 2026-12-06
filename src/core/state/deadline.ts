@@ -1,4 +1,4 @@
-// The fold of the three deadline entries (slice 20): `deadline.started`, `.met` and `.lapsed`, all by the engine. Optional on the state: a ledger with none folds as it
+// The fold of the three deadline entries: `deadline.started`, `.met` and `.lapsed`, all by the engine. Optional on the state: a ledger with none folds as it
 // always did. Skipped, with a reason, when not by the engine, out of order (met or lapsed with no start), twice, or both met and lapsed. Whether a due time or a
 // lapse is TRUE (against the loop version the case bound and the published products) is verify's to recompute.
 import { isLapsed, isMet, isStarted } from "../deadline";

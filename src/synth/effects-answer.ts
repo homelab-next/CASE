@@ -1,4 +1,4 @@
-// The Judge's effect reader (slice 25, invariants 3 and 4): from the effect table (truth-side, read here and by the world lake alone) and the RECORDED actions of the action store, never the model's words, it computes what an
+// The Judge's effect reader (invariants 3 and 4): from the effect table (truth-side, read here and by the world lake alone) and the RECORDED actions of the action store, never the model's words, it computes what an
 // action did: a verification case's label and parts, and a change case's parts. Pure: no model, no clock, no random draw; the same actions give the same parts. Nothing a stage, tool, route, verify or discipline reads imports it.
 import { EFFECT_LABELS as LABELS } from "../core/envelope";
 import type { EffectLabel } from "../core/envelope";

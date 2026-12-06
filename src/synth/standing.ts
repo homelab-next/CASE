@@ -1,4 +1,4 @@
-// `synth standing grant|use|revoke` (slice 20): a standing budget in a synthetic setup, passed by the person the synth commands run as (the configuration's user, a
+// `synth standing grant|use|revoke`: a standing budget in a synthetic setup, passed by the person the synth commands run as (the configuration's user, a
 // human actor), never by a persona: spending authority stays a person's. `grant` and `use` accept the plan waiting at a case's plan gate; the grant or the draw is in
 // that acceptance's own commit. `revoke` ends a grant. Nothing here runs unattended: each command is the person's act.
 import { reconcileStanding } from "../pipeline/standing";

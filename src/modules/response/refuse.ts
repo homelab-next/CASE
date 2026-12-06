@@ -1,4 +1,4 @@
-// When the simulator may act (slice 25, invariant 2): only in a synthetic effects setup, on a simulated clock, against a store stamped synthetic, naming an exact member of the lake's public inventory.
+// When the simulator may act (invariant 2): only in a synthetic effects setup, on a simulated clock, against a store stamped synthetic, naming an exact member of the lake's public inventory.
 // Each clause is its own sentence. Nothing here acts; it only answers whether acting is allowed.
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";

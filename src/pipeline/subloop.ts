@@ -108,7 +108,7 @@ export function inputsOf(state: Readonly<CaseState>, spec: SubloopSpec, child: R
   const fromProduct = item !== null || Object.keys(inputs).some((n) => PRODUCT_SELECTORS.includes(spec.inputs[n]!));
   const product = fromProduct ? latestDraft(state as CaseState)?.product ?? null : null;
   const marking = strictest(meta.marking, ...cards.map((c) => c.marking), ...(product === null ? [] : [product.marking]));
-  // slice 23: the child carries at least the parent's labels, those of each card it is given and those of the product it is asked from
+  // The child carries at least the parent's labels, those of each card it is given and those of the product it is asked from
   const labels = unionCompartments(caseLabels(state), ...cards.map((c) => c.compartments), product?.compartments);
   const made: NewCase = {
     title: `${meta.title} (from ${meta.id} · ${stageTitle})`,
@@ -159,11 +159,11 @@ export function controlOwnersOf(state: Readonly<CaseState>, blobs: { text(hash: 
   return out;
 }
 
-/** Slice 22: where each deviating entity of a control lies, by unit (from a column the control's own lookup returned beside its key), and the owner seat kind of a unit. */
+/** Where each deviating entity of a control lies, by unit (from a column the control's own lookup returned beside its key), and the owner seat kind of a unit. */
 export interface UnitRoute { units: ReadonlyMap<string, ReadonlyMap<string, string>>; owner(unit: string): string | null }
 
 /**
- * Slice 22: the unit of each entity a control's own lookup returned, read from the latest criterion card's recorded inputs (never the live lake): for each control whose
+ * The unit of each entity a control's own lookup returned, read from the latest criterion card's recorded inputs (never the live lake): for each control whose
  * test names a key column, the stored rows of its pivot that also hold a `unit` column map the key's value to the unit. Null when the case has no such card or no lookup names
  * units (every older loop), so a control then goes to its own owner as before. `owner` gives a unit's owner seat kind.
  */
@@ -204,7 +204,7 @@ export function fanItemsOf(product: Product, fan: FanOutSpec, owners: ReadonlyMa
       add({ key: { type: e.type, value: e.value }, observable: { type: e.type, value: e.value }, text: { value: e.value, action: "", target: e.value, owner: "" } });
     }
   } else if (fan.per === "controls") {
-    // slice 21: the deviating controls of a conformance report a criterion made: measured deviate items that carry a control and no waiver (an exception already covers a waived one),
+    // The deviating controls of a conformance report a criterion made: measured deviate items that carry a control and no waiver (an exception already covers a waived one),
     // grouped in code by control, in control order, each with its entities (sorted, at most 16 and each of at most 200 characters) and the control's owner seat
     const by = new Map<string, Set<string>>();
     for (const i of product.items ?? []) {
@@ -213,7 +213,7 @@ export function fanItemsOf(product: Product, fan: FanOutSpec, owners: ReadonlyMa
     }
     for (const control of [...by.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
       const all = [...by.get(control)!].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-      // slice 22: when the criterion's own lookups name each entity's unit, the control splits by unit and each part goes to that unit's owner; with no route (every older loop) it is one item
+      // When the criterion's own lookups name each entity's unit, the control splits by unit and each part goes to that unit's owner; with no route (every older loop) it is one item
       const units = route?.units.get(control) ?? null;
       const groups = new Map<string, string[]>();
       for (const e of all) { const u = units?.get(e) ?? ""; groups.set(u, [...(groups.get(u) ?? []), e]); }
@@ -252,7 +252,7 @@ export function outputsOf(state: Readonly<CaseState>, outputs: Record<string, Lo
   return out;
 }
 
-/** The label fields of a recorded output (slice 23): the labels of the case that ran and of the value, only when there are some, so an unlabelled case's record is exactly what it was. */
+/** The label fields of a recorded output: the labels of the case that ran and of the value, only when there are some, so an unlabelled case's record is exactly what it was. */
 export function outputLabelFields(run: { compartments?: readonly Compartment[] }, value: Json): { compartments?: Compartment[] } {
   return withCompartments(unionCompartments(run.compartments, labelsOfOutput(value)));
 }

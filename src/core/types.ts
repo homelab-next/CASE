@@ -30,7 +30,7 @@ export type Actor =
   | { kind: "human"; id: string }
   | { kind: "system"; id: string }
   | { kind: "agent"; id: string; stage: string; profile: string; model: string; effort: string | null; where: Where }
-  /** A synthetic org's seat player (slice 17): it signs a seat's gate in a synthetic setup only, and is never a person. */
+  /** A synthetic org's seat player: it signs a seat's gate in a synthetic setup only, and is never a person. */
   | { kind: "persona"; id: string; seat: string };
 
 export interface BlobRef { blob: string; bytes: number; media?: string }
@@ -52,7 +52,7 @@ export interface Card {
   coverage: Coverage | null;
   empty: EmptyMeans | null;
   marking: Marking;
-  /** Slice 23: the compartment labels the card carries (its source's, or the union of the cards it read); absent for none. Labels only: nothing refuses a read because of one. */
+  /** The compartment labels the card carries (its source's, or the union of the cards it read); absent for none. Labels only: nothing refuses a read because of one. */
   compartments?: Compartment[];
   source: string | null;
   step: string | null;
@@ -62,16 +62,16 @@ export interface Card {
   quality_notes: string[];
   /** What the pivot's result observed; only on a card made by a pivot's own query (from 6b). */
   observed?: Observed;
-  /** Only on a statement by the person (slice 8): such a card is a note a person made, with no query, no source and no rows. */
+  /** Only on a statement by the person: such a card is a note a person made, with no query, no source and no rows. */
   person?: PersonStatement;
   /**
-   * The typed values the result's field notes extract (slice 9), read by code from every row when the card was made; absent when no
+   * The typed values the result's field notes extract, read by code from every row when the card was made; absent when no
    * column of the result has an extract rule or none matched. Each carries the card's marking.
    */
   extracted?: ExtractedValue[];
-  /** Only on a card that crossed a case boundary (slice 12): a note the workbench made from what another case's loop gave back. */
+  /** Only on a card that crossed a case boundary: a note the workbench made from what another case's loop gave back. */
   from?: CardOrigin;
-  /** Only on a card code derived from other cards' recorded results (slice 16: the compare card): what made it, the blob of its inputs, and the cards it read. */
+  /** Only on a card code derived from other cards' recorded results (the compare card): what made it, the blob of its inputs, and the cards it read. */
   derived?: CardDerived;
 }
 /** How a derived card was made: by `compare`, from the inputs blob it names (rules, declared notes, result blobs) and the cards it read. */
@@ -102,14 +102,14 @@ export interface PlanStep {
   /** What the person accepted, as one hash (stepPins): the pivot and its inventory, or the playbook and each of its steps' pivots. A step without it is not checked. */
   pins?: string;
   /**
-   * Set only on a step a person built in the explorer (slice 19): the columns it reads and finds, and what the registry said of the hop when
+   * Set only on a step a person built in the explorer: the columns it reads and finds, and what the registry said of the hop when
    * the plan was made (evidence grade, cost class, gate reasons). The server writes it from the registry; absent on every agent-built plan.
    */
   via?: { in: string[]; out: string[]; evidence: Grade; cost_class: CostClass; gate: GateReason[] };
 }
 /** `tests` (CTI flow, task 2): the ids of the plan's hypotheses this sub-goal bears on; written only when the planner stated some. */
 export interface SubGoal { id: string; title: string; question: string; steps: string[]; tests?: string[] }
-/** What the explorer recorded of a plan a person assembled (slice 19): the catalogue basis it was built on, its starts and goals, and PATH's summary. */
+/** What the explorer recorded of a plan a person assembled: the catalogue basis it was built on, its starts and goals, and PATH's summary. */
 export interface PlanExplorerNote {
   format: "path-plan"; version: 1; path_version: string; basis: string;
   starts: { key: string; type: string | null; column: string | null; value: string }[];
@@ -127,9 +127,9 @@ export interface Plan {
 // ---------- pipeline ----------
 export interface StageDef {
   id: string; title: string; phase: string | null;
-  /** "loop": the stage runs another loop as a child case (slice 12). */
+  /** "loop": the stage runs another loop as a child case. */
   runs: "agent" | "script" | "human" | "loop";
-  /** "adopt" (slice 14): the improve loop's Adopt stage, where a person accepts or rejects the chosen candidate. */
+  /** "adopt": the improve loop's Adopt stage, where a person accepts or rejects the chosen candidate. */
   gate: "plan" | "publish" | "adopt" | null;
   /** True when this stage reviews the draft and must pass before publishing. */
   reviews: boolean;
@@ -144,7 +144,7 @@ export interface Finding {
   confidence: "low" | "moderate" | "high"; confidence_basis: string;
   cites: string[]; assumptions: string[]; reasoning: string;
 }
-/** One finding a person expects a product to hold (slice 14): a claim in their words, a likelihood term and a confidence. */
+/** One finding a person expects a product to hold: a claim in their words, a likelihood term and a confidence. */
 /**
  * A claim a known answer expects. `asks`: the claim is the person's to say (only they know it): a probe that asks the person about it gets the
  * credit a finding stating it would. Present only when true; an answer recorded without it is as it was.
@@ -152,7 +152,7 @@ export interface Finding {
 export interface ExpectedFinding { claim: string; likelihood: string; confidence: Finding["confidence"]; asks?: true }
 export interface Product {
   objective: string; question: string; marking: Marking;
-  /** Slice 23: at least the union of the case's labels and its cited cards'; absent for none (stored sorted, each once). */
+  /** At least the union of the case's labels and its cited cards'; absent for none (stored sorted, each once). */
   compartments?: Compartment[];
   summary: string; key_findings: Finding[]; gaps_and_limits: string; alternatives: string; assessment: string;
   sources: { source: string; quality: string }[]; assumptions: string[]; change: string;
@@ -161,30 +161,30 @@ export interface Product {
   /** The declared optional sections this draft leaves out, derived by code; written only when there is one. */
   sections_omitted?: string[];
   /**
-   * The envelope (slice 16, src/core/envelope.ts): absent `kind` is an assessment, and `kind: "assessment"` is never written. Each field is
+   * The envelope (src/core/envelope.ts): absent `kind` is an assessment, and `kind: "assessment"` is never written. Each field is
    * written only when it holds something, so a product of today keeps its hash. An assessment may state `verdict`, `entities` and `window`;
    * a conformance report must carry `items`, `coverage` and `method`.
    */
   kind?: "conformance-report" | "decision-record" | "triage-note" | "action-request" | "after-action" | "status-report" | "sitrep"; variant?: string;
   verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome; effect?: EffectLabel;
   items?: CrItem[]; coverage?: CrCoverage; method?: string;
-  /** A matter's (slice 24): a forensic or investigative assessment's timeline of `{key, at}`, a forensic one's exhibits cited, a referral decision's label. */
+  /** A matter's: a forensic or investigative assessment's timeline of `{key, at}`, a forensic one's exhibits cited, a referral decision's label. */
   timeline?: { key: string; at: string }[]; exhibits?: string[]; referral?: "refer" | "hold" | "decline";
-  /** A decision record's (slice 17): the gate's options analysed, a recommendation among them, the statements it rests on and the seats that
+  /** A decision record's: the gate's options analysed, a recommendation among them, the statements it rests on and the seats that
    *  decide. Never the decision itself, its conditions, expiry or signers: code records those at the gate (`decision.recorded`). */
   options?: DrOption[]; recommendation?: string; package?: PackageItem[]; authority_ref?: string; risk?: DrRisk[];
-  /** A triage note's (slice 18, src/core/triage.ts): the analyst proposes a disposition and a route; code fills `route_seats` (the seat kinds the
+  /** A triage note's (src/core/triage.ts): the analyst proposes a disposition and a route; code fills `route_seats` (the seat kinds the
    *  route reaches, from the stage) and `alerts` (the case's starting alerts). `entities` is shared with an assessment. */
   disposition?: Disposition; route?: Route; route_seats?: string[]; alerts?: string[]; cause?: TnCause; duplicate_of?: string;
   /** The business unit that owns the note's entity (0.25.0): the analyst states it from the lake's org tables, whatever the disposition; a handoff may ask that unit's owner (`seats_from: unit`). */
   unit?: string;
-  /** An action request's (slice 19): prose plus a verify plan a person carries out; `changes` (the product's `change` is the change-from-earlier text). */
+  /** An action request's: prose plus a verify plan a person carries out; `changes` (the product's `change` is the change-from-earlier text). */
   changes?: ArChange[]; fix_by?: string; rollback?: string; verify_plan?: string; affected?: Entity[]; backtest?: string;
-  /** An after-action's (slice 19): the scores are the Judge's, in code, never a field. */
+  /** An after-action's: the scores are the Judge's, in code, never a field. */
   objectives?: string[]; went_well?: string[]; to_change?: AaChange[];
-  /** A status report's (slice 20): the case window and the metrics, whose numbers are code's (src/core/status.ts). */
+  /** A status report's: the case window and the metrics, whose numbers are code's (src/core/status.ts). */
   period?: { from: string; to: string }; metrics?: StMetric[];
-  /** A sitrep's (slice 20): `as_of` is the time of the draft's own entry, set by code; the state the analyst proposes. */
+  /** A sitrep's: `as_of` is the time of the draft's own entry, set by code; the state the analyst proposes. */
   as_of?: string; horizon?: { hours: number } | null; state?: SrState;
   /** An assessment's comparison of the accepted plan's hypotheses with its findings (CTI flow, task 2): each hypothesis once with a verdict, the findings and the cards it rests on; and an optional ACH matrix of hypothesis x card. */
   hypotheses?: { id: string; verdict: "supported" | "refuted" | "open"; finding_ids: string[]; cites: string[] }[];
@@ -219,7 +219,7 @@ export interface ReviewConflict {
  */
 export type RunHold =
   | { kind: "ruled"; stage: string } | { kind: "stage_runs"; stage: string } | { kind: "send_back"; edge: string } | { kind: "question"; stage: string }
-  /** A sub-loop stage waits on its child case (slice 12): only the engine's childSettled, or a person's resume, lifts it. */
+  /** A sub-loop stage waits on its child case: only the engine's childSettled, or a person's resume, lifts it. */
   | { kind: "child"; stage: string; child: string };
 /**
  * Why a query was issued: for its result, to price another query (an estimate), to re-run an earlier one (a verify), or as one lookup of a
@@ -250,13 +250,13 @@ export type Proposal =
 export interface Payloads {
   // case and run
   /**
-   * `loop` (slice 12, optional): the loop the case was made for, recorded at creation (the configuration's loops.default when the person named
+   * `loop` (optional): the loop the case was made for, recorded at creation (the configuration's loops.default when the person named
    * none), so a later change of the default does not re-home it. A ledger without it is a case of whatever the default is when its run starts.
    */
   "case.created": { id: string; title: string; asked: string; why: string; starting: Observable[]; window: TimeWindow; objective: string | null; marking: Marking; loop?: string;
-    /** Slice 23: the case's compartment labels (its loop's default, what it was handed, what its cards carry); absent for none. */
+    /** The case's compartment labels (its loop's default, what it was handed, what its cards carry); absent for none. */
     compartments?: Compartment[];
-    /** Slice 17, optional: who asked for the case (a person of the bound org, or, in a synthetic setup, a persona), when not its creator. */
+    /** Who asked for the case (a person of the bound org, or, in a synthetic setup, a persona), when not its creator. */
     requested_by?: Signer };
   "case.phase_changed": { phase: string };
   /** `flow`: true when the loop the run bound declares a flow (CTI flow, task 1), so the fold keeps its counters; written only then. */
@@ -265,7 +265,7 @@ export interface Payloads {
   "run.paused": { reason: string; hold?: RunHold };
   "run.resumed": Record<string, never>;
   "run.interrupted": Record<string, never>;
-  /** `reason` is a person's, when they stopped the run with Engine.stop. `completed`: a loop with no publish gate reached its end (slice 12). */
+  /** `reason` is a person's, when they stopped the run with Engine.stop. `completed`: a loop with no publish gate reached its end. */
   "run.finished": { outcome: "published" | "stopped" | "completed"; reason?: string;
     /** CTI flow, task 5: written only when the run's publication failed validation; derived from the ledger (src/core/validation-mark.ts), never trusted by verify. */
     failed_validation?: FailedValidation };
@@ -274,9 +274,9 @@ export interface Payloads {
   "stage.started": { stage: string; attempt: number };
   "stage.finished": { stage: string; attempt: number; outcome: "pass" | "fail" | "declined"; draft_hash: string | null; output: BlobRef | null; reason: string | null };
   "stage.sent_back": { from: string; to: string; reason: string; count: number };
-  /** `signers` (slice 17): the gate's effective rule, written only when it has one. */
+  /** `signers`: the gate's effective rule, written only when it has one. */
   /**
-   * `manifest` (slice 17, final review): the bytes of the gated stage's manifest its run's lock names, kept in the case, so the gate's rule is
+   * `manifest` (final review): the bytes of the gated stage's manifest its run's lock names, kept in the case, so the gate's rule is
    * recomputable from the case alone; written on every plan and publish gate of a run that bound a loop, absent in a ledger from before it.
    */
   "gate.waiting": { gate: NonNullable<StageDef["gate"]>; signers?: EffectiveRule; manifest?: BlobRef };
@@ -292,7 +292,7 @@ export interface Payloads {
   "job.finished": { job: string; outcome: "done" | "failed" };
   // plans
   "plan.proposed": { plan: Plan };
-  /** `scope` and `scope_hash` (slice 23): the signed scope record of a loop that requires one, and its sha256 as the acceptance computed it; written only then. */
+  /** `scope` and `scope_hash`: the signed scope record of a loop that requires one, and its sha256 as the acceptance computed it; written only then. */
   "plan.accepted": { plan: string; steps: string[]; budgets: Record<string, number>; scope?: ScopeRecord; scope_hash?: string };
   "plan.denied": { plan: string; reason: string };
   "plan.replan_requested": { plan: string; note: string };
@@ -308,9 +308,9 @@ export interface Payloads {
   "query.issued": { query: string; source: string; source_hash: string; pivot: string | null; pivot_hash: string | null; /** What pivot_hash is of: the pivot's own item (PATH 0.17). Absent on an older record: its file. */ pivot_hash_of?: "item"; connector: string; text: string; bound: Record<string, Json>; window: TimeWindow; why: string; estimate: Cost | null; step: string | null; verifies: string | null; purpose: QueryPurpose;
     /** The inventory the pivot asks, when it asks one, and whether that inventory is complete (what an empty answer then means). */
     inventory?: { id: string; hash: string; complete: boolean };
-    /** In a case on a simulated clock (slice 20): the window as asked, present only when the clamp changed it; `window` is the one used. */
+    /** In a case on a simulated clock: the window as asked, present only when the clamp changed it; `window` is the one used. */
     clamped?: TimeWindow;
-    /** In a setup that records effects (slice 25): the action store's head when the query was issued, so verify can say which world it saw; absent otherwise. */
+    /** In a setup that records effects: the action store's head when the query was issued, so verify can say which world it saw; absent otherwise. */
     world?: { head: { seq: number; hash: string } };
     /** A lookup code ran because the accepted plan holds it (flow.research planned): that plan's id; absent for every other query. */
     planned?: { plan: string } };
@@ -368,7 +368,7 @@ export interface Payloads {
   "review.conflict": { conflict: ReviewConflict };
   /** A person's ruling on a conflict: follow one of its two reviewers (a stage id), or none, with a note. The latest ruling on a conflict is the one that holds. */
   "review.ruled": { conflict: string; follow: string | null; note: string };
-  // the person (slice 8)
+  // the person
   /** An agent puts a question to the person. Asking does not stop the run. */
   "question.asked": { question: Question };
   /** The person answers a question with a statement card of theirs (its `person.answers` names the question). */
@@ -377,7 +377,7 @@ export interface Payloads {
   "finding.overruled": { finding: string; draft_hash: string; likelihood: string | null; confidence: Finding["confidence"] | null; stays: boolean | null; note: string };
   // product and feedback
   "publish.rejected": { draft_hash: string; reason: string; stop: boolean };
-  /** `simulated` (slice 17): a persona's sign-off counted toward the gate; written only then. */
+  /** `simulated`: a persona's sign-off counted toward the gate; written only then. */
   "product.published": { n: number; draft_hash: string; head_hash: string; dir: string; bundle: BlobRef; simulated?: true };
   "feedback.recorded": { measure: string; kind: "mop" | "moe"; value: number | string; note: string };
   // your agent (the Agent lens)
@@ -397,7 +397,7 @@ export interface Payloads {
   "case.unload_failed": { reason: string };
   /** The case came from a case file. `head` is the head it arrived with (the head before this entry); `id` is the id it has here, the id in the file. */
   "case.loaded": { file: string; head: { seq: number; hash: string }; id: string };
-  // loops (slice 12)
+  // loops
   /** The loop the case is for, written before its first run.started (in the commit of case.created). A ledger without it is a case of the default loop. */
   "case.loop_set": { loop: string };
   /** The loop version a run starts with: its id, its version number, its pipeline hash, and the lock (a blob of this case) that lists every manifest by hash. */
@@ -414,7 +414,7 @@ export interface Payloads {
     stage: string; attempt: number; slot?: number; child: string; child_run: string; head: { seq: number; hash: string };
     outcome: "published" | "completed" | "stopped"; output_hash: string; output: BlobRef; cards: string[];
   };
-  // handoffs (slice 19), all by code except the acceptance, which a person (or a persona in a synthetic setup) writes
+  // handoffs, all by code except the acceptance, which a person (or a persona in a synthetic setup) writes
   /** In the sender: a handoff made after the product was signed, its inputs as a blob, and the receiver it created (null for a notify or an escalate). */
   "handoff.made": MadePayload;
   /** In the receiver's first commit (after case.created and case.loop_set): what it was handed, the sender's canonical product as a blob. */
@@ -426,12 +426,12 @@ export interface Payloads {
   "handoff.settled": SettledPayload;
   /** In the sender: a fan-out offered more than its cap; the rest were never started. */
   "handoff.capped": CappedPayload;
-  // registers (slice 21)
+  // registers
   /** In the source case, in the publish commit that holds the person's gate.signed, gate.passed and decision.recorded: what the signed decision asks a register to hold. */
   "register.requested": RegisterRequested;
   /** In the source case, by the engine: the mirror of the entry the register store made from the request. */
   "register.settled": RegisterSettled;
-  /** In a run's start commit, by the engine: the register version the run reads, the snapshot of its active entries as a blob of the case (slice 21). */
+  /** In a run's start commit, by the engine: the register version the run reads, the snapshot of its active entries as a blob of the case. */
   "register.bound": RegisterBound;
   /** The register store's ledger only (chain id registers): its first entry, the stamp. A case fold ignores it. */
   "register.opened": RegisterOpened;
@@ -448,7 +448,7 @@ export interface Payloads {
     outcome: "published" | "completed"; marking: Marking; hash: string; value: BlobRef;
     /** CTI flow, task 5: written only when the run's publication failed validation and a person resumed past it. */
     failed_validation?: FailedValidation;
-    /** Slice 23: the labels of the case that ran and of the value, written only when there are some (an unlabelled case's record is what it was). */
+    /** The labels of the case that ran and of the value, written only when there are some (an unlabelled case's record is what it was). */
     compartments?: Compartment[];
   };
   /** A person wrote a manifest into a root: where, what, its hash and the hash before, why, and the builder session it came from. */
@@ -456,7 +456,7 @@ export interface Payloads {
     root: string; path: string; kind: string; id: string; hash: string; before: string | null;
     why: "save" | "copy" | "import" | "builder"; session: string | null;
   };
-  // a builder session's ledger only (slice 12, part B)
+  // a builder session's ledger only (part B)
   /** A change the builder proposes: `bundle` is a blob of the session, the canonical JSON of { files: [{ path, text }] }. It was checked as a save is before this entry was written. */
   "builder.proposed": { change: string; title: string; why: string; root: string; files: ProposedFile[]; bundle: BlobRef };
   /** A person's decision on one file of a change. `written` is the hash written, null for a rejection. */
@@ -465,7 +465,7 @@ export interface Payloads {
   "builder.probe_asked": { probe: string; kind: "pivot" | "query"; source: string; pivot: string | null; value: Observable | null; text: string | null; window: TimeWindow; why: string };
   /** A person's decision on a probe. `query` is the query that ran for it, null for a refusal or when nothing was sent. */
   "builder.probe_decided": { probe: string; approved: boolean; query: string | null; outcome: "ran" | "refused" | "rejected"; detail: string };
-  // memory (slice 13): a case's type, its notebook, and what a run was given from the shared store
+  // memory: a case's type, its notebook, and what a run was given from the shared store
   /** The case's type, by a person at any time or by the workbench in the commit of case.created; null clears it. */
   "case.type_set": { type: string | null };
   /** A type the workbench read from Frame's checked output, while the case has none; a person confirms it with case.type_set. */
@@ -489,9 +489,9 @@ export interface Payloads {
   // workbench chain only; a case fold ignores them
   "memory.exported": { file: string; origin: string | null; head: { seq: number; hash: string }; lessons: number };
   "memory.loaded": { file: string; origin: string; head: { seq: number; hash: string }; before: { seq: number; hash: string } };
-  // the improve loop (slice 14)
+  // the improve loop
   /** In a task case's ledger: a person's known answer on one product the case published, marked at least as strictly as the case and the product. */
-  /** `parts` and `claims_weight` (slice 16): written together, and only when the answer has a part, so an answer without parts is slice 14's. */
+  /** `parts` and `claims_weight`: written together, and only when the answer has a part, so an answer without parts is the improve loop's. */
   "answer.known": { product: number; draft_hash: string; text: string; findings: ExpectedFinding[]; marking: Marking; parts?: AnswerPart[]; claims_weight?: number };
   /** A person took back the known answer on that product. */
   "answer.withdrawn": { product: number; reason: string };
@@ -506,7 +506,7 @@ export interface Payloads {
   "improve.task": {
     task: string; case: string; origin: string; head: { seq: number; hash: string }; product: { n: number; draft_hash: string }; answer: { seq: number; hash: string };
     marking: Marking; inputs: BlobRef; record: BlobRef;
-    /** Slice 23: the labels of the task case and its product, written only when there are some. */
+    /** The labels of the task case and its product, written only when there are some. */
     compartments?: Compartment[];
   };
   /** Propose: a builder change staged as a candidate version (its lock and hash), or dropped with the reason. */
@@ -524,26 +524,26 @@ export interface Payloads {
   "compose.chosen": { candidate: string | null; why: string; contrasts: BlobRef };
   /** Judge: the answers it read and the scores code gave, both blobs of the improve case. */
   "judge.scored": { answers: BlobRef; scores: BlobRef; matcher: "code" | "code+model"; summary: ScoreRow[] };
-  // seats (slice 17)
+  // seats
   /** The org a run uses, its canonical bytes as a blob; in the run-start commit after memory.bound, only when the configuration names an org. */
   "org.bound": { org: string; version: number; hash: string; blob: BlobRef; synthetic?: true };
-  /** In a synthetic setup's case's first commit, by the engine: the case runs on a simulated clock that began at `start` (slice 20). */
+  /** In a synthetic setup's case's first commit, by the engine: the case runs on a simulated clock that began at `start`. */
   "clock.bound": ClockBoundPayload;
-  // triggers (slice 20), all by the engine
+  // triggers, all by the engine
   /** In the new case's first commit: what fired it, the previous case of the same trigger and the baseline (that case's last published product) as a blob. */
   "trigger.fired": FiredPayload;
   /** In the previous case: the case that followed it. */
   "trigger.followed": FollowedPayload;
   /** In a previous case still open: an occurrence the trigger skipped for it. */
   "trigger.skipped": SkippedPayload;
-  // deadline clocks (slice 20), all by the engine
+  // deadline clocks, all by the engine
   /** A deadline began: in the fired case's first commit, or by the next tick after a signed gate. */
   "deadline.started": DeadlineStarted;
   /** A product of the deadline's kind was published at or before its due time. */
   "deadline.met": DeadlineMet;
   /** The clock passed its due time with no such product: it notifies (a declared handoff) and writes nothing else. */
   "deadline.lapsed": DeadlineLapsed;
-  // standing budget (slice 20)
+  // standing budget
   /** In the grantor's ledger, by a person, in the commit of their plan.accepted: a bounded budget later runs of the same trigger may draw on at their own plan gates. */
   "standing.granted": StandingGranted;
   /** In a fired case's first commit, by the engine: the open grant of its loop and trigger it may draw on, with the grant's terms. */
@@ -561,12 +561,12 @@ export interface Payloads {
   "gate.signed": {
     gate: "plan" | "publish"; stage: string; seat: string; draft_hash: string | null; plan: string | null; option?: string; conditions?: string[]; expiry?: string;
     note?: string; simulated?: true; played_by?: string; by_policy?: SodClause[];
-    /** At a plan gate of more than one signer (slice 23): the hash of the terms this sign-off signs (steps, budgets, scope hash); at no other gate. */
+    /** At a plan gate of more than one signer: the hash of the terms this sign-off signs (steps, budgets, scope hash); at no other gate. */
     terms?: string;
   };
   /** What a decision gate's signers decided, computed by code from their sign-offs; written before product.published. */
   "decision.recorded": { stage: string; draft_hash: string; option: string; conditions: string[]; expiry: string | null; authority: string[]; signed_by: SignedBy[] };
-  // evidence objects (slice 24, src/core/evidence.ts): each is a sign-off or a record of one case; the signer is the entry's actor (a persona's is `simulated`, synthetic setups only)
+  // evidence objects (src/core/evidence.ts): each is a sign-off or a record of one case; the signer is the entry's actor (a persona's is `simulated`, synthetic setups only)
   /** One freeze seat's sign-off of the set of cards the case has read: the blob holds the set. The freeze is complete when both seats, two different signers, have signed the same set. */
   "evidence.frozen": { set_hash: string; count: number; blob: BlobRef; seat: string; simulated?: true; played_by?: string };
   /** An exhibit's copy registered from the lake's register: `card` holds the register's rows. */
@@ -575,7 +575,7 @@ export interface Payloads {
   "exhibit.verified": { exhibit: string; copy: number; computed_hash: string; match: boolean; card: string; rows: number };
   /** One seat's sign-off of transfer number `n` of an exhibit's copy, from one seat to another: complete when the giver and the receiver, two different signers, have signed it. */
   "exhibit.transferred": { exhibit: string; copy: number; n: number; from: string; to: string; terms: string; seat: string; simulated?: true; played_by?: string };
-  // the legal hold (slice 24, src/core/hold.ts): each is one seat's sign-off, the authorizer's and counsel's; a hold stands when both have signed it
+  // the legal hold (src/core/hold.ts): each is one seat's sign-off, the authorizer's and counsel's; a hold stands when both have signed it
   "hold.placed": { hold: number; scope: "case" | "exhibit"; ids: string[]; reason_code: string; seat: string; simulated?: true; played_by?: string };
   "hold.released": { hold: number; seat: string; simulated?: true; played_by?: string };
   /**
@@ -589,7 +589,7 @@ export interface Payloads {
    * most 300 characters) is empty. verify recomputes an `ok` one. Written only by a loop that has a validate stage.
    */
   "publish.validated": { ok: boolean; problems: string[] };
-  // actions (slice 25, src/core/actions.ts): a person's request, each seat's sign-off, and the one execution through the simulator (the store's mirror is `action.entered`, in the action store)
+  // actions (src/core/actions.ts): a person's request, each seat's sign-off, and the one execution through the simulator (the store's mirror is `action.entered`, in the action store)
   "action.requested": { id: string; kind: "isolate_host" | "disable_account"; target: string; reason: string; request_hash: string };
   "action.signed": { id: string; seat: string; request_hash: string; simulated?: true; played_by?: string };
   "action.executed": { id: string; request_hash: string; sign_hashes: string[]; connector: "simulator"; result: "accepted" | "refused"; reason: string | null; before: "reachable" | "isolated" | "enabled" | "disabled" | null; after: "reachable" | "isolated" | "enabled" | "disabled" | null; world: { head: { seq: number; hash: string } } };
@@ -656,7 +656,7 @@ export const BLOB_FIELDS: { readonly [T in EntryType as BlobField<Payloads[T]> e
 
 /**
  * Blob references a payload holds below its own fields, as paths from the payload: a compare card's inputs and its bound stage manifest
- * (slice 16), at card.derived.inputs and card.derived.manifest. Each is optional (a card with no `derived` has none, and its entry is as
+ *, at card.derived.inputs and card.derived.manifest. Each is optional (a card with no `derived` has none, and its entry is as
  * before), and the chain check reads it as it reads a BLOB_FIELDS position: a reference there is checked, and anything else there is malformed.
  */
 export const NESTED_BLOB_PATHS: { readonly [T in EntryType]?: readonly (readonly string[])[] } = {

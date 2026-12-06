@@ -1,4 +1,4 @@
-// The action host (slice 25, task 4): what the execute stage's commands are handed (src/pipeline/actions.ts ActionHost). It owns the one connector (the simulator), the setup's action store (opened through the workbench) and the
+// The action host: what the execute stage's commands are handed (src/pipeline/actions.ts ActionHost). It owns the one connector (the simulator), the setup's action store (opened through the workbench) and the
 // writer that enters an executed action in the store and re-makes the world lake. Built only for a synthetic setup that recorded effects; for any other setup there is no host, and no action path exists. This is the one place
 // the world's writer is reached from outside the build, and it is on the effect fence's allow-list. It never signs, approves or decides: a person's command calls it.
 import type { ActionEntry } from "../../core/actstore";

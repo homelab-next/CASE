@@ -1,9 +1,9 @@
-// Compartment labels (slice 23): a fixed list of ids that a source, a loop, a case, a card, a product, a note, a lesson, a link or a handoff may carry. They are LABELS only: recorded,
+// Compartment labels: a fixed list of ids that a source, a loop, a case, a card, a product, a note, a lesson, a link or a handoff may carry. They are LABELS only: recorded,
 // propagated (an output carries at least the union of its inputs' labels, never lowered in place, as a marking is) and recomputed by verify. Nothing here, and nothing in the server, refuses a
 // read because of one: who may see what is a future server-side layer's to decide, request by request, against the caller's identity (docs/compartments.md).
 // PATH's list (pivot/catalogue/compartments) is the same; a test keeps them equal. Browser-safe: no imports.
 
-/** The compartments that exist: the insider inquiries' people, a lawyer's privileged work, the exercise registry, and (slice 24) the modelled exhibits and their artifacts. */
+/** The compartments that exist: the insider inquiries' people, a lawyer's privileged work, the exercise registry, and the modelled exhibits and their artifacts. */
 export const COMPARTMENTS = ["insider", "privileged-legal", "exercise", "exhibit"] as const;
 export type Compartment = (typeof COMPARTMENTS)[number];
 /** At most this many compartments on any one item. */
@@ -43,7 +43,7 @@ export const lacking = (have: readonly Compartment[] | null | undefined, need: r
 export const withCompartments = (list: readonly Compartment[]): { compartments?: Compartment[] } => (list.length === 0 ? {} : { compartments: [...list] });
 
 /**
- * The labels a loop's output value carries (slice 23): a product's or an object's own `compartments`, or for a list (kept cards) the union of its elements' own. A list that is not a valid set of labels
+ * The labels a loop's output value carries: a product's or an object's own `compartments`, or for a list (kept cards) the union of its elements' own. A list that is not a valid set of labels
  * counts for none, so a forged value cannot make a record claim one.
  */
 export function labelsOfOutput(value: unknown): Compartment[] {

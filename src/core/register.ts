@@ -1,4 +1,4 @@
-// Registers (slice 21): the key of an entry, the fold of a register store's ledger (latest version per key; status computed at an instant, never written),
+// Registers: the key of an entry, the fold of a register store's ledger (latest version per key; status computed at an instant, never written),
 // the snapshot a case binds and its version. Server-side core: it hashes. The shapes, limits and the body built from a signed decision are
 // registerguards.ts's. The store's ledger is written only through RegisterStore (regstore.ts); this fold ignores every other entry type.
 import { canonical } from "./canonical";

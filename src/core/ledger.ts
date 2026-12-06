@@ -15,7 +15,7 @@ export class LedgerCaseMismatchError extends Error {
 }
 
 /**
- * A commit stamped with a time read before another writer appended a later entry (slice 17): appending it would put an entry's ts before its
+ * A commit stamped with a time read before another writer appended a later entry: appending it would put an entry's ts before its
  * predecessor's. Nothing is written; the caller reads the clock again and judges again.
  */
 export class ClockBehindError extends Error {
@@ -284,7 +284,7 @@ export class Ledger {
 
   /**
    * `at`, when given, is the commit's time, read from this ledger's clock by `clock()` before the entries were built: a sign-off is judged at
-   * that instant, and its entry must carry the same one (slice 17).
+   * that instant, and its entry must carry the same one.
    */
   appendMany(inputs: EntryInput[], at?: string): Entry[] {
     // Check and canonicalise everything first so a bad input throws before anything is written.

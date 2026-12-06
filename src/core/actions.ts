@@ -1,4 +1,4 @@
-// The case-side entries of an action (slice 25, task 4), pure: `action.requested`, `action.signed` and `action.executed`, their exact shapes (key sets, canonical spellings, caps), the hashes that chain them
+// The case-side entries of an action, pure: `action.requested`, `action.signed` and `action.executed`, their exact shapes (key sets, canonical spellings, caps), the hashes that chain them
 // (the request hash, the hash of each sign-off's payload) and the one place that decides whether a target is spelled the way an inventory spells it. Nothing here reads a clock, a file, a lake or the effect table;
 // whether a target is a MEMBER of the inventory is the connector's check (and verify's, when it is handed the inventory). Every typed input is compared EXACTLY: no trimming, no case folding, no coercion.
 import { ACTION_ID, actionIdOf, isActionId, TARGET_SPELLING } from "./actguards";

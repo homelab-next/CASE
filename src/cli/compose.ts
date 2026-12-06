@@ -200,7 +200,7 @@ function build(config: Config, wb: Workbench, opts: { refuse_hosts?: () => reado
  * `reload()` loads the roots again and replaces, in place on the same deps object, the registry, the runner, the seeker, the providers, the
  * loops, the components, the pipeline and the profile. The old connector pool is closed once nothing holds it: each run bound to the deps it
  * replaced holds that pool (`deps.retain`, a count) until the run ends, and runQuery leases it (`deps.runner.lease`, the same count) for each
- * query in flight on it until the query ends (whoever asked: a person, a playbook, a run from before slice 12), so a query in flight across a
+ * query in flight on it until the query ends (whoever asked: a person, a playbook, a run from before loops), so a query in flight across a
  * reload completes; with no holder it is closed at once. `close()` closes every pool still open.
  * It returns the new problems; a default loop that is not usable after it is one. Copy on write:
  * nothing a reload replaces is changed, so whoever holds the old objects (a run's own copy of the deps it bound) goes on with them as they were.
@@ -246,7 +246,7 @@ export function compose(config: Config, wb: Workbench, opts: { refuse_hosts?: ()
     },
   };
   // the store is taken from the workbench each time (an export or a load reopens it); what a proposal is checked against is the deps' now
-  // a run reads a register through the version the workbench computes at the case's now (slice 21)
+  // a run reads a register through the version the workbench computes at the case's now
   deps.actions = makeActionHost(config, wb) ?? undefined;
   if (deps.actions !== undefined) reconcileHost(config, wb, deps.actions, (m) => first.problems.push(`actions: ${m}`));
   deps.registers = { version: (at, registers) => wb.registerVersion(at, registers) };

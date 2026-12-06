@@ -1,4 +1,4 @@
-// The Judge stage of an improve loop (slice 14): it runs after Compose has committed its choice, reads each task's known answer at the entry Select
+// The Judge stage of an improve loop: it runs after Compose has committed its choice, reads each task's known answer at the entry Select
 // named (the one place in a run an answer's text or claim is read), scores every probe's output in code, and records the scores nothing earlier
 // could read. A model, when the stage runs one, only names which produced finding states a claim code left unmatched, which question a probe put
 // to the person asks about a claim that is the person's to say, or whether a product agrees with an answer that has no expected finding; it never
@@ -49,7 +49,7 @@ export function answersOf(state: Readonly<CaseState>, host: Pick<ImproveHost, "t
     if (withdrawnSince(view.entries(), t.answer, t.product.n)) { withdrawn.push(withdrawnReason(task, t.case)); continue; }
     const known = knownAnswerOf(view.entries(), t.answer);
     if (known === null) return `the known answer Select named is not in ${t.case}'s ledger`;
-    // parts (slice 16) only when the answer has them, so an answer without parts is copied as slice 14 copied it
+    // parts only when the answer has them, so an answer without parts is copied as the improve loop copied it
     out.push({
       task, seq: t.answer.seq, hash: t.answer.hash, text: known.text, findings: known.findings, marking: known.marking,
       ...(known.parts === undefined ? {} : { parts: known.parts, claims_weight: known.claims_weight! }),

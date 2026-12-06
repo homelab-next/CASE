@@ -1,4 +1,4 @@
-// verify for evidence objects (slice 24, src/core/evidence.ts): from the case folder alone it recomputes what the writers recorded. The frozen set (its blob's hash and shape, every item against the case's own
+// verify for evidence objects (src/core/evidence.ts): from the case folder alone it recomputes what the writers recorded. The frozen set (its blob's hash and shape, every item against the case's own
 // lookups and cards, its rows hashes, no lookup after it, a signed scope before it, reading only inside that scope); every exhibit (the register's row, the hash computed over the host's artifact rows, the
 // match flag, the rows counted); every sign-off (a person holds the seat they sign as, a persona signs only in a synthetic setup, simulated and played by a person, in its own seat); the transfers' chain; and
 // the custody of every evidence product (lineageProblems). A case with no evidence entry is not checked and prints nothing. What no ledger alone proves: that the register's rows are the register's.

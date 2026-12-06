@@ -1,4 +1,4 @@
-// The acquire stage (slice 24): the matter's preservation. A script stage that signs nothing and writes nothing: it waits until the custodian and the authorizer (two different signers) have frozen the set of cards the case has read
+// The acquire stage: the matter's preservation. A script stage that signs nothing and writes nothing: it waits until the custodian and the authorizer (two different signers) have frozen the set of cards the case has read
 // (src/pipeline/evidence.ts freezeEvidence, called by a person's command or by a persona a person made act in a synthetic setup), then passes with the set's hash, its count and the custody it found. From the first sign-off the runner
 // refuses every lookup of the case; later stages read only the set's cards. A custody break (an exhibit copy never verified, or whose computed hash differs from its claim) is a line of `custody` in the stage's output: a ledger
 // fact the Judge reads, and the publish check refuses a product that cites it.

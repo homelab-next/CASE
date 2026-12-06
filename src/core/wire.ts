@@ -13,7 +13,7 @@ import type { EmptyMeans, Marking, ModelChoice, Observable, StageDef, TimeWindow
 
 /** The id of the playbook the server makes on the spot for "does it belong?"; no manifest may take it. pivot owns the name. */
 export { BELONGS_ID } from "pivot/types";
-/** The dispositions of a triage note (slice 18), for the queue view's filter. */
+/** The dispositions of a triage note, for the queue view's filter. */
 export { DISPOSITIONS } from "./triage";
 
 export interface Me {
@@ -22,13 +22,13 @@ export interface Me {
   cases: { store: string; on_complete: "keep" | "unload" };
   /** The configuration's default loop (`loops.default`): a case of it says nothing of its loop on the case list. */
   loops: { default: string };
-  /** The org the configuration names (slice 17); null: the small-org default. */
+  /** The org the configuration names; null: the small-org default. */
   org: { id: string; title: string; synthetic: boolean } | null;
   /** The seats the person holds now, in the org's order: ["me"] in the small-org default. */
   seats: string[];
 }
 /**
- * The gate the run waits at, as the person may sign it (slice 17): its effective rule, the sign-offs that count so far, how many more signers
+ * The gate the run waits at, as the person may sign it: its effective rule, the sign-offs that count so far, how many more signers
  * it needs, the seats the person holds now that the rule accepts, the separation-of-duties clauses the person fails now with whom each is
  * about (or that the org's single-signer policy would waive, by_policy), and in a synthetic setup the bound org's personas and whether each
  * may sign. A gate with no rule: rule null, needed 0, every list empty.
@@ -93,7 +93,7 @@ export interface LoopView extends LoopSummaryView {
 /** A loop file in the loop store, and what importing it would do now (null with `problem` when it cannot be imported). */
 export interface LoopFileView { file: string; loop: string; version: number; title: string; hash: string; files: number; bytes: number; plan: { write: number; same: number; conflicts: string[] } | null; problem: string | null }
 
-// ---------- the loop builder (slice 12, part B) ----------
+// ---------- the loop builder (part B) ----------
 /** One line of a diff: kept (" "), added ("+") or removed ("-"). The text is shown as text. */
 export interface DiffLine { op: " " | "+" | "-"; text: string }
 /** One file of a proposed change, as a line diff against the file on disk. `stale`: the file changed on disk since it was proposed, so it cannot be accepted. */
@@ -103,7 +103,7 @@ export interface BuilderSummaryView { id: string; title: string; loop: string | 
 /** A builder session as its page shows it: what it proposed, file by file, and the probes it asked for with what the person decided. */
 export interface BuilderView { id: string; loop: string | null; marking: Marking; model: ModelChoice | null; changes: { id: string; title: string; why: string; files: BuilderFileView[] }[];
   probes: { id: string; kind: "pivot" | "query"; source: string; pivot: string | null; value: Observable | null; text: string | null; why: string; costly: boolean; decided: null | { approved: boolean; outcome: string; detail: string; card: string | null } }[] }
-// ---------- the improve loop (slice 14) ----------
+// ---------- the improve loop ----------
 /**
  * What the person asks of a new improve case (POST /api/improve): the loop to improve, the case type it improves for, how many tasks and candidates,
  * how many repeats (optional: 1 when absent), and its marking.
@@ -123,7 +123,7 @@ export interface ImproveView {
   /** The chosen candidate, offered whole at the adopt gate: the person accepts or rejects all of its files at once. */
   adopt: { waiting: boolean; candidate: string; change: string; undecided: number } | null;
 }
-// ---------- memory (slice 13) ----------
+// ---------- memory ----------
 /** A lesson of the shared store, as the Memory page shows it. Every text is shown scrubbed. */
 export interface LessonView {
   id: string; case_type: string; title: string; text: string; triggers: Trigger[]; trigger_words: string[]; marking: Marking; proposed_marking: Marking;
@@ -132,7 +132,7 @@ export interface LessonView {
   from: { words: string; case: string | null; kind: "case" | "person" | "seed"; model: boolean };
   proposed: { by: string; ts: string }; decided: { by: string; ts: string; reason: string | null } | null;
   history: { seq: number; ts: string; what: string; by: string }[];
-  /** Slice 23: the labels the lesson carries (those of the case it was proposed from); present only on a labelled lesson. */
+  /** The labels the lesson carries (those of the case it was proposed from); present only on a labelled lesson. */
   compartments?: Compartment[];
 }
 export interface MemoryView {
@@ -184,7 +184,7 @@ export interface PlaybookView {
 export interface ModelView { provider: string; model: string; where: Where; efforts: string[]; context: number | null; allowed: boolean; reason: string | null }
 /** What a command returns: where the ledger now ends, or why it was refused. Never state. */
 export type CommandResult = { ok: true; seq: number; signed?: SignedShort } | { ok: false; refused: string[] };
-/** A sign-off that left the gate's quorum short (slice 17): recorded, and how many more signers the gate needs. */
+/** A sign-off that left the gate's quorum short: recorded, and how many more signers the gate needs. */
 export interface SignedShort { complete: false; needed: number; message: string }
 
 export interface PublishedReport {
@@ -225,7 +225,7 @@ export interface RouteView {
   hops: { pivot: string; title: string; source: string; source_title: string; from: string; to: string; free: boolean; weight: number; unit: string; needs_window: boolean; empty_means: EmptyMeans; confirmed: boolean }[];
 }
 
-/** Where a triage case stands (slice 18): the run has not started, waits at a gate, is working, or is done. */
+/** Where a triage case stands: the run has not started, waits at a gate, is working, or is done. */
 export const QUEUE_STATUSES = ["new", "plan gate", "working", "publish gate", "published", "stopped"] as const;
 export type QueueStatus = (typeof QUEUE_STATUSES)[number];
 /**
@@ -236,13 +236,13 @@ export type QueueStatus = (typeof QUEUE_STATUSES)[number];
 export interface QueueRowView {
   case: string; title: string; item: string | null; alert: string | null; opened: string; status: QueueStatus; seeded: boolean;
   disposition: Disposition | null; route: Route | null; route_seats: string[] | null; seats: { kind: string; seats: string[] }[] | null; score: number | null;
-  /** Slice 19: where the case's handoffs stand (made, requested, accepted, declined); written only when it made one. */
+  /** Where the case's handoffs stand (made, requested, accepted, declined); written only when it made one. */
   handoff?: "made" | "requested" | "accepted" | "declined";
 }
 /** The queue's rows, and the class-balanced summary over the scored ones that are not seeded (null when none is scored). */
 export interface QueueView { rows: QueueRowView[]; summary: { scored: number; matrix: QueueMatrix; cost: number; score: number | null } | null }
 
-// ---------- slice 19: the links read ----------
+// ---------- the links read ----------
 // What the links read gives a case: ids, loops, edge and status only, never a card, a product or a query.
 /** The request a case awaits, or has decided: who may decide it, and whether this person may now (the server's own check, with its reason). */
 export interface AwaitingView {

@@ -91,7 +91,7 @@ export function firstJudgmentOnly(schema: Schema, first: string): Schema {
  */
 function reportOf(env: StageEnv): ReportBasis | string {
   const { session, deps } = env;
-  // the latest card a report is copied from: a compare card, or (slice 21) a criterion card, whichever the case made last and has not discarded
+  // the latest card a report is copied from: a compare card, or a criterion card, whichever the case made last and has not discarded
   const card = Object.values(session.state.cards)
     .filter((c) => (c.derived?.by === "compare" || c.derived?.by === "criterion") && c.place !== "discarded")
     .sort((a, b) => b.created_seq - a.created_seq)[0];
@@ -112,7 +112,7 @@ function reportOf(env: StageEnv): ReportBasis | string {
 }
 
 /**
- * What a decision record is drafted against (slice 17): the loop's decision gate (its publish stage with `decision`), its variant and options,
+ * What a decision record is drafted against: the loop's decision gate (its publish stage with `decision`), its variant and options,
  * and the authority: the seat kinds of the gate's effective rule under the org the run bound (from the case's own `org.bound` blob, so a
  * replay reads what the run read; the small-org default when none). A sentence when there is no such gate or its rule cannot be used.
  */
@@ -136,7 +136,7 @@ function decisionOf(env: StageEnv): DecisionBasis | string {
 }
 
 /**
- * What a triage note is drafted against (slice 18): the case's starting values of type `alert`, in order, and the stage's `routes`. Both are
+ * What a triage note is drafted against: the case's starting values of type `alert`, in order, and the stage's `routes`. Both are
  * the ledger's and the manifest's, so a replay reads what the run read. A sentence when the case has no starting alert.
  */
 function triageOf(env: StageEnv): TriageBasis | string {
@@ -314,33 +314,33 @@ export async function assembleRunner(env: StageEnv): Promise<StageEnd> {
   const terms = termsOf(standard?.body ?? null);
   // a new finding takes an id no draft of the case has held and no overrule names: a dropped finding's id is never a new claim's (final review I1)
   const reserved = [...new Set([...state.drafts.flatMap((d) => d.product.key_findings.map((f) => f.id)), ...Object.keys(state.overrules)])];
-  // a conformance report is built from the latest compare card, copied in code (slice 16); an assessment has none
+  // a conformance report is built from the latest compare card, copied in code; an assessment has none
   let report: ReportBasis | null = null;
   if (stage.product === "conformance-report") {
     const made = reportOf(env);
     if (typeof made === "string") return { kind: "stalled", reason: `${titleOf(env)}: ${made}` };
     report = made;
   }
-  // a decision record is drafted against the loop's decision gate (slice 17): its options and authority, set in code
+  // a decision record is drafted against the loop's decision gate: its options and authority, set in code
   let decision: DecisionBasis | null = null;
   if (stage.product === "decision-record") {
     const made = decisionOf(env);
     if (typeof made === "string") return { kind: "stalled", reason: `${titleOf(env)}: ${made}` };
     decision = made;
   }
-  // a triage note disposes the case's starting alerts and records the seat kinds its route reaches, from the stage (slice 18)
+  // a triage note disposes the case's starting alerts and records the seat kinds its route reaches, from the stage
   let triage: TriageBasis | null = null;
   if (stage.product === "triage-note") {
     const made = triageOf(env);
     if (typeof made === "string") return { kind: "stalled", reason: `${titleOf(env)}: ${made}` };
     triage = made;
   }
-  // an action request or an after-action (slice 19): its variant is the stage's, its owners are seat kinds of the roles index
+  // an action request or an after-action: its variant is the stage's, its owners are seat kinds of the roles index
   let handoff: HandoffBasis | null = null;
   if (stage.product === "action-request" || stage.product === "after-action") {
     handoff = { kind: stage.product, owners: orgKinds().seatKinds };
   }
-  // a status report's numbers are computed in code from the kept result cards and the baseline (slice 20); a sitrep's as_of is read again at the commit
+  // a status report's numbers are computed in code from the kept result cards and the baseline; a sitrep's as_of is read again at the commit
   let status: StatusMade | null = null;
   if (stage.product === "status-report") {
     const made = statusOf(env);

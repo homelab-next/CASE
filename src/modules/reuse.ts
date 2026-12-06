@@ -62,7 +62,7 @@ export function answeredBefore(session: CaseSession, deps: RunnerDeps, pivot: Pi
 }
 
 /**
- * The full columns and rows of a stored result blob (slice 16, for compare and verify), read back by the connector's own reader for the
+ * The full columns and rows of a stored result blob (for compare and verify), read back by the connector's own reader for the
  * finished query whose result it is. Null when no finished query of the case has that blob, its source is not loaded, or the rows do not
  * hash to what the query recorded. Never a card's preview.
  */

@@ -1,4 +1,4 @@
-// The links read and the accept and decline routes of a requested handoff (slice 19). The read says ids, edge, loop and status of every link, both directions,
+// The links read and the accept and decline routes of a requested handoff. The read says ids, edge, loop and status of every link, both directions,
 // and the request the case awaits (who may decide it, and whether this person may now); it never holds a card, a product or a query. The routes name the actor
 // themselves (a person; a persona only when the body names one of the bound org's and the setup is synthetic), call the workbench's acceptance at the seat's gate
 // and, for an accepted request, start the receiver's run by code. They pass no gate and sign nothing for anyone.

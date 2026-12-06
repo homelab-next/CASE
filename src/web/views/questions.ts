@@ -43,7 +43,7 @@ export function makeQuestions(ui: Ui, open: Open, opts: { class?: string } = {})
   /** Answers sent and not yet seen: the entry's seq once the server has answered, null while it is awaited. */
   const inflight = new Map<string, number | null>();
   let version = 0;
-  /** The server's words when it refused an answer, beside that answer's form until it is sent again (slice 10). */
+  /** The server's words when it refused an answer, beside that answer's form until it is sent again. */
   const refusals = new Map<string, string>();
   const chipFor = (s: CaseState, id: string): Node =>
     (owns(s.cards, id) ? cardChip(ui, id, (c) => nav.focusCard(c), s.cards[id]!.place !== "lane") : ui.doc.createTextNode(id));

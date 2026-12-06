@@ -1,4 +1,4 @@
-// Slice 19: the explorer's two mappings. prefillOf derives what the explorer holds from the plan a stage proposed (the planner's output and
+// The explorer's two mappings. prefillOf derives what the explorer holds from the plan a stage proposed (the planner's output and
 // prompt are unchanged); planFromEdit builds a plan from what a person's explorer holds. The client sends identifiers alone: every hop is rebuilt
 // here from the registry, and every pick is checked against the route finder. Nothing here writes; the caller commits.
 import type { NodeRef } from "pivot/plan/explorer-types";

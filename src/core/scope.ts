@@ -1,4 +1,4 @@
-// The scope of an inquiry (slice 23, ruling R5): what a case may QUERY, set by the people who approved it. A loop that declares `scope: required` signs, at its plan gate, a scope record
+// The scope of an inquiry (ruling R5): what a case may QUERY, set by the people who approved it. A loop that declares `scope: required` signs, at its plan gate, a scope record
 // (accounts, hosts, sources, a window and a cap on lookups); before it is signed no lookup runs in that case, after it the runner refuses any lookup outside it, and `verify` rescans every
 // lookup of the case against it. This governs what a CASE may ask of a source, not who may see a case: nothing here reads who is asking. Pure and browser-safe.
 import { isObj } from "./state/guards";

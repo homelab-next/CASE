@@ -137,7 +137,7 @@ export async function cases(argv: string[], io: CasesIO): Promise<number> {
         io.error(`nothing was deleted: ${typed === "" ? "no id was typed" : `${typed} is not ${id}`}`);
         return 1;
       }
-      // slice 24: a case under a legal hold is not deleted (the operation, by the hold's state; reading it is untouched)
+      // A case under a legal hold is not deleted (the operation, by the hold's state; reading it is untouched)
       const held = heldCaseRefusal(config.data_dir, id);
       if (held !== null) {
         io.error(`nothing was deleted: ${held}`);

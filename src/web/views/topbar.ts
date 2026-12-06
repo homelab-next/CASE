@@ -34,13 +34,13 @@ export function topBar(shell: Shell): View {
   const connection = h("span", { class: "connection-slot" });
   const jobs = h("button", { type: "button", class: "jobs", name: "Jobs", title: "Open the Jobs lens", on: { click: () => nav.openLens("jobs") } }, "jobs (0)");
   const right = h("div", { class: "right" }, connection, jobs);
-  // the triage queue (slice 18): the triage cases and what their notes disposed
+  // the triage queue: the triage cases and what their notes disposed
   const queue = ui.me.role === "analyst" ? h("button", { type: "button", class: "link-button queue-link", data: { action: "open-queue" }, title: "Open the triage queue", on: { click: () => nav.go({ screen: "queue" }) } }, "Queue") : null;
-  // who the person is in the org the configuration names (slice 17), and the seats they hold now; the small-org default adds nothing here
+  // who the person is in the org the configuration names, and the seats they hold now; the small-org default adds nothing here
   const org = ui.me.org ?? null;
   const who = org === null ? null : h("span", { class: "org-seats", title: "The org this configuration names and the seats you hold now: a gate with signers is signed as one of them" },
     [ui.me.user, org.title, ...(org.synthetic ? ["synthetic"] : []), `seats ${(ui.me.seats ?? []).join(", ")}`].join(" · "));
-  /** A child case's parent, a way to open it (slice 12). A run paused on its child says so in the brief, with the way to the child beside the reason. */
+  /** A child case's parent, a way to open it. A run paused on its child says so in the brief, with the way to the child beside the reason. */
   const links = h("div", { class: "case-links" });
   const el = h("header", { class: "topbar" }, t.el, links, h("div", { class: "cmd" }, input, say), who, queue, right);
 

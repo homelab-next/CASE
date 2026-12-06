@@ -45,25 +45,25 @@ export const INPUT_SELECTORS: Record<InputSelector, "question" | "observables" |
   "case.question": "question", "case.observables": "observables", "case.window": "window", "cards.kept": "cards", "findings.latest": "findings", "product.latest": "product",
 };
 export type ReturnSpec = { as: "cards" } | { as: "draft_section"; section: Section };
-/** What a fan-out makes children of: an assessment's or triage note's entities (optionally of some roles), an after-action's `to_change` list, or (slice 21) the deviating controls of a conformance report a criterion stage made. */
+/** What a fan-out makes children of: an assessment's or triage note's entities (optionally of some roles), an after-action's `to_change` list, or the deviating controls of a conformance report a criterion stage made. */
 export interface FanOutSpec { per: "entities" | "to_change" | "controls"; roles?: string[]; cap: number; question?: string }
 /**
- * A sub-loop stage's loop, inputs and returns. Slice 19: `edge: async` starts its children without waiting (one per item of `fan_out`, within its cap)
+ * A sub-loop stage's loop, inputs and returns. handoffs: `edge: async` starts its children without waiting (one per item of `fan_out`, within its cap)
  * and passes; a later stage with `collect: <async stage id>` (no loop and no inputs of its own: `loop` is "" there) holds on all of them and returns their cards.
  */
 export interface SubloopSpec { loop: string; inputs: Record<string, InputSelector>; returns: Record<string, ReturnSpec>; edge?: "child" | "async"; fan_out?: FanOutSpec; collect?: string }
 /**
- * What a profile stage profiles (slice 16): the sources (or all), and, while the pinned pivot cannot mark a pivot `profile: true`, the profile
+ * What a profile stage profiles: the sources (or all), and, while the pinned pivot cannot mark a pivot `profile: true`, the profile
  * pivots by id. A pivot the registry marks is profiled whether or not it is listed here.
  */
 export interface ProfileSpec { sources: string[] | "all"; pivots?: string[] }
-/** What a compare stage compares (slice 16): its rules, whether the profiled sources' declared quality notes become items, and the report's variant. */
+/** What a compare stage compares: its rules, whether the profiled sources' declared quality notes become items, and the report's variant. */
 export interface CompareSpec { rules: CompareRule[]; declared: boolean; variant?: string }
-/** What a criterion stage tests (slice 21): the controls file of the registry (and, when a control compares to one, the baseline file), both locked by hash at loop.bound. */
-export interface CriterionSpec { controls: string; baseline?: string; /** The closure variant (slice 21, #17): re-tests the POA&M item a claim names, in a case a claim fired. */ closure?: true }
-/** What a match stage matches (slice 23, #12): the exercise-registry file of the registry, locked by hash at loop.bound; the case's own starting observables and window are the descriptor. */
+/** What a criterion stage tests: the controls file of the registry (and, when a control compares to one, the baseline file), both locked by hash at loop.bound. */
+export interface CriterionSpec { controls: string; baseline?: string; /** The closure variant (#17): re-tests the POA&M item a claim names, in a case a claim fired. */ closure?: true }
+/** What a match stage matches (#12): the exercise-registry file of the registry, locked by hash at loop.bound; the case's own starting observables and window are the descriptor. */
 export interface MatchSpec { registry: string }
-/** What a compute stage counts (slice 23, #35): the pivot whose accepted result it counts the records and categories of personal data from. */
+/** What a compute stage counts (#35): the pivot whose accepted result it counts the records and categories of personal data from. */
 export interface ComputeSpec { pivot: string }
 /** The lookups an intake stage reads: the one whose rows an exhibit is registered from, and the one whose rows a copy is verified from. */
 export interface IntakeSpec { register: string; rows: string }
@@ -90,39 +90,39 @@ export interface StageManifest extends StageDef { hash: string; order: number; r
   probe?: { plan_gate: "accept" } | null;
   /** True for a stage written in the loop manifest. */
   inline?: boolean;
-  /** Set exactly on a stage of role profile (slice 16). */
+  /** Set exactly on a stage of role profile. */
   profile?: ProfileSpec;
-  /** Set exactly on a stage of role compare (slice 16). */
+  /** Set exactly on a stage of role compare. */
   compare?: CompareSpec;
-  /** Set exactly on a stage of role criterion (slice 21). */
+  /** Set exactly on a stage of role criterion. */
   criterion?: CriterionSpec;
-  /** Set exactly on a stage of role match (slice 23). */
+  /** Set exactly on a stage of role match. */
   match?: MatchSpec;
-  /** Set exactly on a stage of role compute (slice 23). */
+  /** Set exactly on a stage of role compute. */
   compute?: ComputeSpec;
   /** Only on a stage of role intake, and only when written (see intakeLookups). */
   intake?: IntakeSpec;
   /** Only on a stage of role assemble, and only when written: the kind of product it makes (absent: an assessment). */
   product?: (typeof STAGE_PRODUCTS)[number];
-  /** Only on a stage with product: status-report (slice 20): the report's variant (posture when not written) and the metrics code computes from the kept result cards. */
+  /** Only on a stage with product: status-report: the report's variant (posture when not written) and the metrics code computes from the kept result cards. */
   variant?: StVariant; metrics?: MetricSpec[];
-  /** Only on a stage with product: triage-note (slice 18), and required there: the seat kinds each route reaches, which the note records. */
+  /** Only on a stage with product: triage-note, and required there: the seat kinds each route reaches, which the note records. */
   routes?: Record<Route, string[]>;
   /** Only on a stage with gate plan or publish, and only when written: who signs its gate (quorum 1 and no clause when not given). */
   signers?: Signers;
   /** Only on a stage with gate publish, and only when written: the options its signers choose from, fixed in the loop. */
   decision?: StageDecision }
 export interface Pipeline { id: string; hash: string; stages: StageManifest[];
-  /** The pre-slice-12 hash of these stages; absent or null: no ledger from before slice 12 can have run this pipeline. */
+  /** The pre-loops hash of these stages; absent or null: no ledger from before loops can have run this pipeline. */
   legacy_hash?: string | null;
-  /** The loop's register clauses (slice 21): the publish gate options that write a register entry; absent for a loop that declares none. */
+  /** The loop's register clauses: the publish gate options that write a register entry; absent for a loop that declares none. */
   registers?: RegisterDecl[];
-  /** The registers this loop's runs read (slice 21): each run binds a snapshot of their active entries at its start, and a case reads a register only through it. */
+  /** The registers this loop's runs read: each run binds a snapshot of their active entries at its start, and a case reads a register only through it. */
   register_reads?: RegisterName[];
   /** The loop's flow (CTI flow, task 1): its caps and every edge it can take with the group it counts against; absent for a loop that declares none, which keeps the constants. */
   flow?: FlowRuntime }
 
-/** The pre-slice-12 formula, kept verbatim. */
+/** The pre-loops formula, kept verbatim. */
 export const legacyHash = (stages: readonly { id: string; hash: string }[]): string => sha256Hex(canonical(stages.map((s): Json => [s.id, s.hash])));
 
 const nullableString: Schema = { type: ["string", "null"] };
@@ -244,7 +244,7 @@ function validateStageProblem(b: Body): string | null {
   return b.on_fail != null ? "a validate stage has no on_fail: nothing is sent back, and nothing published again, after a publication" : null;
 }
 
-/** The code stages of a matter's custody (slice 24): the preservation and the intake of exhibits. */
+/** The code stages of a matter's custody: the preservation and the intake of exhibits. */
 const EVIDENCE_ROLES: readonly string[] = ["acquire", "intake", "execute"];
 /** The sentence a profile stage without what it profiles gets. */
 const PROFILE_NEEDS = "a profile stage says what it profiles: profile: { sources: [source ids] or all }";
@@ -269,10 +269,10 @@ function profileCompareProblem(b: Body): string | null {
   if (b.role !== "profile" && b.role !== "compare" && b.role !== "criterion" && b.role !== "match" && b.role !== "compute" && !EVIDENCE_ROLES.includes(b.role)) return null;
   // code alone: no model reads what these stages read, and no tool or schema has anything to do
   if (b.runs !== "script" || b.model != null || b.fast_model != null || (b.tools ?? []).length > 0 || b.schema != null) return `a stage of role ${b.role} runs a script, with no model, tools or schema`;
-  // slice 24: the stages of a matter's custody are code; the two-person sign-offs they wait for are entries of their own, not an engine gate
+  // The stages of a matter's custody are code; the two-person sign-offs they wait for are entries of their own, not an engine gate
   if (EVIDENCE_ROLES.includes(b.role)) {
     if (b.gate != null) return `a stage of role ${b.role} has no gate: the people it waits for sign entries of their own`;
-    // slice 25: the execute stage names the seats whose approvals it waits for: one signer from each (each_seat), at least two seat kinds
+    // The execute stage names the seats whose approvals it waits for: one signer from each (each_seat), at least two seat kinds
     if (b.role === "execute" && (b.signers === undefined || b.signers.each_seat !== true)) return "an execute stage names the seats that approve an action, signers: { seats: [...], quorum: <their number>, each_seat: true }";
     if (b.role !== "execute" && b.signers !== undefined) return `a stage of role ${b.role} names no signers`;
     return null;
@@ -309,7 +309,7 @@ const idProblem = (what: string, id: Json | undefined): string | null =>
 
 const ROUTES_NEEDS = "a triage-note stage names where each route goes: routes: { <route>: [seat kinds] } for every one of the seven routes";
 
-/** A triage-note stage's routes (slice 18): every one of the seven, each 0 to 4 seat kinds; or why they cannot be used. */
+/** A triage-note stage's routes: every one of the seven, each 0 to 4 seat kinds; or why they cannot be used. */
 function routesOf(raw: Json | undefined): Record<Route, string[]> | string {
   if (raw === undefined || raw === null || typeof raw !== "object" || Array.isArray(raw)) return ROUTES_NEEDS;
   const unknown = Object.keys(raw).find((k) => !(ROUTES as readonly string[]).includes(k));

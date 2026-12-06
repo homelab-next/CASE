@@ -1,4 +1,4 @@
-// The simulated clock (slice 20): a synthetic setup may run on a clock of its own, and then every query's window is clamped to "now". Pure and
+// The simulated clock: a synthetic setup may run on a clock of its own, and then every query's window is clamped to "now". Pure and
 // browser-safe: nothing here reads a clock; the caller says what time it is.
 import type { TimeWindow } from "./types";
 

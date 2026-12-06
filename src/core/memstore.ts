@@ -1,4 +1,4 @@
-// The shared lessons store (slice 13): a ledger of its own (chain id "memory") at <store>/ledger.sqlite, with an empty blobs/ beside it. Only
+// The shared lessons store: a ledger of its own (chain id "memory") at <store>/ledger.sqlite, with an empty blobs/ beside it. Only
 // this class writes it. A lesson is shared only by a person: accept, reject and retire refuse any actor that is not { kind: "human" }, and the
 // fold (lessons.ts) skips those entries from anyone else. Every refusal writes nothing.
 import { mkdirSync } from "node:fs";
@@ -91,7 +91,7 @@ export class MemoryStore {
     if ((from.kind === "person" && actor.kind !== "human") || (from.kind === "seed" && actor.kind !== "system")) {
       throw new MemoryRefused("a lesson's origin is recorded by who filed it");
     }
-    // slice 23: a lesson from a case of people names none of them (the names are those of the case's cards, given by the one that proposes it)
+    // A lesson from a case of people names none of them (the names are those of the case's cards, given by the one that proposes it)
     if (opts.names !== undefined) { const named = depersonalProblem(draft, opts.names); if (named !== null) throw new MemoryRefused(named); }
     if (holdsSecret([draft.title, draft.text, ...draft.triggers.map(triggerValue)], opts.secrets ?? [])) throw new MemoryRefused("the lesson holds a secret value");
     if (opts.case_types !== undefined && !opts.case_types.includes(draft.case_type)) throw new MemoryRefused(`there is no case type "${draft.case_type}"`);

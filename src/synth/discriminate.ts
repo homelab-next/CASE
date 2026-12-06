@@ -1,4 +1,4 @@
-// `bun run synth discriminate --capability CASE-n` (slice 22, the person's): how well a candidate detection told the hostile variants from the benign ones. A capability case (loop capability-rnd) publishes a
+// `bun run synth discriminate --capability CASE-n` (the person's): how well a candidate detection told the hostile variants from the benign ones. A capability case (loop capability-rnd) publishes a
 // conformance report whose deviate items are the accounts each candidate fires on; the org build's variants truth (through src/synth/org-truth.ts, a person's command only) says which variants were
 // hostile and which benign. The sheet is the confusion matrix over the variants a candidate can name (those anchored on an account, inside the case's window), precision, recall and F1, the lookups' cost
 // from the case's ledger and the true positives for each USD, and is written to <setup>/score-discrimination.json. It writes no ledger entry, and no loop reads it. The known answer (a set over the malicious

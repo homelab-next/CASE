@@ -1,4 +1,4 @@
-// The counts of a breach assessment (slice 23, #35), pure and browser-safe: computed in code, never by a model, from the rows of the stores-touched lookup (the stores and shares an account's actions touched, joined to the data
+// The counts of a breach assessment (#35), pure and browser-safe: computed in code, never by a model, from the rows of the stores-touched lookup (the stores and shares an account's actions touched, joined to the data
 // inventory). The records are those the actions touched in stores the inventory marks personal; the stores are those, counted once each; the categories are the personal data they hold, sorted and unique. At most 64
 // categories and 64 stores: one over is refused with a sentence, never cut. The compute stage records what it read and verify runs this again over the stored rows.
 import { isObj, isStr } from "./state/guards";

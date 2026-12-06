@@ -1,4 +1,4 @@
-// The Loops page's routes (slice 12): loops as a resource beside cases. They read the loops the registry resolved, copy and save a loop into
+// The Loops page's routes: loops as a resource beside cases. They read the loops the registry resolved, copy and save a loop into
 // the trusted root, export a loop file into the loop store, import one from it, and trust an imported root. They are routes of their own, not
 // case commands, each in app.ts's route table behind the same guard and role check as every other; the server names the actor, so no body may.
 // Every path in an answer is root-relative or a bare file name.

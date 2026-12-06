@@ -1,4 +1,4 @@
-// The commands of an action (slice 25, task 4): a person requests, approves (each seat) and executes an action through the simulator, in a synthetic effects setup. Each is a person's act: the server writes it in the person's
+// The commands of an action: a person requests, approves (each seat) and executes an action through the simulator, in a synthetic effects setup. Each is a person's act: the server writes it in the person's
 // name, never a stage's or a script's, and an approval for a persona is the person making a persona of the seat act, recorded `simulated`. The host (the simulator, the store, the world) is the engine deps', set by compose only
 // for a synthetic effects setup; without it every command here is refused with a sentence.
 import type { Schema } from "../core/schema";

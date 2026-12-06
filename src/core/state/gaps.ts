@@ -1,4 +1,4 @@
-// What a playbook would also have fetched when a plan uses only some of its lookups as single pivots (slice 9 goal 5).
+// What a playbook would also have fetched when a plan uses only some of its lookups as single pivots.
 // Browser-safe and pure: the server passes the registry's playbooks and pivots, the browser the reference it was sent.
 import type { Plan } from "../types";
 

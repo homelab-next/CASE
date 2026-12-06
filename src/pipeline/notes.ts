@@ -1,4 +1,4 @@
-// The notebook (slice 13): short notes an agent or a person writes into a case for the stages and runs after them. A note is an entry of the
+// The notebook: short notes an agent or a person writes into a case for the stages and runs after them. A note is an entry of the
 // case's own ledger (memory.noted, memory.revised, memory.dropped); it is never evidence and is never cited.
 import { redactSecrets } from "../core/redact";
 import { Refused } from "../core/refused";

@@ -156,10 +156,10 @@ export function composeChange(kind: string, detail: string, first: string): stri
   return `${head} ${d === "" ? "the earlier judgment" : d}.`;
 }
 
-/** The facts an assessment may state (slice 16), each set by propose_facts, the latest proposal winning per field. */
+/** The facts an assessment may state, each set by propose_facts, the latest proposal winning per field. */
 export interface AssessmentFacts {
   verdict?: Verdict; entities?: Entity[]; window?: FactWindow; category?: Category; inquiry?: Inquiry; deconfliction?: Deconfliction; notify?: NotifyOutcome; effect?: EffectLabel;
-  /** Slice 24: a matter's assessment: its variant (forensic or investigative), its timeline, the exhibits a forensic one cites and the elements of the offence an investigative one states (written as `items`). */
+  /** A matter's assessment: its variant (forensic or investigative), its timeline, the exhibits a forensic one cites and the elements of the offence an investigative one states (written as `items`). */
   variant?: AsVariant | "verification"; timeline?: { key: string; at: string }[]; exhibits?: string[]; elements?: CrItem[];
 }
 
@@ -167,7 +167,7 @@ export interface AssessmentFacts {
  * What a conformance report is built from in code: the compare card it copies, the report's variant, the card's items as items (each also
  * citing the card), and the coverage and method from the card's recorded inputs. No model writes any of it.
  */
-export interface ReportBasis { card: string; variant: string; items: CrItem[]; coverage: CrCoverage; method: string; /** Slice 21: the card is a criterion's (its items carry their control and any waiver). */ criterion?: true }
+export interface ReportBasis { card: string; variant: string; items: CrItem[]; coverage: CrCoverage; method: string; /** The card is a criterion's (its items carry their control and any waiver). */ criterion?: true }
 
 /** The variant a conformance report takes when the compare stage names none. */
 export const DEFAULT_VARIANT = "coverage";
@@ -203,7 +203,7 @@ export function reportBasis(card: { id: string; columns: readonly string[]; rows
 /** The variant a conformance report made from a criterion card takes: the controls tested. */
 export const CRITERION_VARIANT = "controls";
 /**
- * The basis of a conformance report from a criterion card (slice 21): its rows as items, `measured`, each with its control and, for a waived deviation, the entry and its
+ * The basis of a conformance report from a criterion card: its rows as items, `measured`, each with its control and, for a waived deviation, the entry and its
  * expiry (the verdict untouched); coverage counts controls (those with a measured item that is not unknown, of those the recorded controls file lists); the method names the rules
  * the controls use. Each item cites the card. No model writes any of it.
  */
@@ -221,7 +221,7 @@ export function criterionBasis(card: { id: string; columns: readonly string[]; r
 }
 
 /**
- * What a decision record is drafted against (slice 17), from the loop's decision gate: the record's variant, the gate's options (ids, titles,
+ * What a decision record is drafted against, from the loop's decision gate: the record's variant, the gate's options (ids, titles,
  * and the conditions and expiry each takes), and the authority (the effective rule's seat kinds, joined). Code fills it; no model writes it.
  */
 export interface DecisionBasis { variant: DrVariant; options: readonly DecisionOption[]; authority_ref: string }
@@ -233,7 +233,7 @@ const copyProposal = (p: OptionsProposal): OptionsProposal => ({
 });
 
 /**
- * What a triage note is drafted against (slice 18), in code: the case's starting alerts, which it disposes, and the stage's `routes`, the seat kinds
+ * What a triage note is drafted against, in code: the case's starting alerts, which it disposes, and the stage's `routes`, the seat kinds
  * each route reaches. Read from the case and the stage manifest alone (no clock, no roles index, no org), so a replay builds the same note.
  */
 export interface TriageBasis { alerts: readonly string[]; routes: Readonly<Record<string, readonly string[]>> }
@@ -247,7 +247,7 @@ const copyDisposition = (d: DispositionProposal): DispositionProposal => ({
   ...(d.unit === undefined ? {} : { unit: d.unit }),
 });
 
-/** What an action request or an after-action is drafted as (slice 19): the kind, and the seat kinds an after-action's owners may name (null: not checked). */
+/** What an action request or an after-action is drafted as: the kind, and the seat kinds an after-action's owners may name (null: not checked). */
 export interface HandoffBasis { kind: "action-request" | "after-action"; owners: ReadonlySet<string> | null }
 /** The analyst's proposal for an action request (propose_action): prose and a verify plan, never a script. */
 export interface ActionProposal { kind: "action-request"; variant: ArVariant; changes: ArChange[]; fix_by: string; rollback: string; verify_plan: string; affected: Entity[]; backtest?: string }
@@ -259,7 +259,7 @@ const copyHandoff = (p: HandoffProposal): HandoffProposal => p.kind === "action-
   : { kind: p.kind, variant: p.variant, objectives: [...p.objectives], went_well: [...p.went_well], to_change: p.to_change.map((c) => ({ ...c, cites: [...c.cites] })) };
 
 /**
- * What a status report is drafted against (slice 20), in code: the variant, the period (the case window), the metrics computed from the kept result cards and
+ * What a status report is drafted against, in code: the variant, the period (the case window), the metrics computed from the kept result cards and
  * the baseline, and the result cards they were read from. The analyst writes only each metric's explanation.
  */
 export interface StatusDraftBasis { variant: StVariant; period: { from: string; to: string }; metrics: ComputedMetric[]; cards: string[] }
@@ -314,15 +314,15 @@ export class DraftWork {
   readonly triage: TriageBasis | null;
   /** A triage note's disposition: carried from the note before, and replaced whole by propose_disposition. */
   disposition: DispositionProposal | null = null;
-  /** Set when the stage makes an action request or an after-action (slice 19). Null for the other kinds. */
+  /** Set when the stage makes an action request or an after-action. Null for the other kinds. */
   readonly handoff: HandoffBasis | null;
   /** The action request's or after-action's fields: carried from the product before, and replaced whole by its tool. */
   handoffProposal: HandoffProposal | null = null;
-  /** Set when the stage makes a status report (slice 20): what code computed. Null for the other kinds. */
+  /** Set when the stage makes a status report: what code computed. Null for the other kinds. */
   readonly status: StatusDraftBasis | null;
   /** A status report's explanations by metric id: carried from the report before for a metric it explained, and set by propose_explanations. */
   readonly explanations: Record<string, string> = {};
-  /** Set when the stage makes a sitrep (slice 20). Null for the other kinds. */
+  /** Set when the stage makes a sitrep. Null for the other kinds. */
   readonly sitrep: SitrepDraftBasis | null;
   /** A sitrep's warning or tick: carried from the sitrep before, and replaced whole by propose_warning. */
   warning: WarningProposal | null = null;
@@ -560,7 +560,7 @@ export function buildProduct(work: DraftWork, facts: {
   assumptions: string[]; change: string;
   /** The markings of the model requests that wrote this text: text a model wrote is as strict as everything that model had seen. */
   written_at?: readonly Marking[];
-  /** Slice 23: the case's compartment labels; the product carries at least them, the cited cards' and the previous draft's. */
+  /** The case's compartment labels; the product carries at least them, the cited cards' and the previous draft's. */
   case_compartments?: readonly Compartment[];
   /** A decision record's: the sha256 of a card's canonical body as `card.created` recorded it; null for a card with no such entry. */
   cardHash?: (id: string) => string | null;
@@ -574,7 +574,7 @@ export function buildProduct(work: DraftWork, facts: {
   const found = new Map<string, CardState>();
   for (const f of work.findings) for (const id of f.cites) { const c = live(id, `finding ${f.id}`); if (c !== null) found.set(id, c); }
   for (const [section, ids] of Object.entries(work.narrativeCites)) for (const id of ids) { const c = live(id, `section ${section}`); if (c !== null) found.set(id, c); }
-  // slice 16: what the facts, the stated items and the compare card cite count as the narrative's do; none when there are none
+  // What the facts, the stated items and the compare card cite count as the narrative's do; none when there are none
   const cite = (ids: readonly string[], what: string): void => { for (const id of ids) { const c = live(id, what); if (c !== null) found.set(id, c); } };
   const dr = work.decision === null ? null : work.proposal;
   const tn = work.triage === null ? null : work.disposition;
@@ -631,7 +631,7 @@ export function buildProduct(work: DraftWork, facts: {
     alternatives: work.sections.alternatives, assessment: work.sections.assessment, sources: allSources, assumptions: [...facts.assumptions], change: facts.change,
     ...withCompartments(unionCompartments(facts.case_compartments, ...cited.map((c) => c.compartments), prev?.compartments)),
   };
-  // an assessment holds a fact only when one was stated, so a draft that stated none hashes as before slice 16
+  // an assessment holds a fact only when one was stated, so a draft that stated none hashes as before product parts
   if (work.status !== null) {
     // the numbers are code's (src/core/status.ts); the explanations are the analyst's
     product.kind = "status-report";
@@ -684,7 +684,7 @@ export function buildProduct(work: DraftWork, facts: {
     product.recommendation = dr.recommendation;
     product.package = pkg;
     product.authority_ref = work.decision.authority_ref;
-    // slice 24: a referral decision states the label it recommends (the signers decide; code records it at the gate)
+    // A referral decision states the label it recommends (the signers decide; code records it at the gate)
     if (work.decision.variant === "referral") product.referral = dr.recommendation as "refer" | "hold" | "decline";
     if (dr.risk !== undefined) product.risk = dr.risk.map((r) => ({ ...r, cites: [...r.cites] }));
   } else if (work.report === null) {

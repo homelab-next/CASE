@@ -1,4 +1,4 @@
-// The criterion stage (slice 21): a script stage that tests the controls a loop declares, in code, over the accepted profile steps' stored results, and writes
+// The criterion stage: a script stage that tests the controls a loop declares, in code, over the accepted profile steps' stored results, and writes
 // one card of items (`measured`, each with its `control`). What it reads is recorded first in one canonical-JSON inputs blob the card names (the controls file by
 // its hash, the baseline, the register snapshot the run was bound to, the window and each result); verify and a replay run the same code over the same recorded
 // blobs and get the same card. A deviation an active exception of the bound snapshot covers is marked `waived`, its verdict untouched. The stage asks no model,

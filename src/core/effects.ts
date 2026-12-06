@@ -1,4 +1,4 @@
-// Effects (slice 25): the format and limits of the effect table (PATH v0.13.0's, kept here and held equal by tests/core/effects-equal.test.ts), the types of its beats,
+// Effects: the format and limits of the effect table (PATH v0.13.0's, kept here and held equal by tests/core/effects-equal.test.ts), the types of its beats,
 // and the PURE rule that says which beats an executed action stops and which rows the world lake then hides or shows. Nothing here reads a clock, a file or a lake:
 // the same actions give the same state, byte for byte (the state's hash is the proof). The table itself is truth-side and is read only by src/modules/effects-world.ts
 // (the world lake) and the Judge (src/synth/effects-answer.ts); this module is handed one.

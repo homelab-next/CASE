@@ -1,4 +1,4 @@
-// Which shared lessons a run is given (slice 13): chosen by code over structured fields, never by a model, and locked into the run.
+// Which shared lessons a run is given: chosen by code over structured fields, never by a model, and locked into the run.
 // The case's type, its marking, the observable types, sources and finding statements it holds decide; no text similarity, no embedding.
 // The lock holds each selected lesson whole (its text, hash, marking, provenance and the triggers that matched), so a stage and a replay
 // read it from the case and never from the store; a lesson left out is named by id and reason only.

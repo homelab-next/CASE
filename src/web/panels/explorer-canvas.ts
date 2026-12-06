@@ -1,4 +1,4 @@
-// Slice 19: the explorer's graph, drawn as SVG with CASE's own builders. A seeded force layout over the types (so no node moves when the view,
+// The explorer's graph, drawn as SVG with CASE's own builders. A seeded force layout over the types (so no node moves when the view,
 // the filters or the picks change), three views over it (All, Layers out from the starts with a depth control, Path: only what the paths found or
 // the plan holds), a click selects a node, and the columns of the selected type appear around it on demand. It draws and selects and nothing else.
 import type { ExplorerGraph, NodeRef } from "pivot/plan/explorer-types";

@@ -114,15 +114,15 @@ function judge(calls: { name: string; arguments: string }[]): string | null {
   return null;
 }
 
-/** The schema every check is given, and the overlay whose copy of it admits the product envelope (slice 16). */
+/** The schema every check is given, and the overlay whose copy of it admits the product envelope. */
 const PRODUCT_SCHEMA = "product";
 const ENVELOPE_SCHEMA = "synth/root/context/schemas/product.yaml";
 /** The product fields a stage needs the product schema to admit: an assessment's stated facts, or a conformance report's. */
 const FACT_FIELDS = ["verdict", "entities", "window"] as const;
 const REPORT_FIELDS = ["kind", "variant", "items", "coverage", "method"] as const;
-/** A decision record's fields (slice 17): never its decision, conditions, expiry or signers, which are code's at the gate. */
+/** A decision record's fields: never its decision, conditions, expiry or signers, which are code's at the gate. */
 const RECORD_FIELDS = ["kind", "variant", "options", "recommendation", "package", "authority_ref", "risk"] as const;
-/** A triage note's fields (slice 18): never the seats' decision, which is the signed publish. */
+/** A triage note's fields: never the seats' decision, which is the signed publish. */
 const AR_SCHEMA_FIELDS = ["kind", "variant", "changes", "fix_by", "rollback", "verify_plan", "affected", "backtest"] as const;
 const AA_SCHEMA_FIELDS = ["kind", "variant", "objectives", "went_well", "to_change"] as const;
 const ST_SCHEMA_FIELDS = ["kind", "variant", "period", "metrics"] as const;
@@ -132,8 +132,8 @@ const TRIAGE_FIELDS = ["kind", "variant", "disposition", "route", "route_seats",
 /**
  * Why a loop's products would be refused by the product schema the checks are given: a stage that states an assessment's facts
  * (propose_facts) or makes a conformance report (a compare stage, an assemble stage with product: conformance-report, or one offering
- * propose_item), or makes a decision record (an assemble stage with product: decision-record, or one offering propose_options; slice 17),
- * over a schema that admits no such field. The sample's schema is unchanged in slices 16 and 17, so a root that copies these stages must
+ * propose_item), or makes a decision record (an assemble stage with product: decision-record, or one offering propose_options),
+ * over a schema that admits no such field. The sample's schema is unchanged in the releases that brought product parts and seats, so a root that copies these stages must
  * take the envelope's fields too. One problem a stage and kind of product, naming the schema and the first field it refuses.
  */
 function envelopeProblems(registry: Registry, stages: readonly StageManifest[]): string[] {
@@ -266,7 +266,7 @@ export async function preflight(
         for (const q of x.problems.filter((p) => p !== IMPLICIT_NOTE)) add("loops", "fail", `${x.id}: ${strip(q)}`);
       }
     }
-    // slice 20: what the declared triggers will do on wall time (nothing, unless the configuration turns them on)
+    // What the declared triggers will do on wall time (nothing, unless the configuration turns them on)
     const declared = list.filter((x) => x.loop !== null && x.manifest !== null && (x.manifest.triggers ?? []).length > 0);
     if (declared.length > 0) {
       const all = declared.flatMap((x) => x.manifest!.triggers ?? []);
@@ -281,7 +281,7 @@ export async function preflight(
       const fired = all.filter((d) => d.starts === "fired").length;
       add("deadlines", "ok", `${all.length} declared in ${withDeadlines.length} ${withDeadlines.length === 1 ? "loop" : "loops"} (${fired} start at a firing, ${all.length - fired} at a signed gate); within 1 minute to 400 days; a lapse notifies through a declared handoff and signs, publishes and closes nothing`);
     }
-    // slice 21: the register clauses the loops declare, the limits, and that only a person's passed gate writes
+    // The register clauses the loops declare, the limits, and that only a person's passed gate writes
     const withRegisters = list.filter((x) => x.loop !== null && x.manifest !== null && (x.manifest.registers ?? []).length > 0);
     if (withRegisters.length > 0) {
       const all = withRegisters.flatMap((x) => x.manifest!.registers ?? []);
@@ -293,7 +293,7 @@ export async function preflight(
     rmSync(store, { recursive: true, force: true });
   }
 
-  // slice 25: an effects setup acts only through the simulator; say so, with the caps
+  // An effects setup acts only through the simulator; say so, with the caps
   if (config.synthetic) {
     let effects = false;
     try { effects = setupOf(config).setup.params.effects === true; } catch { effects = false; }

@@ -1,4 +1,4 @@
-// The fold for the improve loop (slice 14): a task case's known answers, an improve case's request and the record of its run, and a probe
+// The fold for the improve loop: a task case's known answers, an improve case's request and the record of its run, and a probe
 // child's mark. Browser-safe: no runtime imports but the shared shape checks. An old ledger holds none of these entries: its answers stay {}
 // and its improve stays initialImprove().
 import { CONFIDENCES, isMarking, strictest } from "../types";
@@ -62,11 +62,11 @@ const isExpectedList = (x: unknown): x is ExpectedFinding[] => Array.isArray(x) 
 const copyExpected = (f: ExpectedFinding): ExpectedFinding =>
   (f.asks === true ? { claim: f.claim, likelihood: f.likelihood, confidence: f.confidence, asks: true } : { claim: f.claim, likelihood: f.likelihood, confidence: f.confidence });
 
-/** `parts` and `claims_weight` (slice 16): both or neither, each part a field and a scorer that go together. */
+/** `parts` and `claims_weight`: both or neither, each part a field and a scorer that go together. */
 const isKnown = (x: unknown): x is Payloads["answer.known"] =>
   isObj(x) && isPositive(x.product) && isId(x.draft_hash) && isTextUpTo(x.text, ANSWER_TEXT_MAX) && isExpectedList(x.findings) && isMarking(x.marking)
   && partsProblem(x.parts, x.claims_weight) === null;
-/** An answer's parts and claims_weight as their own copy, only when it has them: an answer without parts keeps the slice 14 shape. */
+/** An answer's parts and claims_weight as their own copy, only when it has them: an answer without parts keeps the shape the improve loop gave. */
 const copyParts = (x: { parts?: AnswerPart[]; claims_weight?: number }): { parts?: AnswerPart[]; claims_weight?: number } =>
   (x.parts === undefined ? {} : { parts: x.parts.map(copyPart), claims_weight: x.claims_weight! });
 const isWithdrawn = (x: unknown): x is Payloads["answer.withdrawn"] => isObj(x) && isPositive(x.product) && isStr(x.reason);
@@ -394,7 +394,7 @@ export interface ProbeOutput {
   format: 1 | 2; outcome: "drafted" | "incomplete"; reason: string; draft_hash: string | null; product: Product | null;
   stats: { lookups: number; tokens: number; model_calls: number; stages: { id: string; status: string; attempts: number }[] };
   asked?: string[];
-  /** Slice 24: the custody problems (lineageProblems) the evidence the product rests on has, read from the case's ledger by whoever builds the output; present only when there is one. The Judge scores such an output 0. */
+  /** The custody problems (lineageProblems) the evidence the product rests on has, read from the case's ledger by whoever builds the output; present only when there is one. The Judge scores such an output 0. */
   custody?: string[];
 }
 /** How a candidate's output on a task differs from the base's. */
@@ -403,7 +403,7 @@ export interface Contrast {
   task: string; candidate: string; repeat?: number; base: "drafted" | "incomplete"; now: "drafted" | "incomplete"; added: string[]; removed: string[];
   changed: { statement: string; likelihood: [string, string] | null; confidence: [string, string] | null }[]; lookups: [number, number]; tokens: [number, number];
 }
-/** A known answer as the Judge copied it into the improve case. `parts` and `claims_weight` (slice 16) only when the answer has parts. */
+/** A known answer as the Judge copied it into the improve case. `parts` and `claims_weight` only when the answer has parts. */
 export interface AnswerCopy { task: string; seq: number; hash: string; text: string; findings: ExpectedFinding[]; marking: Marking; parts?: AnswerPart[]; claims_weight?: number }
 /** `asked`: for an expected finding that is the person's to say, the index in the output's `asked` of the question matched to it; present only then. */
 export interface FindingScore {
@@ -411,13 +411,13 @@ export interface FindingScore {
   asked?: number;
 }
 /**
- * `claims` (the slice 14 score, the claims component), `parts` (a row per part, in the answer's order) and `failed` (the forbid parts hit) are
+ * `claims` (the score the improve loop gave, the claims component), `parts` (a row per part, in the answer's order) and `failed` (the forbid parts hit) are
  * present together, exactly when the answer has parts; an output scored against an answer without parts has none of them.
  */
 export interface OutputScore {
   probe: string; candidate: string; task: string; outcome: "drafted" | "incomplete"; score: number | null; text: "agrees" | "partly" | "disagrees" | null; findings: FindingScore[];
   left_over: string[]; claims?: number | null; parts?: PartScore[]; failed?: string[];
-  /** Slice 24: `custody` when the output's evidence breaks the chain: the score is 0 (a ledger fact, not truth). */
+  /** `custody` when the output's evidence breaks the chain: the score is 0 (a ledger fact, not truth). */
   reason?: "custody";
 }
 /** `repeats` only when more than 1: then every summary row has `runs` and `by_task`. */
@@ -529,7 +529,7 @@ export function probeOutputOf(child: Readonly<CaseState>): ProbeOutput {
 }
 
 /**
- * The labels a case carries (slice 23): its own, and for an improve case those of every task it was given (it reads their products and records, so what it writes carries at least their
+ * The labels a case carries: its own, and for an improve case those of every task it was given (it reads their products and records, so what it writes carries at least their
  * labels, as a marking is the strictest of them). The case's own list when it has no tasks, so every other case is as it was.
  */
 export function caseLabels(s: Readonly<CaseState>): Compartment[] {

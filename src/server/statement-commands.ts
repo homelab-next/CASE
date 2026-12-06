@@ -1,4 +1,4 @@
-// The person adds what they know (slice 8): a statement becomes a card of theirs in Incoming. No query is sent and nothing moves.
+// The person adds what they know: a statement becomes a card of theirs in Incoming. No query is sent and nothing moves.
 import type { Json } from "../core/canonical";
 import type { Schema } from "../core/schema";
 import { MARKINGS, PERSON_BASES } from "../core/types";
@@ -29,7 +29,7 @@ defineCommand("add_statement", {
   },
 });
 
-/** A document the person gives (slice 17): split at its headings into parts of at most 4000 characters, each their statement, in one commit. */
+/** A document the person gives: split at its headings into parts of at most 4000 characters, each their statement, in one commit. */
 defineCommand("add_document", {
   args: obj({ name: str, version: str, text: str, marking: { enum: [...MARKINGS, null] } }, ["name", "version", "text"]),
   then: "nothing",

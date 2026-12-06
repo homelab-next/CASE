@@ -1,4 +1,4 @@
-// A statement by the person: what they know, recorded as a card of theirs in Incoming (slice 8).
+// A statement by the person: what they know, recorded as a card of theirs in Incoming.
 import { withCompartments } from "../core/compartments";
 import type { Compartment } from "../core/compartments";
 import { sha256Hex } from "../core/hash";
@@ -68,7 +68,7 @@ export function addStatement(session: CaseSession, deps: RunnerDeps, given: { ac
   return id;
 }
 
-// Documents as statements (slice 17): a package the person gives (an authorization package, a risk-exception request, a design document)
+// Documents as statements: a package the person gives (an authorization package, a risk-exception request, a design document)
 // enters the case as their statements, part by part, each naming the document, its version and the whole text's sha256.
 
 export const MAX_DOCUMENT_PARTS = 32;

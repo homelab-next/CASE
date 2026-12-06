@@ -1,4 +1,4 @@
-// Slice 19: what the explorer panel holds, with no DOM. Starts (a category or one real source.table.column, each with the value the first lookup
+// What the explorer panel holds, with no DOM. Starts (a category or one real source.table.column, each with the value the first lookup
 // starts from), goals (the same), the picks (a route for a goal, or one hop by itself), the hops taken so far on the way to a goal, and the view
 // the person last chose. The final plan is PATH's assemblePlan over the picks. It never sends anything: the panel sends only identifiers
 // (ExplorerEdit), and the server rebuilds every hop from the registry. Browser-safe: it imports types and PATH's pure plan modules only.

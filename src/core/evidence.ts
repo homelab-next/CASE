@@ -1,4 +1,4 @@
-// Evidence objects (slice 24, P11): the pure rules, browser-safe. A frozen set of the cards a case has read (one blob and a hash), exhibits (the modelled images of a host: registered from the
+// Evidence objects (P11): the pure rules, browser-safe. A frozen set of the cards a case has read (one blob and a hash), exhibits (the modelled images of a host: registered from the
 // lake's register, verified by code, moved by two-person transfers) and the one lineage function that says whether a product rests on them. Labels only: nothing here refuses a READ, or looks at who
 // is asking. Every count has a per-item and a total cap; every typed input has one spelling.
 import { cardRefs } from "./state/cites";

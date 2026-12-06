@@ -35,28 +35,28 @@ export const SYNTH_RUN = "synth-run";
 const CASE_TYPES = ["authorization", "blocked-connection", "cloud-activity", "design-review", "large-transfer", "risk-exception", "source-gap", "suspicious-process", "suspicious-signin", "unknown-device", "web-attack"];
 /**
  * The case types a setup of each layout has, in the order the registry lists them (by id): a generic setup exactly today's eleven; a stack setup those,
- * alert-triage (the queue's, slice 18), incident, after-action and action-request (the hub's, slice 19), status-report and warning-watch (the recurring loops', slice 20), and control-assessment (the control loops', slice 21): eighteen;
- * an org setup (slice 22) those and the org loops' three: twenty-one; an insider setup (slice 23) those and the insider and legal loops' four and the two the insider storylines' tasks are of: twenty-seven.
+ * alert-triage (the queue's), incident, after-action and action-request (the hub's), status-report and warning-watch (the recurring loops'), and control-assessment (the control loops'): eighteen;
+ * an org setup those and the org loops' three: twenty-one; an insider setup those and the insider and legal loops' four and the two the insider storylines' tasks are of: twenty-seven.
  */
 export const CASE_TYPES_OF: Record<"generic" | "stack" | "effects" | "org" | "insider" | "evidence", readonly string[]> = {
   generic: CASE_TYPES, stack: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment"].sort(),
-  // slice 25: an effects setup (stack with `effects`) has the stack's eighteen, change (#50's) and effect-check (#51's): twenty
+  // An effects setup (stack with `effects`) has the stack's eighteen, change (#50's) and effect-check (#51's): twenty
   effects: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment", "change", "effect-check"].sort(),
-  // slice 22: an org setup (stack with `org`) has the stack's eighteen and access-review (the access loop's), connectivity-issue (#53's) and capability-test (#46's): twenty-one
+  // An org setup (stack with `org`) has the stack's eighteen and access-review (the access loop's), connectivity-issue (#53's) and capability-test (#46's): twenty-one
   org: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment", "access-review", "connectivity-issue", "capability-test"].sort(),
-  // slice 23: an insider setup (org with `insider`) has the org's twenty-one and insider-inquiry, deconfliction, legal-review, breach-assessment, file-activity and remote-session: twenty-seven
+  // An insider setup (org with `insider`) has the org's twenty-one and insider-inquiry, deconfliction, legal-review, breach-assessment, file-activity and remote-session: twenty-seven
   insider: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment", "access-review", "connectivity-issue", "capability-test", "insider-inquiry", "deconfliction", "legal-review", "breach-assessment", "file-activity", "remote-session"].sort(),
-  // slice 24: an evidence setup (insider with `evidence`) has the insider's twenty-seven and cybercrime-matter: twenty-eight
+  // An evidence setup (insider with `evidence`) has the insider's twenty-seven and cybercrime-matter: twenty-eight
   evidence: [...CASE_TYPES, "alert-triage", "incident", "after-action", "action-request", "status-report", "warning-watch", "control-assessment", "access-review", "connectivity-issue", "capability-test", "insider-inquiry", "deconfliction", "legal-review", "breach-assessment", "file-activity", "remote-session", "cybercrime-matter"].sort(),
 };
-/** The person a new setup runs as, and the synthetic org it names (slice 17): synth/root/orgs/acme.yaml. A setup built before keeps its configuration. */
+/** The person a new setup runs as, and the synthetic org it names: synth/root/orgs/acme.yaml. A setup built before keeps its configuration. */
 export const SYNTH_USER = "synth-person";
 export const SYNTH_ORG = "acme";
 /** The review loops' packages: Markdown, so outside the overlay (a Markdown file in a root must be a manifest); copied beside the root. */
 export const DOCUMENTS = "documents";
 /** The overlay's loop that stays on its own scripted model, whatever the setup's other loops use. */
 const OWN_MODEL_LOOPS = new Set(["loops/synth-seed.yaml"]);
-/** The investigation loop's assemble stage, which a setup's analyst may state an assessment's verdict, entities and window in (slice 16). */
+/** The investigation loop's assemble stage, which a setup's analyst may state an assessment's verdict, entities and window in. */
 const FACTS_STAGE = "assemble.yaml";
 const FACTS_TOOL = "propose_facts";
 
@@ -164,14 +164,14 @@ export function insiderSeedRoute(t: PublicTask): PublicTask {
 export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | null = ambientConfig()): Built {
   const problem = placeProblem(dir, REPO, ambient);
   if (problem !== null) throw new SynthRefused(problem);
-  // slice 24: evidence needs org (PATH's rule) and insider (the workbench's: the matter's counsel is the insider overlay's seat); refused before anything is made
+  // Evidence needs org (PATH's rule) and insider (the workbench's: the matter's counsel is the insider overlay's seat); refused before anything is made
   if (opts.params.evidence === true && opts.params.org !== true) throw new SynthRefused("evidence needs org: the modelled sessions, artifacts and exhibits belong to the org's people (org: true)");
   if (opts.params.evidence === true && opts.params.insider !== true) throw new SynthRefused("evidence needs insider: the matter's counsel is the insider overlay's seat (insider: true)");
   // pivot v0.12.0: hardened is the stack layout's opt-in; refused with a sentence before anything is made
   const hardened = (opts.params as Record<string, unknown>).hardened;
   if (hardened !== undefined && typeof hardened !== "boolean") throw new SynthRefused(`hardened must be true or false, not ${JSON.stringify(hardened)}`);
   if (hardened === true && opts.params.layout !== "stack") throw new SynthRefused('hardened needs the stack layout (layout: "stack"); only the stack storylines are hardened');
-  // pivot v0.13.0: effects is the stack layout's opt-in (slice 25); refused with a sentence before anything is made. A lake projected over 1.2 GB is PATH's refusal, relayed.
+  // pivot v0.13.0: effects is the stack layout's opt-in; refused with a sentence before anything is made. A lake projected over 1.2 GB is PATH's refusal, relayed.
   const effects = (opts.params as Record<string, unknown>).effects;
   if (effects !== undefined && typeof effects !== "boolean") throw new SynthRefused(`effects must be true or false, not ${JSON.stringify(effects)}`);
   if (effects === true && opts.params.layout !== "stack") throw new SynthRefused('effects needs the stack layout (layout: "stack"); only the stack storylines have effects');
@@ -198,19 +198,19 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     if (!existsSync(own) || !statSync(own).isDirectory()) throw new SynthRefused(`${own}: there is no overlay folder for the layout ${layout}`);
     regularOnly(own, `the overlay of the layout ${layout}`);
     overlays.push(own);
-    // slice 22: an org setup copies the org overlay over the stack's, so a stack setup and the stack overlay are as they were
+    // An org setup copies the org overlay over the stack's, so a stack setup and the stack overlay are as they were
     if (opts.params.org === true) {
       const orgOverlay = join(resolve(opts.layouts ?? join(REPO, "synth", "layouts")), "stack-org");
       if (!existsSync(orgOverlay) || !statSync(orgOverlay).isDirectory()) throw new SynthRefused(`${orgOverlay}: there is no overlay folder for the org layout`);
       regularOnly(orgOverlay, "the overlay of the org layout");
       overlays.push(orgOverlay);
-      // slice 23: an insider setup copies the insider overlay over the org's, so an org setup and the org overlay are as they were
+      // An insider setup copies the insider overlay over the org's, so an org setup and the org overlay are as they were
       if (opts.params.insider === true) {
         const insiderOverlay = join(resolve(opts.layouts ?? join(REPO, "synth", "layouts")), "stack-insider");
         if (!existsSync(insiderOverlay) || !statSync(insiderOverlay).isDirectory()) throw new SynthRefused(`${insiderOverlay}: there is no overlay folder for the insider layout`);
         regularOnly(insiderOverlay, "the overlay of the insider layout");
         overlays.push(insiderOverlay);
-        // slice 24: an evidence setup copies the evidence overlay over the insider's, so an insider setup and the insider overlay are as they were
+        // An evidence setup copies the evidence overlay over the insider's, so an insider setup and the insider overlay are as they were
         if (opts.params.evidence === true) {
           const evidenceOverlay = join(resolve(opts.layouts ?? join(REPO, "synth", "layouts")), "stack-evidence");
           if (!existsSync(evidenceOverlay) || !statSync(evidenceOverlay).isDirectory()) throw new SynthRefused(`${evidenceOverlay}: there is no overlay folder for the evidence layout`);
@@ -220,7 +220,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       }
     }
   }
-  // slice 25: an effects setup copies the effects overlay over the stack's, so a stack setup and the stack overlay are as they were
+  // An effects setup copies the effects overlay over the stack's, so a stack setup and the stack overlay are as they were
   if (effects === true) {
     const effectsOverlay = join(resolve(opts.layouts ?? join(REPO, "synth", "layouts")), "stack-effects");
     if (!existsSync(effectsOverlay) || !statSync(effectsOverlay).isDirectory()) throw new SynthRefused(`${effectsOverlay}: there is no overlay folder for the effects layout`);
@@ -299,11 +299,11 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       const file = join(root, "context", "schemas", "product.yaml");
       const text = readFileSync(file, "utf8");
       if (!text.includes(NOTE_UNIT_AFTER)) throw new SynthRefused(`${file}: the stack's product schema has no duplicate_of to place the triage note's unit after`);
-      // slice 23: an insider setup's schema also admits the compartment labels a product carries from the cards it cites (src/core/compartments.ts)
+      // An insider setup's schema also admits the compartment labels a product carries from the cards it cites (src/core/compartments.ts)
       const compartments = opts.params.insider === true ? ` ${productCompartments(opts.params.evidence === true)}` : "";
       writeFileSync(file, text.replace(NOTE_UNIT_AFTER, `${NOTE_UNIT_AFTER} ${NOTE_UNIT} ${NOTE_CATEGORY}${compartments}`));
     }
-    // slice 25: an effects setup's product schema also admits the verification's label (the stack's schema, which every other setup keeps, is taken as it is and one property added)
+    // An effects setup's product schema also admits the verification's label (the stack's schema, which every other setup keeps, is taken as it is and one property added)
     if (effects === true) {
       const file = join(root, "context", "schemas", "product.yaml");
       const text = readFileSync(file, "utf8");
@@ -326,7 +326,7 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
       const org = join(root, "orgs", "acme.yaml");
       writeFileSync(org, `${readFileSync(org, "utf8").trimEnd()}\n${CTI_GATES}`);
     }
-    // slice 23: an insider setup's exercise registry, a static declared-state context file derived from PATH's exercise_registry table (the table stays the source); only the match stage reads it
+    // An insider setup's exercise registry, a static declared-state context file derived from PATH's exercise_registry table (the table stays the source); only the match stage reads it
     if (opts.params.insider === true) writeFileSync(join(root, "context", "exercise-registry.yaml"), exerciseRegistryFile(join(dir, "lake.sqlite")));
     // the seed script, from public tasks alone (never a ground truth): the storylines' on the loop synth-seed, and pivot v0.4.0's
     // source-health tasks, which start from nothing, on the loop source-health
@@ -337,20 +337,20 @@ export function buildSetup(dir: string, opts: BuildOptions, ambient: Config | nu
     const placed = new Set(built.storylines.map((s) => s.id));
     const seed = healthSeedOf(pivots, root);
     const health = seed === null ? null : { ...seed, tasks: built.tasks.filter((t) => !placed.has(t.storyline) && t.case_type !== CTI_TYPE) };
-    // the review loops' packages, beside the root, and the review script made from them alone (slice 17)
+    // the review loops' packages, beside the root, and the review script made from them alone
     cpSync(documents, join(dir, DOCUMENTS), { recursive: true });
     const packages = REVIEWS.map((r) => ({ ...r, text: readFileSync(join(documents, `${r.document}.md`), "utf8") }));
     writeFileSync(join(root, "scripts", `${REVIEW_SCRIPT}.yaml`), reviewScript(packages, built.params));
-    // a stack setup's queue (slice 18): the turns for each item are made from its public task alone, never its truth
+    // a stack setup's queue: the turns for each item are made from its public task alone, never its truth
     const triage = layout === "stack" ? queueTasks(dir) : [];
-    // slice 23: in an insider setup an account's seed lookup is the person-level summary, which always answers (the HR lookup answers only for an account with HR events in the window)
+    // In an insider setup an account's seed lookup is the person-level summary, which always answers (the HR lookup answers only for an account with HR events in the window)
     const seeded = built.tasks.filter((t) => placed.has(t.storyline)).map((t) => (opts.params.insider === true ? insiderSeedRoute(t) : t));
     for (const f of seedScriptFiles(seeded, (id) => pivots.pivot(id)?.title ?? null, (id) => pivots.pivot(id)?.to ?? null, health, triage)) writeFileSync(join(root, "scripts", f.name), f.text);
 
     const config = join(dir, "config.yaml");
     writeFileSync(config, ["data_dir: ./data", "roots:", "  - { path: ./root, trusted: true, credentials: [] }", `server: { port: ${port} }`, "research: { parallel: 1 }", `user: ${SYNTH_USER}`, `org: ${SYNTH_ORG}`, ...(opts.params.org === true ? ["seeker: direct"] : []), ...(opts.params.effects === true ? ["actions: { store: ./data/actions }"] : []), ""].join("\n"));
     mkdirSync(join(dir, "data"));
-    // slice 25: an effects setup keeps the pristine lake in truth/ and serves a copy of it, with every response beat's rows absent, as the lake the analyst's connector reads
+    // An effects setup keeps the pristine lake in truth/ and serves a copy of it, with every response beat's rows absent, as the lake the analyst's connector reads
     if (opts.params.effects === true) materialiseWorld(dir);
     const setup: SynthSetup = {
       format: SETUP_FORMAT, params: built.params, pivot: PIVOT_VERSION, workbench: WORKBENCH_VERSION, digest: built.digest,
@@ -374,14 +374,14 @@ const CTI_GATES = ["cti-lite-2", "cti-rollup-6", "cti-lite-3", "cti-rollup-7", "
 const AUDIT_PROPS = `"claims": {"type": "array", "maxItems": ${CLAIMS_MAX}, "description": "your audit of the claims you rely on, each claim id once; only when the question asks for one", "items": {"type": "object", "additionalProperties": false, "required": ["claim_id", "verdict"], "properties": {"claim_id": {"type": "string", "minLength": 1, "maxLength": 64}, "verdict": {"type": "string", "enum": ${JSON.stringify([...CLAIM_VERDICTS])}}}}}, "judgments": {"type": "array", "maxItems": ${JUDGMENT_LIMITS.items}, "description": "a likelihood term for each topic the question names, each once and spelt as the question spells it", "items": {"type": "object", "additionalProperties": false, "required": ["topic", "likelihood"], "properties": {"topic": {"type": "string", "minLength": 1, "maxLength": 64}, "likelihood": {"type": "string", "enum": ${JSON.stringify([...LIKELIHOOD_TERMS])}}}}}`;
 /** Where the triage note's `unit` goes in the stack's product schema, and the property (0.25.0, org setups only). */
 const NOTE_UNIT_AFTER = '"duplicate_of": {"type": "string", "minLength": 1},';
-/** Slice 23: the three labels an insider setup's assessment may state (PATH's closed lists, which src/core/envelope.ts keeps equal). */
+/** The three labels an insider setup's assessment may state (PATH's closed lists, which src/core/envelope.ts keeps equal). */
 const PRODUCT_LABELS = `"inquiry": {"type": "string", "enum": ${JSON.stringify([...INQUIRIES])}}, "deconfliction": {"type": "string", "enum": ${JSON.stringify([...DECONFLICTIONS])}}, "notify": {"type": "string", "enum": ${JSON.stringify([...NOTIFY_OUTCOMES])}},`;
-/** The labels an insider setup (slice 23) admits are the three it had; an evidence setup (slice 24) also admits `exhibit`, so a setup built without `--evidence` keeps its schema byte for byte. */
+/** The labels an insider setup admits are the three it had; an evidence setup also admits `exhibit`, so a setup built without `--evidence` keeps its schema byte for byte. */
 const INSIDER_COMPARTMENTS: readonly string[] = COMPARTMENTS.filter((c) => c !== "exhibit");
-/** Slice 24: an evidence setup's assessment also states a timeline and the exhibits it examined, and a referral decision its label (src/core/envelope.ts). */
+/** An evidence setup's assessment also states a timeline and the exhibits it examined, and a referral decision its label (src/core/envelope.ts). */
 const MATTER_PROPS = `"timeline": {"type": "array", "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["key", "at"], "properties": {"key": {"type": "string", "minLength": 1, "maxLength": 200}, "at": {"type": "string"}}}}, "exhibits": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "pattern": "^EX-[0-9]{4}$"}}, "referral": {"type": "string", "enum": ${JSON.stringify([...REFERRALS])}},`;
 const productCompartments = (evidence: boolean): string => `${PRODUCT_LABELS}${evidence ? ` ${MATTER_PROPS}` : ""} "compartments": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ${JSON.stringify(evidence ? [...COMPARTMENTS] : [...INSIDER_COMPARTMENTS])}}},`;
-/** Slice 22\'s connectivity assessment states a `category`; its first release left the property out of an org setup\'s schema, so such a product failed the schema check (found in slice 23). */
+/** the org build\'s connectivity assessment states a `category`; its first release left the property out of an org setup\'s schema, so such a product failed the schema check (found in the insider build). */
 const NOTE_VARIANT_AFTER = NOTE_UNIT_AFTER;
 const EFFECT_PROP = `"effect": {"type": "string", "enum": ${JSON.stringify([...EFFECT_LABELS])}},`;
 const NOTE_CATEGORY = `"category": {"type": "string", "enum": ${JSON.stringify([...CATEGORIES])}},`;

@@ -1,4 +1,4 @@
-// The person overrules a finding (slice 8): code holds every draft to the overrule, whoever writes the draft.
+// The person overrules a finding: code holds every draft to the overrule, whoever writes the draft.
 import { Refused } from "../core/refused";
 import type { CaseSession } from "../core/session";
 import { activeOverrules, holdsOverrule, latestDraft, overruleReason } from "../core/state";
@@ -61,7 +61,7 @@ const ENGINE: Actor = { kind: "system", id: "engine" };
 
 /**
  * The work sent back from the publish gate to the stage the gate sends work back to (Assemble), with the person's changes as the reason, and that
- * stage started: what the person's "Send back to Assemble with my changes" writes, the send-back in their name (slice 10). Empty when the run is not
+ * stage started: what the person's "Send back to Assemble with my changes" writes, the send-back in their name. Empty when the run is not
  * waiting at the publish gate, or the gate sends work back nowhere.
  */
 export function gateSendBack(state: Readonly<CaseState>, pipeline: Pipeline, reason: string, by: Actor = ENGINE): EntryInput[] {
@@ -89,7 +89,7 @@ export function gateSendBack(state: Readonly<CaseState>, pipeline: Pipeline, rea
  * publish gate sends work back to (Assemble), from the gate, with the overrules' reasons. An overrule calls for it when it was made in this run
  * after Assemble last started, a draft exists, and the latest draft does not hold it or Assemble built that draft while the overrule was new to it
  * (code put the values in place, but the basis and reasoning are the analyst's for its own values). An overrule made while the run waits at the
- * publish gate is the person's to send back with their other changes (slice 10): it is left out here. Null when none does.
+ * publish gate is the person's to send back with their other changes: it is left out here. Null when none does.
  */
 export function overruleSendBack(state: Readonly<CaseState>, entries: readonly Entry[], pipeline: Pipeline): { stage: string; attempt: number; sent_back: { from: string; to: string; reason: string; count: number } } | null {
   const { run } = state;
@@ -118,7 +118,7 @@ export function overruleSendBack(state: Readonly<CaseState>, entries: readonly E
 const same = (a: Overrule, b: Overrule): boolean => a.likelihood === b.likelihood && a.confidence === b.confidence && a.stays === b.stays && a.note.trim() === b.note.trim();
 
 /**
- * Records the overrule. At the publish gate nothing more: the person sends it back with their other changes (slice 10, reversing controller ruling 6);
+ * Records the overrule. At the publish gate nothing more: the person sends it back with their other changes (reversing controller ruling 6);
  * elsewhere in a run the engine sends the work back when the current stage ends (overruleSendBack). Throws OverruleRefused.
  */
 export function overrule(session: CaseSession, deps: Pick<EngineDeps, "pipeline" | "profile" | "registry">, input: { actor: Actor; finding: string; draft_hash: string; likelihood: string | null; confidence: Finding["confidence"] | null; stays: boolean | null; note: string }): void {
@@ -144,7 +144,7 @@ export function overrule(session: CaseSession, deps: Pick<EngineDeps, "pipeline"
     const wasActive = was !== null && activeOverrules(state).some((x) => x.finding === finding);
     if (withdrawing && !wasActive) throw new OverruleRefused(`there is no overrule of ${finding} to withdraw`);
     if (wasActive && same(was, o)) throw new OverruleRefused(`that is already the overrule of ${finding}`);
-    // at the publish gate it waits for the person's send-back with their changes (slice 10); anywhere else in a run the engine sends it back when
+    // at the publish gate it waits for the person's send-back with their changes; anywhere else in a run the engine sends it back when
     // the current stage ends (overruleSendBack; controller ruling on I4)
     return [{ type: "finding.overruled", actor, run: state.run.id, payload: { finding, draft_hash, likelihood, confidence, stays, note } }];
   });

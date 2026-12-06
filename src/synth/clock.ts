@@ -1,4 +1,4 @@
-// The synthetic setup's simulated clock (slice 20): `<setup>/clock.json` holds `{ format, start, now }`. `synth clock start` writes it in a fresh setup, `advance`
+// The synthetic setup's simulated clock: `<setup>/clock.json` holds `{ format, start, now }`. `synth clock start` writes it in a fresh setup, `advance`
 // moves `now` forward and never back, and every form that opens the setup's workbench reads it, so the entries' times are the simulated time and a case binds a
 // sim clock. A setup with no clock.json is a setup with wall time, exactly as before. Only a synthetic setup has one.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";

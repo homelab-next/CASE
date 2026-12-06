@@ -100,7 +100,7 @@ export async function perform(intent: Intent, env: PerformEnv): Promise<{ cleare
     case "lens": nav.openLens(intent.id); return done;
     case "verify": nav.focusCard(intent.card); return { cleared: await ui.act("verify_card", { card: intent.card }) };
     case "replay": nav.openLens("replay", intent.seq === null ? undefined : String(intent.seq)); return done;
-    // a refusal is said under the bar that sent it, in the server's words (slice 10)
+    // a refusal is said under the bar that sent it, in the server's words
     case "state": case "answer": {
       let why: string | undefined;
       const r = intent.kind === "state"

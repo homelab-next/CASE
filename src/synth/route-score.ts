@@ -1,4 +1,4 @@
-// `bun run synth route-score` (slice 22, the person's): how well the queue's cases were routed, and how well the handoff edges they made match the edges the build says they should have made. It reads the
+// `bun run synth route-score` (the person's): how well the queue's cases were routed, and how well the handoff edges they made match the edges the build says they should have made. It reads the
 // org build's routing truth (through src/synth/org-truth.ts, a person's command only) and the setup's cases (public ledger facts: a case's route, the handoffs it made and the sub-loops it started), prints the
 // counts and writes <setup>/score-routing.json. It writes no ledger entry, and no loop, trigger or stage reads the sheet. Routing accuracy is the route and the unit both right; edge precision and recall are
 // per kind and in total. An edge is ledger structure, not a product part, so none of this is a part of a known answer. A mismatch between the edges PATH expects and the edges the setup's loops can make at

@@ -1,4 +1,4 @@
-// The routes that unload a case, read and change the case store, and save the on-complete setting (slice 11). They are routes of their own,
+// The routes that unload a case, read and change the case store, and save the on-complete setting. They are routes of their own,
 // not commands: a command answers with the session's head, and an unloaded case has no session. Each sits in app.ts's route table, behind
 // the same guard and role check as every other; the server names the actor, so no body may.
 import { json, refused, fieldsOf } from "./routes";
@@ -92,7 +92,7 @@ export async function deleteRoute(d: StoreRouteDeps, body: unknown): Promise<Res
   if (file === null) return refused(400, "file must be a case file's name");
   if (typeof fields.id !== "string") return refused(400, "id must be text");
   const typed = fields.id;
-  // slice 24: a case under a legal hold is not deleted (the operation, by the hold's state; every read answers as it did)
+  // A case under a legal hold is not deleted (the operation, by the hold's state; every read answers as it did)
   const held = heldCaseRefusal(d.config.data_dir, typed);
   if (held !== null) return refused(409, d.shown(held));
   return refusing(d, async () => {

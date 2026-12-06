@@ -1,4 +1,4 @@
-// The queue's score (slice 18): pure, browser-safe, integers only. A queue of hundreds is mostly false alerts, so a plain mean would reward calling
+// The queue's score: pure, browser-safe, integers only. A queue of hundreds is mostly false alerts, so a plain mean would reward calling
 // everything false; the score is the mean, over the truth dispositions present, of each one's mean task score. No model and no clock.
 import { roundDiv } from "./parts";
 import { DISPOSITIONS } from "./triage";

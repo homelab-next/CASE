@@ -2,10 +2,10 @@
 // accepted (a stack route's costly step with SEED_BUDGET) and the product approved, through the engine calls `investigate accept-plan` and
 // `investigate approve` use, then the known answer set from the ground truth. The product judges nothing (it is not the answer); only the
 // known answer holds the truth.
-// A source-health week (slice 16) is seeded on the loop source-health, not synth-seed: the person sets its agent stages to the scripted model
+// A source-health week is seeded on the loop source-health, not synth-seed: the person sets its agent stages to the scripted model
 // synth-seed, accepts the plan code proposed with no budget (so only its free steps run) and approves the report, which holds code's measured
 // and declared items and one finding that judges nothing.
-// seed-tasks --triage (slice 18) seeds a stratified blind sample of the stack setup's queue the same way, on the loop intake-triage.
+// seed-tasks --triage seeds a stratified blind sample of the stack setup's queue the same way, on the loop intake-triage.
 import { simOptions } from "./clock";
 import { createHash } from "node:crypto";
 import { hostsFor } from "../cli/improve";
@@ -162,7 +162,7 @@ export async function synthSeed(ctx: SynthContext, opts: { only: string[] | null
   }
 }
 
-// ---------- seed-tasks --triage (slice 18) ----------
+// ---------- seed-tasks --triage ----------
 
 /** The largest `--count` of `seed-tasks --triage`. */
 export const SEED_TRIAGE_MAX = 64;

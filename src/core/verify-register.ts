@@ -1,4 +1,4 @@
-// Verifying registers (slice 21). Nothing is taken on the ledger's word: each `register.requested` is recomputed from the commit it sits in (the person's sign-off, the
+// Verifying registers. Nothing is taken on the ledger's word: each `register.requested` is recomputed from the commit it sits in (the person's sign-off, the
 // gate it passed and the decision it recorded), and each `register.entered` of the store is joined to the request it names, in the source case, when that case is loaded.
 // What no ledger alone proves is in docs/registers.md: that the person who signed was the person they say, that the control and entities are what the case was handed,
 // and that a source case that is not loaded here says the same as it did.
@@ -128,7 +128,7 @@ export function requestProblems(caseDir: string, entries: readonly Entry[], i: n
 }
 
 /**
- * A POA&M `close` or `reject` held to the closure evidence its own case holds (slice 21): the latest criterion card of the closure kind before the request, whose recorded
+ * A POA&M `close` or `reject` held to the closure evidence its own case holds: the latest criterion card of the closure kind before the request, whose recorded
  * inputs name the claims (verifyCriterion recomputes that card from the case's queries; this reads what it says). A measured close needs the verdict conform, a reject needs
  * deviate or unknown and the evidence's cites, an attested close needs the signers' note and names its item as close:<key> in the decision's conditions. The item must be a claim
  * of the case and an open item of the snapshot the run was bound to. `overruled` is set for an attested close (flagged by the caller, never a failure).
@@ -304,7 +304,7 @@ export function verifyRegisters(storeDir: string, casesDir: string, opts: { stri
 /** One line per request or entry, then each problem the lines do not already say. */
 export const registerLines = (r: RegisterReport): string[] => (r.checked ? [...r.lines, ...r.problems.filter((p) => !r.lines.some((l) => l.includes(p.replace(/^register [^:]+: /, ""))))] : []);
 
-// ---------- the register version a run was bound to (slice 21) ----------
+// ---------- the register version a run was bound to ----------
 const START_ENTRIES: ReadonlySet<string> = new Set(["loop.bound", "memory.bound", "register.bound", "org.bound"]);
 const isSnapshotEntry = (x: unknown): x is SnapshotEntry =>
   isObj(x) && ["id", "register", "key", "n", "op", "body"].every((k) => Object.hasOwn(x, k)) && Object.keys(x).every((k) => ["id", "register", "key", "n", "op", "body", "simulated"].includes(k))

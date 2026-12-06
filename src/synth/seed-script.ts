@@ -1,7 +1,7 @@
 // The scripted model's script for the seed loop synth-seed: for each storyline's public task, one goal, one free lookup on the task's
 // seed route, and a product of one finding that says the lookup ran and judges nothing. It is made from the public tasks alone, never a
-// ground truth, so nothing a seeded case publishes holds an answer (slice 14's Select copies a task's product into what Propose is told).
-// A source-health task (slice 16) is seeded on the loop source-health, its agent stages set to this script: its researchers report what the
+// ground truth, so nothing a seeded case publishes holds an answer (the improve loop's Select copies a task's product into what Propose is told).
+// A source-health task is seeded on the loop source-health, its agent stages set to this script: its researchers report what the
 // accepted profile steps returned, and its analyst states no item and one finding that says the profile ran and judges nothing, citing the
 // compare card.
 import { COMPUTE_CARD_TITLE } from "../pipeline/stages/compute";
@@ -304,7 +304,7 @@ export function seedScriptFiles(tasks: PublicTask[], pivotTitle: (id: string) =>
   return out;
 }
 
-// ---------- slice 19: the turns of the incident hub, its scoped investigations, the after-action and the action requests ----------
+// ---------- the turns of the incident hub, its scoped investigations, the after-action and the action requests ----------
 
 /**
  * The words each new loop's profile puts at the start of its stage goals, which the model is sent: the turns of a loop's agents hold its mark in `when`, so
@@ -444,7 +444,7 @@ export function actionRequestTurns(question: string, change: WantedChange, entit
 /** The mark every turn of an insider inquiry holds in `when`: the question the test asks begins with it. */
 export const INSIDER_MARK = "(insider inquiry)";
 /**
- * The turns of one insider inquiry (slice 23), for an account and a window: frame, a plan of two aggregate lookups (the account's file actions in numbers and its badge days), two researchers,
+ * The turns of one insider inquiry, for an account and a window: frame, a plan of two aggregate lookups (the account's file actions in numbers and its badge days), two researchers,
  * a finding and an assessment that states an inquiry label, the reviewers' passes and a title. Made from the question, the account and the pivots' titles, all public; no truth. The label is the
  * test's own choice: the turns state what the inquiry was told to say, never what the lake holds.
  */
@@ -488,7 +488,7 @@ export function insiderInquiryTurns(question: string, account: string, window: {
 /** The mark every turn of a deconfliction check holds in `when`: the question the test asks begins with it. */
 export const DECONFLICTION_MARK = "(deconfliction check)";
 /**
- * The turns of one deconfliction check (slice 23): the analyst lists the cards, states a finding that cites the match card, the four sections, and analyses the three options the white cell decides between; the
+ * The turns of one deconfliction check: the analyst lists the cards, states a finding that cites the match card, the four sections, and analyses the three options the white cell decides between; the
  * publisher gives a title. Made from the question and the title of the white cell's statement alone: the analyst is never told a registry row, and no turn names one. The recommendation is the test's own choice.
  */
 export function deconflictionTurns(question: string, statementTitle: string, recommendation: "proceed" | "hold" | "coordinate"): Turn[] {
@@ -520,7 +520,7 @@ export function deconflictionTurns(question: string, statementTitle: string, rec
 /** The mark every turn of a breach assessment holds in `when`: the question the test asks begins with it. */
 export const BREACH_MARK = "(breach assessment)";
 /**
- * The turns of one breach assessment (slice 23): frame, a plan of one aggregate lookup (the stores the account touched, with what the data inventory says of them), the researcher, and a decision record that analyses the two options the
+ * The turns of one breach assessment: frame, a plan of one aggregate lookup (the stores the account touched, with what the data inventory says of them), the researcher, and a decision record that analyses the two options the
  * privacy officer and counsel decide between (notify and no-notify), citing the counts card code made and the statement the person added. The counts are code's: no turn states a number. The recommendation is the test's own choice.
  */
 export function breachTurns(question: string, account: string, window: { from: string | null; to: string | null }, statementTitle: string, recommendation: "notify" | "no-notify", pivotTitle: (id: string) => string | null): Turn[] {
@@ -556,7 +556,7 @@ export function breachTurns(question: string, account: string, window: { from: s
 /** The mark every turn of a matter (loop #7) holds in `when`: the question the test asks begins with it. */
 export const MATTER_MARK = "(cybercrime matter)";
 /**
- * The turns of one matter's investigation (slice 24, loop #7), for a host and a window whose end is an image's acquisition: frame, a plan of two free lookups (the host's exhibits in the register, and the raw rows an image of it
+ * The turns of one matter's investigation (loop #7), for a host and a window whose end is an image's acquisition: frame, a plan of two free lookups (the host's exhibits in the register, and the raw rows an image of it
  * holds), two researchers, then, once the set of cards read is frozen, an analyst who states an investigative assessment from the FROZEN cards alone: a timeline, one element of the offence and the actor, citing both cards. Made
  * from the question, the host, the window and the pivots' titles, all public, and a timeline the caller gives (events the person read from the host's own rows); no truth. The element's verdict is the test's own choice.
  */

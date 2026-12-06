@@ -1,4 +1,4 @@
-// The Reflect stage of an improve loop (slice 14): once the Judge has scored the run, the stage's model is given Compose's choice, the
+// The Reflect stage of an improve loop: once the Judge has scored the run, the stage's model is given Compose's choice, the
 // contrasts and the scores, and asked what would make later cases of the type faster or more correct. Code checks each answered lesson, marks
 // it at least the improve case's and the pass's model requests', and files it through the memory host as a proposal from the improve case's
 // Reflect stage. It is given scores, never answers: the sheet names an expected finding by its number, and no part holds an answer's text or a

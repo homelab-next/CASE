@@ -1,4 +1,4 @@
-// The simulator (slice 25): the one connector. It acts on nothing real: it answers that a command was accepted and what state the target is in, as a pure fold of the action store. It never says
+// The simulator: the one connector. It acts on nothing real: it answers that a command was accepted and what state the target is in, as a pure fold of the action store. It never says
 // whether any activity stopped (that is for the analyst to find out by querying later simulated time), and it does not write the store (the person's execute stage does, in one commit with the
 // case's record). It reads neither the effect table nor the world lake's rows.
 import type { ActionState } from "../../core/actstore";

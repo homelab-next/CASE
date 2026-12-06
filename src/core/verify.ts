@@ -390,7 +390,7 @@ export function verifyLinks(caseDir: string, casesDir: string): LinkReport {
   return { ok: links.every((l) => l.status === "matches" || l.status === "not_loaded"), links };
 }
 
-// ---------- the simulated clock (slice 20) ----------
+// ---------- the simulated clock ----------
 export interface ClockReport { ok: boolean; checked: boolean; queries: number; clamped: number; problems: string[]; warnings: string[] }
 /** What a case's first commit may hold before clock.bound: the entries a case is made with. */
 const FIRST_COMMIT: ReadonlySet<string> = new Set(["case.created", "case.loop_set", "subloop.child", "handoff.received", "improve.requested", "case.type_set", "probe.child", "budget.set", "card.created", "trigger.fired", "standing.bound", "deadline.started"]);
@@ -491,8 +491,8 @@ function markProblem(got: unknown, want: PublicationStanding["mark"]): string | 
   return got !== undefined && canonical(got as Json) === canonical(want as unknown as Json) ? null : `does not carry the mark the ledger makes (${markWords(want)})`;
 }
 
-// ---------- triggers (slice 20) ----------
-export interface TriggerReport { ok: boolean; checked: boolean; id: string | null; previous: string | null; previous_status: "none" | "matches" | "not_loaded"; problems: string[]; warnings: string[]; /** Slice 21: register facts the check could not reach (the store or the source case not loaded here); a failure under `strict`. */ not_checked: string[]; /** Slice 21: lines about a register event firing. */ register_lines: string[] }
+// ---------- triggers ----------
+export interface TriggerReport { ok: boolean; checked: boolean; id: string | null; previous: string | null; previous_status: "none" | "matches" | "not_loaded"; problems: string[]; warnings: string[]; /** Register facts the check could not reach (the store or the source case not loaded here); a failure under `strict`. */ not_checked: string[]; /** registers: lines about a register event firing. */ register_lines: string[] }
 
 /**
  * The trigger firing of a case, recomputed from its own ledger and, when it is beside it, the previous case's. `trigger.fired` is the engine's, once, in the first
@@ -587,7 +587,7 @@ export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCh
   }
   if (prev === null && p.register === undefined && (p.failed_validation !== undefined || p.judged !== undefined)) problems.push(`${name} records a judgement of a publication, and is made from none`);
   if (p.failed_validation !== undefined && p.judged === undefined) problems.push(`${name} carries the mark of a failed validation and does not record what it judged`);
-  // slice 21: a firing a register event made, recomputed from the register store and the case that wrote the entry
+  // A firing a register event made, recomputed from the register store and the case that wrote the entry
   const not_checked: string[] = [];
   const register_lines: string[] = [];
   if (p.register !== undefined && isFired(row.payload)) {
@@ -615,7 +615,7 @@ export function verifyTriggers(caseDir: string, casesDir: string, setup: SetupCh
       try {
         const there = fullRows(path).rows;
         if (there.some((r) => r.type === "trigger.fired" && isObj(r.payload) && r.payload.id === p.id)) problems.push(`${str("id")} is fired in ${name2} too`);
-        // slice 21: one register occurrence fires once, whatever the loop or trigger it was fired under
+        // One register occurrence fires once, whatever the loop or trigger it was fired under
         else if (isObj(p.register) && there.some((r) => r.type === "trigger.fired" && isObj(r.payload) && isObj(r.payload.register) && r.payload.occurrence === p.occurrence)) problems.push(`the occurrence ${str("occurrence")} is fired in ${name2} too`);
       } catch { /* an unreadable sibling is that case's own report */ }
     }
@@ -629,7 +629,7 @@ export function triggerLines(r: TriggerReport): string[] {
 }
 
 /**
- * What a firing by a register event claims, recomputed (slice 21). From the register store, when it is loaded: the entry it names exists at that version, was written by
+ * What a firing by a register event claims, recomputed. From the register store, when it is loaded: the entry it names exists at that version, was written by
  * the case its `reopens` link names, is about the subject it carries, and, for an `expiry`, was the version standing at the firing with its expiry at or before it
  * (nothing later decided by then); for a `claim`, was an open POA&M item with nothing decided after it. From the source case, when it is loaded: it holds the settled
  * entry and records it was reopened by this case. A claim's claimant is the person who asked for the case. A fact whose store or case is not here is NOT CHECKED
@@ -712,7 +712,7 @@ function firedRegister(me: { case: string; rows: FullRow[] }, row: FullRow, case
   if (problems.length === before && via !== "") lines.push(`register ${id}: ${reg.reason} firing matches ${via}`);
 }
 
-// ---------- standing budgets (slice 20) ----------
+// ---------- standing budgets ----------
 export interface StandingReport { ok: boolean; checked: boolean; lines: string[]; problems: string[]; warnings: string[] }
 /** What a plan commit holds besides the acceptance: its lanes, its gate, its sign-off and a grant or a draw. Anything else between plan.accepted and a standing entry is another commit. */
 const PLAN_COMMIT: ReadonlySet<string> = new Set(["plan.accepted", "lane.created", "gate.passed", "gate.signed", "decision.recorded", "standing.drew", "standing.granted"]);
@@ -886,7 +886,7 @@ export function verifyStanding(caseDir: string, casesDir: string): StandingRepor
 }
 export const standingLines = (r: StandingReport): string[] => (r.checked ? r.lines : []);
 
-// ---------- deadline clocks (slice 20) ----------
+// ---------- deadline clocks ----------
 export interface DeadlineReport { ok: boolean; checked: boolean; lines: string[]; problems: string[]; warnings: string[] }
 
 /**
@@ -997,7 +997,7 @@ export function verifyDeadlines(caseDir: string): DeadlineReport {
 }
 export const deadlineLines = (r: DeadlineReport): string[] => (r.checked ? r.lines : []);
 
-// ---------- handoffs (slice 19) ----------
+// ---------- handoffs ----------
 export type HandoffLinkStatus = "matches" | "not_loaded" | "not_its_receiver" | "not_its_sender" | "head_differs" | "product_differs" | "accepted_by_wrong_seat" | "simulated_outside_synthetic" | "accepted_by_requester" | "org_binding_forged" | "org_not_the_setups" | "mark_differs";
 export interface HandoffReport { ok: boolean; links: { id: string; edge: string; direction: "out" | "in"; case: string; status: HandoffLinkStatus; note?: string }[]; warnings: string[] }
 /** What verify can take from the setup the case ran in: whether it is a synthetic setup's, and the content hash of each org file it holds. Null: not available. */
@@ -1080,7 +1080,7 @@ export function verifyHandoffs(caseDir: string, casesDir: string, setup: SetupCh
       if (!isObj(made) || !isObj(made.receiver) || made.receiver.case !== me.case || made.receiver.origin !== me.rows[0]?.hash) return "not_its_sender";
       if (!isObj(made.from) || made.from.draft_hash !== rec.product_hash) return "product_differs";
       if (canonical((made.failed_validation ?? null) as Json) !== canonical((rec.failed_validation ?? null) as Json)) return "mark_differs";
-      // slice 21: the item a fan-out per controls handed this child is the one its sender recorded: the sender's inputs blob is the text its input hash covers
+      // The item a fan-out per controls handed this child is the one its sender recorded: the sender's inputs blob is the text its input hash covers
       if (rec.item !== undefined) {
         const bytes = isObj(made.inputs) ? blobOf(join(casesDir, rec.sender.case as string), made.inputs) : null;
         if (bytes === null || sha256Hex(bytes) !== made.input_hash || rec.input_hash !== made.input_hash) return "product_differs";
@@ -1173,7 +1173,7 @@ export function linkLines(r: LinkReport): string[] {
   return r.links.map((l) => `link ${l.key}: ${l.child} ${said[l.status]}`);
 }
 
-// ---------- an improve case and its probe children (slice 14) ----------
+// ---------- an improve case and its probe children ----------
 
 export interface ProbeReport { ok: boolean; probes: { probe: string; child: string; status: "matches" | "not_loaded" | "head_differs" | "not_its_child" | "version_differs" | "output_differs" }[] }
 
@@ -1358,7 +1358,7 @@ export function scoreLines(r: ScoreReport): string[] {
   return [r.ok ? "scores: ok, recomputed from the case's own blobs" : `scores: BROKEN: ${r.problem ?? "they differ"}`];
 }
 
-// ---------- compare cards (slice 16) ----------
+// ---------- compare cards ----------
 
 export interface CompareReport { ok: boolean; cards: number; problem: string | null }
 
@@ -1539,7 +1539,7 @@ export function compareLines(r: CompareReport): string[] {
   return [r.ok ? `compare: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} recomputed` : `compare: BROKEN: ${r.problem ?? "it differs"}`];
 }
 
-// ---------- status reports and sitreps (slice 20) ----------
+// ---------- status reports and sitreps ----------
 
 export interface StatusReport { ok: boolean; drafts: number; problems: string[] }
 
@@ -1848,7 +1848,7 @@ export function anchorLines(r: AnchorReport): string[] {
   return [...out, ...r.notChecked.map((n) => `anchors: NOT CHECKED: ${n}`)];
 }
 
-// ---------- the memory store (slice 13) ----------
+// ---------- the memory store ----------
 
 // ---------- one reading of a ledger, shared by the checks of one run ----------
 
@@ -1994,7 +1994,7 @@ export function formatReport(r: VerifyReport): string {
 }
 
 
-// ---------- seats (slice 17) ----------
+// ---------- seats ----------
 
 export interface SeatsReport {
   ok: boolean;
@@ -2255,7 +2255,7 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
           if (canonical(recorded as unknown as Json) !== canonical(verdict.by_policy as unknown as Json)) {
             throw new SeatBroken(e.seq, `by_policy is ${listText(recorded)} and the policy waives ${verdict.by_policy.length === 0 ? "nothing" : verdict.by_policy.join(", ")}`);
           }
-          // slice 23: the sign-offs of a plan gate of more than one signer each sign the terms of the acceptance; no other gate's carries any
+          // The sign-offs of a plan gate of more than one signer each sign the terms of the acceptance; no other gate's carries any
           const termed = p.gate === "plan" && wait.rule.quorum > 1;
           if (termed && !isTermsHash(p.terms)) throw new SeatBroken(e.seq, "a sign-off at a plan gate of more than one signer names no terms (the hash of the steps, budgets and scope it signs)");
           if (!termed && p.terms !== undefined) throw new SeatBroken(e.seq, "a sign-off carries terms only at a plan gate of more than one signer");
@@ -2309,7 +2309,7 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
           if (byProbe) break;
           if (byReplan) { replanned = true; break; }
           if (w.done === null) throw new SeatBroken(e.seq, `the ${gate} gate was passed before its quorum was complete (${latestSignOffs(w.signoffs).length} of ${w.rule.quorum})`);
-          // slice 23: a persona never accepts a plan or passes its gate; a person passes a plan gate whose quorum personas' sign-offs completed, in a commit of their own
+          // A persona never accepts a plan or passes its gate; a person passes a plan gate whose quorum personas' sign-offs completed, in a commit of their own
           if (gate === "plan" && a.kind === "persona") throw new SeatBroken(e.seq, "a persona never passes a plan gate: the person accepts the plan");
           if (gate === "plan" && a.kind === "human" && isObj(w.done.actor) && w.done.actor.kind === "persona") break;
           const from = entries.findIndex((x) => x.seq === w.done!.seq);
@@ -2350,7 +2350,7 @@ function walkSeats(caseDir: string): { report: SeatsReport; personaPasses: Set<n
           break;
         case "plan.accepted": {
           if (replanned) throw new SeatBroken(e.seq, "a plan was accepted after a request for another plan, before a new plan was proposed");
-          // slice 23: a plan gate of more than one signer is passed on the terms every counted sign-off signed, once its quorum is complete
+          // A plan gate of more than one signer is passed on the terms every counted sign-off signed, once its quorum is complete
           if (wait !== null && wait.gate === "plan" && wait.rule.quorum > 1) {
             checked = true;
             if (wait.done === null) throw new SeatBroken(e.seq, `the plan was accepted before the quorum of its gate was complete (${latestSignOffs(wait.signoffs).length} of ${wait.rule.quorum})`);
@@ -2401,7 +2401,7 @@ export function seatLines(r: SeatsReport): string[] {
   return [`seats: ok, ${r.gates} ${r.gates === 1 ? "gate" : "gates"} signed by seat (${r.real} real, ${r.simulated} simulated and not counted, ${r.by_policy} by policy)`];
 }
 
-// ---------- the criterion (slice 21) ----------
+// ---------- the criterion ----------
 
 export interface CriterionReport { ok: boolean; cards: number; problem: string | null }
 
@@ -2545,7 +2545,7 @@ export function criterionLines(r: CriterionReport): string[] {
   return [r.ok ? `criterion: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} recomputed` : `criterion: BROKEN: ${r.problem ?? "it differs"}`];
 }
 
-// ---------- compartment labels (slice 23) ----------
+// ---------- compartment labels ----------
 
 export interface CompartmentReport { ok: boolean; /** The labelled items read: a case, a card, a product, a link or a handoff that carries a list. */ checked: number; problems: string[] }
 
@@ -2652,7 +2652,7 @@ export function compartmentLines(r: CompartmentReport): string[] {
   return [r.ok ? `compartments: ok, ${r.checked} labelled ${r.checked === 1 ? "item" : "items"} recomputed` : `compartments: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }
 
-// ---------- the scope of an inquiry (slice 23) ----------
+// ---------- the scope of an inquiry ----------
 
 /** A sql source records the text it ran with each {name} turned into $name (dots to underscores): the pivot's own text, rendered. */
 const sqlRendered = (text: string): string => text.replace(PLACEHOLDER, (_m, n: string) => "$" + n.split(".").join("_"));
@@ -2754,7 +2754,7 @@ export function scopeLines(r: ScopeReport): string[] {
   return [r.ok ? `scope: ok, ${r.lookups} ${r.lookups === 1 ? "lookup" : "lookups"} inside the signed scope` : `scope: BROKEN: ${r.problems[0] ?? "it differs"}`];
 }
 
-// ---------- the exercise match (slice 23, #12) ----------
+// ---------- the exercise match (#12) ----------
 export interface MatchReport { ok: boolean; cards: number; problem: string | null }
 /**
  * Why one match card is not what its recorded inputs say, or null: its inputs blob is exactly { format, descriptor, registry: { id, hash }, output }; the descriptor is a descriptor and is the case's own start (the hosts,
@@ -2830,7 +2830,7 @@ export function verifyMatch(caseDir: string, registry?: (hash: string) => Uint8A
 }
 export function matchLines(r: MatchReport): string[] { return r.ok && r.cards === 0 ? [] : [r.ok ? `match: ok, ${r.cards} ${r.cards === 1 ? "card" : "cards"} checked` : `match: BROKEN: ${r.problem ?? "it differs"}`]; }
 
-// ---------- the breach counts (slice 23, #35) ----------
+// ---------- the breach counts (#35) ----------
 export interface ComputeReport { ok: boolean; cards: number; problem: string | null }
 /**
  * Why one compute card is not what its recorded inputs give, or null: its inputs blob is exactly { format, pivot, results, output }; each result is the stored result of a finished query of this case for an accepted step of that

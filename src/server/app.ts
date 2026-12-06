@@ -216,7 +216,7 @@ export function createApp(opts: AppOptions): App {
         problems: opts.problems.map(problemView), // the analyst is shown where the store is; the other views only its name
         cases: { store: config.role === "analyst" ? wb.store.dir : wb.store.name, on_complete: config.cases.on_complete },
         loops: { default: config.loops.default },
-        // who the person is in the org (slice 17): the configuration's org, and the seats they hold now
+        // who the person is in the org: the configuration's org, and the seats they hold now
         ...meInOrg(deps, config.user, now()),
       } satisfies Me),
     },
@@ -226,7 +226,7 @@ export function createApp(opts: AppOptions): App {
       handle: () => json(200, wb.listCases().map((c): CaseSummaryView & { jobs_running: number } => ({ ...c, loop: c.loop ?? config.loops.default }))),
     },
     {
-      // the triage queue (slice 18): one row per triage case, with the disposition and route of a published note and, once answered, a score
+      // the triage queue: one row per triage case, with the disposition and route of a published note and, once answered, a score
       method: "GET", path: /^\/api\/queue$/, needs: { read: "queue" }, kind: "api",
       handle: () => json(200, queueView(wb, hub, answerScale(deps), deps.loops)),
     },
@@ -295,7 +295,7 @@ export function createApp(opts: AppOptions): App {
       },
     },
     {
-      // the gate the run waits at, as the person may sign it (slice 17)
+      // the gate the run waits at, as the person may sign it
       method: "GET", path: /^\/api\/cases\/([^/]+)\/gate$/, needs: { read: "gate" }, kind: "api",
       handle: ({ params }) => json(200, gateView(hub.read(params[0]!), hub.depsFor(params[0]!), config.user, now()) satisfies GateView),
     },

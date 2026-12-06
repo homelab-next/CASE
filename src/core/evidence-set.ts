@@ -1,4 +1,4 @@
-// The hashes of evidence objects (slice 24): a lookup's, a result's, a frozen set's, and the set's own shape check (which recomputes its hash). Split from src/core/evidence.ts, which is browser-safe and hashes nothing.
+// The hashes of evidence objects: a lookup's, a result's, a frozen set's, and the set's own shape check (which recomputes its hash). Split from src/core/evidence.ts, which is browser-safe and hashes nothing.
 import { canonical } from "./canonical";
 import type { Json } from "./canonical";
 import { byCard, CARD_ID, EVIDENCE_LIMITS, HEX64, ITEM_KEYS, PLAIN_TEXT } from "./evidence";

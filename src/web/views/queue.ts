@@ -4,7 +4,7 @@ import { clear } from "../dom";
 import type { Screen, Shell } from "../app";
 
 /**
- * The triage queue (slice 18): one row per triage case, with its status; once its note is published, the disposition, the route and the seats the route
+ * The triage queue: one row per triage case, with its status; once its note is published, the disposition, the route and the seats the route
  * reaches (the seat kinds the note records, and with an org bound the seats acting as them); once answered, a score, and the class-balanced summary.
  * Nothing of a disposition is shown before publication: until a person signs it, it is the analyst's proposal. Every text is only ever text here.
  */

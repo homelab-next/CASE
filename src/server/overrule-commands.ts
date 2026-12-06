@@ -1,4 +1,4 @@
-// The person overrules a finding (slice 8): its likelihood, its confidence, or whether it stays, with a note. Code holds every draft to it.
+// The person overrules a finding: its likelihood, its confidence, or whether it stays, with a note. Code holds every draft to it.
 import type { Schema } from "../core/schema";
 import { CONFIDENCES } from "../core/types";
 import type { Finding } from "../core/types";

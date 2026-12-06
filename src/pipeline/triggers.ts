@@ -1,4 +1,4 @@
-// Firing triggers (slice 20), the pure fold first: what is due is a function of the loaded loops' triggers, what each trigger has already made (its cases, in the
+// Firing triggers, the pure fold first: what is due is a function of the loaded loops' triggers, what each trigger has already made (its cases, in the
 // ledgers), the clock and the event source, so a tick run twice fires nothing the second time and a replay decides what the live run decided. Nothing here
 // passes a gate, signs, accepts or publishes: a triggered case runs to its first gate like any other.
 import { canonical } from "../core/canonical";
@@ -164,7 +164,7 @@ function unheld(wb: Workbench, source: EventSource | null, held: Set<string>): E
 
 function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mode: "sim" | "wall" }): string {
   const decl = d.trigger;
-  // slice 21: a register event is its own subject: no previous case, no baseline
+  // A register event is its own subject: no previous case, no baseline
   const prev = d.event?.register !== undefined ? null : lastPublished(wb, h);
   const wantsBaseline = decl.link?.baseline === "previous" && prev !== null;
   // what the firing is made from failed validation and a person resumed past it: the firing says so
@@ -185,9 +185,9 @@ function make(wb: Workbench, d: Due, ref: FiringRef, h: TriggerHistory, o: { mod
     trigger: {
       ...(d.event?.register?.claimed_by === undefined ? {} : { requested_by: d.event.register.claimed_by }),
       floor, baseline_text: wantsBaseline ? canonical(prev!.product as unknown as Json) : null,
-      // slice 20: the earliest open standing grant of this loop and trigger a person made, bound in the same commit; none when there is none
+      // The earliest open standing grant of this loop and trigger a person made, bound in the same commit; none when there is none
       standing: bindingFor(wb, d.loop, decl.id, d.at),
-      // slice 20: the deadlines of the loop that start at a firing start in this commit
+      // The deadlines of the loop that start at a firing start in this commit
       ...((ref.deadlines ?? []).some((x) => x.starts === "fired")
         ? { deadlines: (at: string, firedSeq: number) => (ref.deadlines ?? []).filter((x) => x.starts === "fired").map((x) => ({ id: x.id, due: dueAt(at, x.within), started_by: { kind: "fired" as const, seq: firedSeq } })) }
         : {}),
@@ -209,7 +209,7 @@ export function reconcileTriggers(wb: Workbench): number {
   for (const c of wb.listCases()) {
     const f = wb.session(c.id).state.trigger?.fired;
     if (f === null || f === undefined) continue;
-    // slice 21: the case that wrote the register entry records that this one reopens it, once, by the same completing write
+    // The case that wrote the register entry records that this one reopens it, once, by the same completing write
     if (f.register !== undefined) {
       try {
         const src = wb.session(f.register.source_case);
@@ -310,7 +310,7 @@ export async function tickCases(
       refused.push({ id: m.id, reason: `its run could not be started: ${(err instanceof Error ? err.message : String(err)).split("\n")[0]!.slice(0, 200)}` });
     }
   }
-  // slice 20: the deadline pass over every loaded case: signed starts, met, lapsed and the notifications a lapse names; a lapse that could not notify is said
+  // The deadline pass over every loaded case: signed starts, met, lapsed and the notifications a lapse names; a lapse that could not notify is said
   const deadlines = passDeadlines(wb, deps, { now: o.now });
   refused.push(...deadlines.refused);
   return { made: fired.made, started, skipped: fired.skipped, refused, deadlines, ...(fired.held === undefined ? {} : { held: fired.held }) };

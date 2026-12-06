@@ -92,7 +92,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
   /** Commands sent and not yet seen: the answer's seq once it has come (the press stays off until that entry is here), null while the answer is awaited. */
   const inflight = new Map<string, number | null>();
   let inflightVersion = 0;
-  /** What the server said when it refused a command, by the same key, shown beside the control that sent it until it is sent again (slice 10). */
+  /** What the server said when it refused a command, by the same key, shown beside the control that sent it until it is sent again. */
   const refusals = new Map<string, string>();
   /** What the person chose for "Unload after publishing", by run id; nothing is stored, and a run not seen yet starts from the setting. */
   const unloadChoice = new Map<string, boolean>();
@@ -111,9 +111,9 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
   const proposalsBox = h("div", { class: "proposals-box" });
   const questions = makeQuestions(ui, open);
   const questionsBox = questions.el;
-  /** Who may sign the publish gate (slice 17): shown only when the gate waiting has a rule; a gate with none is today's gate. */
+  /** Who may sign the publish gate: shown only when the gate waiting has a rule; a gate with none is today's gate. */
   const seats = seatsPanel(ui, store, "publish", { draftHash: () => latestDraft(store.live)?.hash ?? null, changed: () => { render(); } });
-  /** The known answer of the published product shown (slice 14), under its head: one panel per product, so what is typed survives a repaint. */
+  /** The known answer of the published product shown, under its head: one panel per product, so what is typed survives a repaint. */
   const answerBox = h("div", { class: "answer-box" });
   const answerPanels = new Map<number, View>();
   draftBox.append(headBox, answerBox, bodyBox);
@@ -243,7 +243,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
       }
     }
     sync();
-    // Overrule is a button on the finding, always in view; it opens the form in place (it was a fold before slice 10, and people did not find it)
+    // Overrule is a button on the finding, always in view; it opens the form in place (it was a fold before the person's gate changes, and people did not find it)
     const body = h("div", { class: "overrule-body", hidden: !overruleOpen.has(id) },
       h("p", { class: "overrule-heading" }, `Overrule ${id}`),
       h("label", null, "Likelihood ", likelihood), h("label", null, "Confidence ", confidence), h("label", null, "Stays ", stays),
@@ -284,7 +284,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
       h("div", { class: "reasoning" }, h("span", { class: "label" }, "Reasoning "), tag(ui, "agent", "judgment", "Reasoning is a judgment, not evidence"), " ", f.reasoning),
       overruleView(s, d, f.id));
 
-  // ---------- the product's envelope (slice 16): an assessment's facts, a conformance report's items ----------
+  // ---------- the product's envelope: an assessment's facts, a conformance report's items ----------
   const cites = (ids: readonly string[]): Child[] => ids.flatMap((c, i) => (i === 0 ? [chipFor(c)] : [" ", chipFor(c)]));
   const factsView = (p: Product): HTMLElement | null => {
     if (p.kind === "triage-note" || (p.verdict === undefined && p.entities === undefined && p.window === undefined)) return null;
@@ -294,7 +294,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
       p.entities === undefined ? null : h("ul", { class: "fact-entities" }, p.entities.map((e) => h("li", { data: { role: e.role } }, `${e.role} · ${e.type} ${e.value} · `, cites(e.cites)))),
       p.window === undefined ? null : h("p", { class: "fact-window" }, `Window: ${p.window.from} to ${p.window.to} · `, cites(p.window.cites)));
   };
-  /** A triage note's (slice 18): the analyst's proposal of a disposition and a route, the alerts it disposes, its cause and the entities it names. */
+  /** A triage note's: the analyst's proposal of a disposition and a route, the alerts it disposes, its cause and the entities it names. */
   const triageView = (p: Product): HTMLElement | null => {
     if (p.kind !== "triage-note") return null;
     const kinds = p.route_seats ?? [];
@@ -324,7 +324,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
           h("td", null, cites(it.cites)))))));
   };
 
-  /** The decision code recorded for a draft (slice 17), from its `decision.recorded` entry up to the position shown. */
+  /** The decision code recorded for a draft, from its `decision.recorded` entry up to the position shown. */
   const decidedFor = (hash: string): Payloads["decision.recorded"] | null => {
     const e = store.entries.find((x) => x.seq <= state().seq && x.type === "decision.recorded" && x.payload.draft_hash === hash);
     return e !== undefined && e.type === "decision.recorded" ? e.payload : null;
@@ -650,7 +650,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
     const reasons = pv !== null && pv !== "failed" && "reasons" in pv ? pv.reasons : [];
     // fail closed: nothing is approved before the server's own check of this exact ledger has come back clean
     const checked = pv !== null && pv !== "failed";
-    // a gate with a rule (slice 17): the reason the person may not sign, as the gate view gives it; null at today's gate
+    // a gate with a rule: the reason the person may not sign, as the gate view gives it; null at today's gate
     const stopped = seats.stops();
     const can = why.length === 0 && checked && reasons.length === 0 && !inflight.has("approve") && stopped === null;
     const why2 = why.length > 0 ? [...why, ...reasons.filter((r) => !why.includes(r))].join("; ")
@@ -659,7 +659,7 @@ export function makeNarrative(ui: Ui, open: Open, arg: string | null = null): Na
     const seat = seats.active() ? seats.seat() : null;
     const short = seat !== null && (seats.needed() ?? 1) > 1;
     const verb = seat === null ? "Approve" : `Approve as ${seat}`;
-    // the person's changes since this draft was made wait for their one send-back (slice 10): Approve says plainly that it publishes without them
+    // the person's changes since this draft was made wait for their one send-back: Approve says plainly that it publishes without them
     const changes = gateChanges(s, store.entries);
     const unload = h("label", { class: "gate-unload", title: `When this run has published, pack the case into the case store (${ui.me.cases.store}) and take it off the list` },
       h("input", { type: "checkbox", name: "Unload after publishing", data: { action: "unload-after" }, disabled: ro() || ui.me.role !== "analyst", checked: wantsUnload(), on: { change: (e) => { unloadChoice.set(s.run.id ?? "", (e.target as HTMLInputElement).checked); } } }),

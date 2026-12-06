@@ -1,4 +1,4 @@
-// The fold of the evidence entries (slice 24, src/core/evidence.ts): the set of cards a case froze and the exhibits it registered, verified and moved. Every entry whose payload is not the shape its type
+// The fold of the evidence entries (src/core/evidence.ts): the set of cards a case froze and the exhibits it registered, verified and moved. Every entry whose payload is not the shape its type
 // defines, or that the rules below refuse (a second set, a seat that signed, one signer twice, a chain that skips a holder, an over-cap count), is skipped with a reason and changes nothing. Whether a
 // signer HOLDS a seat is the org's, which verify reads again; the fold counts signers. Absent until an evidence entry is applied.
 import { CUSTODY_START, EVIDENCE_LIMITS, FREEZE_SEATS, evidencePayloadProblem, isEvidenceType } from "../evidence";

@@ -1,4 +1,4 @@
-// Build with help (slice 12, part B): the loop builder's chat beside the Loops screen and a loop's screen. The sessions about that loop, newest
+// Build with help (part B): the loop builder's chat beside the Loops screen and a loop's screen. The sessions about that loop, newest
 // first, and New conversation; the open session's turns as the Agent lens draws them; under the composer, what waits for the person: each proposed
 // change file by file, as a diff to Accept or Reject, and each probe, to Approve or Reject. Every word from the model or a manifest is a text node;
 // nothing is accepted or approved but by the person's own button (Enter in the composer only sends the question).

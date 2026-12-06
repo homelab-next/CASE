@@ -229,7 +229,7 @@ kbd { font-family: var(--mono); font-size: 12px; background: var(--panel-2); bor
 .overrule-body[hidden] { display: none; }
 .lens-narrative .gate-notes { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .lens-narrative .gate-notes .tag { display: block; border-radius: var(--radius); overflow-wrap: anywhere; }
-/* Questions for you, first under the brief (slice 10): an accent border so an open question is not missed */
+/* Questions for you, first under the brief: an accent border so an open question is not missed */
 .questions-panel { border: 2px solid var(--accent); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
 .questions-panel[hidden] { display: none; }
 .questions-panel .questions-box:empty, .questions-panel .gate-findings:empty { display: none; }
@@ -380,7 +380,7 @@ kbd { font-family: var(--mono); font-size: 12px; background: var(--panel-2); bor
 .statement-form textarea { min-height: 4em; resize: vertical; }
 .statement-form .about-row { display: flex; gap: 6px; }
 .statement-form .about-row input { flex: 1; min-width: 0; }
-/* slice 10: finding ids in view, the person's changes at the gate, refusals beside their control */
+/* Finding ids in view, the person's changes at the gate, refusals beside their control */
 .finding-id { display: inline-block; font-family: var(--mono); font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 6px; padding: 0 6px; margin-right: 6px; font-size: 12px; }
 .lens-narrative .finding > .finding-id { margin-bottom: 4px; }
 .overrule-heading { font-weight: 600; margin: 0; width: 100%; }
@@ -388,7 +388,7 @@ kbd { font-family: var(--mono); font-size: 12px; background: var(--panel-2); bor
 .lens-narrative .your-changes { border: 1px solid var(--amber); border-radius: var(--radius); padding: 8px; margin-top: 8px; }
 .lens-narrative .your-changes ul { margin: 4px 0 8px; padding-left: 18px; }
 .lens-narrative .unsent-warning { display: block; border-radius: var(--radius); margin-top: 6px; }
-/* slice 11: the Case store view, the on-complete setting, and Unload in a loaded case's menu */
+/* The Case store view, the on-complete setting, and Unload in a loaded case's menu */
 .filter { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .tile-wrap { position: relative; }
 .tile-wrap > .tile { width: 100%; }
@@ -414,7 +414,7 @@ button.danger:not(:disabled) { border-color: var(--tlp-red); color: var(--tlp-re
 .stored-unreadable { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border: 1px dashed var(--line); border-radius: var(--radius); }
 .stored-unreadable .file { font-family: var(--mono); overflow-wrap: anywhere; }
 .store-none { color: var(--muted); }
-/* slice 12: Loops beside the cases, a loop as a plain outline, and a case's parent and child */
+/* Loops beside the cases, a loop as a plain outline, and a case's parent and child */
 .link-button { border: 0; background: transparent; color: var(--accent); padding: 0; text-align: left; text-decoration: underline; cursor: pointer; }
 .chip.hash { font-family: var(--mono); color: var(--muted); }
 .chip.source { color: var(--muted); }
@@ -467,7 +467,7 @@ button.danger:not(:disabled) { border-color: var(--tlp-red); color: var(--tlp-re
 .problems.general:empty { display: none; }
 .copy-form { margin-top: 4px; }
 
-/* Build with help (slice 12, part B): the builder's chat, its diffs and its probes. A diff line's sign says what it is; the colour only repeats it. */
+/* Build with help (part B): the builder's chat, its diffs and its probes. A diff line's sign says what it is; the colour only repeats it. */
 .builder-panel { margin-top: 24px; display: flex; flex-direction: column; gap: 8px; }
 .builder-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .builder-head h2 { margin: 0; }
@@ -501,7 +501,7 @@ button.danger:not(:disabled) { border-color: var(--tlp-red); color: var(--tlp-re
 .probe-actions input[type="number"] { width: 8em; }
 .probe-card { border-top: 1px solid var(--line); padding-top: 6px; }
 .probe-card .card-title { font-weight: 600; }
-/* Slice 13: the Memory page. Simple lists of lessons by case type: no graph, no ring. */
+/* The Memory page. Simple lists of lessons by case type: no graph, no ring. */
 .memory-groups { display: flex; flex-direction: column; gap: 16px; width: 100%; }
 .memory-group h2 { margin: 0; overflow-wrap: anywhere; }
 .memory-group .about { margin: 2px 0 8px; overflow-wrap: anywhere; }
@@ -537,7 +537,7 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .memory-file a.download, .memory-file .download { font-size: 12px; }
 .memory-propose .from-note-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .memory-propose .from-note { margin: 0; font-family: var(--mono); }
-/* Slice 13: a case's Memory lens. Three simple lists: the case's type, its notebook, the shared lessons its run was given. */
+/* A case's Memory lens. Three simple lists: the case's type, its notebook, the shared lessons its run was given. */
 .lens-memory { display: flex; flex-direction: column; gap: 16px; }
 .lens-memory .memory-part { display: flex; flex-direction: column; gap: 6px; }
 .lens-memory h3 { margin: 0; }
@@ -564,7 +564,7 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .lens-memory .dropped-note { color: var(--muted); overflow-wrap: anywhere; }
 .loop-head .case-type-line { margin: 2px 0; }
 
-/* the known answer on a published product, and Improve this loop (slice 14) */
+/* the known answer on a published product, and Improve this loop */
 .known-answer { margin: 8px 0; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; background: var(--panel); overflow-wrap: anywhere; }
 .known-answer h3 { margin: 0; font-size: 1em; }
 .known-answer-text { white-space: pre-wrap; margin: 0; }
@@ -577,14 +577,14 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .known-answer .answer-row .answer-asks { display: inline-flex; gap: 4px; align-items: center; }
 .known-answer .answer-row .answer-asks input { flex: none; min-width: 0; }
 .known-answer .save-row, .known-answer-withdraw { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-/* a known answer's parts (slice 16), read-only */
+/* a known answer's parts, read-only */
 .known-answer-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-family: var(--mono); }
 .known-answer-claims-weight, .known-answer-parts-kept { margin: 0; }
 .improve-form { margin: 16px 0; display: flex; flex-direction: column; gap: 8px; }
 .improve-form h2 { margin: 0; font-size: 1.1em; }
 .improve-form .improve-fields, .improve-form .improve-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .improve-form input[type=number] { width: 5em; }
-/* the Improve lens (slice 14) */
+/* the Improve lens */
 .lens-improve { display: flex; flex-direction: column; gap: 14px; }
 .lens-improve .improve-part { display: flex; flex-direction: column; gap: 6px; }
 .lens-improve .improve-part h3 { margin: 0; }
@@ -608,7 +608,7 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .lens-improve .adopt-file .file-path { font-family: var(--mono); overflow-wrap: anywhere; }
 .lens-improve .adopt-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .stage-gate { margin-left: 4px; }
-/* the product's envelope (slice 16): an assessment's facts and a conformance report's items */
+/* the product's envelope: an assessment's facts and a conformance report's items */
 .lens-narrative .product-facts .fact-entities { margin: 0; padding-left: 1.2em; }
 .lens-narrative .product-facts p { margin: 0; overflow-wrap: anywhere; }
 .lens-narrative .cr-items { overflow-x: auto; }
@@ -618,7 +618,7 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .lens-narrative .cr-table .cr-deviate { color: var(--amber); font-weight: 600; }
 .lens-narrative .cr-table .cr-unknown { color: var(--muted); font-style: italic; }
 
-/* ---------- slice 17: seats, sign-offs and decision records ---------- */
+/* ---------- seats, sign-offs and decision records ---------- */
 .topbar .org-seats { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
 .tag-persona, .tag-simulated { color: var(--violet); border-color: var(--violet); border-style: dashed; }
 .seats-panel { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: var(--radius); }
@@ -638,7 +638,7 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .decision-record .dr-decision { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .decision-record .dr-option { font-weight: 600; margin: 0 0 4px; }
 
-/* the triage queue (slice 18) */
+/* the triage queue */
 .queue-link { margin: 0 8px; }
 [data-screen=queue] .filter { display: flex; gap: 8px; margin: 8px 0; }
 [data-screen=queue] table { border-collapse: collapse; width: max-content; max-width: 100%; }
@@ -646,7 +646,7 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 [data-screen=queue] .queue-summary { margin: 12px 0; }
 .lens-narrative .triage-note p { margin: 0 0 4px; }
 
-/* the explorer at the plan gate (slice 19): three columns over the final plan */
+/* the explorer at the plan gate: three columns over the final plan */
 .explorer-panel { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
 .explorer-columns { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(320px, 2fr) minmax(220px, 1fr); gap: 12px; align-items: start; }
 .explorer-centre { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

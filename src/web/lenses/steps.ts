@@ -42,13 +42,13 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
   let armed = arg === AT_GATE;
   const armedFrom = armed ? ui.doc.activeElement : null;
   let last: unknown[] | null = null;
-  /** The explorer (slice 19), open above the plan for a person at the gate: its panel is built once and kept across repaints. */
+  /** The explorer, open above the plan for a person at the gate: its panel is built once and kept across repaints. */
   let explorer: ExplorerPanel | null = null;
   let explorerFor: string | null = null;
   let explorerLoading = false;
   let acceptBtn: HTMLButtonElement | null = null;
   let freeBtn: HTMLButtonElement | null = null;
-  /** Who may sign the plan gate (slice 17): shown only when the gate waiting has a rule; a gate with none is today's gate. */
+  /** Who may sign the plan gate: shown only when the gate waiting has a rule; a gate with none is today's gate. */
   const seats = seatsPanel(ui, store, "plan", { draftHash: () => null, changed: () => { render(); } });
 
   const state = (): CaseState => store.shown;
@@ -89,7 +89,7 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
   const canPrice = (step: PlanStep): boolean => !step.free && step.from.value !== "";
 
   // ---------- the buttons at the gate, kept in step with what is typed ----------
-  // slice 20: the steps a bound standing budget would pay for when the person chooses to use it: its pivots, priced, at most its amount per step
+  // The steps a bound standing budget would pay for when the person chooses to use it: its pivots, priced, at most its amount per step
   let useStanding = false;
   const covered = (s: CaseState, x: PlanStep): boolean => {
     const t = s.standing?.bound?.terms;
@@ -221,7 +221,7 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
         h("div", { class: "steps" }, g.steps.flatMap((id) => { const x = steps.find((y) => y.id === id); return x === undefined ? [] : [stepRow(s, x, gate)]; })));
     });
     const out: Child[] = [head, goals];
-    // a playbook whose lookups the plan runs only in part, as single pivots: what the playbook would also have fetched (slice 9)
+    // a playbook whose lookups the plan runs only in part, as single pivots: what the playbook would also have fetched
     const gaps = playbookGaps(plan, s.plan.status === "accepted" ? s.plan.accepted_steps : null, ui.ref.playbooks, ui.ref.pivots);
     if (gaps.length > 0) {
       out.push(h("section", { class: "playbook-gaps" }, h("h3", null, "Playbooks run only in part"),

@@ -1,4 +1,4 @@
-// The shapes the explorer (slice 19) passes between the server and the page: types only, no code. The page sends identifiers alone
+// The shapes the explorer passes between the server and the page: types only, no code. The page sends identifiers alone
 // (starts with their values, goal keys, picks as pivot ids); the server rebuilds every hop from the registry and never trusts evidence,
 // cost or gate from the client.
 import type { NodeRef } from "pivot/plan/explorer-types";

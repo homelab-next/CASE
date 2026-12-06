@@ -1,4 +1,4 @@
-// `synth action request|approve|execute` (slice 25, task 4): the person's commands of an action in a synthetic effects setup, run as the configuration's user (a human actor). `approve --as-persona ID` makes a persona of the
+// `synth action request|approve|execute`: the person's commands of an action in a synthetic effects setup, run as the configuration's user (a human actor). `approve --as-persona ID` makes a persona of the
 // seat approve, recorded simulated with the person who made it act (a synthetic setup only). Nothing here runs unattended and nothing acts on a real system: the one connector is the in-process simulator. After execute the run is
 // advanced once, so the execute stage (which waits for the execution) can pass.
 import { Refused } from "../core/refused";

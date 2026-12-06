@@ -1,4 +1,4 @@
-// The explorer's read routes (slice 19): the catalogue graph, the explorer drawn from the plan at the gate, and a route search. All three read the
+// The explorer's read routes: the catalogue graph, the explorer drawn from the plan at the gate, and a route search. All three read the
 // registry and the case's ledger and write nothing; a search asks no source. They are in app.ts's route table behind the same guard and the same
 // read role as /api/routes, and a case-scoped path because the window and limits are the case's frame.
 import { json, refused } from "./routes";

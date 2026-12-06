@@ -1,4 +1,4 @@
-// The fold of an action's case-side entries (slice 25, src/core/actions.ts): a person's request, each seat's sign-off, and the one execution. Every entry whose payload is not exactly the shape its type defines,
+// The fold of an action's case-side entries (src/core/actions.ts): a person's request, each seat's sign-off, and the one execution. Every entry whose payload is not exactly the shape its type defines,
 // or that the rules below refuse (an id out of order, a hash that is not the request's, a second sign-off of a seat or by one signer, a second execution, a ninth request), is skipped with a reason and changes
 // nothing. Whether a signer HOLDS the seat, and whether the signs are the quorum the stage's rule asks, are the org's and the stage's, which verify reads again; the fold counts signers. Absent until an
 // action entry is applied, so a ledger without one folds as it always did.

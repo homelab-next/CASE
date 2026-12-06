@@ -1,4 +1,4 @@
-// Sign-offs at the gates (slice 17): the org a run bound, each gate's effective rule, who may sign it as which seat, separation of duties from
+// Sign-offs at the gates: the org a run bound, each gate's effective rule, who may sign it as which seat, separation of duties from
 // the case's own ledger, the quorum and the decision. The pure rules are src/core/org.ts's, the same ones verify reads; this file reads the
 // session and writes nothing itself: the plan gate (plans.ts) and the publish gate (publish.ts) write the entries it checks.
 import { parseJson } from "../core/canonical";
@@ -41,7 +41,7 @@ function seatKinds(): ReadonlySet<string> {
 /** The rule a gated stage of `pipeline` follows under `org`, or the first reason one cannot be used: what `start` checks before writing. */
 export function rulesProblem(pipeline: Pipeline, org: Org | null, loop: string): string | null {
   for (const stage of pipeline.stages) {
-    // slice 25: an execute stage is no gate; its approvals follow the rule of its own signers
+    // An execute stage is no gate; its approvals follow the rule of its own signers
     const rule = stage.role === "execute" ? executeRule(stage, org, loop, stage.id) : effectiveRule(stage as StageGate, org, loop, stage.id);
     if (rule === null) continue;
     if ("problem" in rule) return rule.problem;
@@ -253,7 +253,7 @@ export function quorumAfter(state: Readonly<CaseState>, rule: EffectiveRule, add
 }
 
 /**
- * The entries of a sign-off's commit, the sign-off first: each entry after it names it as its cause (slice 17). The ledger records no commit
+ * The entries of a sign-off's commit, the sign-off first: each entry after it names it as its cause. The ledger records no commit
  * of its own, and two commits at one instant (a frozen clock) are otherwise one run of equal times; this link is the commit's bounds, written
  * only in a commit that holds a gate.signed, so every ledger before it reads as it did.
  */

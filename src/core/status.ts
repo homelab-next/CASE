@@ -1,4 +1,4 @@
-// A status report's numbers (slice 20), computed in code and recomputed by `verify`: a metric's value from the case's kept result cards of one
+// A status report's numbers, computed in code and recomputed by `verify`: a metric's value from the case's kept result cards of one
 // pivot, its previous value from the baseline (the earlier case's last published product), and the delta between them. Pure and browser-safe: no
 // runtime imports but types and canonical, integers only. The analyst writes only each metric's explanation, never a number.
 import type { Json } from "./canonical";

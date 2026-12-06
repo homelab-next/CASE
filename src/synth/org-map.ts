@@ -1,4 +1,4 @@
-// The one table that says which of PATH's org truths each access control of the stack-org layout is judged against, and the caps of a capability case's variants (slice 22).
+// The one table that says which of PATH's org truths each access control of the stack-org layout is judged against, and the caps of a capability case's variants.
 // A control's id never equals a storyline's id (an id an analyst sees must not say what a case will be found to be), so the mapping is explicit, here, and read only by the person's
 // commands. An access control is judged either against one of PATH's access sets (`account|entitlement` keys), or against the planted control-state entries of the same name in
 // PATH's populations (`control|account` keys, whose control name is PATH's storyline parameter).

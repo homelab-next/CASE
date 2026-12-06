@@ -1,4 +1,4 @@
-// The commands of an action (slice 25, task 4): a person REQUESTS an action (a typed kind, one exact target and a reason), each seat of the execute stage's rule APPROVES it (a person who holds the seat, or a persona of that seat in
+// The commands of an action: a person REQUESTS an action (a typed kind, one exact target and a reason), each seat of the execute stage's rule APPROVES it (a person who holds the seat, or a persona of that seat in
 // a synthetic setup, recorded simulated), and a person EXECUTES it: the simulator answers accepted or refused, the case records `action.executed`, and the action is entered in the setup's action store, which re-makes the world lake.
 // No code path signs, approves, executes or retries for anyone: every function here is called by a person's command (the server's, or the CLI's). The connector, the store and the world are the HOST's (src/modules/response/host.ts,
 // handed in by compose); this file imports none of them, so nothing here can read the effect table or the pristine lake.

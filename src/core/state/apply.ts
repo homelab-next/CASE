@@ -69,7 +69,7 @@ export function applyCase(s: CaseState, entry: Entry): CaseState {
  * applyLoops comes before applyRun too: it reads run.started to move a pending loop.bound to the run it binds, and the run as it was before.
  * applyMemory comes before applyRun for the same reason: it moves a pending memory.bound to the run that starts right after it.
  * applyBuilder reads only its own four entries. applyImprove is last: it reads the published products, the drafts, the run and the builder's
- * changes as this entry left them. applyOrg (slice 17) reads only its own state and the entries that open, fill and close a gate's wait.
+ * changes as this entry left them. applyOrg reads only its own state and the entries that open, fill and close a gate's wait.
  */
 export const REDUCERS: readonly Reducer[] = [applyCase, applyOrg, applyArchive, applyLoops, applyHandoffs, applyRegisters, applyClock, applyTrigger, applyStanding, applyDeadline, applyEvidence, applyHold, applyActions, applyMemory, applyCards, applyPerson, applyRun, applyAnalysis, applyPlaybooks, applyBuilder, applyImprove];
 
@@ -104,10 +104,10 @@ export function applyWith(state: CaseState, entry: Entry, reducers: readonly Red
   if (!isObj(entry)) return state;
   if (!isObj(entry.payload)) return skip(state, entry, "malformed payload");
   try {
-    // an entry the improve loop's rules refuse whoever reads it (slice 14); none can be in a ledger written before it
+    // an entry the improve loop's rules refuse whoever reads it; none can be in a ledger written before it
     const veto = probeVeto(state, entry) ?? authorityVeto(entry);
     if (veto !== null) return skip(state, entry, veto);
-    // a seats field of the wrong shape (slice 17) skips the whole entry, so no reducer reads the rest of it
+    // a seats field of the wrong shape skips the whole entry, so no reducer reads the rest of it
     const shape = seatsShapeProblem(entry);
     if (shape !== null) return skip(state, entry, shape);
     let next: CaseState = { ...state, seq: entry.seq, head_ts: entry.ts };

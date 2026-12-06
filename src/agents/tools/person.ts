@@ -1,4 +1,4 @@
-// ask_person (slice 8): a stage puts a question to the person running the investigation. Asking does not stop the agent's work.
+// ask_person: a stage puts a question to the person running the investigation. Asking does not stop the agent's work.
 import type { Json } from "../../core/canonical";
 import { openQuestions, runQuestions } from "../../core/state";
 import type { CaseState } from "../../core/state";

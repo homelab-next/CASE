@@ -149,7 +149,7 @@ const slotted = (s: Readonly<CaseState>, run: string, stage: string): SubloopSta
   Object.values(s.loop.children).filter((c) => c.run === run && c.stage === stage && c.slot !== undefined);
 
 /**
- * An async stage (slice 19): starts a child for each item of its fan-out (one child with none), up to the stage's cap, drives each as far as it goes without
+ * An async stage: starts a child for each item of its fan-out (one child with none), up to the stage's cap, drives each as far as it goes without
  * a person, and passes at once without waiting. Each child is a slot of this stage's attempt; one a stopped process made for its link is adopted, never
  * duplicated. The items past the cap are not started: the stage's output says how many were offered, started and capped. Never passes a gate.
  */
@@ -236,7 +236,7 @@ function endOfAll(recs: SubloopState[], reasonOf: (rec: SubloopState) => string 
 }
 
 /**
- * A collect stage (slice 19): holds on the children an async stage of this run started, one at a time in slot order (the engine's child hold), and when
+ * A collect stage: holds on the children an async stage of this run started, one at a time in slot order (the engine's child hold), and when
  * every one has ended records each `subloop.finished`, with its slot and the cards `returns` says, in one commit. A child that was stopped fails the stage with its
  * reason, as a stopped child of a plain sub-loop stage does. Run again after it finished, it returns what was recorded and writes nothing.
  */

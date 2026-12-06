@@ -207,7 +207,7 @@ export function isProfilePivot(p: PivotManifest, spec: ProfileSpec): boolean {
 }
 
 /**
- * The plan a profile stage proposes, built in code (slice 16): one sub-goal per profiled source ("Profile <source title>"), one step per profile
+ * The plan a profile stage proposes, built in code: one sub-goal per profiled source ("Profile <source title>"), one step per profile
  * pivot of that source from { type: source, value: <source id> } over the window, with the registry's free and weight and no estimate, through
  * the same step builder as the planner's routes. Every reason it cannot be built otherwise. It is only a proposal: a person accepts it.
  */
@@ -324,27 +324,27 @@ function termsOf(plan: Plan, input: { steps?: string[]; budgets?: Record<string,
 }
 
 /**
- * A person accepts the proposed plan. At a plan gate with a rule (slice 17) the person signs it as a seat, judged at the commit's time, and the
+ * A person accepts the proposed plan. At a plan gate with a rule the person signs it as a seat, judged at the commit's time, and the
  * sign-off is written in the acceptance's commit; at a gate with none, a seat or a note is refused and nothing changes from before.
  */
 export function acceptPlan(
   session: CaseSession, input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean; scope?: unknown }, deps: GateDeps,
-  /** A person's own explorer plan (slice 19), proposed in the same commit: it names the plan and the plan.proposed that carries it, and is built again on each attempt. */
+  /** A person's own explorer plan, proposed in the same commit: it names the plan and the plan.proposed that carries it, and is built again on each attempt. */
   explorer?: () => { plan: Plan; lead: EntryInput },
 ): PlanSigned {
   onlyAPerson(input.actor);
   if ((input.standing !== undefined || input.use_standing === true) && input.actor.kind !== "human") throw new PlanRefused("only a person may grant or draw on a standing budget");
-  // slice 23: a plan gate of more than one signer takes no standing budget and no plan of the person's own: each is one signer's act
+  // A plan gate of more than one signer takes no standing budget and no plan of the person's own: each is one signer's act
   if ((input.standing !== undefined || input.use_standing === true || explorer !== undefined) && quorumNow(session, deps) > 1) throw new PlanRefused(SINGLE_SIGNER_ONLY);
   const fixed = explorer === undefined ? proposedPlan(session) : null;
   for (let attempt = 0; attempt < SIGN_ATTEMPTS; attempt++) {
     const { plan, lead } = fixed !== null ? { plan: fixed, lead: undefined } : explorer!();
     const { steps, budgets } = termsOf(plan, input);
-    // slice 20: a standing budget drawn supplies the budgets a person would type for the steps it covers; one granted is written in this commit
+    // A standing budget drawn supplies the budgets a person would type for the steps it covers; one granted is written in this commit
     const standing = input.use_standing === true ? drawOf(session, plan, steps, budgets, deps) : null;
     if (standing !== null) for (const [k, v] of Object.entries(standing.steps)) budgets[k] = v;
     const granted = input.standing === undefined ? null : grantOf(session, plan, steps, input.standing, deps);
-    // slice 23: a loop that requires a scope signs one with the plan (what the case may query); a loop that does not takes none
+    // A loop that requires a scope signs one with the plan (what the case may query); a loop that does not takes none
     const scope = scopeOfAcceptance(session, input.scope);
     const sign = { ...(input.seat === undefined ? {} : { seat: input.seat }), ...(input.note === undefined ? {} : { note: input.note }) };
     // the rule from the run's bound stage and org, whatever the run's status: a paused gate keeps its rule
@@ -359,7 +359,7 @@ export function acceptPlan(
       }
       return { complete: true, accepted: true };
     }
-    // slice 23: a plan gate of more than one signer: every signer signs the same terms, and a sign-off short of the quorum is recorded alone
+    // A plan gate of more than one signer: every signer signs the same terms, and a sign-off short of the quorum is recorded alone
     const multi = rule.quorum > 1 ? planQuorum(session, rule, plan, steps, budgets, scope, input.actor) : null;
     if (multi !== null && multi.met) {
       // personas' sign-offs completed the quorum: the person accepts the plan on those terms, signing nothing more
@@ -410,7 +410,7 @@ function quorumNow(session: CaseSession, deps: GateDeps): number {
 }
 
 /**
- * What a plan gate of more than one signer (slice 23) needs before a sign-off or an acceptance, on the machinery of a signed publish gate: the terms every signer signs (the accepted steps in the plan's
+ * What a plan gate of more than one signer needs before a sign-off or an acceptance, on the machinery of a signed publish gate: the terms every signer signs (the accepted steps in the plan's
  * order, their budgets and the scope's hash) and whether the sign-offs already recorded complete the quorum. Throws SignRefused when the terms differ from those another signer signed, or from those the
  * quorum signed (so an acceptance is on the very terms that were signed).
  */
@@ -426,7 +426,7 @@ function planQuorum(session: CaseSession, rule: EffectiveRule, plan: Plan, steps
 }
 
 /**
- * In a synthetic setup, a persona signs a seat of the plan gate the run waits at (slice 23), made to by the person (`played_by`): a plan gate of more than one signer only, on the same terms as every
+ * In a synthetic setup, a persona signs a seat of the plan gate the run waits at, made to by the person (`played_by`): a plan gate of more than one signer only, on the same terms as every
  * other signer. The caller (the engine) has checked the setup, the org and the persona; this checks the rule, the seat and separation of duties as a person's sign-off is, and records it alone. It
  * never accepts the plan and never passes the gate: the person does, once the quorum is complete. Throws PlanRefused or SignRefused, writing nothing.
  */
@@ -530,7 +530,7 @@ class StaleSign extends Error {}
 /**
  * plan.accepted for `steps` (in the plan's order), a lane for each sub-goal that has one and no lane yet, and the plan gate passed: one commit.
  * A sign-off, when the gate has a rule, comes first in it, and the commit carries the time it was judged at. `lead`, a person's own plan.proposed
- * (slice 19), is written first of all, and the sign-off's bounds begin after it.
+ *, is written first of all, and the sign-off's bounds begin after it.
  */
 function writeAcceptance(
   session: CaseSession, plan: Plan, steps: string[], budgets: Record<string, number>, actor: Actor, sign?: { signed: EntryInput; at: string; head: number }, lead?: EntryInput,
@@ -553,7 +553,7 @@ function writeAcceptance(
     }
     out.push({ type: "gate.passed", actor, ...link(session), payload: { gate: "plan" } });
     const head = lead === undefined ? [] : [lead];
-    // slice 20: the grant or the draw is written in this very commit, after the acceptance it belongs to, so a stop cannot leave one without the other
+    // The grant or the draw is written in this very commit, after the acceptance it belongs to, so a stop cannot leave one without the other
     const firstSeq = state.seq + 1 + head.length + (sign === undefined ? 0 : 1);
     if (standing.drew !== null) out.push({ type: "standing.drew", actor, ...link(session), payload: { grant: { ...standing.drew.grant }, plan: plan.id, steps: { ...standing.drew.steps }, uses_after: standing.drew.uses_after } });
     if (standing.granted !== null) {
@@ -564,7 +564,7 @@ function writeAcceptance(
   }, sign === undefined ? {} : { at: sign.at });
 }
 
-/** The improve loop's Probe stage (slice 14), the one actor besides a person whose plan acceptance the fold reads, and only in a probe child. */
+/** The improve loop's Probe stage, the one actor besides a person whose plan acceptance the fold reads, and only in a probe child. */
 export const PROBE_ACTOR: Actor = { kind: "system", id: "improve-probe" };
 
 /**
@@ -582,7 +582,7 @@ export function probeAcceptPlan(session: CaseSession): boolean {
 }
 
 /**
- * What a person's explorer holds, built into a plan on the plan proposed now (slice 19), or why not. Only a person, only at the plan gate with a
+ * What a person's explorer holds, built into a plan on the plan proposed now, or why not. Only a person, only at the plan gate with a
  * proposed plan, never in a probe child (its plan is accepted by code and nothing here widens that), and only on the plan the explorer was
  * drawn from. The result is a plan with the next plan id and the proposal that carries it; nothing is written.
  */

@@ -1,4 +1,4 @@
-// The hashes that chain an action's case entries (slice 25): the request hash (sha256 of the canonical {id, kind, target, reason}) and the hash of each sign-off's payload. Not browser-safe (it hashes): the fold (src/core/state/actions.ts)
+// The hashes that chain an action's case entries: the request hash (sha256 of the canonical {id, kind, target, reason}) and the hash of each sign-off's payload. Not browser-safe (it hashes): the fold (src/core/state/actions.ts)
 // is, and counts; the writers and verify recompute here and trust no recorded hash.
 import { actionPayloadProblem } from "./actions";
 import type { ActionEntryType } from "./actions";

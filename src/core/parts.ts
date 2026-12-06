@@ -1,7 +1,7 @@
-// A known answer's parts (slice 16): a label, a set, an interval, a metric, and the one hard fail, forbid; and (slice 18) cost, which weighs a triage
+// A known answer's parts: a label, a set, an interval, a metric, and the one hard fail, forbid; and cost, which weighs a triage
 // disposition against the whole task; and (CTI flow) calibration, which scores how far a likelihood term is from the band the evidence supports. Each reads one field of the
 // product from a closed list and is scored in code alone: pure, browser-safe, integers only, every ratio through roundDiv. No model sees a
-// part. The JSON shape is pivot's TruthPart. An answer without parts is scored by the slice 14 code, unchanged (src/core/score.ts).
+// part. The JSON shape is pivot's TruthPart. An answer without parts is scored by the code the improve loop gave, unchanged (src/core/score.ts).
 import { CATEGORIES, CLAIM_ID, CLAIM_VERDICTS, DECONFLICTIONS, JUDGMENT_LIMITS, LIKELIHOOD_TERMS, TOPIC_ID, EFFECT_LABELS, ENTITY_ROLES, INQUIRIES, NOTIFY_OUTCOMES, REFERRALS, VERDICTS, kindOf } from "./envelope";
 import { DISPOSITIONS, ROUTES } from "./triage";
 import type { Disposition } from "./triage";
@@ -12,7 +12,7 @@ import type { Product } from "./types";
 export type { Interval } from "./envelope";
 export { CLAIMS_MAX, CLAIM_VERDICTS, JUDGMENT_LIMITS, LIKELIHOOD_TERMS } from "./envelope";
 
-// PART_SCORERS and PART_FIELDS are PATH's own lists (a test keeps them equal to PATH's); CASE's additions (slice 20) are listed beside them and are
+// PART_SCORERS and PART_FIELDS are PATH's own lists (a test keeps them equal to PATH's); CASE's additions are listed beside them and are
 // the ones validation and scoring use: `lead`, which scores how long before an impact a warning was given, and the fields `metrics` and `warned`.
 export const PART_SCORERS = ["label", "set", "interval", "metric", "forbid", "cost", "timeline", "calibration"] as const;
 export const CASE_PART_SCORERS = [...PART_SCORERS, "lead"] as const;
@@ -20,9 +20,9 @@ export type PartScorer = (typeof CASE_PART_SCORERS)[number];
 export const PART_FIELDS = ["verdict", "entities", "window", "items", "coverage", "disposition", "route", "category", "inquiry", "deconfliction", "notify", "referral", "timeline", "claims", "judgments"] as const;
 export const CASE_PART_FIELDS = [...PART_FIELDS, "metrics", "warned", "effect"] as const;
 export type PartField = (typeof CASE_PART_FIELDS)[number];
-/** Fields a later slice defines; none now (slice 18 defined disposition and route). */
+/** Fields reserved for a later release; none now. */
 export const RESERVED_PART_FIELDS: readonly string[] = [];
-/** A timeline part (slice 24, PATH's own limits): at most `items` {key, at} pairs; `skew_ms` is the stack's own clock skew the match allows. */
+/** A timeline part (PATH's own limits): at most `items` {key, at} pairs; `skew_ms` is the stack's own clock skew the match allows. */
 export const TIMELINE_LIMITS = { items: 64, skew_ms: 3_600_000 } as const;
 const TIMELINE_KEY = /^[a-z0-9][a-z0-9._-]*$/;
 const ISO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
@@ -62,13 +62,13 @@ export type AnswerPart =
   | { id: string; scorer: "interval"; field: "window"; weight: number; truth: Interval; slack_ms?: number }
   | { id: string; scorer: "metric"; field: "items" | "coverage"; weight: number; truth: number; tolerance: number; select?: string }
   | { id: string; scorer: "forbid"; field: "verdict" | "entities" | "items" | "disposition" | "route" | "category" | "inquiry" | "deconfliction" | "notify" | "referral" | "effect" | "claims"; values: string[]; role?: EntityRole }
-  /** (slice 18) No weight: it multiplies the task. `costs` holds the cost, 0 to 1000, of each other disposition the product may state. */
+  /** No weight: it multiplies the task. `costs` holds the cost, 0 to 1000, of each other disposition the product may state. */
   | { id: string; scorer: "cost"; field: "disposition"; truth: Disposition; costs: Record<string, number> }
-  /** (slice 20) How long before the impact the warning was given: 0 when late or none, else 1000 * min(lead, full_ms) / full_ms. */
+  /** How long before the impact the warning was given: 0 when late or none, else 1000 * min(lead, full_ms) / full_ms. */
   | { id: string; scorer: "lead"; field: "warned"; weight: number; truth: { impact_at: string; full_ms: number } }
-  /** (slice 24) The product's `timeline` against the truth's events: recall within `skew_ms`, times the share of matched pairs in the truth's order. */
+  /** The product's `timeline` against the truth's events: recall within `skew_ms`, times the share of matched pairs in the truth's order. */
   | { id: string; scorer: "timeline"; field: "timeline"; weight: number; truth: TimelineItem[]; skew_ms: number }
-  /** (slice 20) A metric part on a status report's metrics reads the metric named by `select`. */
+  /** A metric part on a status report's metrics reads the metric named by `select`. */
   | { id: string; scorer: "metric"; field: "metrics"; weight: number; truth: number; tolerance: number; select: string };
 
 /** A part's row on an output's score: `hit` only for a forbid part the product hit. */
@@ -355,7 +355,7 @@ export function producedOf(field: PartField, product: Product, role?: EntityRole
       return { kind: "interval", value: { from: product.window.from, to: product.window.to } };
     }
     case "items": {
-      // slice 24: an investigative assessment's items are the elements of the offence it states (and the weak link it discloses): their key is the lower-cased entity, the cause no part of it
+      // An investigative assessment's items are the elements of the offence it states (and the weak link it discloses): their key is the lower-cased entity, the cause no part of it
       if (kind === "assessment" && (product.variant === "investigative" || product.variant === "verification") && Array.isArray(product.items)) {
         return { kind: "set", items: once(product.items.filter((it) => it.verdict === "deviate").map((it) => ({ key: it.entity.trim().toLowerCase() }))) };
       }
@@ -603,7 +603,7 @@ export function auditGap(parts: readonly AnswerPart[], product: Product): "no cl
 }
 
 /**
- * An output's score from its claims component (the slice 14 number, or null) and its parts. Not drafted: 0, every part row 0, nothing
+ * An output's score from its claims component (the number the improve loop gave, or null) and its parts. Not drafted: 0, every part row 0, nothing
  * failed. Drafted: any forbid hit → 0, `failed` the ids that hit, in part order; else roundDiv(Σ w·s, Σ w) over the claims (weight
  * claims_weight, skipped when null or weighted 0) and the parts that are not forbid; null when nothing counts.
  */
@@ -619,7 +619,7 @@ export function combineParts(parts: readonly AnswerPart[], claims_weight: number
   if (failed.length > 0) return { score: 0, parts: rows, failed };
   const cost = parts.find((p): p is Extract<AnswerPart, { scorer: "cost" }> => p.scorer === "cost");
   if (cost !== undefined) {
-    // slice 18: the claims and weighted parts make a base, and the cost part takes its share of the whole task off it
+    // The claims and weighted parts make a base, and the cost part takes its share of the whole task off it
     let n = 0, d = 0;
     if (claims !== null && claims_weight > 0) { n += claims_weight * claims; d += claims_weight; }
     parts.forEach((p, i) => {

@@ -1,8 +1,8 @@
-// The known answer on a published product (slice 14): what the person knows the right answer was, and the findings they expect, which a later
+// The known answer on a published product: what the person knows the right answer was, and the findings they expect, which a later
 // improve run scores its probes against. It is shown under the product it is about, as text, with who set it and when; the form is a person's
 // who may write (off while replaying), and never in a probe child or an improve case (neither holds a known answer). The marking offered is
 // never below the case's or the product's. Save sends set_known_answer and Withdraw withdraw_known_answer; what is saved arrives on the stream.
-// An answer's parts (slice 16) are listed read-only, by id, scorer, field, weight and the size of their truth, never the truth's values; Save
+// An answer's parts are listed read-only, by id, scorer, field, weight and the size of their truth, never the truth's values; Save
 // sends them back as they are, so a change of the text keeps them. They are set with `improve answer --parts` or `synth answer`.
 import type { CaseState, KnownAnswerState } from "../../core/state";
 import { CONFIDENCES, MARKINGS, strictest } from "../../core/types";

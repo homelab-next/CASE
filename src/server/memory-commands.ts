@@ -1,4 +1,4 @@
-// A case's type and its notebook (slice 13), as the person's commands on the case. A note is added, revised or dropped in the person's name; the
+// A case's type and its notebook, as the person's commands on the case. A note is added, revised or dropped in the person's name; the
 // case's type is set (or cleared) by the person, and during a run the same commit binds memory again, so the stages that start afterwards read
 // the lessons of the new type. When the type answers the question Frame put to the person, the run held for it goes on, as an answer does.
 import type { Schema } from "../core/schema";

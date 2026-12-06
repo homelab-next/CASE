@@ -101,7 +101,7 @@ export interface EngineDeps {
    */
   lock?: LoopLock;
   memory?: MemoryHost;
-  /** How a run reads the register store (slice 21): the version of the registers a loop reads, as of the case's now. The host's (compose). Without it a run binds the empty register. */
+  /** How a run reads the register store: the version of the registers a loop reads, as of the case's now. The host's (compose). Without it a run binds the empty register. */
   registers?: RegisterHost;
   case_types?: readonly CaseType[];
   /** How the improve loop reaches its tasks, its staging store and its probe children: the host's. A probe child's engine reads its staged version through it. */
@@ -110,9 +110,9 @@ export interface EngineDeps {
   org?: LoadedOrg | null;
   /** True when the configuration is a synthetic setup's (config.synthetic). Set by compose. */
   synthetic?: boolean;
-  /** How a plan gate learns what a standing budget has had drawn on it and whether it was revoked (slice 20): the host's, over the cases it holds. */
+  /** How a plan gate learns what a standing budget has had drawn on it and whether it was revoked: the host's, over the cases it holds. */
   standing?: StandingHost;
-  /** What an action is handed to (slice 25): the simulator, the action store and the world; set by compose only for a synthetic effects setup. Absent: no action is taken. */
+  /** What an action is handed to: the simulator, the action store and the world; set by compose only for a synthetic effects setup. Absent: no action is taken. */
   actions?: ActionHost;
 }
 /** How the engine reaches the shared store: the host's. It reads at a bind and files proposals; it never accepts. */
@@ -187,7 +187,7 @@ export class Engine {
 
   /**
    * The deps this engine works with now: the given ones with pipeline, profile and components those of the case's run (its bound version, or
-   * the current version of its loop). A run that bound a version keeps the copy it bound with until it ends. A run from before slice 12 (no
+   * the current version of its loop). A run that bound a version keeps the copy it bound with until it ends. A run from before loops (no
    * loop.bound) gets the current version's pipeline and profile and no components, so its stages read the registry as they did. With no
    * `deps.loops`, the given deps.
    */
@@ -339,7 +339,7 @@ export class Engine {
       const lock = this.session.blobs.put(canonical(lockBody as unknown as Json));
       // what the run is given from the shared store, chosen in code and locked into the case: read once, here
       const memory = bindEntry(this.session, state, loop, this.deps, actor);
-      // the register version the run reads (slice 21), a snapshot of the active entries at the case's now, kept in the case; too many entries refuse the start
+      // the register version the run reads, a snapshot of the active entries at the case's now, kept in the case; too many entries refuse the start
       const registers = this.registerEntry(pipeline, actor);
       return [
         { type: "loop.bound", actor, payload: { loop: id, version: loop.manifest.version, hash: pipeline.hash, lock } },
@@ -614,14 +614,14 @@ export class Engine {
 
   /**
    * A person accepts the proposed plan, whole or in part, with budgets for its costly steps; at a plan gate with a rule, signing it as `seat`
-   * (slice 17). Throws PlanRefused or SignRefused; advances nothing.
+   *. Throws PlanRefused or SignRefused; advances nothing.
    */
   acceptPlan(input: { steps?: string[]; budgets?: Record<string, number>; actor: Actor; seat?: string; note?: string; standing?: StandingGrantInput; use_standing?: boolean; scope?: unknown }): PlanSigned {
     return acceptPlan(this.session, input, this.bound);
   }
 
   /**
-   * In a synthetic setup, the person makes a persona of the bound org sign a seat of the plan gate the run waits at (slice 23): a plan gate that names more than one signer only, on the
+   * In a synthetic setup, the person makes a persona of the bound org sign a seat of the plan gate the run waits at: a plan gate that names more than one signer only, on the
    * same terms as every other signer's. The persona is the actor, the sign-off is `simulated` and `played_by` the person; it never accepts the plan or passes the gate (the person does,
    * once the quorum is complete). Refused as `simulateSign` is, and when the gate has one signer. Throws SignRefused or PlanRefused; advances nothing.
    */
@@ -639,7 +639,7 @@ export class Engine {
   }
 
   /**
-   * A person's explorer plan (slice 19), proposed in their name at the plan gate: the starts, goals and picks come as identifiers and are rebuilt
+   * A person's explorer plan, proposed in their name at the plan gate: the starts, goals and picks come as identifiers and are rebuilt
    * from the registry. Throws PlanRefused; advances nothing. The plan is not accepted until the person accepts it.
    */
   proposeExplorerPlan(input: { edit: unknown; actor: Actor }): Plan {
@@ -685,7 +685,7 @@ export class Engine {
   /**
    * A person rules on reviewers who disagree: follow one of the two (its stage id), or neither, with a note. A ruling holds until it is replaced:
    * it goes to the analyst, and both reviewers see it. The person may rule again while the run is in progress; at the publish gate a revised
-   * ruling waits for sendBackChanges (slice 10, reversing controller ruling 6). It passes no gate. Throws RunRefused.
+   * ruling waits for sendBackChanges (reversing controller ruling 6). It passes no gate. Throws RunRefused.
    */
   rule(actor: Actor, conflict: string, follow: string | null, note: string): void {
     if (actor.kind !== "human") throw new RunRefused("only a person may rule on a conflict");
@@ -731,7 +731,7 @@ export class Engine {
   }
 
   /**
-   * In a synthetic setup, the person makes a persona of the bound org sign the publish gate the run waits at (slice 17): the persona is the
+   * In a synthetic setup, the person makes a persona of the bound org sign the publish gate the run waits at: the persona is the
    * actor, the sign-off is `simulated` and `played_by` the person, and a publication it completes is marked simulated. Refused unless the
    * gate has a rule, the configuration is a synthetic setup's, the org the run bound is synthetic and lists the persona, and its seat qualifies
    * and passes separation of duties (never by policy). Throws SignRefused or PublishRefused; advances nothing.
@@ -752,7 +752,7 @@ export class Engine {
   }
 
   /**
-   * In a synthetic setup, the person makes a persona of the bound org approve an action (slice 25): the persona is the actor, the approval is `simulated` and `played_by` the person. Refused unless the configuration is a
+   * In a synthetic setup, the person makes a persona of the bound org approve an action: the persona is the actor, the approval is `simulated` and `played_by` the person. Refused unless the configuration is a
    * synthetic setup's, the org the run bound is synthetic and lists the persona; the seat is the persona's own. The approval is the action module's (a seat of the execute stage's rule, each_seat). Signs no gate and advances nothing.
    */
   simulateApproveAction(input: { actor: Actor; persona: string; id: string; seat: string }): { id: string; complete: boolean } {
@@ -769,7 +769,7 @@ export class Engine {
   }
 
   /**
-   * The persona that accepts a handoff's request, as an actor (slice 19): only in a synthetic setup, and only a persona of the synthetic org this
+   * The persona that accepts a handoff's request, as an actor: only in a synthetic setup, and only a persona of the synthetic org this
    * configuration names. The receiver has bound no org yet (its run waits for the acceptance), so the configuration's org is the one asked. Throws
    * SignRefused, writing nothing. The acceptance itself is the workbench's, checked at the seat's gate; nothing here signs or passes a gate.
    */
@@ -783,7 +783,7 @@ export class Engine {
   }
 
   /**
-   * The receiver binds its synthetic org before a persona decides its request (slice 19): a persona's decision is judged against the org the ledger bound, so the
+   * The receiver binds its synthetic org before a persona decides its request: a persona's decision is judged against the org the ledger bound, so the
    * org is bound first, by the engine, and the run's own start binds the same org again. Nothing when an org is already bound; SignRefused when this is not a
    * synthetic setup with a synthetic org.
    */
@@ -863,7 +863,7 @@ export class Engine {
         this.session.commit(() => [this.paused(ENGINE, why)]);
         return this.summary();
       }
-      // a bound run reads its lock and never meets a changed pipeline. A run started before slice 12 recorded the old formula's hash of the
+      // a bound run reads its lock and never meets a changed pipeline. A run started before loops recorded the old formula's hash of the
       // same stages, which a loop keeps as legacy_hash, and is held to its loop as the root has it now
       const started = this.startedWith();
       if (this.held === null && (started === null || (started !== d.pipeline.hash && started !== d.pipeline.legacy_hash))) {

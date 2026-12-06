@@ -1,4 +1,4 @@
-// The person answers a question a stage put to them (slice 8): their answer is a card of theirs, and a run held for that stage's questions goes on once none is left.
+// The person answers a question a stage put to them: their answer is a card of theirs, and a run held for that stage's questions goes on once none is left.
 import type { Schema } from "../core/schema";
 import { waitingOn } from "../core/state";
 import { MARKINGS, PERSON_BASES } from "../core/types";

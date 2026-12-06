@@ -434,7 +434,7 @@ export function draftOf(loop: ResolvedLoop): LoopDraft {
 /**
  * A draft's stages as the loop file names them: a stage the loop `current` names by id, whose body in the draft is still the body of that stage
  * manifest, stays a reference to it; any other stage (an edited one, a new one) is written inline. So a form save writes as a new version only the
- * stages the person edited, and an unrelated edit leaves the loop's legacy hash, which a run from before slice 12 is held to, as it was.
+ * stages the person edited, and an unrelated edit leaves the loop's legacy hash, which a run from before loops is held to, as it was.
  */
 export function keptStages(draft: LoopDraft, current: ResolvedLoop | null): Json[] {
   if (current === null || current.manifest.id !== draft.id) return draft.stages;
@@ -460,7 +460,7 @@ export function loopText(draft: LoopDraft, version: number, current: ResolvedLoo
   return `${WRITTEN_HEADER}\n${toYaml({
     kind: "loop", id: draft.id, title: draft.title, about: draft.about, version, profile: draft.profile, entry: draft.entry, stages: keptStages(draft, current),
     inputs: draft.inputs, outputs: draft.outputs, components: draft.components, uses: draft.uses,
-    // the key is written only when there is a case type, so a loop saved before slice 13 is written as it was
+    // the key is written only when there is a case type, so a loop saved before memory is written as it was
     ...(typeof draft.case_type === "string" ? { case_type: draft.case_type } : {}),
   })}`;
 }

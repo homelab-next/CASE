@@ -1,4 +1,4 @@
-// Slice 14: a probe's output is scored against a known answer in code. Pure and browser-safe: no session, no deps, no model, no clock.
+// A probe's output is scored against a known answer in code. Pure and browser-safe: no session, no deps, no model, no clock.
 // `src/core/verify.ts` recomputes a recorded sheet with `rescore`; a model's part (which produced finding states a claim code left
 // unmatched, and a verdict on an answer's text when it has no expected finding) is an input here, never a number.
 import { combineParts, roundDiv } from "./parts";
@@ -142,28 +142,28 @@ function mean(xs: readonly number[]): number | null {
  * One output's score against one known answer. A matched expected finding scores 500 + round(250 * (1 − ld)) + round(250 * (1 − cd));
  * an unmatched one 0; the output the rounded mean of them. The distances are recorded in thousandths, so every number is an integer.
  * An incomplete output scores 0. With no expected finding the output is scored from `text` (1000, 500, 0), or is unscored (null).
- * `text` is kept only where it scored. With parts (slice 16), that score is the claims component, weighed beside the parts by
- * combineParts; with none, the OutputScore is exactly slice 14's, with no `claims`, `parts` or `failed`.
+ * `text` is kept only where it scored. With parts, that score is the claims component, weighed beside the parts by
+ * combineParts; with none, the OutputScore is exactly the improve loop's, with no `claims`, `parts` or `failed`.
  */
 export function scoreOutput(
   probe: { probe: string; candidate: string; task: string }, output: ProbeOutput, answer: AnswerCopy, scale: readonly string[],
   extra: readonly ModelMatch[] = [], text: "agrees" | "partly" | "disagrees" | null = null,
 ): OutputScore {
-  // slice 24: an output whose evidence breaks the chain of custody scores 0 whatever else it holds (the reason is a ledger fact, never truth); the rows of what it would have scored stay
+  // An output whose evidence breaks the chain of custody scores 0 whatever else it holds (the reason is a ledger fact, never truth); the rows of what it would have scored stay
   const broken = output.outcome === "drafted" && output.custody !== undefined && output.custody.length > 0;
   if (broken) {
     const was = scoreOutput(probe, { ...output, custody: undefined }, answer, scale, extra, text);
     return { ...was, score: 0, reason: "custody" };
   }
   if (answer.parts === undefined) return scoreClaims(probe, output, answer, scale, extra, text);
-  // with parts (slice 16): the slice 14 score is the claims component, weighed beside the parts (src/core/parts.ts)
+  // with parts: the score the improve loop gave is the claims component, weighed beside the parts (src/core/parts.ts)
   const claims = scoreClaims(probe, output, answer, scale, extra, text);
   const product = output.outcome === "drafted" ? output.product : null;
   const got = combineParts(answer.parts, answer.claims_weight ?? 0, claims.score, product);
   return { ...claims, score: got.score, claims: claims.score, parts: got.parts, failed: got.failed };
 }
 
-/** The slice 14 score of an output: its claims and text verdict alone, exactly as before parts. */
+/** The improve loop's score of an output: its claims and text verdict alone, exactly as before parts. */
 function scoreClaims(
   probe: { probe: string; candidate: string; task: string }, output: ProbeOutput, answer: AnswerCopy, scale: readonly string[],
   extra: readonly ModelMatch[], text: "agrees" | "partly" | "disagrees" | null,

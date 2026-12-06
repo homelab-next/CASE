@@ -1,4 +1,4 @@
-// The execute stage (slice 25): the human gate of an action. A script stage that signs nothing, executes nothing and writes nothing: it waits until the seats of its rule (one signer from each, each_seat) have approved a
+// The execute stage: the human gate of an action. A script stage that signs nothing, executes nothing and writes nothing: it waits until the seats of its rule (one signer from each, each_seat) have approved a
 // request and a person has executed it (src/pipeline/actions.ts, a person's command), then passes with the action's id, kind, target and the instant it was executed. A refused execution (the connector said so) stalls with its
 // sentence: the stage never retries. Nothing here reads the effect table, the world or a clock.
 import type { Json } from "../../core/canonical";

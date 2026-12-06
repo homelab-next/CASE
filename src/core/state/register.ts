@@ -1,4 +1,4 @@
-// The fold of the two register entries a case holds (slice 21): `register.requested` (by the person, or a persona in a synthetic setup, who passed the publish gate,
+// The fold of the two register entries a case holds: `register.requested` (by the person, or a persona in a synthetic setup, who passed the publish gate,
 // in that gate's own commit) and `register.settled` (the engine's mirror of the entry the register store made). Both optional on the state: a ledger with neither
 // folds as it always did. The commit rules (the same commit as gate.signed, gate.passed and decision.recorded; the body equal to the decision) are verify's to recompute.
 // The register store's own entries (register.opened, register.entered) are a store's: a case fold ignores them.

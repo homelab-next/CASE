@@ -1,4 +1,4 @@
-// The action store (slice 25, R5): the setup's one record of what was done to its world. A ledger of its own (chain id "actions") at <store>/ledger.sqlite, hash-chained like the register store.
+// The action store (R5): the setup's one record of what was done to its world. A ledger of its own (chain id "actions") at <store>/ledger.sqlite, hash-chained like the register store.
 // Only this class writes it, and only the workbench calls it, only in a synthetic setup (the stamp, `action.opened`, is synthetic or not; a store stamped real takes no entry). An entry comes from
 // the `action.executed` a person's command wrote in a source case (`enter` takes its source: case, seq and hash); the store makes it by the engine, once. Every refusal writes nothing: the fold's
 // own rules are the check, run on the entry before it is appended. The world lake is made from this store and the effect table (src/modules/effects-world.ts).

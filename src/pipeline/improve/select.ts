@@ -1,4 +1,4 @@
-// Select, the first stage of an improve loop (slice 14): takes the tasks the person's request names from the loaded cases of the case type, and the
+// Select, the first stage of an improve loop: takes the tasks the person's request names from the loaded cases of the case type, and the
 // target loop's current version. Of a task it keeps what the original run did, from named fields of its state; of a known answer it keeps only the
 // seq and hash of its entry. The judge is blind until it runs: no answer text and no claim passes through this file.
 import { canonical } from "../../core/canonical";

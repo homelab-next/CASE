@@ -83,7 +83,7 @@ export interface PlanState {
   budgets: Record<string, number>;
   /** The price a person asked for, per step of the current plan (null: asked, and none could be given). Cleared by every plan.proposed. */
   estimates: Record<string, Cost | null>;
-  /** Slice 23: the scope the accepted plan was signed with, when its loop requires one; absent otherwise. A new plan clears it. */
+  /** The scope the accepted plan was signed with, when its loop requires one; absent otherwise. A new plan clears it. */
   scope?: ScopeState;
   /** `by` is "workbench" when the step was last started by code, not by a model. */
   steps: Record<string, { status: "pending" | "running" | StepOutcome; cards: string[]; note: string; by?: "workbench" }>;
@@ -171,24 +171,24 @@ export interface SubloopState {
   key: string; run: string; stage: string; attempt: number; child: string; loop: string; loop_hash: string; input_hash: string; inputs: BlobRef; depth: number; started_seq: number;
   /** The hash of the child's first entry, as subloop.started recorded it; null when it recorded none. */
   origin: string | null;
-  /** The slot of a fanned-out start (slice 19); absent for an unslotted one. */
+  /** The slot of a fanned-out start; absent for an unslotted one. */
   slot?: number;
   finished: null | { child_run: string; head: { seq: number; hash: string }; outcome: "published" | "completed" | "stopped"; output_hash: string; output: BlobRef; cards: string[]; seq: number };
 }
-/** The loop a case is for, the version its run is bound to, its parent when it is a child, and the children its runs made (slice 12). */
+/** The loop a case is for, the version its run is bound to, its parent when it is a child, and the children its runs made. */
 export interface LoopState {
-  /** The loop the case was made for; null on a ledger from before slice 12 (read as the default loop). */
+  /** The loop the case was made for; null on a ledger from before loops (read as the default loop). */
   id: string | null;
   /** A loop.bound not yet followed by its run.started. */
   pending: { loop: string; version: number; hash: string; lock: BlobRef; seq: number } | null;
-  /** What the current run started with; null for a run with no loop.bound (one from before slice 12). */
+  /** What the current run started with; null for a run with no loop.bound (one from before loops). */
   bound: { loop: string; version: number; hash: string; lock: BlobRef; seq: number } | null;
   /** Set on a child case: the stage of the parent's run that made it. */
   parent: { case: string; run: string; stage: string; attempt: number; loop: string; input_hash: string; depth: number; floor: Marking; compartments?: Compartment[] } | null;
   children: Record<string, SubloopState>;
   /** Every subloop.started of the case, over all its runs. */
   child_count: number;
-  /** Sub-loops started in a slot (a fan-out, slice 19); absent until one is, so an old ledger folds as it did. `child_count` counts the unslotted starts only. */
+  /** Sub-loops started in a slot (a fan-out); absent until one is, so an old ledger folds as it did. `child_count` counts the unslotted starts only. */
   fan_count?: number;
 }
 
@@ -203,7 +203,7 @@ export interface BuilderProbe {
   id: string; kind: "pivot" | "query"; source: string; pivot: string | null; value: Observable | null; text: string | null; window: TimeWindow; why: string; by: string; seq: number;
   decided: null | { approved: boolean; query: string | null; outcome: "ran" | "refused" | "rejected"; detail: string; by: string; seq: number };
 }
-/** What a builder session proposed and probed, and what the person decided (slice 12, part B). Empty in a case's ledger. */
+/** What a builder session proposed and probed, and what the person decided (part B). Empty in a case's ledger. */
 export interface BuilderState { changes: Record<string, BuilderChange>; probes: Record<string, BuilderProbe> }
 
 /** A note of the case's notebook: who wrote it (an agent, with its stage, or a person), when, and a person's latest revision or drop. */
@@ -213,9 +213,9 @@ export interface NoteState {
 }
 /** A memory.bound as the fold keeps it, with the seq it was written at. */
 export interface BoundMemory { lock: BlobRef; store: { origin: string | null; head: { seq: number; hash: string } }; case_type: string | null; lessons: { lesson: string; hash: string }[]; seq: number }
-/** The case's type, its notebook, and what the run in progress was given from the shared store (slice 13). */
+/** The case's type, its notebook, and what the run in progress was given from the shared store. */
 export interface MemoryState {
-  /** The case's type; null when none was set (a ledger from before slice 13, or a case the person gave none). */
+  /** The case's type; null when none was set (a ledger from before memory, or a case the person gave none). */
   type: string | null; type_by: { actor: string; seq: number } | null;
   /** What Frame proposed, while no type is set. */
   proposed_type: { type: string; why: string; seq: number } | null;
@@ -226,8 +226,8 @@ export interface MemoryState {
   bound: BoundMemory | null;
 }
 
-/** A person's known answer on one published product of a task case (slice 14), with the entry that set it. */
-/** `parts` and `claims_weight` (slice 16) only when the answer has parts. */
+/** A person's known answer on one published product of a task case, with the entry that set it. */
+/** `parts` and `claims_weight` only when the answer has parts. */
 export interface KnownAnswerState {
   product: number; draft_hash: string; text: string; findings: ExpectedFinding[]; marking: Marking; by: string; seq: number; hash: string; ts: string;
   parts?: AnswerPart[]; claims_weight?: number;
@@ -236,7 +236,7 @@ export interface KnownAnswerState {
 export interface TaskState {
   task: string; case: string; origin: string; head: { seq: number; hash: string }; product: { n: number; draft_hash: string }; answer: { seq: number; hash: string };
   marking: Marking; inputs: BlobRef; record: BlobRef;
-  /** Slice 23: the labels of the task case and its product; absent for a task with none. */
+  /** The labels of the task case and its product; absent for a task with none. */
   compartments?: Compartment[];
 }
 /** A candidate Propose made: staged (its lock and hash) or dropped with the reason. */
@@ -249,7 +249,7 @@ export interface ProbeState {
     output: BlobRef; lookups: number; tokens: number; seq: number;
   };
 }
-/** An improve case's request and the record of its run (slice 14), and, on a probe child, the probe it is. */
+/** An improve case's request and the record of its run, and, on a probe child, the probe it is. */
 export interface ImproveState {
   /** What the person asked for when the improve case was made; null in every other case. */
   /** `repeats` only when more than 1: how many times each candidate and the base is probed on each task. */
@@ -299,7 +299,7 @@ export interface CaseState {
   /** For each draft hash made after a reviewer sent work back, that reviewer's stage id (the latest revision with the hash wins). */
   made_for: Record<string, string>;
   conflicts: Record<string, ConflictState>;
-  // the person (slice 8)
+  // the person
   /** Questions put to the person, keyed by id. */
   questions: Record<string, QuestionState>;
   /** The person's overrules, keyed by finding id: case-wide, not per run. */
@@ -312,36 +312,36 @@ export interface CaseState {
   conversation: { turn: string; asked: string; answer: string | null; cites: string[]; request: string | null; asked_seq: number; ended: string | null }[];
   /** Model use by your agent (the conversation), kept apart from the run's: a question does not spend the run's budget. */
   agent_usage: { usage: Usage; calls: number };
-  /** Unloads and loads of the case, and the choice to unload it after publishing (slice 11). */
+  /** Unloads and loads of the case, and the choice to unload it after publishing. */
   archive: ArchiveState;
-  /** The case's loop, its bound version, its parent and its children (slice 12). */
+  /** The case's loop, its bound version, its parent and its children. */
   loop: LoopState;
-  /** A builder session's changes and probes (slice 12, part B); empty for a case. */
+  /** A builder session's changes and probes (part B); empty for a case. */
   builder: BuilderState;
-  /** The case's type, its notebook and what its run was given from memory (slice 13). */
+  /** The case's type, its notebook and what its run was given from memory. */
   memory: MemoryState;
-  /** Known answers on the case's published products, keyed by the product's number (slice 14). */
+  /** Known answers on the case's published products, keyed by the product's number. */
   answers: Record<string, KnownAnswerState>;
-  /** An improve case's request and run, or a probe child's mark (slice 14); empty in every other case. */
+  /** An improve case's request and run, or a probe child's mark; empty in every other case. */
   improve: ImproveState;
-  /** The bound org, the sign-offs of the gate the run waits at, the decisions and the requester (slice 17); empty with no org and no rule. */
+  /** The bound org, the sign-offs of the gate the run waits at, the decisions and the requester; empty with no org and no rule. */
   org: OrgState;
-  /** What the case made for others and was handed (slice 19); absent until a handoff entry is applied, so a ledger without one folds as it always did. */
+  /** What the case made for others and was handed; absent until a handoff entry is applied, so a ledger without one folds as it always did. */
   handoffs?: HandoffsState;
-  /** The simulated clock the case runs on (slice 20); absent until clock.bound is applied, so a ledger without one folds as it always did. */
+  /** The simulated clock the case runs on; absent until clock.bound is applied, so a ledger without one folds as it always did. */
   clock?: { mode: "sim"; start: string; seq: number };
-  /** What fired the case, what followed it and what it made skip (slice 20); absent until a trigger entry is applied. */
+  /** What fired the case, what followed it and what it made skip; absent until a trigger entry is applied. */
   trigger?: TriggerState;
-  /** The standing budgets this case granted, was bound to and drew on (slice 20); absent until a standing entry is applied. */
+  /** The standing budgets this case granted, was bound to and drew on; absent until a standing entry is applied. */
   standing?: StandingState;
-  /** The register entries this case requested at its publish gate and the store's mirror of each (slice 21); absent until a register entry is applied. */
+  /** The register entries this case requested at its publish gate and the store's mirror of each; absent until a register entry is applied. */
   registers?: RegistersState;
-  /** The deadline clocks this case started, met or lapsed (slice 20); absent until a deadline entry is applied. */
+  /** The deadline clocks this case started, met or lapsed; absent until a deadline entry is applied. */
   deadline?: DeadlineState;
-  /** The set of cards the case froze and the exhibits it registered, verified and moved (slice 24); absent until an evidence entry is applied, so a ledger without one folds as it always did. */
+  /** The set of cards the case froze and the exhibits it registered, verified and moved; absent until an evidence entry is applied, so a ledger without one folds as it always did. */
   evidence?: EvidenceState;
-  /** The legal holds this case has had (slice 24); absent until a hold entry is applied. */
+  /** The legal holds this case has had; absent until a hold entry is applied. */
   holds?: HoldsState;
-  /** The action requests this case made, signed and executed (slice 25); absent until an action entry is applied. */
+  /** The action requests this case made, signed and executed; absent until an action entry is applied. */
   actions?: ActionsState;
 }

@@ -1,4 +1,4 @@
-// The match of an activity descriptor against the exercise registry (slice 23, ruling R9), pure and browser-safe: given the hosts, accounts and source addresses of some activity and the window it happened in, which
+// The match of an activity descriptor against the exercise registry (ruling R9), pure and browser-safe: given the hosts, accounts and source addresses of some activity and the window it happened in, which
 // exercises of the registry cover it, in code. What it hands back is a verdict, a count of extras and the registry's version, and nothing else: never a row, an id, a host or a window of the registry. No model is
 // asked; the same input gives the same output however it is ordered. The registry is DATA this reads, never truth, and the case that runs it never records it (only its hash).
 import { isObj, isOneOf, isStr } from "./state/guards";

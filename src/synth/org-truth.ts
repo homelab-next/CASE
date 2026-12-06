@@ -1,4 +1,4 @@
-// The one reader of an org build's truth (slice 22): <setup>/truth/org/{routing,populations,variants}.json, through PATH's strict reader, and nothing else. Only the person's
+// The one reader of an org build's truth: <setup>/truth/org/{routing,populations,variants}.json, through PATH's strict reader, and nothing else. Only the person's
 // commands import this module (answer, route-score, discriminate); a test fails if any other module does, or names PATH's reader.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

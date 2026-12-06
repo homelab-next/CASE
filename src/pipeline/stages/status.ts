@@ -1,4 +1,4 @@
-// The status path of Assemble (slice 20): a status report's numbers computed in code from the case's kept result cards of each metric's pivot, the
+// The status path of Assemble: a status report's numbers computed in code from the case's kept result cards of each metric's pivot, the
 // baseline (the previous case's last published product, bound into this case by the trigger) and the case window. Everything it reads is the ledger's
 // (the cards, the stored result blobs, the baseline blob), so a replay computes the same numbers and `verify` recomputes them (src/core/verify.ts).
 import type { Json } from "../../core/canonical";

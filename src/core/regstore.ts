@@ -1,4 +1,4 @@
-// The register store (slice 21): a ledger of its own (chain id "registers") at <store>/ledger.sqlite, with an empty blobs/ beside it, as the lessons store is.
+// The register store: a ledger of its own (chain id "registers") at <store>/ledger.sqlite, with an empty blobs/ beside it, as the lessons store is.
 // Only this class writes it, and only the workbench calls it: no command a person types writes a register. An entry comes from a request a person's gate
 // signed in a source case (`enter` takes its source: case, seq and hash of the `register.requested` entry); the store makes it by the engine, once. Every
 // refusal writes nothing: the fold's own rules are the check, run on the entry before it is appended.

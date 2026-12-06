@@ -123,7 +123,7 @@ export function reviewConflict(state: Readonly<CaseState>, pipeline: Pipeline, s
   return null;
 }
 
-// holds moved to src/core/state/conflicts.ts (slice 8), so the fold's blockers can read it; re-exported here for the pipeline's callers
+// holds moved to src/core/state/conflicts.ts, so the fold's blockers can read it; re-exported here for the pipeline's callers
 export { holds } from "../core/state";
 
 const ABOUT: Record<ReviewConflict["change"], RegExp> = {

@@ -1,4 +1,4 @@
-// The match stage (slice 23, #12): a script stage that matches the activity a parent handed this case (its starting hosts, accounts and source addresses, and the case's window) against the exercise registry the run's
+// The match stage (#12): a script stage that matches the activity a parent handed this case (its starting hosts, accounts and source addresses, and the case's window) against the exercise registry the run's
 // lock named, in code, and writes ONE card: a verdict, a count of extras and the registry's version, nothing else (src/core/match.ts). The registry's rows are read from the component the run bound and are never
 // recorded in the case: the inputs blob holds the descriptor, the registry's id and hash, and the output. verify checks the shape, the descriptor against the case's own start, and the registry's hash against the lock's;
 // with the registry's bytes (the setup's content store) it runs the same code again. The stage asks no model and passes no gate. The registry is DATA this reads, never truth.

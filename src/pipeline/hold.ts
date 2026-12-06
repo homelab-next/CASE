@@ -1,4 +1,4 @@
-// The writers of the legal hold (slice 24, src/core/hold.ts, its own commit). The authorizer's and counsel's sign-offs, two different signers, place or release a hold; each writes one entry and the fold counts
+// The writers of the legal hold (src/core/hold.ts, its own commit). The authorizer's and counsel's sign-offs, two different signers, place or release a hold; each writes one entry and the fold counts
 // the signers. A person, or a persona the person made act in a synthetic setup, signs; no code path signs for anyone. A hold refuses an operation (delete, unload) by its state, never a read.
 import { existsSync } from "node:fs";
 import { join } from "node:path";

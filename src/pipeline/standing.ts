@@ -1,4 +1,4 @@
-// A standing budget, the host's side (slice 20). Everything here is a pure function of the loaded cases' ledgers, so a replay finds what the live run found. A grant
+// A standing budget, the host's side. Everything here is a pure function of the loaded cases' ledgers, so a replay finds what the live run found. A grant
 // is a person's, written in the plan.accepted commit; the engine binds the earliest open grant of the same loop and trigger in a fired case's first commit; a person's
 // plan acceptance draws on it (one commit); the engine mirrors each draw in the grant's ledger (`standing.settled`, idempotent). Nothing here accepts a plan, signs,
 // publishes or spends: a draw only supplies the budget a person would have typed at the plan gate.

@@ -49,19 +49,19 @@ export interface LoopManifest {
   /** Whether this loop's cases are the triage queue's, and the pivot its plan must run; written only when the manifest has the key (see isQueueLoop, planFirstOf). */
   queue?: boolean;
   plan_runs_first?: string;
-  /** The handoffs this loop declares (slice 19), written only when the manifest has the key. */
+  /** The handoffs this loop declares, written only when the manifest has the key. */
   handoffs?: HandoffDecl[];
-  /** The triggers this loop declares (slice 20), written only when the manifest has the key. */
+  /** The triggers this loop declares, written only when the manifest has the key. */
   triggers?: TriggerDecl[];
-  /** The deadlines this loop declares (slice 20), written only when the manifest has the key. */
+  /** The deadlines this loop declares, written only when the manifest has the key. */
   deadlines?: DeadlineDecl[];
-  /** The register clauses this loop declares (slice 21): the publish gate options that write a register entry; written only when the manifest has the key. */
+  /** The register clauses this loop declares: the publish gate options that write a register entry; written only when the manifest has the key. */
   registers?: RegisterDecl[];
-  /** The registers this loop reads (slice 21): each run binds a snapshot of their active entries at its start; written only when the manifest has the key. */
+  /** The registers this loop reads: each run binds a snapshot of their active entries at its start; written only when the manifest has the key. */
   register_reads?: RegisterName[];
-  /** Slice 23: the compartment labels every case made on this loop carries at least (a default; a case may carry more); written only when the manifest has the key. Labels only. */
+  /** The compartment labels every case made on this loop carries at least (a default; a case may carry more); written only when the manifest has the key. Labels only. */
   compartments?: Compartment[];
-  /** Slice 23: `required` when each case on this loop signs a scope record at its plan gate before any lookup runs; written only when the manifest has the key. */
+  /** `required` when each case on this loop signs a scope record at its plan gate before any lookup runs; written only when the manifest has the key. */
   scope?: "required";
   /** The flow this loop declares (CTI flow, task 1): caps, route-backs, pack mode, persona and skill lists, optional stages; written only when the manifest has the key. */
   flow?: FlowDecl;
@@ -69,16 +69,16 @@ export interface LoopManifest {
 export interface LoopLock {
   format: 1; loop: string; version: number; title: string; about: string; hash: string; legacy_hash: string | null;
   manifest: { path: string | null; hash: string }; profile: string; entry: string; items: ResolvedItem[]; subloops: { stage: string; loop: string; hash: string }[];
-  /** The triggers the manifest declares (slice 20), for verify to recompute a firing from the case's own blobs; written only when there are some. */
+  /** The triggers the manifest declares, for verify to recompute a firing from the case's own blobs; written only when there are some. */
   triggers?: TriggerDecl[];
-  /** The deadlines and the handoffs a lapse of each fires (slice 20), for verify to recompute a clock from the case's own blobs; written only when there are deadlines. */
+  /** The deadlines and the handoffs a lapse of each fires, for verify to recompute a clock from the case's own blobs; written only when there are deadlines. */
   deadlines?: DeadlineDecl[];
   deadline_handoffs?: { id: string; deadline: string }[];
-  /** The register clauses the manifest declares (slice 21), for verify to recompute a request from the case's own blobs; written only when there are some. */
+  /** The register clauses the manifest declares, for verify to recompute a request from the case's own blobs; written only when there are some. */
   registers?: RegisterDecl[];
-  /** The registers the manifest reads (slice 21), for verify to hold a run's bound snapshot to the store; written only when there are some. */
+  /** The registers the manifest reads, for verify to hold a run's bound snapshot to the store; written only when there are some. */
   register_reads?: RegisterName[];
-  /** Slice 23: the manifest's `scope: required`, for the runner and verify to know from the case's own blobs; written only when there is one. */
+  /** The manifest's `scope: required`, for the runner and verify to know from the case's own blobs; written only when there is one. */
   scope?: "required";
   /** The manifest's flow and every edge the loop can take with its cap group, for verify to hold a ledger to the bound version's caps; written only when the manifest has a flow. */
   flow?: FlowLock;
@@ -175,9 +175,9 @@ const LOOP_SCHEMA: Schema = {
     // checked by registersProblem
     registers: { type: "array", items: { type: "object" } },
     register_reads: { type: "array", maxItems: 2, items: { type: "string", enum: [...REGISTERS] } },
-    // slice 23: checked by compartmentsProblem as well (sorted, each once)
+    // Checked by compartmentsProblem as well (sorted, each once)
     compartments: { type: "array", minItems: 1, maxItems: MAX_COMPARTMENTS, items: { type: "string", enum: [...COMPARTMENTS] } },
-    // slice 23: the plan gate signs a scope record, and no lookup runs before it
+    // The plan gate signs a scope record, and no lookup runs before it
     scope: { type: "string", enum: ["required"] },
     // CTI flow, task 1: checked by flowProblem, so each refusal has its sentence
     flow: {},

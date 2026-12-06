@@ -1,4 +1,4 @@
-// The triage queue (slice 18): one row per triage case of the loaded ones, read from each case's own ledger. A row says where the case stands and,
+// The triage queue: one row per triage case of the loaded ones, read from each case's own ledger. A row says where the case stands and,
 // once its note is published, what the note disposed and where it routed (and the seats acting as the route's kinds in the org the run bound); and,
 // once the person has set a known answer, its score, scored in code. The summary is the class-balanced queue score. The read never holds an answer's
 // parts, claims or text, a truth path or a storyline: a score and the matrix of what was answered against what was known are all it says of them.

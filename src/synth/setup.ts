@@ -48,7 +48,7 @@ function isSetup(x: unknown): x is SynthSetup {
   if (Object.hasOwn(x.params, "evidence") && (x.params.evidence !== true || x.params.org !== true || x.params.insider !== true)) return false;
   // pivot v0.12.0: `hardened` is recorded only when true, and only on the stack layout
   if (Object.hasOwn(x.params, "hardened") && (x.params.hardened !== true || x.params.layout !== "stack")) return false;
-  // pivot v0.13.0: `effects` is recorded only when true, and only on the stack layout (slice 25: the world lake and the simulator; synthetic setups only)
+  // pivot v0.13.0: `effects` is recorded only when true, and only on the stack layout (the world lake and the simulator; synthetic setups only)
   if (Object.hasOwn(x.params, "effects") && (x.params.effects !== true || x.params.layout !== "stack")) return false;
   // pivot v0.14.0: `cti` is recorded only when true, and only on the stack layout (CTI flow, task 6b: the open-source reporting and its rollup tasks)
   if (Object.hasOwn(x.params, "cti") && (x.params.cti !== true || x.params.layout !== "stack")) return false;

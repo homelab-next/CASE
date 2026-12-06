@@ -1,4 +1,4 @@
-// The fold for memory (slice 13): a case's type, its notebook, and what a run was given from the shared store. Browser-safe: no runtime
+// The fold for memory: a case's type, its notebook, and what a run was given from the shared store. Browser-safe: no runtime
 // imports but the shared shape checks. The store's own entries (lesson.*) and the workbench chain's (memory.exported, memory.loaded) are not
 // a case's: they fall through, as module.loaded does.
 import { NOTE_KINDS } from "../types";

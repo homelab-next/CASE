@@ -7,7 +7,7 @@ import { isStr } from "./state/guards";
 // ---------- constants ----------
 export const SOD_CLAUSES = ["not-author", "not-requester", "not-same-team"] as const;
 export type SodClause = (typeof SOD_CLAUSES)[number];
-/** Reserved for the systems register (slice 21), refused until then. */
+/** Reserved for the systems register, refused until then. */
 export const RESERVED_SOD = ["not-system-owner"] as const;
 export const VIEWS = ["analyst", "requester", "leader"] as const;
 export type View = (typeof VIEWS)[number];
@@ -16,7 +16,7 @@ export const ALL_SEATS = "*";
 export const SMALL_ORG_ID = "small-org";
 /** The seat kind that may sign nothing. */
 export const REQUESTER = "requester";
-/** Seat kinds that sign but are no NICE work role's seat (slice 23): the HR partner of an insider inquiry and the white cell of an exercise; (slice 24) the custodian of evidence and the authorizer of a matter. A seat may act as one with no work role to justify it. */
+/** Seat kinds that sign but are no NICE work role's seat: the HR partner of an insider inquiry and the white cell of an exercise; the custodian of evidence and the authorizer of a matter. A seat may act as one with no work role to justify it. */
 export const NO_ROLE_SEAT_KINDS: readonly string[] = ["hr-partner", "white-cell", "custodian", "authorizer"];
 export const ID_PATTERN = /^[a-z][a-z0-9-]{0,47}$/;
 export const ORG_LIMITS = { units: 16, teams: 32, seats: 128, persons: 64, personas: 64, gates: 64, seats_per_rule: 8, acts_as: 8, holds: 16 } as const;
@@ -429,7 +429,7 @@ export function effectiveRule(stage: StageGate, org: Org | null, loop: string, s
 }
 
 /**
- * The rule the approvals of an action follow (slice 25): the execute stage's declared signers (each_seat, one signer from each seat kind) strengthened by the org's rule for this loop and stage, as a gate's are.
+ * The rule the approvals of an action follow: the execute stage's declared signers (each_seat, one signer from each seat kind) strengthened by the org's rule for this loop and stage, as a gate's are.
  * An execute stage is no gate (it signs nothing itself), so the rule is made as a publish gate's and read for its seats, quorum and each_seat only. A problem when the stage names none or is not each_seat.
  */
 export function executeRule(stage: { signers?: Partial<Signers> }, org: Org | null, loop: string, stageId: string): EffectiveRule | Problem {
@@ -442,7 +442,7 @@ export function executeRule(stage: { signers?: Partial<Signers> }, org: Org | nu
 }
 
 /**
- * The rule a handoff's acceptance follows (slice 19): its declared signers strengthened by the org's rule for the stage key `handoff-<id>`, as a stage's
+ * The rule a handoff's acceptance follows: its declared signers strengthened by the org's rule for the stage key `handoff-<id>`, as a stage's
  * are. Null for a handoff that names none (a spawn, a notify); a problem when the rule cannot be used. Quorum is 1, and the only clause is not-requester.
  */
 export function handoffRule(signers: Partial<Signers> | undefined, org: Org | null, loop: string, handoffId: string): EffectiveRule | null | Problem {
@@ -453,7 +453,7 @@ export function handoffRule(signers: Partial<Signers> | undefined, org: Org | nu
   return { ...r, gate: "handoff" };
 }
 
-// ---------- each_seat (slice 24, C9) ----------
+// ---------- each_seat (C9) ----------
 /** The rule's seat kinds a seat of the org can sign as: what it acts as that the rule names (a seat acting as every kind covers all of them). */
 function kindsFor(org: Org, rule: EffectiveRule, seatId: string): string[] {
   const seat = org.seats.find((x) => x.id === seatId);

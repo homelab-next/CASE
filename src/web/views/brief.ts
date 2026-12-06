@@ -148,7 +148,7 @@ export function makeBrief(ui: Ui, open: Open): View {
     ]);
 
     const strike = state.skipped;
-    // a run paused on a child case says so once, here, with the way to the child beside the reason (slice 12)
+    // a run paused on a child case says so once, here, with the way to the child beside the reason
     const child = run.status === "paused" && run.hold !== null && run.hold.kind === "child" ? run.hold.child : null;
     intoNotes([run.status, run.pause_reason, strike, ro, child], () => [
       run.status !== "paused" ? null

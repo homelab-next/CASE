@@ -1,4 +1,4 @@
-// The fold for loops (slice 12): the loop a case is for, the version a run is bound to, the parent of a child case, and the children a case's
+// The fold for loops: the loop a case is for, the version a run is bound to, the parent of a child case, and the children a case's
 // runs made. Browser-safe: no runtime imports but the shared shape checks.
 import { isCompartments } from "../compartments";
 import { isMarking, SUBLOOP_OUTCOMES } from "../types";
@@ -12,7 +12,7 @@ export function initialLoop(): LoopState {
   return { id: null, pending: null, bound: null, parent: null, children: {}, child_count: 0 };
 }
 
-/** `run/stage/attempt`, and `/slot` only for a slotted start (a fan-out, slice 19), so every key of an unslotted start is what it was. */
+/** `run/stage/attempt`, and `/slot` only for a slotted start (a fan-out), so every key of an unslotted start is what it was. */
 export const subloopKey = (run: string, stage: string, attempt: number, slot?: number): string => (slot === undefined ? `${run}/${stage}/${attempt}` : `${run}/${stage}/${attempt}/${slot}`);
 
 /** The id of the loop a case is for: its own, or `fallback` for a ledger that names none. */

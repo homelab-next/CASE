@@ -1,4 +1,4 @@
-// The improve loop's routes and case commands (slice 14). The two routes are in app.ts's route table behind the same guard (Host, Origin, JSON)
+// The improve loop's routes and case commands. The two routes are in app.ts's route table behind the same guard (Host, Origin, JSON)
 // and role check as every other; the four case commands go through COMMANDS as every case command does. The server names the actor, so no body
 // may; every refusal is JSON.
 import { json, refused } from "./routes";
@@ -98,7 +98,7 @@ const builderCtx = (ctx: CommandContext): BuilderContext => ({ session: ctx.sess
 defineCommand("set_known_answer", {
   args: {
     type: "object", additionalProperties: false, required: ["product", "text", "findings", "marking"],
-    // parts (slice 16): each an object here, its shape partsProblem's to check in perform, so a refusal is its sentence
+    // parts: each an object here, its shape partsProblem's to check in perform, so a refusal is its sentence
     properties: {
       product, text: str, findings: { type: "array", items: finding }, marking: { enum: [...MARKINGS] },
       parts: { type: "array", items: { type: "object" } }, claims_weight: { type: "integer" },

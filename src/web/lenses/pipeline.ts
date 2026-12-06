@@ -15,7 +15,7 @@ import { plural } from "../words";
 
 const WHERE: Record<Where, string> = { machine: "this machine", network: "your network", hosted: "hosted" };
 const MARK_WORDS: Record<string, string> = { idle: "not started" };
-/** The three gates a stage may wait at (slice 14 adds adopt, an improve loop's). */
+/** The three gates a stage may wait at (the improve loop adds adopt, an improve loop's). */
 const GATE_WORDS: Record<NonNullable<StageState["gate"]>, string> = { plan: "plan gate", publish: "publish gate", adopt: "adopt gate" };
 
 const size = (chars: number): string => (chars >= 1000 ? `${Math.round(chars / 1000)}k chars` : `${chars} chars`);

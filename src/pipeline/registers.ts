@@ -1,4 +1,4 @@
-// The register entries a publish gate writes (slice 21), by code, from what the person signed: the clause the loop declares, the signed decision, and the
+// The register entries a publish gate writes, by code, from what the person signed: the clause the loop declares, the signed decision, and the
 // subject the case was handed. Nothing here signs, closes, renews or revokes for anyone: it builds the `register.requested` entries that go into the SAME commit
 // as the person's gate.signed, gate.passed and decision.recorded, or the sentence that refuses the gate when the decision cannot make a clean entry.
 import { canonical, parseJson } from "../core/canonical";
@@ -20,7 +20,7 @@ export interface TextOf { text(hash: string): string }
  * its `trigger.fired.register` carries (the engine's, from the entry the event is about); null for a case with none or one that is not well formed.
  */
 export function subjectOf(state: Readonly<CaseState>, blobs: TextOf): RegisterSubject | null {
-  // the item a fan-out per controls handed this child (slice 21, C7): the sender's own, bound by verify to what the sender recorded
+  // the item a fan-out per controls handed this child (C7): the sender's own, bound by verify to what the sender recorded
   const item = state.handoffs?.received?.item;
   if (item !== undefined) return isSubject(item) ? { control: item.control, entities: [...item.entities] } : null;
   const ref = state.handoffs?.received?.delivered;
@@ -134,7 +134,7 @@ export function registerRequests(i: RegisterRequestInput): EntryInput[] {
   return out;
 }
 
-// ---------- what a run reads of a register (slice 21) ----------
+// ---------- what a run reads of a register ----------
 /** How a run reads the register store: the version of `registers` as of `at` (the case's now). The host's: the workbench's `registerVersion`. */
 export interface RegisterHost {
   version(at: string, registers: readonly RegisterName[]): { version: string; head: { seq: number; hash: string }; snapshot: Snapshot };

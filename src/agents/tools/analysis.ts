@@ -156,7 +156,7 @@ async function proposeFacts(ctx: ToolContext, a: Record<string, Json>): Promise<
     if (!ordered(str(w.from), str(w.to))) throw new ToolError("the window is two times with from before to");
     facts.window = { from: str(w.from), to: str(w.to), cites: strings(w.cites) };
   }
-  // slice 24: a matter's assessment: a variant, its timeline, the exhibits a forensic one cites, the elements an investigative one states (an element is an item of basis stated, cause other)
+  // A matter's assessment: a variant, its timeline, the exhibits a forensic one cites, the elements an investigative one states (an element is an item of basis stated, cause other)
   if (typeof a.variant === "string") facts.variant = a.variant as AsVariant;
   if (Array.isArray(a.timeline)) facts.timeline = (a.timeline as Record<string, Json>[]).map((t) => ({ key: str(t.key), at: str(t.at) }));
   if (Array.isArray(a.exhibits)) facts.exhibits = strings(a.exhibits);
@@ -200,7 +200,7 @@ async function proposeItem(ctx: ToolContext, a: Record<string, Json>): Promise<T
 }
 
 /**
- * A decision record's analysis (slice 17): each of the gate's options analysed with the cards it rests on, a recommendation among them, and
+ * A decision record's analysis: each of the gate's options analysed with the cards it rests on, a recommendation among them, and
  * any risks. Never the decision: the signers choose at the gate, and code records it. The latest call replaces the one before.
  */
 async function proposeOptions(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
@@ -225,7 +225,7 @@ async function proposeOptions(ctx: ToolContext, a: Record<string, Json>): Promis
 }
 
 /**
- * A triage note's disposition and route (slice 18): what the analyst says of the case's alert group, with the cause (for a false or benign alert)
+ * A triage note's disposition and route: what the analyst says of the case's alert group, with the cause (for a false or benign alert)
  * or the entities (for a hostile one) and the cards they rest on. The alerts and the seats the route reaches are code's. The latest call
  * replaces the one before. It proposes: a person signs the publish gate, and the signed publish is the decision.
  */
@@ -263,7 +263,7 @@ const cardsLive = (ctx: ToolContext): { card: (id: string) => { live: boolean; s
 };
 
 /**
- * An action request's changes (slice 19): what to change where and why, when by, how to undo it and how a person checks it was done. Prose: the
+ * An action request's changes: what to change where and why, when by, how to undo it and how a person checks it was done. Prose: the
  * workbench changes nothing. The latest call replaces the one before.
  */
 async function proposeAction(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
@@ -281,7 +281,7 @@ async function proposeAction(ctx: ToolContext, a: Record<string, Json>): Promise
 }
 
 /**
- * An after-action's account (slice 19): the objectives, what went well and what to change, each change with its type, its owner seat kind and
+ * An after-action's account: the objectives, what went well and what to change, each change with its type, its owner seat kind and
  * the cards it rests on. The scores are the Judge's, in code; never a field. The latest call replaces the one before.
  */
 async function proposeAfterAction(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
@@ -295,7 +295,7 @@ async function proposeAfterAction(ctx: ToolContext, a: Record<string, Json>): Pr
 }
 
 /**
- * A status report's explanations (slice 20): one text for each metric whose change the analyst explains, by metric id. The numbers are code's and
+ * A status report's explanations: one text for each metric whose change the analyst explains, by metric id. The numbers are code's and
  * there is no field for one; a change in a metric (a non-zero delta) must be explained before the draft is written. The latest call sets only the ids it names.
  */
 async function proposeExplanations(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {
@@ -310,7 +310,7 @@ async function proposeExplanations(ctx: ToolContext, a: Record<string, Json>): P
 }
 
 /**
- * A sitrep's warning or watch tick (slice 20): its variant, level, the indicators weighed (each with whether it hit and the live cards that show it), the
+ * A sitrep's warning or watch tick: its variant, level, the indicators weighed (each with whether it hit and the live cards that show it), the
  * entities it is about and how many hours it looks ahead. `as_of` is not an argument: code sets it to the time of the draft's own entry. The latest call replaces the one before.
  */
 async function proposeWarning(ctx: ToolContext, a: Record<string, Json>): Promise<ToolResult> {

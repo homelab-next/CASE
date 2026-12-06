@@ -45,7 +45,7 @@ export interface Config {
   research: { parallel: number };
   /** At most this many unanswered questions to the person in a run; 0 turns asking off. */
   questions: { max_open: number };
-  /** At most this many times in a run Research sends the work back to Plan for values the workbench extracted (slice 9); 0 turns it off. */
+  /** At most this many times in a run Research sends the work back to Plan for values the workbench extracted; 0 turns it off. */
   glean: { max_sendbacks: number };
   cases: {
     /** The case store folder. */
@@ -55,9 +55,9 @@ export interface Config {
     /** The largest case a load accepts, in bytes. */
     max_bytes: number;
   };
-  /** Triggers on wall time (slice 20): off unless `enabled: true`. A tick (`serve --triggers-every`) fires schedule triggers of the loops for occurrences after it began. */
+  /** Triggers on wall time: off unless `enabled: true`. A tick (`serve --triggers-every`) fires schedule triggers of the loops for occurrences after it began. */
   triggers: { enabled: boolean };
-  /** Limits (slice 20): the most a standing budget may allow per step, in the source's own cost unit (default 5, one small lookup); at most 1000. */
+  /** Limits: the most a standing budget may allow per step, in the source's own cost unit (default 5, one small lookup); at most 1000. */
   limits: { standing_step_max: number };
   /** The loop builder: the profile its requests are made under. */
   builder: { profile: string };
@@ -70,9 +70,9 @@ export interface Config {
     max_depth: number;
     /** The most sub-loops one case may start, over all its runs. */
     max_children: number;
-    /** The most items a fan-out may declare a cap of (slice 19); default 16, at most 64. */
+    /** The most items a fan-out may declare a cap of; default 16, at most 64. */
     max_fan_out: number;
-    /** The most cases one trigger makes in one tick (slice 20); default 16, at most 64. What is due beyond it waits for the next tick. */
+    /** The most cases one trigger makes in one tick; default 16, at most 64. What is due beyond it waits for the next tick. */
     max_fired_per_tick: number;
     /** The person-owned ceilings of a loop's flow caps (CTI flow, task 1), over the defaults of DEFAULT_FLOW_CEILING; present only when the file sets them. A loop whose flow names a cap above one is not usable. */
     flow_ceiling?: FlowCeiling;
@@ -84,11 +84,11 @@ export interface Config {
     imports: string;
   };
   registers: {
-    /** The register store's folder (slice 21): one ledger of its own, written only by the workbench. */
+    /** The register store's folder: one ledger of its own, written only by the workbench. */
     store: string;
   };
   actions: {
-    /** The action store's folder (slice 25): one ledger of its own, written only by the workbench, and only in a synthetic effects setup. Nothing makes it unless the setup records effects. */
+    /** The action store's folder: one ledger of its own, written only by the workbench, and only in a synthetic effects setup. Nothing makes it unless the setup records effects. */
     store: string;
   };
   memory: {

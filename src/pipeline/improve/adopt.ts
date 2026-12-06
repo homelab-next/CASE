@@ -1,4 +1,4 @@
-// The Adopt stage of an improve loop (slice 14): it offers what Compose chose and nothing more. The offer is the whole candidate: its change,
+// The Adopt stage of an improve loop: it offers what Compose chose and nothing more. The offer is the whole candidate: its change,
 // the number of that change's files and the hash of the staged version its probes ran, since a candidate is adopted all or nothing and only a
 // version that was probed can be. The stage writes nothing: the adopt gate is the engine's (nextStep waits there while a file of the change is
 // undecided), each decision is the person's through the server's builderDecide, and only a person passes the gate.

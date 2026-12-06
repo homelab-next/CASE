@@ -1,4 +1,4 @@
-// The exercise registry context file of an insider setup (slice 23, ruling R8): derived from PATH's exercise_registry table, which stays the source, as a static declared-state file the match stage reads. It carries the
+// The exercise registry context file of an insider setup (ruling R8): derived from PATH's exercise_registry table, which stays the source, as a static declared-state file the match stage reads. It carries the
 // exercise label and holds at most 12 exercises (PATH's cap). No analyst loop lists the table's source; this file is read by the match stage only (a design boundary until a server-side layer checks who may read what).
 import { Database } from "bun:sqlite";
 import { registryProblem } from "../core/match";

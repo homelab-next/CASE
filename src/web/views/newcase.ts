@@ -27,7 +27,7 @@ export function newView(shell: Shell, loop?: string): Screen {
   const objective = h("select", { id: "nc-objective", name: "Objective" }, h("option", { value: "" }, "None"), ui.ref.objectives.map((o) => h("option", { value: o.id }, o.title))) as HTMLSelectElement;
   const marking = h("select", { id: "nc-marking", name: "Marking" }, ui.me.markings.map((m) => h("option", { value: m }, m))) as HTMLSelectElement;
   marking.value = ui.me.markings.includes("TLP:AMBER") ? "TLP:AMBER" : (ui.me.markings[0] ?? "");
-  // the case's type (slice 13): None, or a loaded case type; preset to the loop's own once the server says it, unless the person chose first
+  // the case's type: None, or a loaded case type; preset to the loop's own once the server says it, unless the person chose first
   const caseType = h("select", { id: "nc-type", name: "Case type" }, h("option", { value: "" }, "None"), (ui.ref.case_types ?? []).map((t) => h("option", { value: t.id }, t.title))) as HTMLSelectElement;
   let typeChosen = false;
   caseType.addEventListener("change", () => { typeChosen = true; paintTypeNote(); });

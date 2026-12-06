@@ -1,4 +1,4 @@
-// The triage queue of a stack setup (slice 18): what is public of it, and `bun run synth triage`. The queue is PATH's: <synth>/truth/triage/queue.json
+// The triage queue of a stack setup: what is public of it, and `bun run synth triage`. The queue is PATH's: <synth>/truth/triage/queue.json
 // (an index) and one truth file per item. Two readers, kept apart: the public one (item ids, and each item's task) is what the build's seed script and
 // `synth triage` start from; the other (an item's disposition) is `seed-tasks --triage`'s alone, which stratifies the improve material by it and
 // prints counts only. The queue's cases are made in time order and never chosen by what is true of them.

@@ -1,4 +1,4 @@
-// Seats in the fold (slice 17): the org a run bound, the sign-offs of the gate the run waits at, the decisions recorded, and who asked for the
+// Seats in the fold: the org a run bound, the sign-offs of the gate the run waits at, the decisions recorded, and who asked for the
 // case. The fold only records: who may sign which seat, separation of duties and quorum are checked by the sign-off command and by verify,
 // from the same pure functions (src/core/org.ts). Browser-safe: no runtime imports from outside src/core.
 import { OPTION_CONDITIONS, OPTION_EXPIRY, SOD_CLAUSES } from "../org";
@@ -53,9 +53,9 @@ const isSignedBy = (x: unknown): boolean =>
   isObj(x) && Number.isSafeInteger(x.seq) && isStr(x.seat) && isSigner(x.signer) && opt(x, "simulated", isTrue) && opt(x, "by_policy", isClauses);
 
 /**
- * Why an entry's seats fields are not the shape slice 17 defines, or null: the three entries of seats, and the optional fields it adds to
+ * Why an entry's seats fields are not the shape seats defines, or null: the three entries of seats, and the optional fields it adds to
  * case.created, gate.waiting and product.published. An entry with such a problem is skipped whole (apply.ts), so no reducer reads half of it.
- * Every entry of a ledger from before slice 17 has none of these and passes.
+ * Every entry of a ledger from before seats has none of these and passes.
  */
 export function seatsShapeProblem(entry: Entry): string | null {
   const p = entry.payload as unknown as Record<string, unknown>;

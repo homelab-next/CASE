@@ -1,4 +1,4 @@
-// What the values the workbench extracted open up (slice 9 goal 3): listed by code, for the planner; the model only chooses which to follow.
+// What the values the workbench extracted open up: listed by code, for the planner; the model only chooses which to follow.
 import type { CaseState } from "../core/state";
 import { subgoalAnswered } from "../core/state";
 import { gapsText, playbookGaps } from "../core/state/gaps";

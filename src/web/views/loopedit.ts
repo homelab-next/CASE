@@ -12,7 +12,7 @@ import { setEditButton } from "./loop";
 import { hashChip, problemList, short, versionLine } from "./loops";
 
 /**
- * Building a loop (slice 12): Copy on a loop's screen, and the edit screen, which is forms over the server's draft and nothing drawn as a graph.
+ * Building a loop: Copy on a loop's screen, and the edit screen, which is forms over the server's draft and nothing drawn as a graph.
  * Every title, about text, stage title and problem is the value of an input or a text node. Nothing is saved but by the person's Save, and every
  * save is the server's: it runs the check a save makes on a copy of the root, and the version the screen loaded must still be the current one.
  */
@@ -25,7 +25,7 @@ const COPY_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** A new stage's id. */
 const STAGE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
-/** What a sub-loop stage may hand its child, and the type of loop input each gives: the fixed list (slice 12's ruling). */
+/** What a sub-loop stage may hand its child, and the type of loop input each gives: the fixed list. */
 const SELECTORS: [string, string][] = [
   ["case.question", "question"], ["case.observables", "observables"], ["case.window", "window"], ["cards.kept", "cards"], ["findings.latest", "findings"], ["product.latest", "product"],
 ];
@@ -293,7 +293,7 @@ export function loopEditView(shell: Shell, id: string): Screen {
 
     const titleBox = h("input", { type: "text", data: { field: "title" }, name: `Title of ${sid}`, value: typeof st.title === "string" ? st.title : "" }) as HTMLInputElement;
     titleBox.addEventListener("input", () => { st.title = titleBox.value; name.textContent = `${n}. ${titleBox.value}`; changed(); });
-    // the adopt gate is an adopt stage's alone (slice 14), so no other stage is offered it
+    // the adopt gate is an adopt stage's alone, so no other stage is offered it
     const gates = GATES.filter((g) => g !== "adopt" || st.role === "adopt");
     const gate = select(h, { data: { field: "gate" }, name: `Gate of ${sid}` }, [["", "none"], ...gates.map((g): [string, string] => [g, g])], typeof st.gate === "string" ? st.gate : "");
     gate.addEventListener("change", () => { st.gate = gate.value === "" ? null : gate.value; changed(); });

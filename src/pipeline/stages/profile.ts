@@ -1,4 +1,4 @@
-// Profile (slice 16): a script stage that proposes, in code, a plan of profile-pivot steps (one sub-goal per profiled source) and then waits
+// Profile: a script stage that proposes, in code, a plan of profile-pivot steps (one sub-goal per profiled source) and then waits
 // at the plan gate like any plan. It issues no query and asks no model: the steps are ordinary plan steps that a person accepts (giving the
 // costly ones a budget, or leaving them out) and that the Research stage runs through the runner, so custody, cost and budgets are the runner's.
 // In a probe child, improve-probe accepts the free steps only (probeAcceptPlan), unchanged. Nothing here accepts a plan or passes a gate.

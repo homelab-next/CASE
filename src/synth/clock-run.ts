@@ -1,4 +1,4 @@
-// `synth clock run --until ISO` and `synth clock fire <loop> <trigger>` (slice 20): the simulated month, driven by code. `run` walks the clock forward from instant to
+// `synth clock run --until ISO` and `synth clock fire <loop> <trigger>`: the simulated month, driven by code. `run` walks the clock forward from instant to
 // instant (the next occurrence of any loaded schedule, the next event, or the end), and at each one ticks: due triggers make their cases and each case runs to its FIRST
 // gate. It passes no gate: every case waits there for the person (or a persona, in a synthetic setup). `fire` fires a manual trigger at the clock's now.
 import { occurrences } from "../core/trigger";
@@ -53,7 +53,7 @@ export async function synthClockRun(ctx: SynthContext, opts: { until: string }):
     const refs = triggerRefs(deps.loops);
     const index = readIndex(config);
     const taken = new Set(index.cases.map((c) => c.storyline));
-    // the alert.item queue (a stack setup's), then the register events (slice 21): an expiry from the store, a claim from the setup's public claims file; each is a pure
+    // the alert.item queue (a stack setup's), then the register events: an expiry from the store, a claim from the setup's public claims file; each is a pure
     // function of what it reads and the clock, and none writes anything
     const source = composeSources(ctx.setup.params.layout === "stack" ? alertItemSource(dir, taken) : null, registerExpirySource(() => wb.registerState()), registerClaimSource(() => wb.registerState(), () => readClaims(dir)), ...(ctx.setup.params.org === true ? [hrLeaveSource(dir)] : []), ...(ctx.setup.params.effects === true ? [actionFollowupSource(() => wb.actions.state.entries)] : []));
     let now = clock.now;

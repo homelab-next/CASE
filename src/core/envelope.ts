@@ -1,8 +1,8 @@
-// The product envelope (slice 16): a product's kind, its variant, and the fields each kind defines. Browser-safe: no runtime imports.
+// The product envelope: a product's kind, its variant, and the fields each kind defines. Browser-safe: no runtime imports.
 //
 // A product with no `kind` is an assessment, today's product, and `kind: "assessment"` is never written, so every product of today keeps
 // its hash. An assessment may state `verdict`, `entities` and `window` (with `propose_facts`). A conformance report must carry `items`,
-// `coverage` and `method`. A decision record (slice 17) must carry `variant`, `options`, `recommendation`, `package` and `authority_ref`, and
+// `coverage` and `method`. A decision record must carry `variant`, `options`, `recommendation`, `package` and `authority_ref`, and
 // may carry `risk`. The other envelope names are reserved: a product holding one is refused until the slice that defines it. No product
 // ever holds a decision, its conditions or expiry: the signers decide, and code records it at the gate (`decision.recorded`).
 import { productHypothesesProblem } from "./hypotheses";
@@ -19,23 +19,23 @@ export type ProductKind = (typeof PRODUCT_KINDS)[number];
 /** The investigation's answer, not a triage disposition. */
 export const VERDICTS = ["hostile", "benign", "undetermined"] as const;
 export type Verdict = (typeof VERDICTS)[number];
-/** Slice 22: where a connectivity fault lies, which an assessment may state as its `category` (PATH's CATEGORIES, in its order; a test keeps them equal). */
+/** Where a connectivity fault lies, which an assessment may state as its `category` (PATH's CATEGORIES, in its order; a test keeps them equal). */
 export const CATEGORIES = ["firewall", "name-resolution", "path", "service", "client", "none"] as const;
 export type Category = (typeof CATEGORIES)[number];
-/** Slice 23: what an insider inquiry concludes, what a deconfliction concludes, whether a data exposure is notified: an assessment may state each (PATH's lists, in its order; a test keeps them equal). */
+/** What an insider inquiry concludes, what a deconfliction concludes, whether a data exposure is notified: an assessment may state each (PATH's lists, in its order; a test keeps them equal). */
 export const INQUIRIES = ["violation", "authorised", "compromised"] as const;
 export type Inquiry = (typeof INQUIRIES)[number];
-/** Whether a matter is referred on (slice 24; PATH's own list, a test keeps them equal): the `referral` label field of a referral decision. */
+/** Whether a matter is referred on (PATH's own list, a test keeps them equal): the `referral` label field of a referral decision. */
 export const REFERRALS = ["refer", "hold", "decline"] as const;
 export type Referral = (typeof REFERRALS)[number];
-/** An assessment's variants of a matter (slice 24): a forensic examination of exhibits and an investigation of an offence. */
+/** An assessment's variants of a matter: a forensic examination of exhibits and an investigation of an offence. */
 export const AS_VARIANTS = ["forensic", "investigative"] as const;
 export type AsVariant = (typeof AS_VARIANTS)[number];
 /** At most 64 timeline items (PATH's own limit), 16 exhibits cited, 16 elements of the offence. */
 export const TIMELINE_ITEMS_MAX = 64;
 export const EXHIBITS_CITED_MAX = 16;
 export const ELEMENTS_MAX = 16;
-/** Slice 25: what a later look at the world says an action did, which an assessment of variant `verification` states (the workbench's own list; the Judge's in src/synth/effects-answer.ts is held equal by a test). */
+/** What a later look at the world says an action did, which an assessment of variant `verification` states (the workbench's own list; the Judge's in src/synth/effects-answer.ts is held equal by a test). */
 export const EFFECT_LABELS = ["verified", "partial", "failed", "side-effects"] as const;
 export type EffectLabel = (typeof EFFECT_LABELS)[number];
 export const VERIFICATION_VARIANT = "verification";
@@ -54,7 +54,7 @@ export const CAUSES = ["gap", "duplicate", "coverage", "skew", "rename", "random
 export type Cause = (typeof CAUSES)[number];
 /** Envelope names later slices define; refused now, so no old product is in their way. (`from` is in backquotes so the browser-safety scan does not read it as an import.) */
 export const RESERVED_ENVELOPE = ["version", "supersedes", "tenant", `from`, "to", "audience", "case_refs", "derived_from", "requirement_refs", "asks", "deadline_clock", "criterion", "signed_by"] as const;
-/** A decision record's variants (slice 17): an authorization (#30), a risk decision (#31), a design review (#43). */
+/** A decision record's variants: an authorization (#30), a risk decision (#31), a design review (#43). */
 export const DR_VARIANTS = ["authorization", "risk", "design", "deconfliction", "notify", "referral"] as const;
 export type DrVariant = (typeof DR_VARIANTS)[number];
 export const DR_IMPACTS = ["low", "moderate", "high"] as const;
@@ -62,7 +62,7 @@ export const DR_RISKS_MAX = 32;
 export const DR_PACKAGE_MAX = 32;
 export const DR_OPTIONS_MIN = 2;
 export const DR_OPTIONS_MAX = 6;
-/** An action request's variants and an after-action's (slice 19). An AR is prose plus a verify plan a person carries out: no connector, no script. */
+/** An action request's variants and an after-action's. An AR is prose plus a verify plan a person carries out: no connector, no script. */
 export const AR_VARIANTS = ["contain", "block", "patch", "rule-change", "config", "account", "logging", "collect-evidence"] as const;
 export type ArVariant = (typeof AR_VARIANTS)[number];
 export const AA_VARIANTS = ["incident", "exercise", "purple-team", "near-miss"] as const;
@@ -80,7 +80,7 @@ export interface ArChange { target: string; action: string; reason: string }
 /** One thing an after-action says to change, and the seat kind that owns it. */
 export interface AaChange { type: AaChangeType; summary: string; owner: string; cites: string[] }
 
-/** A status report's variants and a sitrep's (slice 20). A status report's numbers are code's; a sitrep's `as_of` is the draft entry's own time. */
+/** A status report's variants and a sitrep's. A status report's numbers are code's; a sitrep's `as_of` is the draft entry's own time. */
 export const ST_VARIANTS = ["posture", "vulnerability"] as const;
 export type StVariant = (typeof ST_VARIANTS)[number];
 export const SR_VARIANTS = ["warning", "watch-tick"] as const;
@@ -110,9 +110,9 @@ export interface Amount { value: number; unit: string }
 export interface CrItem {
   entity: string; cause: Cause; check: string; expected: string; observed: string; verdict: ItemVerdict; basis: ItemBasis;
   interval: Interval | null; amount: Amount | null; cites: string[];
-  /** Slice 21, only on an item of the criterion (a control's test, `measured`): the control it tests. Absent in every product made before. */
+  /** Only on an item of the criterion (a control's test, `measured`): the control it tests. Absent in every product made before. */
   control?: string;
-  /** Slice 21, only on a deviate item of the criterion that an active exception covers: the entry and its expiry. The verdict stays `deviate`. */
+  /** Only on a deviate item of the criterion that an active exception covers: the entry and its expiry. The verdict stays `deviate`. */
   waived?: { entry: string; expiry: string };
 }
 export interface CrCoverage { checked: number; in_scope: number }
@@ -134,13 +134,13 @@ export interface DrGate {
 
 const ASSESSMENT_FIELDS = ["verdict", "entities", "window", "category", "inquiry", "deconfliction", "notify", "effect"] as const;
 const REPORT_FIELDS = ["items", "coverage", "method"] as const;
-/** A matter's own fields (slice 24): a forensic or investigative assessment's timeline, a forensic one's exhibits, a referral decision's label. */
+/** A matter's own fields: a forensic or investigative assessment's timeline, a forensic one's exhibits, a referral decision's label. */
 const EVIDENCE_FIELDS = ["timeline", "exhibits"] as const;
 const REFERRAL_FIELDS = ["referral"] as const;
 const TIMELINE_KEY = /^[a-z0-9][a-z0-9._-]*$/;
 const TIMELINE_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 const EXHIBIT_ID = /^EX-[0-9]{4}$/;
-/** A triage note's own fields (slice 18); `entities` it shares with an assessment. */
+/** A triage note's own fields; `entities` it shares with an assessment. */
 const TN_FIELDS = ["disposition", "route", "route_seats", "alerts", "cause", "duplicate_of", "unit"] as const;
 const AR_FIELDS = ["changes", "fix_by", "rollback", "verify_plan", "affected", "backtest"] as const;
 const AR_REQUIRED = ["changes", "fix_by", "rollback", "verify_plan", "affected"] as const;
@@ -523,7 +523,7 @@ function auditProblem(list: unknown, key: string, name: string, value: string, i
 export function envelopeProblem(p: Product, gate: DrGate | null = null, cards: Pick<DrGate, "card"> | null = null, basis: StatusBasis | null = null, hypotheses: readonly string[] | null = null): string | null {
   const x = p as unknown as Record<string, unknown>;
   for (const name of RESERVED_ENVELOPE) if (Object.hasOwn(x, name)) return `a product may not hold "${name}" yet: it is a reserved envelope name`;
-  // slice 23: the compartment labels, defined now: a sorted set of known ids (the labels' propagation is verify's and the engine's, not the envelope's)
+  // The compartment labels, defined now: a sorted set of known ids (the labels' propagation is verify's and the engine's, not the envelope's)
   if (Object.hasOwn(x, "compartments")) { const why = compartmentsProblem(x.compartments); if (why !== null) return `a product's ${why}`; }
   for (const name of DECIDED_AT_GATE) if (Object.hasOwn(x, name)) return `a product never holds "${name}": the signers decide, and code records it at the gate`;
   if (Object.hasOwn(x, "kind")) {

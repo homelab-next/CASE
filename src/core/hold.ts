@@ -1,4 +1,4 @@
-// The legal hold (slice 24, ruling R6; its own commit so it can be dropped): hold.placed and hold.released, each signed by the authorizer and by counsel (two different signers). While a hold stands, the
+// The legal hold (its own commit so it can be dropped): hold.placed and hold.released, each signed by the authorizer and by counsel (two different signers). While a hold stands, the
 // operations that remove a case (`store delete`, `unload`, the server's delete route) refuse it, with a sentence naming the hold. It refuses an OPERATION by the hold's state: never a read, never by who is asking,
 // never by a label. There is no retention sweep in the workbench; `isHeld` is the hook one would call. Pure and browser-safe.
 import { isObj, isStr } from "./state/guards";

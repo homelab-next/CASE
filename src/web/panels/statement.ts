@@ -21,7 +21,7 @@ export function makeStatementForm(ui: Ui, store: CaseStore): View {
   const addValue = h("button", { type: "button", class: "action", data: { action: "add-value" }, on: { click: () => { newRow(); paint(); } } }, "Add another value") as HTMLButtonElement;
   const add = h("button", { type: "button", class: "action", data: { action: "add-statement" }, on: { click: () => { void send(); } } }, "Add") as HTMLButtonElement;
   const summary = h("summary", null, "Add what you know");
-  /** Where a refusal of the statement is shown, beside Add (slice 10). */
+  /** Where a refusal of the statement is shown, beside Add. */
   const refused = h("div", { class: "refused-box" });
   const el = h("details", { class: "statement-form" }, summary,
     h("div", { class: "form-body" }, text, h("label", null, "How you know ", basis), detail, h("p", { class: "muted" }, "What it is about"), rowsBox, addValue,

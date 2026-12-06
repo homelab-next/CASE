@@ -1,4 +1,4 @@
-// The case-side proof of an action (slice 25, review fix): ONE recomputation of what lets an execution stand, used by the live execute command (before the connector is asked), by start-up recovery (before an execution a stop
+// The case-side proof of an action (review fix): ONE recomputation of what lets an execution stand, used by the live execute command (before the connector is asked), by start-up recovery (before an execution a stop
 // cut short is entered in the store or applied to the world) and by verify, so the three cannot diverge. From the case's entries and its blobs alone, trusting no recorded hash: the request is in the ledger and its hash is
 // recomputed; each approval is the request's, written after it by a person who holds the seat (or a persona of that seat in a synthetic org, simulated), once per seat and once per signer; the rule is recomputed from the loop
 // and the org the run bound (never read from the entry): one signer from each of its seat kinds (each_seat), as many approvals as it has seats; the execution's sign_hashes are the recomputed hashes in seat order; its

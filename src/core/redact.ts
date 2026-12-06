@@ -1,4 +1,4 @@
-// Secret values in text a person or a model wrote (slice 12's builder, slice 13's memory): one search and one redaction, shared by every writer
+// Secret values in text a person or a model wrote (the loop builder's, and memory's): one search and one redaction, shared by every writer
 // that must not store a credential's value. A value is found as it is written and as it is escaped inside a JSON string. Server-side core: never
 // imported by src/web or src/core/state.
 import { MIN_SECRET_LENGTH } from "pivot/secrets";

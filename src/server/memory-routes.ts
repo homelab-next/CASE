@@ -1,4 +1,4 @@
-// The Memory page's routes (slice 13): the shared lessons store as a resource beside cases and loops, and what a case's run was given from it.
+// The Memory page's routes: the shared lessons store as a resource beside cases and loops, and what a case's run was given from it.
 // They are routes of their own, each in app.ts's route table behind the same guard and role check as every other. Every write to the store is
 // a person's, named by the server (no body may name an actor), and goes through one queue, so two proposals cannot take one id. A lesson is
 // shared only by a person: accept, reject and retire are MemoryStore's, which refuses any other actor. A lesson's text reaches a case's view
@@ -228,7 +228,7 @@ function caseOrigin(d: MemoryRouteDeps, id: string): { from: LessonOrigin; floor
       product: latest === undefined ? null : { n: latest.n, draft_hash: latest.draft_hash }, stage: null, model: false,
     },
     floor: marks.length === 0 ? strictest(null) : strictest(...marks),
-    // slice 23: the lesson carries the case's labels (and its product's), and names none of the case's people when the case is of people
+    // The lesson carries the case's labels (and its product's), and names none of the case's people when the case is of people
     labels: unionCompartments(caseLabels(st), latest === undefined ? undefined : st.drafts.find((x) => x.hash === latest.draft_hash)?.product.compartments),
     names: namesOfCase(st),
   };

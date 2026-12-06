@@ -1,4 +1,4 @@
-// The Improve lens (slice 14): an improve case's request and its tasks, the candidates Propose made (a dropped one with why, each file's diff
+// The Improve lens: an improve case's request and its tasks, the candidates Propose made (a dropped one with why, each file's diff
 // drawn as the builder panel draws one), the probes as a table of candidate by task (each cell opens the child at the head Probe read), Compose's
 // choice and its reason, the scores once the Judge has run, the lessons Reflect proposed, and, while the run waits at the adopt gate, the gate.
 // Ruling: Adopt is all or nothing, so the gate has one Accept and one Reject for the whole chosen candidate, and the scores beside it are said
@@ -210,7 +210,7 @@ export function makeImprove(ui: Ui, open: Open, arg: string | null): View {
     o.findings.length === 0 ? null : h("ul", { class: "output-findings", role: "list" }, o.findings.map((f) => h("li", { data: { expected: String(f.expected + 1) } }, findingLine(f)))),
     o.left_over.length === 0 ? null : h("p", { class: "left-over muted" }, `Also stated, matching no expected finding: ${o.left_over.join("; ")}`),
     partsBlock(o));
-  /** An output scored in parts (slice 16): its claims score, each part's by id, a forbid part the product hit. A part's truth is not in the sheet. */
+  /** An output scored in parts: its claims score, each part's by id, a forbid part the product hit. A part's truth is not in the sheet. */
   const partsBlock = (o: OutputScore): Node[] | null => {
     if (o.parts === undefined) return null;
     const failedIds = o.failed ?? [];

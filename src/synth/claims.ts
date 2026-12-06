@@ -1,4 +1,4 @@
-// `synth claims --plant N` (slice 21): a person's command, in a synthetic setup only. It plants claims that plan-of-action items are fixed, for the `register.claim` event source
+// `synth claims --plant N`: a person's command, in a synthetic setup only. It plants claims that plan-of-action items are fixed, for the `register.claim` event source
 // to read. It reads the open POA&M items of the setup's register store, and the lake's weekly scan rows (public tables, as the setup's own pivots read them), and writes:
 //   - `<setup>/claims.json`: public (a key, the claimant, an instant): the only file the event source reads;
 //   - the claims file in the truth folder beside the cases (TRUTH_DIR): for each claim, whether it is true. A claim is true when the lake holds no critical finding for the item's hosts between the item's opening and

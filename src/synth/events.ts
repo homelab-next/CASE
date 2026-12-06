@@ -1,4 +1,4 @@
-// The `alert.item` event source of a synthetic setup (slice 20, R5): a queue item has closed when its public task window ends, so a case a trigger makes for it sees
+// The `alert.item` event source of a synthetic setup (R5): a queue item has closed when its public task window ends, so a case a trigger makes for it sees
 // only rows up to the clock. It reads the items' PUBLIC tasks (title, question, starting values, window) through the one reader the other synth forms use, and
 // nothing of what is true of an item; items another route already made a case for are not offered again. A real setup has no source at all.
 import type { EventDue, EventSource } from "../pipeline/triggers";
@@ -37,7 +37,7 @@ export function readClaims(dir: string): Claim[] {
 
 const DAY_MS = 86_400_000;
 /**
- * The `hr.leave` event source of a synthetic org setup (slice 22): a leave the lake's public hr_events table records, offered at its effective time. It reads that table through the
+ * The `hr.leave` event source of a synthetic org setup: a leave the lake's public hr_events table records, offered at its effective time. It reads that table through the
  * lake file and nothing else (no truth, no other table); an event says only whose leave it is and when it took effect, never what became of the account. A lake with no such table
  * (or none at all) has no events. Rows recorded twice are one event.
  */
@@ -69,7 +69,7 @@ const FOLLOWUP_MS = 24 * 3_600_000;
 const TYPE_OF = { isolate_host: "host", disable_account: "account" } as const;
 
 /**
- * The `action.followup` event source (slice 25): one due item for each action of the action store, a day after the action's own instant. It reads only what the store holds of an entry (its id, kind, target and
+ * The `action.followup` event source: one due item for each action of the action store, a day after the action's own instant. It reads only what the store holds of an entry (its id, kind, target and
  * instant: public facts) and nothing of any effect; it writes nothing and signs nothing. The occurrence is `<action id>/24h`, once; the case a trigger makes from it starts at its first gate.
  */
 export function actionFollowupSource(entries: () => readonly ActionEntry[]): EventSource {

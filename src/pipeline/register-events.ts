@@ -1,4 +1,4 @@
-// The register event sources (slice 21): `register.expiry` (an exception's expiry, or a POA&M item's due instant, passed with its version still the standing one) and
+// The register event sources: `register.expiry` (an exception's expiry, or a POA&M item's due instant, passed with its version still the standing one) and
 // `register.claim` (a claim that a POA&M item is fixed). Each is a PURE function of the register store's fold and the clock: the same ledger and the same instants give
 // the same events, a replay decides what the live run decided, and a source never writes to the store (an expiry signs, renews, revokes and closes nothing: it only opens
 // a case, through the trigger machinery, which stops at its first gate). Nothing here reads `<synth>/truth/`.

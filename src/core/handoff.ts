@@ -1,4 +1,4 @@
-// Handoffs (slice 19): the vocabulary, the shapes of the six ledger entries they write, the declaration a loop manifest makes, and the check of that
+// Handoffs: the vocabulary, the shapes of the six ledger entries they write, the declaration a loop manifest makes, and the check of that
 // declaration. Browser-safe: no runtime imports but the pure org model and the shared shape checks. A handoff never signs, accepts or publishes for anyone.
 import { isPlainObject } from "./canonical";
 import { isCompartments } from "./compartments";
@@ -34,9 +34,9 @@ export interface HandoffDecl {
   returns?: Record<string, unknown>;
   signers?: { seats?: string[]; quorum?: number; sod?: string[]; seats_from?: string };
   on_product?: { kind: string; variant?: string };
-  /** Fired by a deadline of the loop that lapsed (slice 20): a notify or an escalate only, instead of `on_product`. */
+  /** Fired by a deadline of the loop that lapsed: a notify or an escalate only, instead of `on_product`. */
   on_deadline?: string;
-  /** Equality on a triage note's `disposition` and `route`, or (slice 23) an assessment's `inquiry`. */
+  /** Equality on a triage note's `disposition` and `route`, or an assessment's `inquiry`. */
   when?: { disposition?: string; route?: string; inquiry?: string };
   fan_out?: { per: FanOutPer; roles?: string[]; cap: number };
   question?: string;
@@ -120,7 +120,7 @@ export interface MadePayload {
 export interface ReceivedPayload {
   id: string; edge: HandoffEdge; sender: { case: string; run: string; stage: string }; product_hash: string; input_hash: string; floor: Marking; compartments?: Compartment[];
   requested: boolean; requested_by: { person: string } | { persona: string } | null; delivered: BlobRef; rule?: HandoffRuleRecord;
-  /** Slice 21, only on the child of a fan-out per controls: the item it was handed (the control and its entities), which the register gate reads its subject from. */
+  /** Only on the child of a fan-out per controls: the item it was handed (the control and its entities), which the register gate reads its subject from. */
   item?: RegisterSubject;
   /** The sender's mark, as its handoff.made carries it. */
   failed_validation?: FailedValidation;

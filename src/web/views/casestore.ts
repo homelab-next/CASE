@@ -9,7 +9,7 @@ import type { Screen, Shell } from "../app";
 export const SETTING_NAME = "Unload a case to the store when it is published";
 
 /**
- * The Case store (slice 11): the files in the store as each one's case.json describes them (nothing is unpacked to list them), a search the server
+ * The Case store: the files in the store as each one's case.json describes them (nothing is unpacked to list them), a search the server
  * answers, Load and Delete on each row, and the on-complete setting. A title, a question or a file name from a case file is only ever text here.
  */
 export function caseStoreView(shell: Shell): Screen {

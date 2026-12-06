@@ -1,4 +1,4 @@
-// The fold of the six handoff entries (slice 19): what a case made for others (`made`), what it was handed (`received`) and the cap records. All of it
+// The fold of the six handoff entries: what a case made for others (`made`), what it was handed (`received`) and the cap records. All of it
 // is optional on the state: a ledger with no handoff entry folds to the state it always did. `linksOf` derives the case's links, both directions, from
 // this and from the sub-loops: ids, loops, edge and status, never content. Browser-safe: no runtime imports but the shared shape checks.
 import { isCapped, isDecided, isMade, isReceived, isSettled } from "../handoff";
@@ -22,7 +22,7 @@ export interface DecisionRecord { seq: number; outcome: "accepted" | "declined";
 export interface ReceivedState {
   id: string; edge: HandoffEdge; sender: { case: string; run: string; stage: string }; product_hash: string; input_hash: string; floor: Marking; compartments?: Compartment[]; requested: boolean;
   requested_by: Signer | null; delivered: BlobRef; rule: HandoffRuleRecord | null; status: HandoffStatus; decided: DecisionRecord | null; seq: number;
-  /** Slice 21: the item a fan-out per controls handed this child; absent on every other receiver. */
+  /** The item a fan-out per controls handed this child; absent on every other receiver. */
   item?: { control: string; entities: string[] };
   failed_validation?: FailedValidation;
 }

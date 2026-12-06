@@ -1,4 +1,4 @@
-// The triage vocabulary (slice 18): what a triage note disposes, where it may route, and the limits of its fields. Browser-safe: no imports.
+// The triage vocabulary: what a triage note disposes, where it may route, and the limits of its fields. Browser-safe: no imports.
 // A disposition and a route are the analyst's proposal; a person signs the publish gate, and the signed publish is the decision.
 
 /** What an L1 triage says of an alert group. */

@@ -1,4 +1,4 @@
-// Slice 17: the signers of the gate the run waits at, beside its Approve or Accept. Everything shown is read: the rule, the sign-offs that count
+// The signers of the gate the run waits at, beside its Approve or Accept. Everything shown is read: the rule, the sign-offs that count
 // so far, how many more the gate needs, the seats the person may sign as, the clauses that stop them (in the server's words) come from
 // GET /api/cases/:id/gate; the org and its synthetic flag from /api/me. Nothing here decides who may sign: the server checks every sign-off
 // again. "Sign as persona" is offered only where /api/me says the setup is synthetic, and only at a publish gate.

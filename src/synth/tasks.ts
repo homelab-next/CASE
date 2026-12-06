@@ -34,7 +34,7 @@ const HEALTH_ID = /^source-health-([1-9][0-9]*)$/;
 /** True for the id of a source-health truth (source-health-<k>). */
 export const isHealthId = (id: string): boolean => HEALTH_ID.test(id);
 
-/** The id of a queue item (slice 18): a triage truth's id, public like the item's task; it is its own label. */
+/** The id of a queue item: a triage truth's id, public like the item's task; it is its own label. */
 const ITEM_ID = /^q-\d{8}-\d{4}$/;
 
 /** The ids of a cti setup's four rollup truths (PATH v0.14.0): the files <synth>/truth/intel-<kind>.json. An id says only what kind of rollup it is, which its public task says too, so it is its own label. */
@@ -53,7 +53,7 @@ export function truthLabel(setup: Pick<SynthContext["setup"], "params" | "storyl
   return m === null ? labelOf(setup, id) : `health-${m[1]}`;
 }
 
-/** The ids of the setup's source-health truths, in week order: the files <synth>/truth/source-health-<k>.json. None in a slice 15 setup. */
+/** The ids of the setup's source-health truths, in week order: the files <synth>/truth/source-health-<k>.json. None in a setup from before product parts. */
 export function healthIds(dir: string): string[] {
   const folder = join(dir, "truth");
   if (!existsSync(folder)) return [];

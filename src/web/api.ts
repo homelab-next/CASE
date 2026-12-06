@@ -17,26 +17,26 @@ export type EntryPrefix = "cases" | "builders";
 export type Refusable<T extends object = Record<never, never>> = ({ ok: true } & T) | { ok: false; refused: string[] };
 export interface Api {
   me(): Promise<Me>; cases(): Promise<CaseSummaryView[]>;
-  /** The links of a case (slice 19): ids, edge, loop and status of every link, both directions, and the request it awaits. Never content. */
+  /** The links of a case: ids, edge, loop and status of every link, both directions, and the request it awaits. Never content. */
   links(caseId: string): Promise<LinksView>;
   /** The seat accepts or declines the request a case awaits, with an optional note (the server names the actor and refuses in its words). */
   acceptHandoff(caseId: string, body: { note?: string; persona?: string }): Promise<Refusable>;
   declineHandoff(caseId: string, body: { note?: string; persona?: string }): Promise<Refusable>;
-  /** The triage queue (slice 18): the triage cases, what their published notes disposed and where they routed, and the score once answered. */
+  /** The triage queue: the triage cases, what their published notes disposed and where they routed, and the score once answered. */
   queue(): Promise<QueueView>; reference(): Promise<Reference>; models(caseId: string): Promise<ModelView[]>;
   newCase(input: NewCaseInput): Promise<{ id: string } | { refused: string[] }>;
   command(caseId: string, name: string, args: Record<string, unknown>): Promise<CommandResult>;
   agent(caseId: string): Promise<AgentView>;
   /** The routes the finder offers (a read of the registry: no source is asked and nothing is written), cheapest first. */
   routes(q: { have: string[]; want: string; max_weight: number | null; unconfirmed: boolean }): Promise<RouteList>;
-  /** The explorer at the plan gate (slice 19): the case's catalogue as a graph, the agent's plan drawn as an explorer (null when no plan waits), and a route search. Reads only. */
+  /** The explorer at the plan gate: the case's catalogue as a graph, the agent's plan drawn as an explorer (null when no plan waits), and a route search. Reads only. */
   explorerGraph(caseId: string): Promise<ExplorerGraph>;
   explorerPrefill(caseId: string): Promise<ExplorerPrefill | null>;
   explorerExplore(caseId: string, req: ExplorerExploreReq): Promise<ExplorePlan | { refused: string[] }>;
   /** The row-level difference behind a card's newest verification, or why there is none. */
   difference(caseId: string, card: string): Promise<Difference | { reason: string }>;
   custody(caseId: string): Promise<Custody>; preview(caseId: string): Promise<Preview>;
-  /** The gate the run waits at, as the person may sign it (slice 17): its rule, the sign-offs so far, the seats they may sign as, the clauses that stop them. */
+  /** The gate the run waits at, as the person may sign it: its rule, the sign-offs so far, the seats they may sign as, the clauses that stop them. */
   gate(caseId: string): Promise<GateView>;
   blobText(caseId: string, hash: string): Promise<string>;
   blobPath(caseId: string, hash: string): string; bundlePath(caseId: string, n: number, file: string): string;
@@ -50,7 +50,7 @@ export interface Api {
   deleteStored(file: string, id: string): Promise<Refusable>;
   /** Saves the one setting the interface may change. */
   setSetting(key: "cases.on_complete", value: "keep" | "unload"): Promise<Refusable>;
-  /** The loops the registry holds, usable or not, and one loop as an outline (slice 12). */
+  /** The loops the registry holds, usable or not, and one loop as an outline. */
   loops(): Promise<LoopSummaryView[]>; loop(id: string): Promise<LoopView>;
   /** The files of the loop store, each with what an import would do now. */
   loopFiles(): Promise<LoopFileView[]>;
@@ -62,13 +62,13 @@ export interface Api {
   trustRoot(root: string, typed: string): Promise<{ ok: true } | { refused: string[] }>;
   /** Where a file of the loop store is downloaded from. */
   loopFilePath(file: string): string;
-  /** Copies a usable loop under a new id and title, every stage inline (slice 12's forms). */
+  /** Copies a usable loop under a new id and title, every stage inline (the builder forms' shape). */
   copyLoop(id: string, to: { id: string; title: string }): Promise<{ id: string } | { refused: string[] }>;
   /** What a save of the draft would find, from the check a save makes; it writes nothing. A refusal of the request is its problems. */
   checkLoop(id: string, draft: unknown): Promise<{ ok: boolean; problems: string[] }>;
   /** Saves the draft as the loop's next version; `version` is the one the screen loaded. */
   saveLoop(id: string, draft: unknown, version: number): Promise<{ id: string; version: number; hash: string } | { refused: string[] }>;
-  /** The builder sessions, newest first (slice 12, part B). */
+  /** The builder sessions, newest first (part B). */
   builders(): Promise<BuilderSummaryView[]>;
   /** Starts a builder session about a loop (null: a new loop) at the marking the person picked. */
   newBuilder(loop: string | null, marking: Marking): Promise<{ id: string } | { refused: string[] }>;
@@ -79,7 +79,7 @@ export interface Api {
   /** The person's decision on a probe; `budget` for a costly one, else null. */
   builderProbe(id: string, probe: string, approve: boolean, budget: number | null): Promise<CommandResult>;
   builderModel(id: string, choice: ModelChoice): Promise<CommandResult>;
-  /** The shared lessons store as the Memory page shows it (slice 13). */
+  /** The shared lessons store as the Memory page shows it. */
   memory(): Promise<MemoryView>;
   /** Files a proposal; the server names the person who proposed it. */
   proposeLesson(input: { case_type: string; title: string; text: string; triggers: Trigger[]; marking: Marking; supersedes?: string; case?: string; item?: string }): Promise<{ id: string } | { refused: string[] }>;
@@ -94,11 +94,11 @@ export interface Api {
   /** Where a memory file is downloaded from. */
   memoryFilePath(file: string): string;
   /**
-   * A case's type, what its loop reads of memory, and the shared lessons its run was given and why (slice 13); with `at`, the type and the
+   * A case's type, what its loop reads of memory, and the shared lessons its run was given and why; with `at`, the type and the
    * binding in force after that entry (Replay).
    */
   caseMemory(caseId: string, at?: number): Promise<CaseMemoryView>;
-  /** Makes an improve case for a loop (slice 14); the server names the person, and the run is started by start_run as any case's is. */
+  /** Makes an improve case for a loop; the server names the person, and the run is started by start_run as any case's is. */
   createImprove(input: NewImproveInput): Promise<{ id: string } | { refused: string[] }>;
   /** An improve case's request and the record of its run, as the Improve lens shows it: no known answer, and scores only once the Judge has run. */
   improve(caseId: string): Promise<ImproveView>;

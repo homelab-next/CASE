@@ -1,4 +1,4 @@
-// The fold for a builder session (slice 12, part B): the changes the builder proposed, the probes it asked for, and the person's decisions on
+// The fold for a builder session (part B): the changes the builder proposed, the probes it asked for, and the person's decisions on
 // each. Browser-safe: no runtime imports but the shared shape checks. A case's ledger holds none of these entries and folds an empty state.
 import { PROBE_KINDS, PROBE_OUTCOMES, strictest } from "../types";
 import type { Entry, Marking, Payloads, ProposedFile } from "../types";

@@ -1,4 +1,4 @@
-// The world lake (slice 25, R1). The pristine lake PATH built stays at <setup>/truth/lake-base.sqlite; the lake the analyst's connector reads, <setup>/lake.sqlite, is a copy of it (a plain file copy, never
+// The world lake (R1). The pristine lake PATH built stays at <setup>/truth/lake-base.sqlite; the lake the analyst's connector reads, <setup>/lake.sqlite, is a copy of it (a plain file copy, never
 // vacuumed, so every rowid is the base's) from which the rows of every `response` beat start absent. Applying the action store then (1) deletes, by rowid, the rows the effect rule masks, (2) copies back
 // from the base, by rowid, the response rows the rule reveals, and (3) rewrites the `response_actions` table from the store, all in one transaction, so a stop in the middle changes nothing. The result is
 // a pure function of (base lake, effect table, the store's actions in order): applying twice, or from scratch, gives the same world (`worldProblem` holds a world to a rebuild). Rows are changed by rowid

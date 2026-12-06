@@ -1,4 +1,4 @@
-// The response connector interface (slice 25). A connector is what an executed action is handed to. This slice builds ONE, the in-process simulator (simulator.ts), and no code path performs an action
+// The response connector interface. A connector is what an executed action is handed to. This slice builds ONE, the in-process simulator (simulator.ts), and no code path performs an action
 // on a real system. The interface is written so a lab connector could be added later behind the same human-approved `execute` stage; this slice does not build one, and the stage refuses any
 // connector whose `simulated` is not true. The connector says only whether the command was accepted and what state the target is in: never whether any activity stopped.
 import type { ActionState } from "../../core/actstore";

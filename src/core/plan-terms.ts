@@ -1,4 +1,4 @@
-// The terms of a multi-signer plan gate (slice 23, task 4a): what each signer of the gate signs is the hash of the accepted steps (in the plan's order), their budgets and the scope record's
+// The terms of a multi-signer plan gate (task 4a): what each signer of the gate signs is the hash of the accepted steps (in the plan's order), their budgets and the scope record's
 // hash (null when the loop requires none). The acceptance must carry the same terms every counted sign-off carries; verify recomputes it from the acceptance's own payload. Pure and browser-safe.
 import { canonical } from "./canonical";
 import type { Json } from "./canonical";

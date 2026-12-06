@@ -32,7 +32,7 @@ export interface CommandDef {
   then: "advance" | "nothing";
   /** Slow checks, made before the case's queue is entered so nothing slow ever holds it. What it returns is perform's third argument; a Refused it throws refuses the command. */
   prepare?(ctx: { case: string; session: CaseSession; deps: EngineDeps; hub: CaseHub }, args: Record<string, Json>): Promise<unknown>;
-  /** What it returns is added to the command's result: a sign-off that left a gate's quorum short says so (slice 17). */
+  /** What it returns is added to the command's result: a sign-off that left a gate's quorum short says so. */
   perform(ctx: CommandContext, args: Record<string, Json>, prepared: unknown): void | CommandOutcome | Promise<void | CommandOutcome>;
 }
 /** What a command may add to its result. */
@@ -78,7 +78,7 @@ defineCommand("resume", {
   },
 });
 defineCommand("stop", { args: obj({ reason: str }), then: then("stop"), perform: ({ engine, actor }, a) => { engine.stop(actor, text(a, "reason")); } });
-// ---------- signing a gate as a seat (slice 17) ----------
+// ---------- signing a gate as a seat ----------
 /** A sign-off's optional fields, each with its schema: the seat signed as, and at a decision gate the option, its conditions and expiry. */
 const SIGN_ARGS: Record<string, Schema> = { seat: str, option: str, conditions: { type: "array", items: str }, expiry: str, note: str };
 /** The sign-off fields the args give, each only when given. */
@@ -106,9 +106,9 @@ function planShort(session: CaseSession, who: string): CommandOutcome {
 defineCommand("accept_plan", {
   args: obj({
     plan: str, steps: { type: "array", items: str }, budgets: { type: "object", additionalProperties: { type: "number" } },
-    // slice 20: a standing budget granted with this acceptance (a person's, bounded), or drawn on at this one (a person's too)
+    // A standing budget granted with this acceptance (a person's, bounded), or drawn on at this one (a person's too)
     standing: obj({ steps: { type: "array", items: str }, per_step: { type: "number" }, total: { type: "number" }, uses: { type: "integer" }, until: str }, ["steps", "per_step", "total", "uses"]), use_standing: { type: "boolean" },
-    // slice 23: the scope record a loop that requires one signs with the plan (checked by acceptPlan: what a case may query)
+    // The scope record a loop that requires one signs with the plan (checked by acceptPlan: what a case may query)
     scope: { type: "object" },
     ...SIGN_ARGS,
   }, ["plan"]),
@@ -132,7 +132,7 @@ defineCommand("accept_plan", {
     });
     // a draw is mirrored in its grant's ledger by code, at once when that case is here (idempotent; a stop between is completed by the next call)
     if (a.use_standing === true) reconcileStanding(wb);
-    // slice 23: a plan gate of more than one signer: a sign-off short of the quorum is recorded and the gate keeps waiting
+    // A plan gate of more than one signer: a sign-off short of the quorum is recorded and the gate keeps waiting
     return signed.accepted ? {} : planShort(session, "your sign-off");
   },
 });
@@ -153,7 +153,7 @@ defineCommand("simulate_sign_plan", {
     return planShort(session, `${persona}'s sign-off`);
   },
 });
-// slice 20: a person ends a standing budget their case granted; no later bind or draw
+// A person ends a standing budget their case granted; no later bind or draw
 defineCommand("revoke_standing", {
   args: obj({ grant: str, reason: str }),
   then: "nothing",
@@ -176,7 +176,7 @@ function planGate(session: CaseSession, a: Record<string, Json>): SignInput {
   }
   return sign;
 }
-// "Propose only" (slice 19): the person's explorer plan, written as their own plan.proposed; they accept it afterwards as any plan
+// "Propose only": the person's explorer plan, written as their own plan.proposed; they accept it afterwards as any plan
 defineCommand("propose_explorer_plan", {
   args: obj({ edit: { type: "object" } }), then: then("proposeExplorerPlan"),
   perform: ({ engine, session, actor }, a) => {
@@ -184,7 +184,7 @@ defineCommand("propose_explorer_plan", {
     engine.proposeExplorerPlan({ actor, edit: a.edit });
   },
 });
-// "Accept edited plan" (slice 19, controller ruling C2): the explorer's plan and its acceptance in one commit, under every rule accept_plan has.
+// "Accept edited plan" (controller ruling C2): the explorer's plan and its acceptance in one commit, under every rule accept_plan has.
 // Budgets are by pivot id: the steps do not exist until the plan is built.
 defineCommand("accept_explorer_plan", {
   args: obj({ edit: { type: "object" }, budgets: { type: "object", additionalProperties: { type: "number" } }, ...SIGN_ARGS }, ["edit"]),
@@ -217,7 +217,7 @@ defineCommand("rule_conflict", {
   args: obj({ conflict: str, follow: { type: ["string", "null"] }, note: str }), then: then("rule"),
   perform: ({ hub, case: caseId, engine, session, actor }, a) => {
     const id = text(a, "conflict");
-    // a ruling revised at the publish gate waits there for the person's send_back_changes (slice 10)
+    // a ruling revised at the publish gate waits there for the person's send_back_changes
     engine.rule(actor, id, a.follow as string | null, text(a, "note"));
     // the run paused on this disagreement goes on once every disagreement it paused on is ruled: the person's resume, by their ruling
     const s = session.state;
@@ -247,7 +247,7 @@ defineCommand("simulate_sign", {
     return shortOf(session, engine.simulateSign({ actor, persona, ...sign }), `${persona}'s sign-off`);
   },
 });
-// "Send back to Assemble with my changes" (slice 10): the person's changes at the publish gate, sent back at once; it passes no gate
+// "Send back to Assemble with my changes": the person's changes at the publish gate, sent back at once; it passes no gate
 defineCommand("send_back_changes", {
   args: obj({ draft_hash: str }), then: then("sendBack"),
   perform: ({ engine, actor }, a) => { engine.sendBackChanges(actor, text(a, "draft_hash")); },

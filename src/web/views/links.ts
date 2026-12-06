@@ -16,7 +16,7 @@ export interface LinksPanel { el: HTMLElement; update(state: CaseState, readOnly
 const EDGE_WORDS: Record<string, string> = { child: "sub-loop", spawn: "spawned", request: "requested", notify: "notified", escalate: "escalated" };
 
 /**
- * The Links section of a case (slice 19): every link of the case, both directions, as ids, loops, edge and status (never a card, a product or a query), and,
+ * The Links section of a case: every link of the case, both directions, as ids, loops, edge and status (never a card, a product or a query), and,
  * on a case that was handed a request, a banner with Accept and Decline and a note box. The buttons are enabled by the server's answer (whether this person may
  * decide it now), shown to anyone. Every text is only ever text here.
  */
@@ -55,7 +55,7 @@ export function makeLinks(ui: Pick<Ui, "h" | "api" | "toast">, id: string, go: (
     el.hidden = links.length === 0 && view?.awaiting == null && started.length === 0 && held.length === 0;
     clear(list);
     clear(clocks);
-    // a deadline clock (slice 20), as plain text: its due time and where it stands; the time left only on a wall clock (a simulated case has its own)
+    // a deadline clock, as plain text: its due time and where it stands; the time left only on a wall clock (a simulated case has its own)
     for (const d of started) {
       const done = (state.deadline?.met ?? []).some((x) => x.id === d.id) ? "met" : (state.deadline?.lapsed ?? []).some((x) => x.id === d.id) ? "lapsed" : null;
       const left = Date.parse(d.due) - Date.now();

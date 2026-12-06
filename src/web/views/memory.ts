@@ -8,7 +8,7 @@ import { refusalLine } from "../refusal";
 import type { Screen, Shell } from "../app";
 import type { Ui } from "../ui";
 
-/** A lesson's limits, as the store holds them (slice 13). */
+/** A lesson's limits, as the store holds them. */
 export const MAX_TITLE = 120;
 export const MAX_TEXT = 1200;
 export const MAX_TRIGGERS = 8;
@@ -17,7 +17,7 @@ type TriggerKind = "observable" | "source" | "finding";
 interface TriggerDraft { kind: TriggerKind; value: string }
 interface Draft { case_type: string; title: string; text: string; marking: Marking; triggers: TriggerDraft[]; supersedes: string | null; from: { case: string; item: string } | null }
 
-/** What a case's Memory lens hands this page when the person proposes one of the case's notes as a lesson (slice 13, Task 14). */
+/** What a case's Memory lens hands this page when the person proposes one of the case's notes as a lesson. */
 export interface NotePrefill { case: string; item: string; case_type: string; text: string; marking: Marking }
 /** Handed over in memory, once, never in the address or the browser's storage: a note's text is the case's. */
 const handed = new WeakMap<Ui, NotePrefill>();
@@ -36,7 +36,7 @@ const triggerOf = (t: TriggerDraft): Trigger => (t.kind === "observable" ? { obs
 const draftOf = (t: Trigger): TriggerDraft => ("observable" in t ? { kind: "observable", value: t.observable } : "source" in t ? { kind: "source", value: t.source } : { kind: "finding", value: t.finding });
 
 /**
- * The Memory page (slice 13): the shared lessons, grouped by case type, each a row that opens to its text, triggers, provenance and history; the
+ * The Memory page: the shared lessons, grouped by case type, each a row that opens to its text, triggers, provenance and history; the
  * person's own Accept, Reject and Retire; a form to propose a lesson or a new version of one; and the memory files with Export and Load. Every
  * title, text, trigger, provenance, reason and file name here is only ever text. Simple lists: no graph and no ring.
  */

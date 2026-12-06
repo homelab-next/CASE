@@ -1,4 +1,4 @@
-// The shared lessons (slice 13): what a lesson is, the fold of the memory store's ledger, and the lock a run holds. Server-side core: it hashes,
+// The shared lessons: what a lesson is, the fold of the memory store's ledger, and the lock a run holds. Server-side core: it hashes,
 // so neither src/web nor src/core/state imports it. The store's ledger is written only through MemoryStore (memstore.ts); a case fold ignores
 // these entries, and this fold ignores every other type.
 import { canonical, isPlainObject } from "./canonical";
@@ -20,7 +20,7 @@ export const FINDING_MAX = 200;
 /** The most a reason for a rejection or a retirement may hold. */
 export const REASON_MAX = 500;
 
-/** `compartments` (slice 23) is written only when the lesson carries a label (those of the case it was proposed from), so a lesson with none is exactly what it was. */
+/** `compartments` is written only when the lesson carries a label (those of the case it was proposed from), so a lesson with none is exactly what it was. */
 export interface LessonDraft { case_type: string; title: string; text: string; triggers: Trigger[]; marking: Marking; supersedes: string | null; compartments?: Compartment[] }
 
 export const lessonHash = (d: LessonDraft): string =>
@@ -227,7 +227,7 @@ export interface LockedLesson {
   from: LessonOrigin; accepted: { by: string; seq: number; ts: string }; supersedes: string | null;
   /** The stages of the loop it is offered to. */
   stages: string[];
-  /** Slice 23: the labels the lesson carries, written only on a labelled lesson (a lock with none is what it was). */
+  /** The labels the lesson carries, written only on a labelled lesson (a lock with none is what it was). */
   compartments?: Compartment[];
 }
 export interface LeftOut { lesson: string; why: "marking" | "trigger" | "cap" }
@@ -261,7 +261,7 @@ export function readMemoryLock(bytes: Uint8Array): MemoryLock | null {
   return x as unknown as MemoryLock;
 }
 
-// ---------- de-personalisation (slice 23, ruling R7) ----------
+// ---------- de-personalisation (ruling R7) ----------
 
 /** The compartments whose cases' people a lesson must not name. */
 export const PERSONAL_COMPARTMENTS: readonly Compartment[] = ["insider", "privileged-legal"];

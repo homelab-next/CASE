@@ -1,4 +1,4 @@
-// The loop builder's seven tools (slice 12, part B): read the catalogue, check a manifest, propose a checked change, ask for a probe.
+// The loop builder's seven tools (part B): read the catalogue, check a manifest, propose a checked change, ask for a probe.
 // None is a stage's. Each refuses outside a builder session. None writes into a root, reads a credential's value or contacts a source: a
 // proposal is only an entry and a blob of the session, which a person accepts file by file; a probe is only a question, which a person
 // approves and the server runs at the one custody point. Every view is shown to the model as data: text from a root that is not trusted is withheld,

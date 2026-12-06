@@ -1,4 +1,4 @@
-// Triggers (slice 20), pure and browser-safe: the vocabulary a loop declares (the manifest key `triggers`, the agent-file design's kinds), its check, and the
+// Triggers, pure and browser-safe: the vocabulary a loop declares (the manifest key `triggers`, the agent-file design's kinds), its check, and the
 // OnCalendar subset that says when a schedule fires. UTC only; integers only; nothing here reads a clock or a file. A trigger starts a case and runs it to its
 // first gate: it never passes, signs, accepts or publishes anything.
 import { isFailedValidation } from "./state/validation-mark";
@@ -14,9 +14,9 @@ import type { RegisterName, RegisterSubject } from "./registerguards";
 import type { Signer } from "./org";
 
 export const TRIGGER_KINDS = ["schedule", "event", "inbox", "manual"] as const;
-/** The subjects an `event` trigger may name: a queue item has closed (`alert.item`), a register entry's expiry passed or a claim was made (slice 21), a leave took effect in the HR table (`hr.leave`, slice 22, a synthetic org setup's only source), and, reserved with no source yet, a product was published. */
+/** The subjects an `event` trigger may name: a queue item has closed (`alert.item`), a register entry's expiry passed or a claim was made, a leave took effect in the HR table (`hr.leave`, the org build, a synthetic org setup's only source), and, reserved with no source yet, a product was published. */
 export const EVENT_SUBJECTS = ["alert.item", "product.published", "register.expiry", "register.claim", "hr.leave", "action.followup"] as const;
-/** Slice 21: why a register event fires: an entry's expiry (or due) instant passed unrenewed, or a claim that a POA&M item is fixed. */
+/** Why a register event fires: an entry's expiry (or due) instant passed unrenewed, or a claim that a POA&M item is fixed. */
 export const REGISTER_REASONS = ["expiry", "claim"] as const;
 /** The occurrence of a register event: it fires once for this name. */
 export const registerOccurrence = (register: string, key: string, n: number, reason: string): string => `${register}/${key}/${n}/${reason}`;
@@ -130,7 +130,7 @@ export function triggerProblem(decl: unknown): string | null {
   if (decl.overlap !== undefined && !isOneOf(decl.overlap, OVERLAPS)) return `${at}: overlap is skip or allow`;
   if (decl.question !== undefined && !(isStr(decl.question) && decl.question.length >= 1 && decl.question.length <= TRIGGER_QUESTION_MAX)) return `${at}: question is a text of 1 to ${TRIGGER_QUESTION_MAX} characters`;
   if (decl.window !== undefined) {
-    // slice 21: a manual trigger may name a window too (a control test over the last week); an event carries its own
+    // A manual trigger may name a window too (a control test over the last week); an event carries its own
     if (kinds[0] !== "schedule" && kinds[0] !== "manual") return `${at}: window is for a schedule or a manual trigger`;
     const w = decl.window;
     if (!isObj(w) || Object.keys(w).join() !== "last" || !isStr(w.last) || spanMs(w.last) === null) return `${at}: window.last is a span like 12h or 7d (1 minute to ${SCHEDULE_SPAN_MAX_DAYS} days)`;
@@ -144,7 +144,7 @@ export function triggerProblem(decl: unknown): string | null {
 // ---------- the three entries ----------
 export type FiredKind = "schedule" | "event" | "manual";
 /**
- * Slice 21, on a firing by a register event: which entry (`<register>/<key>/<n>`), why (`expiry` or `claim`), the case that wrote the entry (the one a `reopens` link names),
+ * On a firing by a register event: which entry (`<register>/<key>/<n>`), why (`expiry` or `claim`), the case that wrote the entry (the one a `reopens` link names),
  * the subject (control and 1 to 16 entities) the new case is about, and, for a claim, who claimed.
  */
 export interface FiredRegister { register: RegisterName; key: string; n: number; reason: "expiry" | "claim"; source_case: string; subject: RegisterSubject; claimed_by?: Signer }
@@ -152,7 +152,7 @@ export interface FiredRegister { register: RegisterName; key: string; n: number;
 export interface FiredPayload {
   id: string; loop: string; trigger: string; kind: FiredKind; occurrence: string; at: string; mode: "sim" | "wall"; oncalendar: string | null;
   previous: { case: string; product_hash: string } | null; baseline: BlobRef | null; coalesced: number;
-  /** Only on an event firing made by a register event (slice 21). */
+  /** Only on an event firing made by a register event. */
   register?: FiredRegister;
   /** Only when the publication it was made from failed validation and a person resumed past it (src/core/state/publication-hold.ts). */
   failed_validation?: FailedValidation;

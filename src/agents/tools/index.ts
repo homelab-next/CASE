@@ -22,7 +22,7 @@ export { TOOL_VIEW_CHARS, ToolError, VIEW_ROWS };
 
 const STAGE_TOOLS = ["list_sources", "describe_source", "find_routes", "list_playbooks", "run_step", "run_pivot", "run_query", "list_cards", "read_card", "verify_card",
   "propose_assessment", "propose_narrative", "request_research", "raise_challenge", "answer_challenge", "propose_facts", "propose_item", "propose_options", "propose_disposition", "propose_action", "propose_after_action", "propose_explanations", "propose_warning", "ask_person", "note_memory"] as const;
-/** The loop builder's tools (slice 12, part B). In the fixed list so the agent loop runs them unchanged; a stage manifest may not list one. */
+/** The loop builder's tools (part B). In the fixed list so the agent loop runs them unchanged; a stage manifest may not list one. */
 export const BUILDER_TOOL_NAMES = ["loop_catalogue", "adapter_catalogue", "list_connectors", "list_roots", "validate_manifest", "propose_change", "request_probe"] as const;
 /** Every tool the agent loop knows: a stage's, then the builder's. */
 export const TOOL_NAMES = [...STAGE_TOOLS, ...BUILDER_TOOL_NAMES] as const;
@@ -87,7 +87,7 @@ export interface ToolContext {
   max_notes?: number;
   /** Set by the engine for a challenge stage of a loop with route-backs (CTI flow, task 4): raise_challenge is offered a class, a finding and a quote. */
   challenge_classes?: boolean;
-  /** The loop builder's reader and check (slice 12, part B); absent everywhere but a builder session. */
+  /** The loop builder's reader and check (part B); absent everywhere but a builder session. */
   builder?: BuilderTools;
 }
 /** `view` is what the model is given; `marking` is the marking of any source data in it. */

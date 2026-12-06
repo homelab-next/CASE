@@ -1,4 +1,4 @@
-// The improve loop's host over a workbench (slice 14): the tasks it reads, the staging stores of its candidates, and its probe children.
+// The improve loop's host over a workbench: the tasks it reads, the staging stores of its candidates, and its probe children.
 import { rmSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { BlobStore } from "../../core/blobs";

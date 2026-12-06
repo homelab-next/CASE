@@ -1,7 +1,7 @@
-// Known answers (slice 14): what a person knows a published product of a task case should have said. An answer is an entry of the task case's
+// Known answers: what a person knows a published product of a task case should have said. An answer is an entry of the task case's
 // own ledger (answer.known, answer.withdrawn), the person's only. It is judge input and nothing else: knownAnswerOf, the one reader of an
 // answer's text and findings in src/pipeline and src/agents, is called by the Judge alone; answeredProducts tells Select what is answered and
-// nothing of what the answer says. An answer may carry parts (slice 16), scored in code alone: they are written, folded and read back by the same
+// nothing of what the answer says. An answer may carry parts, scored in code alone: they are written, folded and read back by the same
 // path, and never shown to a model.
 import { termsOf } from "../../agents/draft";
 import { copyPart, partsProblem } from "../../core/parts";
@@ -23,7 +23,7 @@ export class AnswerRefused extends Refused {
   }
 }
 
-/** `parts` and `claims_weight` (slice 16): given together; an empty list of parts is no parts. */
+/** `parts` and `claims_weight`: given together; an empty list of parts is no parts. */
 export interface KnownAnswerInput { product: number; text: string; findings: ExpectedFinding[]; marking: Marking; actor: Actor; parts?: AnswerPart[]; claims_weight?: number }
 
 const ONLY_PERSON = "only a person sets a known answer";
@@ -91,7 +91,7 @@ export function setKnownAnswer(session: CaseSession, deps: Pick<EngineDeps, "run
     : input.findings;
   const asksBad = Array.isArray(input.findings) && input.findings.some((f) => f?.asks !== undefined && typeof f.asks !== "boolean");
   if (asksBad) throw new AnswerRefused("an expected finding's asks is true or false");
-  // an empty list of parts is no parts: an answer without parts is written as slice 14 wrote it, with neither key
+  // an empty list of parts is no parts: an answer without parts is written as the improve loop wrote it, with neither key
   const noParts = Array.isArray(input.parts) && input.parts.length === 0;
   const parts = noParts || input.parts === undefined ? undefined : Array.isArray(input.parts) ? (input.parts.map((p) => redactPart(p, clean)) as AnswerPart[]) : input.parts;
   const claims_weight = noParts ? undefined : input.claims_weight;

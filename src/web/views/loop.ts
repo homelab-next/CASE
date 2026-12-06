@@ -24,7 +24,7 @@ const IMPROVE_MAXIMA = { max_tasks: 8, max_candidates: 4, max_repeats: 5 };
 const modelWords = (m: ModelChoice): string => `${m.provider} ${m.model} · effort ${m.effort ?? "default"}`;
 
 /**
- * A loop as a plain outline (slice 12): its heading (title, version, hash, the two caps), Export and New case from this loop, then its stages in order,
+ * A loop as a plain outline: its heading (title, version, hash, the two caps), Export and New case from this loop, then its stages in order,
  * each a disclosure that opens to Context, Middleware and Orchestration, every item with its source and short hash. No graph is drawn.
  */
 export function loopView(shell: Shell, id: string): Screen {
@@ -115,7 +115,7 @@ export function loopView(shell: Shell, id: string): Screen {
     (exportRow.querySelector("[data-action=export]") as HTMLElement | null)?.focus();
   };
 
-  // ---------- Improve this loop (slice 14) ----------
+  // ---------- Improve this loop ----------
   const improveBox = h("section", { class: "improve-form", data: { section: "improve" } });
   let improving = false;
   let improveWhy: string | undefined;

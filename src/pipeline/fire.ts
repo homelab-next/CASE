@@ -1,4 +1,4 @@
-// Firing the handoffs a loop declares (slice 19), by code, after a person signed the publish gate. A handoff id is `<run>/<handoff>/<slot>` and the
+// Firing the handoffs a loop declares, by code, after a person signed the publish gate. A handoff id is `<run>/<handoff>/<slot>` and the
 // sender's `handoff.made` is the record: one already made is found, never made again, so a process that stopped between product.published and the last
 // handoff completes on the next call. The sender names the receiver after it exists, and a retry adopts the receiver by its link identity (the workbench's
 // `handOff`), so there is never a receiver the sender does not name and never two. Nothing here passes a gate, signs, accepts or publishes for anyone.
@@ -137,7 +137,7 @@ export function fireHandoffs(wb: Workbench, deps: Pick<EngineDeps, "loops" | "co
       if (!matches(decl, product)) continue;
       let items: { slot: number; item: FanItem | null }[] = [{ slot: 0, item: null }];
       if (decl.fan_out !== undefined) {
-        // slice 22: a request to the owner (seats_from: owner) over controls goes to each entity's unit owner when the criterion's own lookups name the units
+        // A request to the owner (seats_from: owner) over controls goes to each entity's unit owner when the criterion's own lookups name the units
         const route = decl.fan_out.per === "controls" && decl.signers?.seats_from === "owner" && deps.registry !== undefined && deps.org?.org !== undefined
           ? unitRouteOf(state, session.blobs, (blob) => storedRows(session, deps.registry!, blob), (unit) => unitOwnerKind(deps.org!.org, unit)) : null;
         const f = fanItemsOf(product, decl.fan_out, controlOwnersOf(state, session.blobs), route);

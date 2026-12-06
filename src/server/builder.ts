@@ -1,4 +1,4 @@
-// The loop builder on the server (slice 12, part B): a conversation in a builder session, the person's decision on each file the builder
+// The loop builder on the server (part B): a conversation in a builder session, the person's decision on each file the builder
 // proposed, and the person's decision on each probe it asked for. The builder agent never decides: builder.decided and builder.probe_decided
 // are written here only, by the person the server names. A file is written only by saveManifests, as that person, after the save's own check of
 // the root as it is now. A probe runs only through runQuery, the one custody point, in the builder session and in the person's name.
@@ -545,7 +545,7 @@ export function builderDecide(ctx: BuilderContext, change: string, file: number,
 }
 
 /**
- * The person's decision on a whole change at once (slice 14: an improve case's chosen candidate is adopted all or nothing). An accept needs every
+ * The person's decision on a whole change at once (an improve case's chosen candidate is adopted all or nothing). An accept needs every
  * file undecided and none stale (`opts.stale` is said for one that is); with `opts.expect` the root as it is now, with every file laid over it, must
  * give loop `expect.loop` the hash `expect.hash` (else `expect.refusal`), so only the version that was probed is written. It then writes every file
  * in one saveManifests as the person (why builder) and reloads. A rejection decides every file still undecided. Each builder.decided and what

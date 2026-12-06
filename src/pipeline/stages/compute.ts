@@ -1,4 +1,4 @@
-// The compute stage (slice 23, #35): a script stage that counts, in code, the records and the categories of personal data an account's actions touched, from the stored result of the stores-touched lookup the plan's accepted
+// The compute stage (#35): a script stage that counts, in code, the records and the categories of personal data an account's actions touched, from the stored result of the stores-touched lookup the plan's accepted
 // steps ran (src/core/breach.ts). What it reads is recorded first, in one canonical-JSON inputs blob the card names (the pivot, each result's card, step and blob, and the output); verify and a replay run the same code over the
 // same stored rows and get the same card. A result cut short (a partial coverage, a row limit reached) is refused, never counted short. No model states a number, and the stage passes no gate.
 import type { Json } from "../../core/canonical";

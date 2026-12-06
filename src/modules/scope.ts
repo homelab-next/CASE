@@ -1,4 +1,4 @@
-// The scope of an inquiry at the plan gate (slice 23, ruling R5): whether the case's loop requires one, what it signed, and the runner's refusal. The pure rule is src/core/scope.ts's, the one
+// The scope of an inquiry at the plan gate (ruling R5): whether the case's loop requires one, what it signed, and the runner's refusal. The pure rule is src/core/scope.ts's, the one
 // verify applies again. This is about what a CASE may query; nothing here reads who is asking.
 import { parseJson } from "../core/canonical";
 import type { Json } from "../core/canonical";

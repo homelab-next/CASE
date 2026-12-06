@@ -1,4 +1,4 @@
-// `bun run synth queue [--score]` (slice 18): the triage cases of a setup, one line each: the case, its item, where it stands, and once its note is
+// `bun run synth queue [--score]`: the triage cases of a setup, one line each: the case, its item, where it stands, and once its note is
 // published the disposition and route. A seeded case is marked and is left out of the score. With --score, the matrix of what was true against what
 // was answered, the cost summed and the class-balanced score, from the known answers the cases hold: the same read the queue view makes.
 import { DISPOSITIONS } from "../core/triage";

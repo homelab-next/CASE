@@ -1,4 +1,4 @@
-// Deadline clocks, the host's side (slice 20). One pass over the loaded cases, a pure function of their ledgers and `now`: it starts a deadline a signed gate starts
+// Deadline clocks, the host's side. One pass over the loaded cases, a pure function of their ledgers and `now`: it starts a deadline a signed gate starts
 // (idempotent; a fired deadline starts in its case's first commit), marks one met when a product of its kind was published at or before its due time, marks one
 // lapsed when `now` is past its due time and no such product was, and fires the declared handoffs a lapse names. A lapse notifies and nothing else: it signs, accepts,
 // publishes and closes nothing, and a second pass writes nothing.

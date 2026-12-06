@@ -1,4 +1,4 @@
-// Deadline clocks (slice 20), pure and browser-safe: what a loop declares (the manifest key `deadlines`), its check, and the three entries one writes. A deadline
+// Deadline clocks, pure and browser-safe: what a loop declares (the manifest key `deadlines`), its check, and the three entries one writes. A deadline
 // starts at a trigger's firing or at a signed gate, is met by a published product of its kind at or before its due time, and, past it with no such product, lapses:
 // a lapse notifies (a declared handoff) and writes nothing else. It signs nothing, publishes nothing, closes nothing.
 import { isPlainObject } from "./canonical";

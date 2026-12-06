@@ -218,7 +218,7 @@ export function describe(entry: Entry, ref: Reference): { what: string; detail: 
   return { what: typeof row[0] === "string" ? row[0] : row[0](p), detail: row[1](p, ref) };
 }
 
-/** Who made an entry, as the screens name them: a persona is always "persona <id> (<seat>)", never a bare id a person could be taken for (slice 17). */
+/** Who made an entry, as the screens name them: a persona is always "persona <id> (<seat>)", never a bare id a person could be taken for. */
 export function actorLabel(actor: Actor): string {
   return actor.kind === "persona" ? `persona ${actor.id} (${actor.seat})` : actor.id;
 }

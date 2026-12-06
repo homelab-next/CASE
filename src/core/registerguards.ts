@@ -1,4 +1,4 @@
-// Registers (slice 21), pure and browser-safe: the two registers and their ops, the limits (R4), the clause a loop declares (`registers:`), a subject, the body of
+// Registers, pure and browser-safe: the two registers and their ops, the limits (R4), the clause a loop declares (`registers:`), a subject, the body of
 // an entry built from a signed decision, and the exact shape of the four register entries. Nothing here reads a clock, a file or a hash: `register.ts` folds the
 // store with them. A register entry is written only at a gate a person passes; nothing here signs, closes or renews for anyone.
 import { canonical } from "./canonical";
@@ -106,7 +106,7 @@ const SUBJECT_TEXT = `the subject is a control and 1 to ${REGISTER_LIMITS.entiti
 /** What a register entry records: the subject, the owner seats, the reason, the expiry (or due) instant, the conditions, and the instant of the decision. */
 export interface RegisterBody {
   subject: RegisterSubject; owner: string[]; reason: string; expiry: string | null; conditions: string[]; at: string;
-  /** Only on a POA&M `close` or `reject` (slice 21): measured by the criterion, or attested by a person. */
+  /** Only on a POA&M `close` or `reject`: measured by the criterion, or attested by a person. */
   basis?: "measured" | "attested";
   /** Only on a `reject`: the cards that show the deviation (at most 16 of at most 200 characters). */
   cites?: string[];

@@ -1,4 +1,4 @@
-// The review loops of a synthetic setup (slice 17): what each is, the package it is given, and the scripted model's turns for its agent
+// The review loops of a synthetic setup: what each is, the package it is given, and the scripted model's turns for its agent
 // stages, made from the package's text alone (never a ground truth: a package has none). Frame reads the question as one goal over the
 // case's window; the analyst lists the cards, states one finding that cites a part of the package, the four sections, and propose_options
 // analysing every option of the loop's decision gate with a recommendation; the publisher gives a title and a note. No turn names a seat, a

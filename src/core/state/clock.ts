@@ -1,4 +1,4 @@
-// The fold of `clock.bound` (slice 20): the case runs on a simulated clock. Absent from the state until bound, so a ledger without one folds as it always
+// The fold of `clock.bound`: the case runs on a simulated clock. Absent from the state until bound, so a ledger without one folds as it always
 // did. Skipped, with a reason, when not by the engine, not in the first commit (a run, a plan, a query or a draft exists), a second one, or malformed.
 import { isClockBound } from "../clock";
 import type { Entry } from "../types";

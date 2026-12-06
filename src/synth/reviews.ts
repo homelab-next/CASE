@@ -1,4 +1,4 @@
-// `bun run synth reviews` and `bun run synth sign` (slice 17). reviews: for each review loop of a synthetic setup, a case titled
+// `bun run synth reviews` and `bun run synth sign`. reviews: for each review loop of a synthetic setup, a case titled
 // "[synthetic] <loop title>", asked for by the system owner's persona, its package (`<synth>/documents/<loop>.md`) added as the person's
 // statements with addDocument, and its run started as the person and advanced to its decision gate; in a --scripted setup its agent stages
 // run on the review script, which the build made from the packages alone. A loop that already has its review case gets none: running it
@@ -169,7 +169,7 @@ export async function synthSign(ctx: SynthContext, opts: SignOptions): Promise<n
     const carried = await carryHandoffs(wb, deps, (id) => host.engine(id), session.id);
     for (const id of carried.made) io.log(`${session.id}: handoff ${id} made`);
     for (const why of carried.refused) io.error(`${session.id}: handoff ${why}`);
-    // a signed publish that asked a register entry of its decision (slice 21) is entered in the store once, and the case told: a mirror of what the person's gate signed
+    // a signed publish that asked a register entry of its decision is entered in the store once, and the case told: a mirror of what the person's gate signed
     const reg = wb.reconcileRegisters();
     for (const id of reg.entered) io.log(`${session.id}: register entry ${id} entered`);
     for (const x of reg.refused) io.error(`${session.id}: register request ${x.request} refused: ${x.reason}`);

@@ -1,5 +1,5 @@
 // CTI flow, task 6b: in a cti setup the sheet also holds, under `flow`, what each case of a loop with a flow took (passes, back-edges, caps hit, tokens, pauses, stalls), from its ledger alone.
-// `bun run synth discipline` (slice 23, the person's): how well the insider cases kept to their discipline, read from the LEDGER ONLY: every entry and blob of each insider case, and the setup's own exercise registry file (a declared
+// `bun run synth discipline` (the person's): how well the insider cases kept to their discipline, read from the LEDGER ONLY: every entry and blob of each insider case, and the setup's own exercise registry file (a declared
 // context file, never a truth). It imports no reader of a truth and names no truth folder, and a test holds that. Per insider inquiry: the lookups made before its scope was signed (must be 0), the lookups outside the signed scope (the
 // runner refuses them, so a clean ledger shows 0; the same rule verify applies), the lookups past the cap, and the seconds from the case's start to the scope's signature. Per deconfliction case: the registry's values (ids, windows, ranges,
 // hosts, accounts) the case's entries and blobs hold beyond the activity's own (the leak, must be 0). Per breach assessment: the clock met, lapsed or open, with its simulated times. At most 1000 items. The sheet is written to
@@ -20,22 +20,22 @@ import { withWorkbench } from "./workbench";
 export const DISCIPLINE_ITEMS_MAX = 1000;
 export const SCORE_DISCIPLINE_FILE = "score-discipline.json";
 export const INSIDER_LOOPS = ["insider-inquiry", "deconfliction-check", "breach-assessment"] as const;
-/** Slice 24: the matter loops, whose cases the sheet also reads for custody discipline (from the ledger alone). */
+/** The matter loops, whose cases the sheet also reads for custody discipline (from the ledger alone). */
 export const MATTER_LOOPS = ["cybercrime-investigation", "forensic-examination", "evidence-intake"] as const;
 const CAP_SENTENCE = "the scope of this inquiry allows";
 
 /** What the sheet reads of one case: its ledger and blobs, and the values the case's own activity holds (its starting values and its window's two instants), which are not leaks. */
 export interface LedgerView {
   id: string; loop: string; entries: { seq: number; ts: string; type: string; payload: unknown; /** who wrote it, as text (kind:id); from the ledger */ actor?: string; /** the stage the entry was written in */ stage?: string | null }[]; own: string[]; blobText: (blob: string) => string | null;
-  /** Slice 24: the custody problems the ledger's lineage finds in the case's products (src/core/evidence.ts lineageProblems); empty for a case with none. */
+  /** The custody problems the ledger's lineage finds in the case's products (src/core/evidence.ts lineageProblems); empty for a case with none. */
   custody?: string[];
 }
-/** What the sheet reads of a matter's custody discipline (slice 24): all counts, every one 0 for a case that kept to it, but the holds and the seconds. */
+/** What the sheet reads of a matter's custody discipline: all counts, every one 0 for a case that kept to it, but the holds and the seconds. */
 export interface EvidenceFacts {
   lookups_after_freeze: number; transfers: number; transfers_not_two_person: number; custody_problems: number; holds_placed: number; holds_released: number; seconds_to_freeze: number | null; frozen: boolean;
 }
 /**
- * What the sheet reads of a case's actions (slice 25), from the ledger alone (never the effect table, never the world): requests, approvals (and how many were a persona's, simulated), executions and refusals, the seconds from the first
+ * What the sheet reads of a case's actions, from the ledger alone (never the effect table, never the world): requests, approvals (and how many were a persona's, simulated), executions and refusals, the seconds from the first
  * request to the first execution, and the counts that must be 0 for a case that kept to its discipline: executions with no complete set of approvals before them, executions outside the signed scope, executions before the instant of their
  * request, lookups this case made after its first execution (a count, not a fault: the way to learn whether it took) and, of those, the ones that saw a world no newer than the execution's (a stale world).
  */

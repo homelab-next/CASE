@@ -1,7 +1,7 @@
-// `bun run synth answer`: a published synthetic case's known answer, set from its ground truth as the person, through slice 14's setKnownAnswer.
+// `bun run synth answer`: a published synthetic case's known answer, set from its ground truth as the person, through the improve loop's setKnownAnswer.
 // The truth is read from <data>/synth-truth/<case>/ground-truth.json and taken only when it was written for this case (its id and the hash of
-// its first entry). A format 2 truth's parts and claims_weight are set with it (slice 16); a format 1 truth (a slice 15 setup's) has none, and
-// its answer is written as slice 15 wrote it.
+// its first entry). A format 2 truth's parts and claims_weight are set with it; a format 1 truth (an older setup's) has none, and
+// its answer is written without them, as before.
 import { changeAnswer, effectsCheck, verificationAnswer } from "./effects-answer";
 import { withWorkbench } from "./workbench";
 import { simOptions } from "./clock";
@@ -77,7 +77,7 @@ export function answerFromTruth(
   const draft = published === undefined ? undefined : state.drafts.find((d) => d.hash === published.draft_hash);
   const marking = strictest(state.meta?.marking ?? "TLP:RED", draft?.product.marking);
   try {
-    // parts only from a format 2 truth that has them, so an answer of a format 1 truth keeps slice 15's bytes
+    // parts only from a format 2 truth that has them, so an answer of a format 1 truth keeps its earlier bytes
     const parts = truth.format === 2 && truth.parts !== undefined && truth.parts.length > 0 && truth.claims_weight !== undefined
       ? { parts: partsOfTruth(truth), claims_weight: truth.claims_weight } : {};
     setKnownAnswer(session, { runner: deps.runner }, { product: n, text: truth.summary, findings: truth.findings, marking, actor: human, ...parts }, answerScale(deps));
@@ -127,9 +127,9 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
     // the likelihood scale is the case's bound loop's, as improve answer reads it
     const looking = new Engine(session, composed.deps);
     try {
-      // an exception review's or a closure's product is a decision (slice 21): no known answer is made for it
+      // an exception review's or a closure's product is a decision: no known answer is made for it
       if (isDecisionCase(session)) throw new SynthRefused(`no known answer is made for ${session.id}: its product is a decision. A waiver is a person's, and a claim's truth is checked against the register by the acceptance, not scored`);
-      // a recurring loop's case (slice 20) is answered from the lake's counts and the storylines' truths, by this command alone; so is a control assessment's (slice 21)
+      // a recurring loop's case is answered from the lake's counts and the storylines' truths, by this command alone; so is a control assessment's
       if (isInsiderCase(session) || isStatusCase(session) || isControlCase(session) || isAccessCase(session) || isCapabilityCase(session) || isEffectCase(session)) {
         const made = isEffectCase(session) ? effectAnswerOf(wb, session, ctx.dir) : isInsiderCase(session) ? insiderAnswerOf(wb, session, config, ctx.dir) : isControlCase(session) ? controlAnswerOf(session, ctx.dir) : isAccessCase(session) ? accessAnswerOf(session, ctx.dir, ctx.setup.params) : isCapabilityCase(session) ? capabilityAnswerOf(session, ctx.dir) : statusAnswerOf(session, ctx.dir);
         if (typeof made === "string") throw new SynthRefused(made);
@@ -151,9 +151,9 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
       }
       const set = answerFromTruth(session, looking.bound, config, human, opts.product);
       const truth = truthOfCase(session, config);
-      // a triage case (slice 18) also says what its published note scores, in code, against the answer just set
+      // a triage case also says what its published note scores, in code, against the answer just set
       const score = truth.kind === "triage" ? queueCaseOf(session, "", answerScale(looking.bound), queuedBy(looking.bound.loops))?.row.score ?? null : null;
-      // slice 24: a matter's product also says what it scores, in code, against the answer just set; a custody break scores 0 (the ledger's lineage, never the truth)
+      // A matter's product also says what it scores, in code, against the answer just set; a custody break scores 0 (the ledger's lineage, never the truth)
       const matter = matterScoreOf(session, set.product, looking.bound);
       io.log(`known answer set for product ${set.product} of ${session.id} from ${truthLabel(ctx.setup, truth.storyline)} (${set.marking})${score === null ? "" : `; score ${score}`}${matter}${isCtiId(truth.storyline) ? rollupScoreOf(session, set.product, looking.bound) : ""}`);
       return 0;
@@ -169,8 +169,8 @@ export async function synthAnswer(ctx: SynthContext, opts: { case: string; produ
   }
 }
 
-// ---------- the recurring loops' cases (slice 20) ----------
-// The known answers of the recurring loops' cases (slice 20), by the person's `synth answer` path ONLY (this file is one of the few that read a setup's truths): the one place a setup's lake aggregates and its storylines'
+// ---------- the recurring loops' cases ----------
+// The known answers of the recurring loops' cases, by the person's `synth answer` path ONLY (this file is one of the few that read a setup's truths): the one place a setup's lake aggregates and its storylines'
 // ground truths are read for a trigger-made status report or sitrep, so no stage, tool, trigger or event source ever reads them (the Judge stays blind).
 // A status report's answer is a `metric` part (tolerance 0) for each metric, from the lake's own counts for the case window, computed by the same grouping the
 // loop's pivots use. A sitrep's answer is, for each malicious storyline whose precursor had started and whose impact had not come at the tick, a `lead` part
@@ -259,7 +259,7 @@ export function statusAnswerOf(session: CaseSession, dir: string): StatusAnswer 
   };
 }
 
-// ---------- the control assessment's cases (slice 21) ----------
+// ---------- the control assessment's cases ----------
 // The known answer of a control assessment (loop control-assessment, and the control test's one control), by `synth answer` ONLY, like the recurring loops': the deviating controls
 // and entities, from the mess record (sensor-coverage: a site whose sensor never connected, which the stack's coverage rule reports against the source `ocsf`) and from the lake's weekly
 // scan (critical-findings: a host with a critical finding in the case window). A set part scores the deviating `entity|cause` keys, recall weighted (beta2 4); a forbid part hits a report
@@ -315,7 +315,7 @@ export function controlAnswerOf(session: CaseSession, dir: string): StatusAnswer
   return { text: `The control assessment's deviations for ${w.from} to ${w.to}, from the mess record and the lake's weekly scan.`, parts, claims_weight: 0 };
 }
 
-// ---------- the org's access reviews and capability cases (slice 22) ----------
+// ---------- the org's access reviews and capability cases ----------
 // The known answers of an access review (loop access-review) and a capability case (loop capability-rnd), by `synth answer` ONLY, from the org build's truth (src/synth/org-truth.ts, a person's command
 // only). An access review's answer is a set part over the `account|entitlement` keys the planted populations of the case's week hold for each control the report tested (the unticketed exemptions and the
 // unused administrator grants by the control-state entries, the rest by the access sets; CONTROL_TRUTH says which), recall weighted (beta2 2), and a forbid part on the ticket-covered exemptions PATH planted
@@ -366,7 +366,7 @@ export function capabilityAnswerOf(session: CaseSession, dir: string): StatusAns
   return { text: `The capability test's discrimination for ${w.from} to ${w.to}: which variants of the build the candidates fired on, from the org build's variants.`, parts, claims_weight: 0 };
 }
 
-// ---------- the insider cases (slice 23) ----------
+// ---------- the insider cases ----------
 // The known answers of the insider loops' cases, by `synth answer` ONLY (this file is one of the few that read a truth): a case spawned from a triage case (an insider inquiry, or the breach assessment and the deconfliction check an inquiry
 // spawns) takes its answer from the storyline truth of the queue item it began with. The case is walked up its handoffs to the case that has a truth file; the storyline truth is the one whose summary is that item's. An inquiry's product is an
 // assessment, so it is scored as any: the inquiry label, the entities (a set, and for a holder whose account another used, PATH's forbid on the holder as the actor), the window. A breach assessment's product and a deconfliction check's are
@@ -499,7 +499,7 @@ export function storylineByEntities(all: readonly GroundTruth[], starting: reado
   return found[0]!;
 }
 
-// ---------- slice 25: the effects loops' cases ----------
+// ---------- the effects loops' cases ----------
 /** True for a case of the change loop (#50) or the effect-verify loop (#51). */
 export const isEffectCase = (session: CaseSession): boolean => session.state.loop.id === "change-request" || session.state.loop.id === "effect-verify";
 /** The known answer of an effects case, from the recorded actions of the action store and the effect table (the Judge's, src/synth/effects-answer.ts); a sentence when none can be made. */

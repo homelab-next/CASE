@@ -35,5 +35,5 @@ export function malformed(s: CaseState, entry: Entry): CaseState {
   return recordSkip(s, entry, `malformed ${String(entry.type)}`);
 }
 
-/** The hash of the terms of a plan gate of more than one signer (slice 23): a lowercase sha256. */
+/** The hash of the terms of a plan gate of more than one signer: a lowercase sha256. */
 export const isTermsHash = (x: unknown): x is string => typeof x === "string" && /^[0-9a-f]{64}$/.test(x);

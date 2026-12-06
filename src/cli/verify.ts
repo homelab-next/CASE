@@ -37,7 +37,7 @@ function parseArgs(args: string[]): { ledger: string; blobs: string; caseDir: st
   return { ledger: named["--ledger"], blobs: named["--blobs"], caseDir: null, config: null };
 }
 
-// the register store (slice 21): its chain, its fold, and each entry joined to the case that signed it; a source case not loaded is NOT CHECKED (a failure under --strict)
+// the register store: its chain, its fold, and each entry joined to the case that signed it; a source case not loaded is NOT CHECKED (a failure under --strict)
 if (process.argv[2] === "registers") {
   const rest = process.argv.slice(3);
   const strict = rest.includes("--strict");
@@ -56,7 +56,7 @@ if (process.argv[2] === "registers") {
     process.exit(1);
   }
 }
-// the action store (slice 25): its chain, its fold, and each entry joined to the case execution it comes from; a source case not loaded is NOT CHECKED (a failure under --strict)
+// the action store: its chain, its fold, and each entry joined to the case execution it comes from; a source case not loaded is NOT CHECKED (a failure under --strict)
 if (process.argv[2] === "actions") {
   const rest = process.argv.slice(3);
   const strict = rest.includes("--strict");

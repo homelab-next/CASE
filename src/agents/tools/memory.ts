@@ -1,4 +1,4 @@
-// note_memory (slice 13): an agent writes a short note into the case's notebook for the stages and runs after it. It writes memory.noted
+// note_memory: an agent writes a short note into the case's notebook for the stages and runs after it. It writes memory.noted
 // as the agent; the notebook's rules are src/pipeline/notes.ts's. This file does not import the shared store.
 import type { Json } from "../../core/canonical";
 import { liveNotes, NOTE_CARDS_MAX, NOTE_TEXT_MAX } from "../../core/state";

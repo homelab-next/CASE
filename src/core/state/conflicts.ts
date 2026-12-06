@@ -10,7 +10,7 @@ const isConflict = (c: unknown): c is ReviewConflict =>
 /**
  * Reviewers who disagree (review.conflict, review.ruled), and which reviewer each revision answered (draft.revised made after a send-back).
  * A ruling is a person's, for one of the two reviewers in the conflict or with a note. A later ruling replaces it, and the one it replaced is
- * kept in `earlier_rulings` (present only once a ruling was replaced, so a conflict ruled once folds as it did before slice 8).
+ * kept in `earlier_rulings` (present only once a ruling was replaced, so a conflict ruled once folds as it did before overrules).
  */
 export function applyConflicts(s: CaseState, entry: Entry): CaseState {
   switch (entry.type) {

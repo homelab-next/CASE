@@ -17,7 +17,7 @@ export const versionLine = (h: H, l: Pick<LoopSummaryView, "version" | "hash">):
 export const problemList = (h: H, problems: readonly string[]): HTMLElement => h("ul", { class: "problems", role: "list" }, problems.map((p) => h("li", null, p)));
 
 /**
- * The Loops screen (slice 12): one tile per loop the registry holds, usable or not, with New case from this loop on a usable one; under the grid the
+ * The Loops screen: one tile per loop the registry holds, usable or not, with New case from this loop on a usable one; under the grid the
  * files of the loop store with Import, and each root that is not trusted with Trust this root. Every title, about text, problem and file name from a
  * loop or a loop file is only ever text here.
  */

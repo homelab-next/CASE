@@ -1,4 +1,4 @@
-// The direct seeker (slice 22), for a synthetic org setup. pivot's cheapest seeker offers five routes, cheapest first, and the org catalogue's free lookups (an account's entitlements, a host's tickets) give
+// The direct seeker, for a synthetic org setup. pivot's cheapest seeker offers five routes, cheapest first, and the org catalogue's free lookups (an account's entitlements, a host's tickets) give
 // free chains that crowd a paid lookup out of the five for a start from an account or a host. This seeker offers those five and, after them, every route of one lookup from a held type to the wanted one (at most
 // sixteen), so a direct lookup is never hidden by chains. Nothing else changes: the same enumeration, the same order, the same limits. A setup names it with `seeker: direct`; a setup without the org names none.
 import { enumerate, goalKey } from "pivot/plan/search";

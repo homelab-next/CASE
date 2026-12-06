@@ -128,7 +128,7 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
     h("button", { type: "button", name: "Previous entry", on: { click: bannerStep(-1) } }, "◂"),
     h("button", { type: "button", name: "Next entry", on: { click: bannerStep(1) } }, "▸"),
     h("button", { type: "button", name: "Return to live", on: { click: () => store.goTo(null) } }, "Return to live"));
-  // the questions put to the person, and the findings at the publish gate, first under the brief, whatever lens is open (spec slice 10)
+  // the questions put to the person, and the findings at the publish gate, first under the brief, whatever lens is open 
   const forYou = makeQuestionsPanel(ui, open, () => lensId);
   const stage = h("div", { class: "stage-col" }, brief.el, forYou.el, lanes.el);
   const lensBox = h("div", { class: "lens-dock", tabindex: 0, data: { area: "lens" }, hidden: true });

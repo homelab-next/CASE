@@ -1,4 +1,4 @@
-// The ONLY reader of `<setup>/truth/effects.json` (slice 25). Imported by the effect layer that makes the world lake (effects-world.ts) and by the Judge (src/synth/effects-answer.ts),
+// The ONLY reader of `<setup>/truth/effects.json`. Imported by the effect layer that makes the world lake (effects-world.ts) and by the Judge (src/synth/effects-answer.ts),
 // and by nothing else: no stage, tool, model context, route, verify or discipline code (tests/server/boundaries.test.ts holds it). The format and its strict reader are PATH's.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
