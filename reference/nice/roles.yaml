@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# The NICE Framework v2.2.0 work roles as the workbench means them: a role is its skill (the role's NICE tasks, knowledge and skills, written
-# by niceSkill into sample/context/skills/nice/), the loops that perform it, the seat that holds it (proposed; seats come in slice 17) and
+# The NICE Framework v2.2.0 work roles as the workbench means them: a role is its text (the role's NICE tasks, knowledge and skills, held in LOADOUT as
+# role.nice-<id> and know.nice-<id>; `skill` names the know.nice-<id> record), the loops that perform it, the seat that holds it (proposed; seats come in slice 17) and
 # the report kinds it produces and consumes. Ids, titles and categories are the NICE file's; src/reference/roles.ts checks them, and checks
 # that every built loop is a loop manifest today. A loop is built (it runs today), planned (with the slice it is planned for, when it has
 # one) or weak-fit (worth building only on demand). Read it with `bun run roles coverage`.
@@ -18,7 +18,7 @@ roles:
   - id: DD-WRL-001
     title: "Cybersecurity Architecture"
     category: DD
-    skill: nice-dd-wrl-001
+    skill: know.nice-dd-wrl-001
     loops:
       - { id: conformance-check, status: planned, slice: 21 }
       - { id: design-review, status: built }
@@ -29,7 +29,7 @@ roles:
   - id: DD-WRL-002
     title: "Enterprise Architecture"
     category: DD
-    skill: nice-dd-wrl-002
+    skill: know.nice-dd-wrl-002
     loops:
       - { id: conformance-check, status: planned, slice: 21 }
       - { id: design-review, status: built }
@@ -39,7 +39,7 @@ roles:
   - id: DD-WRL-003
     title: "Secure Software Development"
     category: DD
-    skill: nice-dd-wrl-003
+    skill: know.nice-dd-wrl-003
     loops:
       - { id: design-review, status: built }
       - { id: capability-rnd, status: planned, slice: 22 }
@@ -50,7 +50,7 @@ roles:
   - id: DD-WRL-004
     title: "Secure Systems Development"
     category: DD
-    skill: nice-dd-wrl-004
+    skill: know.nice-dd-wrl-004
     loops:
       - { id: conformance-check, status: planned, slice: 21 }
       - { id: design-review, status: built }
@@ -62,7 +62,7 @@ roles:
   - id: DD-WRL-005
     title: "Software Security Assessment"
     category: DD
-    skill: nice-dd-wrl-005
+    skill: know.nice-dd-wrl-005
     loops:
       - { id: vuln-exposure, status: planned }
       - { id: code-review, status: weak-fit }
@@ -73,7 +73,7 @@ roles:
   - id: DD-WRL-006
     title: "Systems Requirements Planning"
     category: DD
-    skill: nice-dd-wrl-006
+    skill: know.nice-dd-wrl-006
     loops:
       - { id: requirements-trace, status: planned }
     seat: requirements-owner
@@ -82,7 +82,7 @@ roles:
   - id: DD-WRL-007
     title: "Systems Testing and Evaluation"
     category: DD
-    skill: nice-dd-wrl-007
+    skill: know.nice-dd-wrl-007
     loops:
       - { id: test-eval, status: planned }
     seat: test-director
@@ -91,7 +91,7 @@ roles:
   - id: DD-WRL-008
     title: "Technology Research and Development"
     category: DD
-    skill: nice-dd-wrl-008
+    skill: know.nice-dd-wrl-008
     loops:
       - { id: capability-rnd, status: planned, slice: 22 }
     seat: research-lead
@@ -100,7 +100,7 @@ roles:
   - id: DD-WRL-009
     title: "Operational Technology (OT) Cybersecurity Engineering"
     category: DD
-    skill: nice-dd-wrl-009
+    skill: know.nice-dd-wrl-009
     loops:
       - { id: conformance-check, status: planned, slice: 21 }
       - { id: ot-change-review, status: planned }
@@ -111,7 +111,7 @@ roles:
   - id: IN-WRL-001
     title: "Cybercrime Investigation"
     category: IN
-    skill: nice-in-wrl-001
+    skill: know.nice-in-wrl-001
     loops:
       - { id: evidence-intake, status: planned, slice: 24 }
       - { id: cybercrime-investigation, status: planned, slice: 24 }
@@ -125,7 +125,7 @@ roles:
   - id: IN-WRL-002
     title: "Digital Evidence Analysis"
     category: IN
-    skill: nice-in-wrl-002
+    skill: know.nice-in-wrl-002
     loops:
       - { id: forensic-examination, status: planned, slice: 24 }
       - { id: evidence-intake, status: planned, slice: 24 }
@@ -138,7 +138,7 @@ roles:
   - id: IO-WRL-001
     title: "Data Analysis"
     category: IO
-    skill: nice-io-wrl-001
+    skill: know.nice-io-wrl-001
     loops:
       - { id: threat-hunt, status: planned }
       - { id: source-health, status: built }
@@ -150,7 +150,7 @@ roles:
   - id: IO-WRL-002
     title: "Database Administration"
     category: IO
-    skill: nice-io-wrl-002
+    skill: know.nice-io-wrl-002
     loops:
       - { id: access-review, status: planned, slice: 21 }
       - { id: conformance-check, status: planned, slice: 21 }
@@ -163,7 +163,7 @@ roles:
   - id: IO-WRL-003
     title: "Knowledge Management"
     category: IO
-    skill: nice-io-wrl-003
+    skill: know.nice-io-wrl-003
     loops:
       - { id: knowledge-curation, status: planned }
     seat: knowledge-curator
@@ -173,7 +173,7 @@ roles:
   - id: IO-WRL-004
     title: "Network Operations"
     category: IO
-    skill: nice-io-wrl-004
+    skill: know.nice-io-wrl-004
     loops:
       - { id: conformance-check, status: planned, slice: 21 }
       - { id: change-request, status: built }
@@ -185,7 +185,7 @@ roles:
   - id: IO-WRL-005
     title: "Systems Administration"
     category: IO
-    skill: nice-io-wrl-005
+    skill: know.nice-io-wrl-005
     loops:
       - { id: control-test, status: built }
       - { id: access-review, status: planned, slice: 21 }
@@ -200,7 +200,7 @@ roles:
   - id: IO-WRL-006
     title: "Systems Security Analysis"
     category: IO
-    skill: nice-io-wrl-006
+    skill: know.nice-io-wrl-006
     loops:
       - { id: vuln-exposure, status: planned }
       - { id: control-test, status: built }
@@ -217,7 +217,7 @@ roles:
   - id: IO-WRL-007
     title: "Technical Support"
     category: IO
-    skill: nice-io-wrl-007
+    skill: know.nice-io-wrl-007
     loops:
       - { id: intake-triage, status: built }
       - { id: metric-question, status: planned }
@@ -228,7 +228,7 @@ roles:
   - id: OG-WRL-001
     title: "Communications Security (COMSEC) Management"
     category: OG
-    skill: nice-og-wrl-001
+    skill: know.nice-og-wrl-001
     loops:
       - { id: control-test, status: built }
     seat: comsec-custodian
@@ -238,7 +238,7 @@ roles:
   - id: OG-WRL-002
     title: "Cybersecurity Policy and Planning"
     category: OG
-    skill: nice-og-wrl-002
+    skill: know.nice-og-wrl-002
     loops:
       - { id: policy-review, status: planned }
     seat: policy-owner
@@ -247,7 +247,7 @@ roles:
   - id: OG-WRL-003
     title: "Cybersecurity Workforce Management"
     category: OG
-    skill: nice-og-wrl-003
+    skill: know.nice-og-wrl-003
     loops:
       - { id: workforce-assessment, status: weak-fit }
       - { id: exercise-run, status: planned, slice: 26 }
@@ -257,7 +257,7 @@ roles:
   - id: OG-WRL-004
     title: "Cybersecurity Curriculum Development"
     category: OG
-    skill: nice-og-wrl-004
+    skill: know.nice-og-wrl-004
     loops:
       - { id: exercise-plan, status: planned, slice: 26 }
     seat: curriculum-developer
@@ -266,7 +266,7 @@ roles:
   - id: OG-WRL-005
     title: "Cybersecurity Instruction"
     category: OG
-    skill: nice-og-wrl-005
+    skill: know.nice-og-wrl-005
     loops:
       - { id: exercise-plan, status: planned, slice: 26 }
       - { id: exercise-run, status: planned, slice: 26 }
@@ -277,7 +277,7 @@ roles:
   - id: OG-WRL-006
     title: "Cybersecurity Legal Advice"
     category: OG
-    skill: nice-og-wrl-006
+    skill: know.nice-og-wrl-006
     loops:
       - { id: legal-package, status: planned, slice: 24 }
       - { id: release-review, status: planned, slice: 28 }
@@ -290,7 +290,7 @@ roles:
   - id: OG-WRL-007
     title: "Executive Cybersecurity Leadership"
     category: OG
-    skill: nice-og-wrl-007
+    skill: know.nice-og-wrl-007
     loops:
       - { id: pir-register, status: planned, slice: 21 }
       - { id: risk-decision, status: built }
@@ -305,7 +305,7 @@ roles:
   - id: OG-WRL-008
     title: "Privacy Compliance"
     category: OG
-    skill: nice-og-wrl-008
+    skill: know.nice-og-wrl-008
     loops:
       - { id: privacy-impact, status: planned }
       - { id: breach-assessment, status: planned, slice: 23 }
@@ -316,7 +316,7 @@ roles:
   - id: OG-WRL-009
     title: "Product Support Management"
     category: OG
-    skill: nice-og-wrl-009
+    skill: know.nice-og-wrl-009
     loops:
       - { id: supplier-risk, status: planned }
       - { id: status-reporting, status: planned, slice: 20 }
@@ -327,7 +327,7 @@ roles:
   - id: OG-WRL-010
     title: "Program Management"
     category: OG
-    skill: nice-og-wrl-010
+    skill: know.nice-og-wrl-010
     loops:
       - { id: supplier-risk, status: planned }
       - { id: project-security-review, status: planned }
@@ -338,7 +338,7 @@ roles:
   - id: OG-WRL-011
     title: "Secure Project Management"
     category: OG
-    skill: nice-og-wrl-011
+    skill: know.nice-og-wrl-011
     loops:
       - { id: supplier-risk, status: planned }
       - { id: project-security-review, status: planned }
@@ -349,7 +349,7 @@ roles:
   - id: OG-WRL-012
     title: "Security Control Assessment"
     category: OG
-    skill: nice-og-wrl-012
+    skill: know.nice-og-wrl-012
     loops:
       - { id: remediation-verify, status: built }
       - { id: control-test, status: built }
@@ -361,7 +361,7 @@ roles:
   - id: OG-WRL-013
     title: "Systems Authorization"
     category: OG
-    skill: nice-og-wrl-013
+    skill: know.nice-og-wrl-013
     loops:
       - { id: authorize-system, status: built }
     seat: authorizing-official
@@ -370,7 +370,7 @@ roles:
   - id: OG-WRL-014
     title: "Systems Security Management"
     category: OG
-    skill: nice-og-wrl-014
+    skill: know.nice-og-wrl-014
     loops:
       - { id: remediation-verify, status: built }
       - { id: control-assessment, status: built }
@@ -383,7 +383,7 @@ roles:
   - id: OG-WRL-015
     title: "Technology Portfolio Management"
     category: OG
-    skill: nice-og-wrl-015
+    skill: know.nice-og-wrl-015
     loops:
       - { id: supplier-risk, status: planned }
       - { id: status-reporting, status: planned, slice: 20 }
@@ -394,7 +394,7 @@ roles:
   - id: OG-WRL-016
     title: "Technology Program Auditing"
     category: OG
-    skill: nice-og-wrl-016
+    skill: know.nice-og-wrl-016
     loops:
       - { id: control-assessment, status: built }
     seat: auditor
@@ -403,7 +403,7 @@ roles:
   - id: OG-WRL-017
     title: "Cybersecurity Supply Chain Risk Management"
     category: OG
-    skill: nice-og-wrl-017
+    skill: know.nice-og-wrl-017
     loops:
       - { id: control-test, status: built }
       - { id: supplier-risk, status: planned }
@@ -413,7 +413,7 @@ roles:
   - id: PD-WRL-001
     title: "Defensive Cybersecurity"
     category: PD
-    skill: nice-pd-wrl-001
+    skill: know.nice-pd-wrl-001
     loops:
       - { id: triage, status: built }
       - { id: device-check, status: built }
@@ -435,7 +435,7 @@ roles:
   - id: PD-WRL-002
     title: "Digital Forensics"
     category: PD
-    skill: nice-pd-wrl-002
+    skill: know.nice-pd-wrl-002
     loops:
       - { id: forensic-examination, status: planned, slice: 24 }
     seat: forensic-examiner
@@ -444,7 +444,7 @@ roles:
   - id: PD-WRL-003
     title: "Incident Response"
     category: PD
-    skill: nice-pd-wrl-003
+    skill: know.nice-pd-wrl-003
     loops:
       - { id: investigation, status: built }
       - { id: incident-response, status: planned, slice: 19 }
@@ -458,7 +458,7 @@ roles:
   - id: PD-WRL-004
     title: "Infrastructure Support"
     category: PD
-    skill: nice-pd-wrl-004
+    skill: know.nice-pd-wrl-004
     loops:
       - { id: detection-engineering, status: planned }
       - { id: source-health, status: built }
@@ -470,7 +470,7 @@ roles:
   - id: PD-WRL-005
     title: "Insider Threat Analysis"
     category: PD
-    skill: nice-pd-wrl-005
+    skill: know.nice-pd-wrl-005
     loops:
       - { id: insider-inquiry, status: planned, slice: 23 }
       - { id: insider-programme, status: weak-fit }
@@ -481,7 +481,7 @@ roles:
   - id: PD-WRL-006
     title: "Threat Analysis"
     category: PD
-    skill: nice-pd-wrl-006
+    skill: know.nice-pd-wrl-006
     loops:
       - { id: intake-triage, status: built }
       - { id: investigation, status: built }
@@ -501,7 +501,7 @@ roles:
   - id: PD-WRL-007
     title: "Vulnerability Analysis"
     category: PD
-    skill: nice-pd-wrl-007
+    skill: know.nice-pd-wrl-007
     loops:
       - { id: vuln-exposure, status: planned }
       - { id: vuln-prioritisation, status: planned, slice: 20 }

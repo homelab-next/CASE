@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanEnv } from "../helpers/clean-env";
-import { loadNice, NICE_FILE, niceSkill, parseNice, rolesFor } from "../../src/reference/nice";
+import { loadNice, LOADOUT_ENV, NICE_FILE, parseNice, roleText, rolesFor } from "../../src/reference/nice";
 
 const nice = loadNice();
 
@@ -51,15 +51,25 @@ test("a role is found by its words, ranked in code with ties broken by id", () =
   expect(rolesFor(nice, "zzzz qqqq", 3)).toEqual([]);
 });
 
-test("a role is written as a workbench skill: front matter, the role's purpose, then its tasks, knowledge and skills", () => {
-  const md = niceSkill(nice.role("PD-WRL-006")!, { tasks: 5, knowledge: 3, skills: 2 });
-  expect(md.startsWith("---\nkind: skill\nid: nice-pd-wrl-006\ntitle: Threat Analysis (NICE PD-WRL-006)\n---\n")).toBe(true);
-  expect(md).toContain("Responsible for");
-  expect((md.match(/^- T\d+/gm) ?? []).length).toBe(5);
-  expect((md.match(/^- K\d+/gm) ?? []).length).toBe(3);
-  expect((md.match(/^- S\d+/gm) ?? []).length).toBe(2);
-  expect(md).toContain("NICE Framework v2.2.0");
+const FIXTURE = join(import.meta.dir, "..", "fixtures", "loadout-nice");
+
+test("a role's text is read from the LOADOUT folder named by CASE_LOADOUT_DIR, and its absence is said plainly, never thrown", () => {
+  expect(LOADOUT_ENV).toBe("CASE_LOADOUT_DIR");
+  const t = roleText("PD-WRL-006", FIXTURE);
+  expect(t.ok).toBe(true);
+  if (t.ok) {
+    expect(t.id).toBe("know.nice-pd-wrl-006");
+    expect(t.text.startsWith("You work in the NICE Framework v2.2.0 role PD-WRL-006, Threat Analysis.")).toBe(true);
+    expect(t.text).toContain("Responsible for");
+  }
+  const unset = roleText("PD-WRL-006", undefined);
+  expect(unset.ok || unset.why).toContain("CASE_LOADOUT_DIR is not set");
+  expect(roleText("PD-WRL-006", "").ok).toBe(false);
+  const missing = roleText("PD-WRL-001", FIXTURE);
+  expect(missing.ok || missing.why).toContain("know.nice-pd-wrl-001@1-body.md is not in CASE_LOADOUT_DIR");
+  expect(roleText("PD-WRL-006", join(FIXTURE, "no-such-folder")).ok).toBe(false);
 });
+
 
 test("a file that is not the components shape is refused with a sentence", () => {
   expect(() => parseNice({})).toThrow("the NICE components file has no documents, elements or relationships");
@@ -80,7 +90,13 @@ test("bun run roles lists, shows, searches and writes a skill; a wrong command l
   expect(show.code).toBe(0);
   expect((JSON.parse(show.out) as { id: string }).id).toBe("PD-WRL-006");
   expect(run("search", "incident", "response", "containment").out.split("\n")[0]).toContain("PD-WRL-003");
-  expect(run("skill", "PD-WRL-006", "--tasks", "2").out.startsWith("---\nkind: skill\nid: nice-pd-wrl-006")).toBe(true);
+  const text = Bun.spawnSync(["bun", "run", "src/cli/roles.ts", "text", "OG-WRL-013"], { cwd: join(import.meta.dir, "..", ".."), env: cleanEnv(home, { CASE_LOADOUT_DIR: FIXTURE }), stdout: "pipe", stderr: "pipe" });
+  expect(text.exitCode).toBe(0);
+  expect(text.stdout.toString()).toContain("role OG-WRL-013");
+  const none = run("text", "OG-WRL-013");
+  expect(none.code).toBe(1);
+  expect(none.err).toContain("CASE_LOADOUT_DIR is not set");
+  expect(run("skill", "PD-WRL-006").code).toBe(2);
   const bad = run("show", "XX-WRL-999");
   expect(bad.code).toBe(1);
   expect(bad.err).toContain("there is no NICE work role XX-WRL-999");

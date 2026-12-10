@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The NICE Workforce Framework components (NIST SP 800-181 Rev. 1), read from the committed JSON and joined into work roles with their
 // tasks, knowledge and skills. Pure apart from loadNice's one file read: no network, no clock. A role is found by its words in code
-// (rolesFor), never by a model, and can be written as a workbench skill (niceSkill) for a profile to name.
+// (rolesFor), never by a model, and its Markdown text, held in LOADOUT, read on request (roleText).
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { isObj } from "../core/state/guards";
 
 /** The committed components file. A newer release goes beside it and this name changes. */
@@ -111,22 +111,28 @@ export function rolesFor(nice: Nice, text: string, n: number): RoleHit[] {
   return hits.slice(0, n);
 }
 
-export interface SkillLimits { tasks?: number; knowledge?: number; skills?: number }
+/** The environment variable that names the LOADOUT records folder, where each role's text (know.nice-<id>@1-body.md) is held. */
+export const LOADOUT_ENV = "CASE_LOADOUT_DIR";
 
-/** A role as a workbench skill manifest (`kind: skill`), with at most the given number of each statement kind (all by default). */
-export function niceSkill(role: NiceRole, limits: SkillLimits = {}, version = "2.2.0"): string {
-  const take = (list: NiceStatement[], max: number | undefined): string[] => list.slice(0, max ?? list.length).map((s) => `- ${s.id}: ${s.text}`);
-  const section = (title: string, lines: string[]): string[] => (lines.length === 0 ? [] : ["", `${title}:`, ...lines]);
-  return [
-    "---",
-    "kind: skill",
-    `id: nice-${role.id.toLowerCase()}`,
-    `title: ${role.title} (NICE ${role.id})`,
-    "---",
-    `You work in the NICE Framework v${version} role ${role.id}, ${role.title}. ${role.text}`,
-    ...section("Tasks of the role", take(role.tasks, limits.tasks)),
-    ...section("Knowledge the role draws on", take(role.knowledge, limits.knowledge)),
-    ...section("Skills the role uses", take(role.skills, limits.skills)),
-    "",
-  ].join("\n");
+export type RoleText = { ok: true; id: string; file: string; text: string } | { ok: false; id: string; why: string };
+
+/**
+ * A role's text from the LOADOUT folder named by CASE_LOADOUT_DIR (or `dir`): the record know.nice-<id>@1.json's `body_file`, else
+ * know.nice-<id>@1-body.md. Never throws and never fetches: no setting, no folder or no file is a plain sentence in `why`.
+ */
+export function roleText(roleId: string, dir: string | undefined = process.env[LOADOUT_ENV]): RoleText {
+  const id = `know.nice-${roleId.toLowerCase()}`;
+  const no = (why: string): RoleText => ({ ok: false, id, why });
+  if (dir === undefined || dir.trim() === "") return no(`${LOADOUT_ENV} is not set, so the text of ${roleId} (LOADOUT's ${id}) is not read`);
+  let body = `${id}@1-body.md`;
+  try {
+    const rec: unknown = JSON.parse(readFileSync(join(dir, `${id}@1.json`), "utf8"));
+    if (isObj(rec) && typeof rec.body_file === "string" && rec.body_file !== "" && basename(rec.body_file) === rec.body_file) body = rec.body_file;
+  } catch { /* no record: the default body name is tried */ }
+  const file = join(dir, body);
+  try {
+    return { ok: true, id, file, text: readFileSync(file, "utf8") };
+  } catch {
+    return no(`${body} is not in ${LOADOUT_ENV} (${dir}), so the text of ${roleId} is not read`);
+  }
 }

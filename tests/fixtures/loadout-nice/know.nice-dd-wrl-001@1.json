@@ -1,0 +1,24 @@
+{
+ "body_file": "know.nice-dd-wrl-001@1-body.md",
+ "body_sha256": "a018320e8e19e62ca9685a82efe5ccd08eafd2101174ca1566044c3caccbf8a9",
+ "content_hash": "76ca4c9eec379e1fed723363ee1939c3029b9aa73bc5d99d45e5650dee4ff56e",
+ "created": "2026-12-09",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-09 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.nice-dd-wrl-001",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "NIST NICE Framework (NIST SP 800-181 Rev. 1) components, a work of the United States Government",
+ "tags": [
+  "nice"
+ ],
+ "title": "Cybersecurity Architecture (NICE DD-WRL-001): tasks, knowledge and skills",
+ "version": 1
+}

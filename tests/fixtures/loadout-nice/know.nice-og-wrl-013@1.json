@@ -1,0 +1,24 @@
+{
+ "body_file": "know.nice-og-wrl-013@1-body.md",
+ "body_sha256": "a3f01658b31152b95e4521f67df77b5c2570ad04cfa4136bc1b9a34fd2c756fc",
+ "content_hash": "84885e48309a61ae471cfa4af35a50538c9909e39846d4599c29c0755a7dbf9b",
+ "created": "2026-12-09",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-09 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.nice-og-wrl-013",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "NIST NICE Framework (NIST SP 800-181 Rev. 1) components, a work of the United States Government",
+ "tags": [
+  "nice"
+ ],
+ "title": "Systems Authorization (NICE OG-WRL-013): tasks, knowledge and skills",
+ "version": 1
+}

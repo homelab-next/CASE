@@ -45,7 +45,8 @@ policy: { single_signer_sod: false }
 - **Teams and units** group seats; a seat is in one team. `not-same-team` reads the teams.
 - **Seats** act as seat kinds: `acts_as` lists them, and that list is a seat's whole gate authority. Each kind is the roles index's seat
   (`reference/nice/roles.yaml`) of one of the seat's `work_roles`, NICE v2.2.0 ids checked against the NICE file, or `requester` (which
-  signs nothing). So a seat with `OG-WRL-013` may act as `authorizing-official` and nothing else. `views` are the server's views
+  signs nothing). The roles' own text (the NICE tasks, knowledge and skills) is held in LOADOUT as `role.nice-<id>` and `know.nice-<id>`, and CASE
+  reads it only when `CASE_LOADOUT_DIR` names a LOADOUT records folder; the seat logic never needs it. So a seat with `OG-WRL-013` may act as `authorizing-official` and nothing else. `views` are the server's views
   (`analyst`, `requester`, `leader`): an org adds who may sign which gate, not who may read or command.
 - **Persons** hold seats over absolute windows (`from`, `to`, ISO instants, either open). A sign-off is judged at its entry's time.
 - **Personas** (`personas: [{ id, seat, plays? }]`) play seats, and only in a synthetic org (`synthetic: true`), which loads only in a

@@ -2,16 +2,14 @@
 // The NICE role index (reference/nice/roles.yaml): each v2.2.0 work role with its skill, the loops that perform it, the seat proposed to
 // hold it and the report kinds it produces and consumes. Checked in code against the NICE file (every role once, the file's own ids,
 // titles and categories) and against the loop manifests (a built loop is one today). coverage() says, per role, what runs now.
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { NO_ROLE_SEAT_KINDS, REQUESTER } from "../core/org";
 import { isObj } from "../core/state/guards";
-import { loadNice, niceSkill, type Nice } from "./nice";
+import { loadNice, type Nice } from "./nice";
 
 const REPO = join(import.meta.dir, "..", "..");
 export const ROLES_FILE = join(REPO, "reference", "nice", "roles.yaml");
-/** Where the 42 skill files are committed: the sample root's context, so a profile there can name one. */
-export const SKILLS_DIR = join(REPO, "sample", "context", "skills", "nice");
 /** The roots whose loops/ folder holds the loops that are built today: the sample, the synthetic overlay, and the stack layout's (intake-triage). */
 export const LOOP_ROOTS = [join(REPO, "sample"), join(REPO, "synth", "root"), join(REPO, "synth", "layouts", "stack"), join(REPO, "synth", "layouts", "stack-effects")];
 
@@ -79,7 +77,7 @@ export function parseRoles(raw: unknown, nice: Nice, loopExists: (id: string) =>
     seen.add(r.id);
     if (r.title !== n.title) bad(`${r.id}'s title is ${JSON.stringify(n.title)} in the NICE file, not ${JSON.stringify(r.title)}`);
     if (r.category !== n.category) bad(`${r.id}'s category is ${n.category} in the NICE file, not ${String(r.category)}`);
-    const skill = `nice-${r.id.toLowerCase()}`;
+    const skill = `know.nice-${r.id.toLowerCase()}`; // the LOADOUT record that holds the role's text
     if (r.skill !== skill) bad(`${r.id}'s skill must be ${skill}`);
     if (!str(r.seat)) bad(`${r.id} names no seat`);
     if (!Array.isArray(r.loops)) bad(`${r.id} has no loops list`);
@@ -153,40 +151,4 @@ export function coverage(index: RoleIndex): RoleCoverage[] {
       .sort((a, b) => (a.slice ?? 99) - (b.slice ?? 99) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return { id: r.id, title: r.title, category: r.category, seat: r.seat, status: built.length > 0 ? "built" : planned.length > 0 ? "planned" : "none", built, planned };
   });
-}
-
-const SKILL_FILE = /^nice-[a-z0-9-]+\.md$/;
-
-/** The real path of `p`, or of its nearest folder that exists with the rest joined on, so a link cannot hide where a folder is. */
-function realish(p: string): string {
-  const abs = resolve(p);
-  if (existsSync(abs)) return realpathSync(abs);
-  const up = dirname(abs);
-  return up === abs ? abs : join(realish(up), abs.slice(up.length + (up.endsWith(sep) ? 0 : 1)));
-}
-
-/**
- * Writes every role's niceSkill file into `dir`, made if absent, and returns how many. A folder that is not empty is refused, and so is
- * one inside the repository, except the sample's own skills/nice folder, which is rewritten while it holds nothing but NICE skill files.
- */
-export function writeSkills(nice: Nice, dir: string, repo: string = REPO): number {
-  const target = realish(dir);
-  const root = realish(repo);
-  const own = realish(join(repo, "sample", "context", "skills", "nice"));
-  const rel = relative(root, target);
-  const inRepo = rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-  if (inRepo && target !== own) bad(`${dir} is inside the repository; skills are written there only into sample/context/skills/nice`);
-  if (existsSync(target)) {
-    if (!lstatSync(target).isDirectory()) bad(`${dir} is not a folder`);
-    const names = readdirSync(target);
-    if (target === own) {
-      for (const n of names) if (!SKILL_FILE.test(n) || !lstatSync(join(target, n)).isFile()) bad(`${dir} holds ${n}, which is not a NICE skill file`);
-      for (const n of names) rmSync(join(target, n));
-    } else if (names.length > 0) {
-      bad(`${dir} is not empty`);
-    }
-  }
-  mkdirSync(target, { recursive: true });
-  for (const r of nice.roles) writeFileSync(join(target, `nice-${r.id.toLowerCase()}.md`), niceSkill(r, {}, nice.version));
-  return nice.roles.length;
 }

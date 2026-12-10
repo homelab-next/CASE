@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // The NICE role index: every v2.2.0 work role once, with its skill, the loops that perform it, its seat and its report kinds; checked
-// against the NICE file and the loop manifests in code; its coverage; and the 42 skill files, which can never drift from niceSkill.
+// against the NICE file and the loop manifests in code; its coverage; and that each role's skill names its LOADOUT record.
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanEnv } from "../helpers/clean-env";
-import { loadNice, niceSkill } from "../../src/reference/nice";
-import { coverage, LOOP_ROOTS, loadRoles, parseRoles, REPORT_KINDS, RolesError, ROLES_FILE, SKILLS_DIR, writeSkills } from "../../src/reference/roles";
+import { loadNice } from "../../src/reference/nice";
+import { coverage, LOOP_ROOTS, loadRoles, parseRoles, REPORT_KINDS, RolesError, ROLES_FILE } from "../../src/reference/roles";
 
 const nice = loadNice();
 const index = loadRoles();
@@ -21,7 +21,7 @@ test("every v2.2.0 work role is in the index once, with the JSON's id, title and
   for (const r of index.roles) {
     const n = nice.role(r.id)!;
     expect([r.title, r.category]).toEqual([n.title, n.category]);
-    expect(r.skill).toBe(`nice-${r.id.toLowerCase()}`);
+    expect(r.skill).toBe(`know.nice-${r.id.toLowerCase()}`);
     expect(r.seat).toMatch(/^[a-z][a-z0-9-]*$/);
   }
 });
@@ -61,7 +61,7 @@ test("an index that does not match the NICE file or the loops is refused with a 
   refuse((y) => { roles(y).push({ ...roles(y)[0], id: "CI-WRL-001" }); }, "CI-WRL-001 is not a NICE v2.2.0 work role");
   refuse((y) => { roles(y)[0]!.title = "Architecture"; }, "DD-WRL-001's title is \"Cybersecurity Architecture\" in the NICE file, not \"Architecture\"");
   refuse((y) => { roles(y)[0]!.category = "OG"; }, "DD-WRL-001's category is DD in the NICE file, not OG");
-  refuse((y) => { roles(y)[0]!.skill = "architect"; }, "DD-WRL-001's skill must be nice-dd-wrl-001");
+  refuse((y) => { roles(y)[0]!.skill = "architect"; }, "DD-WRL-001's skill must be know.nice-dd-wrl-001");
   refuse((y) => { roles(y)[0]!.loops = [{ id: "x", status: "done" }]; }, "DD-WRL-001: loop x has status \"done\"; it is built, planned or weak-fit");
   refuse((y) => { roles(y)[0]!.loops = [{ id: "x", status: "planned", slice: 3 }]; }, "DD-WRL-001: loop x's slice must be a whole number from 16 to 28");
   refuse((y) => { roles(y)[0]!.produces = ["memo"]; }, "DD-WRL-001 produces \"memo\", which is not a report kind");
@@ -91,35 +91,6 @@ test("coverage gives each role built, planned or none, with its loops and seat",
   for (const r of rows) expect(r.status === "built" ? r.built.length > 0 : r.built.length === 0).toBe(true);
 });
 
-test("the 42 skill files in the sample are niceSkill's output exactly, so they cannot drift", () => {
-  expect(SKILLS_DIR).toBe(join(REPO, "sample", "context", "skills", "nice"));
-  const names = readdirSync(SKILLS_DIR).sort();
-  expect(names).toEqual(nice.roles.map((r) => `nice-${r.id.toLowerCase()}.md`).sort());
-  for (const r of nice.roles) expect(readFileSync(join(SKILLS_DIR, `nice-${r.id.toLowerCase()}.md`), "utf8")).toBe(niceSkill(r, {}, nice.version));
-});
-
-test("writeSkills writes all 42 into an empty folder and refuses a non-empty one or one inside the repo", () => {
-  const dir = mkdtempSync(join(tmpdir(), "nice-skills-"));
-  try {
-    const out = join(dir, "skills");
-    expect(writeSkills(nice, out, REPO)).toBe(42);
-    expect(readFileSync(join(out, "nice-pd-wrl-006.md"), "utf8")).toBe(niceSkill(nice.role("PD-WRL-006")!, {}, nice.version));
-    expect(() => writeSkills(nice, out, REPO)).toThrow(`${out} is not empty`);
-    expect(() => writeSkills(nice, join(REPO, "sample", "context", "skills"), REPO)).toThrow("is inside the repository");
-    // the sample's own folder may be rewritten, but only while it holds nothing but nice skills
-    const fake = join(dir, "repo");
-    mkdirSync(join(fake, "sample", "context", "skills", "nice"), { recursive: true });
-    writeFileSync(join(fake, "sample", "context", "skills", "nice", "other.md"), "x");
-    expect(() => writeSkills(nice, join(fake, "sample", "context", "skills", "nice"), fake)).toThrow("holds other.md, which is not a NICE skill file");
-    rmSync(join(fake, "sample", "context", "skills", "nice", "other.md"));
-    writeFileSync(join(fake, "sample", "context", "skills", "nice", "nice-old.md"), "x");
-    expect(writeSkills(nice, join(fake, "sample", "context", "skills", "nice"), fake)).toBe(42);
-    expect(existsSync(join(fake, "sample", "context", "skills", "nice", "nice-old.md"))).toBe(false);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("slice 18 built the loop intake-triage, in the stack layout's overlay, for the three roles that perform it; no loop is planned for slice 18 any more", () => {
   for (const id of ["PD-WRL-001", "IO-WRL-007", "PD-WRL-006"]) {
     const role = index.roles.find((r) => r.id === id)!;
@@ -132,7 +103,7 @@ test("slice 18 built the loop intake-triage, in the stack layout's overlay, for 
   expect(loop).toMatchObject({ id: "intake-triage", case_type: "alert-triage" });
 });
 
-test("bun run roles coverage prints the table, by category; skills writes a folder; a wrong command line is a usage error", () => {
+test("bun run roles coverage prints the table, by category; a wrong command line is a usage error", () => {
   const home = mkdtempSync(join(tmpdir(), "roles-home-"));
   try {
     const run = (...args: string[]) => {
@@ -155,14 +126,6 @@ test("bun run roles coverage prints the table, by category; skills writes a fold
     expect(pd.out.split("\n").filter((l) => l.startsWith("PD-WRL-")).length).toBe(7);
     expect(pd.out).not.toContain("OG-WRL-");
     expect(run("coverage", "--category").code).toBe(2);
-    const out = join(home, "skills");
-    const w = run("skills", out);
-    expect(w.code).toBe(0);
-    expect(readdirSync(out).length).toBe(42);
-    const again = run("skills", out);
-    expect(again.code).toBe(1);
-    expect(again.err).toContain("is not empty");
-    expect(run("skills").code).toBe(2);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

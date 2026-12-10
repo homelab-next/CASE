@@ -1,0 +1,24 @@
+{
+ "body_file": "know.nice-pd-wrl-006@1-body.md",
+ "body_sha256": "5b67e78229e2244e26b8d85886fec2baa7582fbd7bcc925d7f8a5c38eea2e023",
+ "content_hash": "f56c046d47f9e1bb7a08598da839e8f1c71d64d5f32ef6bcd7a0494df1cad238",
+ "created": "2026-12-09",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-09 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.nice-pd-wrl-006",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "NIST NICE Framework (NIST SP 800-181 Rev. 1) components, a work of the United States Government",
+ "tags": [
+  "nice"
+ ],
+ "title": "Threat Analysis (NICE PD-WRL-006): tasks, knowledge and skills",
+ "version": 1
+}

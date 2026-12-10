@@ -739,16 +739,16 @@ bun run roles list [--category PD]        # the roles
 bun run roles show PD-WRL-006             # a role with its tasks, knowledge and skills
 bun run roles search incident response    # the roles whose words match best
 bun run roles coverage [--category PD]    # per role: loops built, loops planned (slice), seat
-bun run roles skills <empty-dir>          # all 42 skill files into a folder
+bun run roles text <role-id>              # the role's Markdown text, read from the LOADOUT folder in CASE_LOADOUT_DIR
 ```
 
 **Coverage today:** 5 of the 42 roles have a built loop: Defensive Cybersecurity (triage, investigation, device-check, unknown-device,
 source-health), Incident Response and Threat Analysis (investigation), Infrastructure Support and Data Analysis (source-health, in part).
 The other 37 have planned loops; none has only weak-fit loops or nothing. `improve` and `synth-seed` serve the workbench itself, not a role.
 
-The 42 skill files are committed in `sample/context/skills/nice/` (`nice-pd-wrl-006.md` and so on), written by `bun run roles skills
-sample/context/skills/nice`; a test fails if any differs from what the code writes. No sample profile names them, so the sample loops'
-hashes are unchanged; a profile names one as `skills: [nice-pd-wrl-006]`.
+The roles' Markdown text lives in LOADOUT (`role.nice-<id>` and `know.nice-<id>` records), not here. Set `CASE_LOADOUT_DIR` to a LOADOUT
+records folder and `bun run roles text PD-WRL-006` prints a role's text; with it unset, or the file missing, CASE says so and carries on.
+The index `reference/nice/roles.yaml` names each role's LOADOUT record as its `skill`.
 
 ## Actions and effects
 
