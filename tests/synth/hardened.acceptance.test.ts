@@ -61,7 +61,8 @@ test("pins: a small hardened org build's root and lake digest (the phase-2c hard
   // CTI flow task 5 (deliberate): root ef0012b4... -> 2a74627c... (the stack's two flow variants, their profiles, the lessons-structured-output schema and cti-objective; new files only); the lake digest did not move
   // moved by the new stack loop file cti-rollup-5 (flow.sections), 0.34.0: a new file only; no lake digest moved
   // the 42 NICE role skill files left the sample (their text is LOADOUT's now), and the built root copies the sample; no lake digest moved
-  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "7739ca58a64c9b83624eb53aad7e8b081477479070d2d445b30f40500faf4791", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
+  // a README.md joined sample/context/personas (the source of those files is LOADOUT), and the built root copies the sample; no lake digest moved
+  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "bfed01eceba9b14554ae8c9b41c96783d76e76ed21ddf707101d836d6c1add8b", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
 });
 
 test("synth tasks, then answer on a published task case, on a hardened org setup", async () => {
