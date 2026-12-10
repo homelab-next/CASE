@@ -1,0 +1,24 @@
+{
+ "body_file": "know.persona-proposer@1-body.md",
+ "body_sha256": "74b9f76af2213b7f3e7dddd44820211205c85f548975258794df94b3b1793543",
+ "content_hash": "a9766dc2c4ba2135b2327db95669c6a5307df9b10cb967e9ee408ff8a11445e2",
+ "created": "2026-12-09",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-09 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.persona-proposer",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a persona markdown file of the CASE workbench",
+ "tags": [
+  "persona"
+ ],
+ "title": "Persona Proposer, the markdown it is loaded with",
+ "version": 1
+}

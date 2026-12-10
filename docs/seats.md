@@ -49,7 +49,7 @@ policy: { single_signer_sod: false }
   reads it only when `CASE_LOADOUT_DIR` names a LOADOUT records folder; the seat logic never needs it. So a seat with `OG-WRL-013` may act as `authorizing-official` and nothing else. `views` are the server's views
   (`analyst`, `requester`, `leader`): an org adds who may sign which gate, not who may read or command.
 - **Persons** hold seats over absolute windows (`from`, `to`, ISO instants, either open). A sign-off is judged at its entry's time.
-- **Personas** (`personas: [{ id, seat, plays? }]`) play seats, and only in a synthetic org (`synthetic: true`), which loads only in a
+- **Personas** here are an org's synthetic signers, not the 14 agent personas of `sample/context/personas/` (those are LOADOUT's text; see the README). They (`personas: [{ id, seat, plays? }]`) play seats, and only in a synthetic org (`synthetic: true`), which loads only in a
   synthetic setup. A real org lists none.
 - **Gate rules** (`gates`) strengthen a loop's stage, at most one rule per loop and stage.
 - **Limits**: 16 units, 32 teams, 128 seats, 64 persons, 64 personas, 64 gate rules, 8 seats a rule, 8 `acts_as` a seat, 16 holds a person.

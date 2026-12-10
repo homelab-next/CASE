@@ -1,0 +1,24 @@
+{
+ "body_file": "know.persona-loop-builder@1-body.md",
+ "body_sha256": "a79bdc26dbe4f0fd4422a4c8ca781748c5f6e9ea77ebd77b87254201db3afa28",
+ "content_hash": "6bb263788fe6a0b68b8380a258a0955e6c942b31fb91beaea89558f487b93cf2",
+ "created": "2026-12-09",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-09 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.persona-loop-builder",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a persona markdown file of the CASE workbench",
+ "tags": [
+  "persona"
+ ],
+ "title": "Persona Loop builder, the markdown it is loaded with",
+ "version": 1
+}

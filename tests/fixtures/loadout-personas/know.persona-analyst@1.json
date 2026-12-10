@@ -1,0 +1,24 @@
+{
+ "body_file": "know.persona-analyst@1-body.md",
+ "body_sha256": "c5613bc88cf04d86343acf4277b94a0dba862a1d77f094edf5d3ea81f711d657",
+ "content_hash": "0699b27fc2e7152038f24b46f808efd000195a63b867a1193f8cef71bedf098c",
+ "created": "2026-12-09",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-09 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.persona-analyst",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a persona markdown file of the CASE workbench",
+ "tags": [
+  "persona"
+ ],
+ "title": "Persona Analyst, the markdown it is loaded with",
+ "version": 1
+}

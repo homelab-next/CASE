@@ -750,6 +750,12 @@ The roles' Markdown text lives in LOADOUT (`role.nice-<id>` and `know.nice-<id>`
 records folder and `bun run roles text PD-WRL-006` prints a role's text; with it unset, or the file missing, CASE says so and carries on.
 The index `reference/nice/roles.yaml` names each role's LOADOUT record as its `skill`.
 
+**The 14 personas** (`sample/context/personas/`, the ones a loop's stages are run as) are LOADOUT's too (`persona.<id>` and `know.persona-<id>`), but loops
+load a persona by id, so CASE keeps a copy and LOADOUT is where it is edited. With `CASE_LOADOUT_DIR` set to a LOADOUT records folder, a run reads a
+persona's text from there when LOADOUT holds it, and from the copy otherwise (one plain note names a persona LOADOUT lacks). `bun run personas sync`
+rewrites the copies from LOADOUT, front matter and body, and refuses with a sentence when the setting is unset; it writes nothing for a persona LOADOUT
+lacks and lists it. Edit in LOADOUT, then run the sync.
+
 ## Actions and effects
 
 In a synthetic `--effects` setup a person can request, approve and execute a containment action (isolate a host, disable an account). The one connector is a simulator: it reports only accepted or refused and the target's state, and an analyst learns whether containment took only by querying later simulated time. Acting is refused in any real setup. See `docs/effects.md`, and `docs/seats.md` for the execute gate.

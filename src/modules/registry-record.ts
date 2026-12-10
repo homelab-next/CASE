@@ -8,6 +8,7 @@ import type { Ledger } from "../core/ledger";
 import type { Actor } from "../core/types";
 import type { RootConfig, WorkbenchRoot } from "./config";
 import { parseManifestFile, withoutNulls } from "./manifests";
+import { applyLoadoutPersonas } from "../reference/personas";
 import { Registry } from "./registry";
 
 const DEFAULT_ACTOR: Actor = { kind: "system", id: "registry" };
@@ -154,6 +155,7 @@ export function loadRegistry(roots: WorkbenchRoot[], opts: { chain?: Ledger; act
     }
   }
   checkOwnHashes(registry);
+  applyLoadoutPersonas(registry.manifests()); // when CASE_LOADOUT_DIR holds a persona, its text is the one a run reads
   if (opts.content !== undefined) storeManifests(registry, opts.content);
   if (opts.chain !== undefined) recordRegistry(registry, opts.chain, opts.actor ?? DEFAULT_ACTOR);
   return registry;

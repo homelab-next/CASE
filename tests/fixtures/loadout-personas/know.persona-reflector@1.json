@@ -1,0 +1,24 @@
+{
+ "body_file": "know.persona-reflector@1-body.md",
+ "body_sha256": "04e04ae3d0177da8a4b285a0d93f9f6712b4c90819559eb8539388c8a4ac042e",
+ "content_hash": "07b505acfe99d03c495979ca1a0b3ad4ed22181f33d46bb176ee6d88de9c134d",
+ "created": "2026-12-09",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-09 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.persona-reflector",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a persona markdown file of the CASE workbench",
+ "tags": [
+  "persona"
+ ],
+ "title": "Persona Reflector, the markdown it is loaded with",
+ "version": 1
+}

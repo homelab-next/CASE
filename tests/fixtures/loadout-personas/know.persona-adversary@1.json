@@ -1,0 +1,24 @@
+{
+ "body_file": "know.persona-adversary@1-body.md",
+ "body_sha256": "6a1e960242a2f7bb0c068b76a0b59e0ec5454aa63953d1223b76657194344be9",
+ "content_hash": "01480688be4273b5f26e78d51d9b782e3e7dbc97616c1d7e85ea56b9d9972821",
+ "created": "2026-12-09",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-09 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.persona-adversary",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a persona markdown file of the CASE workbench",
+ "tags": [
+  "persona"
+ ],
+ "title": "Persona Adversary, the markdown it is loaded with",
+ "version": 1
+}

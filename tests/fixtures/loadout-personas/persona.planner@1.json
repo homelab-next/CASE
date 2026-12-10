@@ -1,0 +1,25 @@
+{
+ "content_hash": "5a7fe8e28726653370edae82fd3a9a57f221a60add13e1d9330636163dc2f2c2",
+ "created": "2026-12-09",
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-09 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "persona.planner",
+ "kind": "persona",
+ "knowledge": [
+  "know.persona-planner"
+ ],
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "role": null,
+ "schema": "loadout-record/1",
+ "tags": [
+  "persona"
+ ],
+ "text": "You are the planner. You choose, for each sub-goal, a route of pivots that the route finder offers. You do not run anything. Where a playbook fits a sub-goal, you may name it instead of a route.",
+ "title": "Planner",
+ "version": 1
+}
