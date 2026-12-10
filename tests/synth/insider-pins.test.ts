@@ -47,7 +47,7 @@ test("an org setup's built root and lake are byte-identical (the root since the 
   // moved by the new stack loop file cti-rollup-5 (flow.sections), 0.34.0: a new file only; no lake digest moved
   // the 42 NICE role skill files left the sample (their text is LOADOUT's now), and the built root copies the sample: 7f848496... -> 7d148694...; no lake digest moved
   // a README.md joined sample/context/personas (the source of those files is LOADOUT), and the built root copies the sample; no lake digest moved
-  expect(hashDir(join(org.dir, "root"))).toBe("1dcdbe3f9c34969f79243f30253989baaeb6358d4bb2215e0cd8a1ae604b2b4e");
+  expect(hashDir(join(org.dir, "root"))).toBe("ed6757ad165b6aa03c0e4746ec96dc90f39c071ceccbc743b4aecec4d4a2cf56");
   expect(org.setup.digest).toBe("5afdf0a827c2617bb04ac6a71a426b498292770ff527b0118c751c6dd12a7825");
   expect(Object.keys(org.setup.params)).not.toContain("insider");
 });

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The 14 personas' Markdown text. LOADOUT is where it is edited (persona.<id>@1.json and know.persona-<id>@1-body.md); CASE keeps a copy in
-// sample/context/personas/ because its loops load a persona by id. When CASE_LOADOUT_DIR holds a persona, that text is the one a run reads;
-// otherwise CASE's copy is. Never fetches, never throws: a persona LOADOUT lacks is a plain note and the copy is used.
+// sample/context/personas/ because its loops load a persona by id. A run reads the copy (its hash is what the ledger records); with CASE_LOADOUT_DIR
+// set, a persona LOADOUT lacks or that differs from the copy is a plain note. Never fetches, never throws.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isObj } from "../core/state/guards";
@@ -46,18 +46,26 @@ function note(why: string): void {
 }
 
 /**
- * The loader rule. For each persona manifest in `manifests` (a registry's), the LOADOUT text and title replace the copy's when
- * CASE_LOADOUT_DIR holds the persona; one plain note otherwise. Only `text` and `title` change: the manifest's hash stays its file's.
+ * The loader rule, held to chain of custody: a run records the hash of the file it loaded (the copy), so LOADOUT's text is used only when it is
+ * byte for byte that file, and then it is the copy's text anyway. A persona LOADOUT lacks, or whose text differs from the copy, is read from the
+ * copy, with one plain note on stderr (also returned). Nothing about a manifest changes.
  */
-export function applyLoadoutPersonas(manifests: { kind: string; id: string; title: string; text: string | null }[], dir: string | undefined = process.env[LOADOUT_ENV]): void {
-  if (setting(dir) === null) return;
+export function applyLoadoutPersonas(manifests: { kind: string; id: string; path: string }[], dir: string | undefined = process.env[LOADOUT_ENV]): string[] {
+  const notes: string[] = [];
+  if (setting(dir) === null) return notes;
   for (const m of manifests) {
     if (m.kind !== "persona") continue;
     const r = loadoutPersona(m.id, dir);
-    if (!r.ok) { note(r.why); continue; }
-    m.text = r.persona.text;
-    m.title = r.persona.title;
+    let why: string | null = null;
+    if (!r.ok) why = r.why;
+    else {
+      let copy: string | null = null;
+      try { copy = readFileSync(m.path, "utf8"); } catch { /* unreadable: treated as differing */ }
+      if (copy !== personaFile(r.persona)) why = `the copy differs from LOADOUT: run \`bun run personas sync\` (persona ${m.id}, ${LOADOUT_ENV})`;
+    }
+    if (why !== null) { notes.push(why); note(why); }
   }
+  return notes;
 }
 
 export interface SyncReport { written: string[]; unchanged: string[]; missing: string[] }

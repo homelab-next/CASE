@@ -48,7 +48,7 @@ test("a stack setup's and a generic setup's built roots and lakes are byte-ident
   // moved by the new stack loop file cti-rollup-5 (flow.sections), 0.34.0: a new file only; no lake digest moved
   // the 42 NICE role skill files left the sample (their text is LOADOUT's now), and the built root copies the sample; no lake digest moved
   // a README.md joined sample/context/personas (the source of those files is LOADOUT), and the built root copies the sample; no lake digest moved
-  expect(hashDir(join(stack.dir, "root"))).toBe("0fefc9283dc4bdf1266a553514c5579580dd64b09813742ad9b1524ac9577b55");
+  expect(hashDir(join(stack.dir, "root"))).toBe("557d1834ff77924641fcffd43cf7c4daab0579235c77beb07b883845f57fc5a5");
   expect(stack.setup.digest).toBe("67534651272c46b011b46b477236adcb402b9be66a7f3850ceef7f059da7c082");
   // moved by the building-loops skill text (flow block), 0.30.0
   // moved by the building-loops skill text (loose-ends), 0.31.0
@@ -56,7 +56,7 @@ test("a stack setup's and a generic setup's built roots and lakes are byte-ident
   // moved by the building-loops skill text (checks), 0.32.0
   // moved by the building-loops skill text (validate), 0.33.0
   // a README.md joined sample/context/personas, and the built root copies the sample; no lake digest moved
-  expect(hashDir(join(generic.dir, "root"))).toBe("1e75c9ecfa828c07268d787caf58771f33bd7cf43c14852d0011d1d7de06f6cd");
+  expect(hashDir(join(generic.dir, "root"))).toBe("e68fe67b84b96fdac87782b6a5cb702e02b7b4e6c6b799853b4eefb31a83c229");
   expect(generic.setup.digest).toBe("ed5ba20f7baf2b5e87d3ca6b32419addf090976547fa0a21293a948e5744d851");
 });
 

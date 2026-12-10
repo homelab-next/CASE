@@ -37,18 +37,25 @@ test("the sync refuses without the setting, and writes nothing for a persona LOA
   } finally { rmSync(tmp, { recursive: true }); }
 });
 
-test("the loader rule: LOADOUT's text when it holds the persona, else CASE's copy with one plain note", () => {
-  const m = [{ kind: "persona", id: "analyst", title: "x", text: "copy" }, { kind: "persona", id: "ghost", title: "g", text: "copy" }, { kind: "skill", id: "analyst", title: "s", text: "s" }];
-  applyLoadoutPersonas(m, FIXTURE);
-  expect(m[0]!.text).toBe(readFileSync(join(FIXTURE, "know.persona-analyst@1-body.md"), "utf8"));
-  expect(m[0]!.title).toBe("Analyst");
-  expect(m[1]!.text).toBe("copy");
-  expect(m[2]!.text).toBe("s");
-  const unset = [{ kind: "persona", id: "analyst", title: "x", text: "copy" }];
-  applyLoadoutPersonas(unset, undefined);
-  expect(unset[0]!.text).toBe("copy");
-  const miss = loadoutPersona("ghost", FIXTURE);
-  expect(miss.ok || miss.why).toContain("CASE's copy is used");
+test("the loader rule: LOADOUT's text is used only when it is byte for byte the copy, so the recorded hash is of what was used; otherwise the copy, with a note", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "personas-rule-"));
+  try {
+    const mk = (id: string, bytes: string) => { const path = join(tmp, `${id}.md`); writeFileSync(path, bytes); return { kind: "persona", id, title: "t", text: "copy", path }; };
+    const file = (id: string) => readFileSync(join(FIXTURE, `know.persona-${id}@1-body.md`), "utf8");
+    const same = mk("analyst", `---\nkind: persona\nid: analyst\ntitle: Analyst\n---\n${file("analyst")}`);
+    const differs = mk("planner", `---\nkind: persona\nid: planner\ntitle: Planner\n---\nolder text\n`);
+    const ghost = mk("ghost", "---\nkind: persona\nid: ghost\ntitle: Ghost\n---\nBoo\n");
+    const skill = { ...mk("analyst", "x"), kind: "skill", text: "s" };
+    const notes = applyLoadoutPersonas([same, differs, ghost, skill], FIXTURE);
+    expect(same.text).toBe("copy");
+    expect(differs.text).toBe("copy");
+    expect(notes.join("\n")).toContain("the copy differs from LOADOUT: run `bun run personas sync`");
+    expect(notes.join("\n")).toContain("ghost");
+    expect(skill.text).toBe("s");
+    expect(applyLoadoutPersonas([same], undefined)).toEqual([]);
+    const miss = loadoutPersona("ghost", FIXTURE);
+    expect(miss.ok || miss.why).toContain("CASE's copy is used");
+  } finally { rmSync(tmp, { recursive: true }); }
 });
 
 test("bun run personas sync says what it did, and refuses without the setting", () => {
