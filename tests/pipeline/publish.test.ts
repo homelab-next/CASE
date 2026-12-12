@@ -422,6 +422,19 @@ test("a title cannot inject Markdown into the product", () => {
   expect(buildBundle(f.s, draft, { title: "a*b_[c]", note: "" }, { seq: 1, hash: "x" }, 1).files["product.md"]).toContain("# a\\*b\\_\\[c\\]");
 });
 
+test("model text in product.md keeps its formatting but carries no HTML, image or autolink", () => {
+  const product = productFor(1);
+  const evil = "**bold** and <img src=x onerror=1> ![p](https://evil.example/?d=1) <https://evil.example/a> see https://evil.example/b [link](https://ok.example/) [x](javascript:alert(1))";
+  product.summary = evil;
+  product.assessment = evil;
+  const draft = draftOf(product, 1, human, "r");
+  cards();
+  const md = buildBundle(f.s, draft, { title: "t", note: "" }, { seq: 1, hash: "x" }, 1).files["product.md"]!;
+  expect(md).toContain("**bold** and");
+  expect(md).toContain("[link](https:\\/\\/ok.example/)");
+  expect(md).not.toMatch(/<img|<https?:|!\[p\]|https?:\/\/|\(javascript:/);
+});
+
 test("the publish output schema refuses a title with a line break or over 200 characters", () => {
   const schema = schemaOf(f.sample.registry, "publish-output");
   expect(validate(schema, { title: "fine", note: "" })).toEqual([]);

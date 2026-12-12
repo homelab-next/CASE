@@ -48,6 +48,14 @@ const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
 const who = (a: Actor): string => `${a.kind}:${a.id}`;
 /** Text shown as plain text in Markdown: nothing in it can start a heading, a list, a link or emphasis. */
 const plain = (text: string): string => text.replace(/\s+/g, " ").trim().replace(/([\\`*_{}[\]()#+\-.!|>~<&])/g, "\\$1");
+/**
+ * Model-written text for product.md and provenance.md with its ordinary Markdown kept (emphasis, lists, headings, code, links a reader must click)
+ * and what acts without a click made inert: raw HTML and `<autolinks>` (a `<` that can open a tag or an autolink is written as an entity; `a < b` stays), images (`![` is written `!\[`, so none is
+ * fetched) and a bare address's `//` (written `\/\/`, so no viewer links it itself). New renders only: the bytes of a bundle already published
+ * are never rewritten.
+ */
+export const safe = (text: string): string =>
+  text.replace(/<(?=[A-Za-z\/!?])/g, "&lt;").replace(/!\[/g, "!\\[").replace(/:\/\//g, ":\\/\\/").replace(/\]\(\s*(javascript|data|vbscript):/gi, "](blocked-$1:");
 const byId = (a: string, b: string): number => a.localeCompare(b, "en", { numeric: true });
 
 /** Why a draft's hash is not the hash of its product; null when it is. */
@@ -125,7 +133,7 @@ const setBy = (o: Overrule | undefined): string[] => (o === undefined || o.stays
 function namedSectionsMarkdown(p: Draft["product"]): string[] {
   if (p.sections === undefined) return [];
   return [
-    ...p.sections.flatMap((s) => [`## ${sectionTitle(s.id)}`, "", s.text, "", ...(s.id === SOURCES_SECTION || s.cites.length === 0 ? [] : [`Citations: ${s.cites.map((c) => `[${c}]`).join(" ")}.`, ""])]),
+    ...p.sections.flatMap((s) => [`## ${sectionTitle(s.id)}`, "", safe(s.text), "", ...(s.id === SOURCES_SECTION || s.cites.length === 0 ? [] : [`Citations: ${s.cites.map((c) => `[${c}]`).join(" ")}.`, ""])]),
     ...(p.sections_omitted === undefined ? [] : [omittedLine(p.sections_omitted), ""]),
   ];
 }
@@ -223,23 +231,23 @@ function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<st
   const cites = (ids: string[]): string => (ids.length === 0 ? "none" : ids.map((c) => `[${c}]`).join(" "));
   const list = (items: string[]): string => (items.length === 0 ? "None." : items.map((x) => `- ${x}`).join("\n"));
   const findings = p.key_findings.map((f) => [
-    `### ${f.id}. ${f.statement}`, "",
+    `### ${f.id}. ${safe(f.statement)}`, "",
     `Likelihood: ${f.likelihood}. Confidence: ${f.confidence} (${f.confidence_basis}).`, `Citations: ${cites(f.cites)}.`, ...restsOn(f.cites, statements), ...setBy(overrules.get(f.id)),
-    `Assumptions: ${f.assumptions.length === 0 ? "none" : f.assumptions.join("; ")}.`, `Reasoning: ${f.reasoning}`,
+    `Assumptions: ${f.assumptions.length === 0 ? "none" : f.assumptions.map(safe).join("; ")}.`, `Reasoning: ${safe(f.reasoning)}`,
   ].join("\n"));
   return [
     p.marking, "", `# ${plain(title)}`, "",
-    `Objective: ${p.objective}`, `Question: ${p.question}`, `Draft ${draft.n}, hash ${draft.hash}`, "",
+    `Objective: ${safe(p.objective)}`, `Question: ${safe(p.question)}`, `Draft ${draft.n}, hash ${draft.hash}`, "",
     ...namedSectionsMarkdown(p),
     ...auditMarkdown(p),
-    "## Summary", "", p.summary, "",
+    "## Summary", "", safe(p.summary), "",
     "## Key findings", "", findings.length === 0 ? "None." : findings.join("\n\n"), "",
-    "## Assessment", "", p.assessment, "",
-    "## Alternatives considered", "", p.alternatives, "",
-    "## Gaps and limits", "", p.gaps_and_limits, "",
-    "## Sources and their quality", "", list(p.sources.map((s) => `${s.source}: ${s.quality}`)), "",
-    "## Assumptions", "", list(p.assumptions), "",
-    "## Change from earlier judgments", "", p.change, "",
+    "## Assessment", "", safe(p.assessment), "",
+    "## Alternatives considered", "", safe(p.alternatives), "",
+    "## Gaps and limits", "", safe(p.gaps_and_limits), "",
+    "## Sources and their quality", "", list(p.sources.map((s) => safe(`${s.source}: ${s.quality}`))), "",
+    "## Assumptions", "", list(p.assumptions.map(safe)), "",
+    "## Change from earlier judgments", "", safe(p.change), "",
     ...dispositionMarkdown(p),
     ...handoffMarkdown(p),
     ...statusMarkdown(p),
@@ -249,16 +257,16 @@ function productMarkdown(draft: Draft, title: string, statements: ReadonlyMap<st
 }
 
 function provenanceMarkdown(rows: Provenance[], marking: Marking, overrules: readonly Overrule[] = []): string {
-  const text = (v: unknown): string => (v === null ? "none" : typeof v === "string" ? v : JSON.stringify(v));
+  const text = (v: unknown): string => safe(v === null ? "none" : typeof v === "string" ? v : JSON.stringify(v));
   const cards = rows.map((r) => r.person !== undefined ? [
     // a statement has no query: how the person knows takes the query's lines
-    `## [${r.card}] ${r.title ?? "(card not in the case)"}`, "",
+    `## [${r.card}] ${safe(r.title ?? "(card not in the case)")}`, "",
     "- Source: the person (a statement, not data from a source)", `- How they know: ${text(r.why)}`,
-    ...(r.person.about.length === 0 ? [] : [`- About: ${r.person.about.map((o) => `${o.type} ${o.value}`).join(", ")}`]),
-    ...(r.person.answers === null ? [] : [`- Answers: ${r.person.answers}${r.person.question === null ? "" : ` (${r.person.question})`}`]),
+    ...(r.person.about.length === 0 ? [] : [`- About: ${safe(r.person.about.map((o) => `${o.type} ${o.value}`).join(", "))}`]),
+    ...(r.person.answers === null ? [] : [`- Answers: ${safe(r.person.answers)}${r.person.question === null ? "" : ` (${safe(r.person.question)})`}`]),
     `- By: ${text(r.by)}`, `- Marking: ${text(r.marking)}`,
   ].join("\n") : [
-    `## [${r.card}] ${r.title ?? "(card not in the case)"}`, "",
+    `## [${r.card}] ${safe(r.title ?? "(card not in the case)")}`, "",
     `- Source: ${text(r.source)} (hash ${text(r.source_hash)})`, `- Query ${text(r.query)}: ${text(r.text)}`, `- Bound values: ${text(r.bound)}`, `- Window: ${text(r.window)}`,
     `- Why: ${text(r.why)}`, `- By: ${text(r.by)}`, `- Issued: ${text(r.issued)}`, `- Marking: ${text(r.marking)}`, `- Coverage: ${text(r.coverage)}`, `- If empty, it means: ${text(r.empty)}`,
     `- Rows: ${text(r.rows)} (hash ${text(r.rows_hash)})`, `- Result bytes SHA-256: ${text(r.result_sha256)}`,
