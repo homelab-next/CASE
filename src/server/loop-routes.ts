@@ -352,6 +352,7 @@ export function loopRoutes(d: LoopRouteDeps): LoopRoute[] {
         if (typeof fields === "string") return refused(400, fields);
         if (typeof fields.root !== "string" || typeof fields.typed !== "string") return refused(400, "trust needs the root's folder name and the name typed, both text");
         const name = fields.root;
+        // the typed name is a check of the hand, not of the client: with no sign-in in the one-person model, a client that can post here can send both fields (docs/security-notes.md)
         if (fields.typed !== name) return ok("the name typed is not the folder's name; nothing was changed");
         if (parseLoopFolder(name) === null) return ok("that is not the name of an imported folder");
         const at = join(d.config.loops.imports, name);
