@@ -49,6 +49,8 @@ function where(re: RegExp): string[] {
 }
 
 /** The modules that moved to pivot; each is now a one-line re-export. */
+/** Re-exports pivot and adds the bounded YAML read in front of parseManifestFile; becomes a plain shim again when the pin moves. */
+const GUARDED_SHIM = "src/modules/manifests.ts";
 const SHIMS = [
   ...["manifests", "registry", "observables", "playbooks", "inventories", "sqlguard", "secrets", "seeker", "observe"].map((m) => `src/modules/${m}.ts`),
   ...["files", "http", "index", "local-child", "local-host", "placeholders", "rows", "shared", "sqlite", "trino", "types"].map((m) => `src/modules/connectors/${m}.ts`),
@@ -144,7 +146,15 @@ test("the seam test refuses a connector's run called outside the runner, compose
 
 test("each moved module is a re-export and nothing else", () => {
   for (const f of SHIMS) {
-    expect(readFileSync(join(REPO, f), "utf8").trim().split("\n").filter((l) => !l.startsWith("//"))).toEqual([expect.stringMatching(/^export \* from "pivot\/[\w\/-]+";$/)]);
+    const lines = readFileSync(join(REPO, f), "utf8").trim().split("\n").filter((l) => !l.startsWith("//"));
+    if (f === GUARDED_SHIM) {
+      // the one exception while the pin is at a pivot that walks an alias bomb: it still re-exports pivot's module whole, and adds only the guard
+      expect(lines.filter((l) => l.startsWith("export * from "))).toEqual(['export * from "pivot/catalogue/manifests";']);
+      expect(lines.filter((l) => /^export (?!\* from )/.test(l))).toEqual([expect.stringMatching(/^export function parseManifestFile\(/)]);
+      expect(lines.join("\n")).toContain("parseYamlBounded(");
+      continue;
+    }
+    expect(lines).toEqual([expect.stringMatching(/^export \* from "pivot\/[\w\/-]+";$/)]);
   }
 });
 
