@@ -90,4 +90,4 @@ export function parseStrictJson(text: string, maxDepth = MAX_DEPTH): StrictResul
   }
 }
 
-export const isObj = (x: unknown): x is Record<string, Strict> => typeof x === "object" && x !== null && !Array.isArray(x);
+export const isDoc = (x: unknown): x is Record<string, Strict> => typeof x === "object" && x !== null && !Array.isArray(x);

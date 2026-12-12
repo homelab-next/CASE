@@ -7,7 +7,7 @@ import { CATALOGUE_LIMIT, listed, runModule, SMALL_LIMIT } from "./run";
 import type { Call, Limits, Ran, Spec } from "./run";
 import { readAnswer, readCatalogue, readDescribe } from "./read";
 import type { Bad, Catalogued, Described } from "./read";
-import { isObj } from "./json";
+import { isDoc } from "./json";
 import type { Strict } from "./json";
 import { block, CELL_MAX, isPlainToken, oneLine } from "./text";
 import type { Failed, FamilyCell, FamilyItemAnswer, FamilyListAnswer, FamilyListView, FamilyModuleView, FamilyModulesView, FamilyRow, ModuleState, Tier } from "./wire";
@@ -93,7 +93,7 @@ export class FamilyReader {
     const meaning = new Map(d.statuses.map((s) => [s.word, s]));
     const tierOfWord = (w: string): Tier => meaning.get(w)?.tier ?? "none";
     const platforms = new Set<string>();
-    for (const it of c.items) if (isObj(it.status)) for (const p of Object.keys(it.status)) if (isPlainToken(p)) platforms.add(p);
+    for (const it of c.items) if (isDoc(it.status)) for (const p of Object.keys(it.status)) if (isPlainToken(p)) platforms.add(p);
     const cols = [...platforms].sort().slice(0, MAX_PLATFORMS);
     const notes: string[] = [];
     const rows: FamilyRow[] = [];
@@ -109,7 +109,7 @@ export class FamilyReader {
         if (o.cut) shortened++;
         return { text: o.text, tier };
       };
-      const status = isObj(it.status) ? it.status : {};
+      const status = isDoc(it.status) ? it.status : {};
       const effect = it.action_effect === "read-only" || it.action_effect === "changes" ? it.action_effect : "destructive";
       const words = cols.map((p): FamilyCell => (typeof status[p] === "string" ? cell(status[p], tierOfWord(oneLine(status[p], 60).text)) : { text: "", tier: "none" }));
       rows.push({ id: it.id, cells: [cell(it.title), ...words, { text: effect, tier: "none" }] });
@@ -172,7 +172,7 @@ export class FamilyReader {
     const a = got.answer;
     const trust = a.trust ?? {};
     const statuses: { platform: string; word: string; tier: Tier }[] = [];
-    if (isObj(trust.status)) {
+    if (isDoc(trust.status)) {
       const t = new Map(o.described.statuses.map((s) => [s.word, s.tier]));
       for (const [p, w] of Object.entries(trust.status).slice(0, 40)) if (isPlainToken(p) && typeof w === "string") statuses.push({ platform: p, word: oneLine(w, 60).text, tier: t.get(oneLine(w, 60).text) ?? "none" });
     }

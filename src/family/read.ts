@@ -2,7 +2,7 @@
 // strict JSON, then `schema`, `library`, `contract`, the catalogue's hash. What comes back is validated values only; projection to the page's
 // shape is project.ts. Nothing here puts a module's text anywhere.
 import { familySha256 } from "./hash";
-import { isObj, parseStrictJson } from "./json";
+import { isDoc, parseStrictJson } from "./json";
 import type { Strict } from "./json";
 import { RUN_TIMEOUT_MS } from "./run";
 import type { Ran } from "./run";
@@ -49,12 +49,12 @@ export function decode(ran: Ran, expect: string, token: string, limitBytes: numb
     return bad("not readable", parsed.why === "key-twice" ? "a key appears twice in what it printed" : parsed.why === "too-deep" ? "what it printed is nested too deeply" : "what it printed is not JSON");
   }
   const doc = parsed.value;
-  if (!isObj(doc)) return bad("not readable", "what it printed is not a JSON object");
+  if (!isDoc(doc)) return bad("not readable", "what it printed is not a JSON object");
   const m = typeof doc.schema === "string" ? SCHEMA.exec(doc.schema) : null;
   if (m === null) return bad("not readable", "what it printed names no schema CASE can read");
   // a refusal is an answer: library-answer/1 with ok false, whatever the verb was
   if (m[1] === "library-answer" && m[2] === "1" && doc.ok === false && (ran.code === 1 || ran.code === 2)) {
-    const code = isObj(doc.error) && isPlainToken(doc.error.code) ? doc.error.code : "";
+    const code = isDoc(doc.error) && isPlainToken(doc.error.code) ? doc.error.code : "";
     return bad("refused", Object.hasOwn(REFUSALS, code) ? REFUSALS[code]! : REFUSED_DEFAULT);
   }
   if (ran.code === 1 || ran.code === 2) return bad("not answering", `it ended with exit code ${ran.code}`);
@@ -81,19 +81,19 @@ export function readDescribe(ran: Ran, token: string): { ok: true; described: De
   const doc = d.doc;
   if (doc.contract !== 1) return bad(typeof doc.contract === "number" && doc.contract < 1 ? "too old" : "not known", `its contract is ${typeof doc.contract === "number" ? doc.contract : "not a number"}; CASE reads contract 1`);
   if (typeof doc.version !== "string" || doc.version === "") return bad("not readable", "it states no version");
-  const vocab = isObj(doc.vocab) ? doc.vocab : {};
+  const vocab = isDoc(doc.vocab) ? doc.vocab : {};
   const statuses: StatusWord[] = [];
   if (Array.isArray(vocab.status)) {
-    for (const s of vocab.status.slice(0, 200)) if (isObj(s) && typeof s.word === "string") statuses.push({ word: oneLine(s.word, 60).text, tier: tierOf(s.tier), means: oneLine(s.means, 300).text });
+    for (const s of vocab.status.slice(0, 200)) if (isDoc(s) && typeof s.word === "string") statuses.push({ word: oneLine(s.word, 60).text, tier: tierOf(s.tier), means: oneLine(s.means, 300).text });
   }
   const sections: { name: string; title: string }[] = [];
   if (Array.isArray(vocab.sections)) {
-    for (const s of vocab.sections.slice(0, 100)) if (isObj(s) && isPlainToken(s.name)) sections.push({ name: s.name, title: oneLine(s.title, 80).text || s.name });
+    for (const s of vocab.sections.slice(0, 100)) if (isDoc(s) && isPlainToken(s.name)) sections.push({ name: s.name, title: oneLine(s.title, 80).text || s.name });
   }
-  const schemas = isObj(doc.schemas) ? doc.schemas : {};
-  const cat = isObj(schemas["library-catalogue/1"]) ? schemas["library-catalogue/1"] : {};
+  const schemas = isDoc(doc.schemas) ? doc.schemas : {};
+  const cat = isDoc(schemas["library-catalogue/1"]) ? schemas["library-catalogue/1"] : {};
   let hash: HashRule | null = null;
-  if (isObj(cat.hash) && isPlainToken(cat.hash.field) && Array.isArray(cat.hash.without) && cat.hash.without.length <= 8 && cat.hash.without.every(isPlainToken)) {
+  if (isDoc(cat.hash) && isPlainToken(cat.hash.field) && Array.isArray(cat.hash.without) && cat.hash.without.length <= 8 && cat.hash.without.every(isPlainToken)) {
     hash = { field: cat.hash.field, without: [...(cat.hash.without as string[])] };
   }
   return {
@@ -132,7 +132,7 @@ export function readCatalogue(ran: Ran, token: string, described: Described, lim
     hashChecked = true;
     shown = computed;
   }
-  return { ok: true, catalogue: { version: oneLine(doc.version, 64).text, items: doc.items.filter(isObj), whole: d.whole, hash: shown, hashChecked } };
+  return { ok: true, catalogue: { version: oneLine(doc.version, 64).text, items: doc.items.filter(isDoc), whole: d.whole, hash: shown, hashChecked } };
 }
 
 export interface Answered { version: string; whole: boolean; private: boolean; data: Doc; trust: Doc | null; notes: string[] }
@@ -143,12 +143,12 @@ export function readAnswer(ran: Ran, token: string): { ok: true; answer: Answere
   if (!d.ok) return d;
   const doc = d.doc;
   if (doc.ok !== true) return bad("not readable", "the answer does not say it succeeded");
-  if (!isObj(doc.data)) return bad("not readable", "the answer has no data");
+  if (!isDoc(doc.data)) return bad("not readable", "the answer has no data");
   return {
     ok: true,
     answer: {
       version: typeof doc.version === "string" ? oneLine(doc.version, 64).text : "", whole: d.whole, private: doc.private !== false,
-      data: doc.data, trust: isObj(doc.trust) ? doc.trust : null,
+      data: doc.data, trust: isDoc(doc.trust) ? doc.trust : null,
       notes: Array.isArray(doc.notes) ? doc.notes.slice(0, 20).map((n) => oneLine(n, 200).text).filter((n) => n !== "") : [],
     },
   };
