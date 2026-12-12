@@ -1,0 +1,24 @@
+{
+ "body_file": "know.skill-building-loops@1-body.md",
+ "body_sha256": "6ed373b59150aca2727edae7b5925d2e5c48ed7dc7d8ac235a249ebb296a8eae",
+ "content_hash": "07bf3d5212b29f859b121aba21d09378f0a24949141cde4d7b401642ae69ea47",
+ "created": "2026-12-11",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.skill-building-loops",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a file of the CASE workbench's sample context",
+ "tags": [
+  "skill"
+ ],
+ "title": "Skill Building loops, the markdown it is loaded with",
+ "version": 1
+}

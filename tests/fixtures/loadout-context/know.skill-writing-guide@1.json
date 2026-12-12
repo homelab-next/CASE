@@ -1,0 +1,24 @@
+{
+ "body_file": "know.skill-writing-guide@1-body.md",
+ "body_sha256": "5ec30d3b1c126aac6bb01b4fe52b7ea5fea994b896210560a5e6da75900c75f1",
+ "content_hash": "f930a595aa5b6d08029253a020697137f822782c166ef3296eddc3f1d29db5ff",
+ "created": "2026-12-11",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.skill-writing-guide",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a file of the CASE workbench's sample context",
+ "tags": [
+  "skill"
+ ],
+ "title": "Skill Writing guide, the markdown it is loaded with",
+ "version": 1
+}

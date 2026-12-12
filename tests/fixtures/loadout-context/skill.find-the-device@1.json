@@ -1,0 +1,27 @@
+{
+ "content_hash": "ed7105a89f1156c05e1a760a72fc352a969a297f3c8d32542b5207e46df86924",
+ "created": "2026-12-11",
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [
+  "skill states no needs"
+ ],
+ "id": "skill.find-the-device",
+ "kind": "skill",
+ "knowledge": [
+  "know.skill-find-the-device"
+ ],
+ "needs": "",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "tags": [
+  "skill"
+ ],
+ "title": "Find the device",
+ "tools": [],
+ "version": 1
+}

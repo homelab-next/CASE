@@ -757,6 +757,12 @@ reads the copy, because the ledger records the hash of the file loaded; one plai
 rewrites the copies from LOADOUT, front matter and body, and refuses with a sentence when the setting is unset; it writes nothing for a persona LOADOUT
 lacks and lists it. Edit in LOADOUT, then run the sync.
 
+**The skills, procedures, rules and standard** (`sample/context/skills/`, `procedures/`, `rules.md`, `standards/icd203.yaml`) are LOADOUT's text the same
+way (`know.skill-<id>`, `know.procedure-<id>`, `know.rules-base-rules`, `know.standard-icd203`): a run reads CASE's copy, with one plain note when a copy
+differs from LOADOUT or LOADOUT lacks it. `bun run context sync` (`bun run personas sync` is the same command) rewrites the copies: a Markdown file keeps
+its own front matter and takes LOADOUT's body, the standard is the body whole. The profiles (`*.yaml`) are not synced (LOADOUT holds them as groups);
+a plain note says when one names a persona or skill LOADOUT lacks. `objective.yaml`, `framework.yaml` and `schemas/` are CASE's own.
+
 ## Actions and effects
 
 In a synthetic `--effects` setup a person can request, approve and execute a containment action (isolate a host, disable an account). The one connector is a simulator: it reports only accepted or refused and the target's state, and an analyst learns whether containment took only by querying later simulated time. Acting is refused in any real setup. See `docs/effects.md`, and `docs/seats.md` for the execute gate.

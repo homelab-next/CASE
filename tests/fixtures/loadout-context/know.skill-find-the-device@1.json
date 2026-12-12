@@ -1,0 +1,24 @@
+{
+ "body_file": "know.skill-find-the-device@1-body.md",
+ "body_sha256": "9435ef582a60eb2f88f31483a92bb5ff6aceef0b03695de1c36a90657fed346f",
+ "content_hash": "068e26200bca480bf85a8e78e5666c115ba5ab1cce9156d259d1dfb34ab4ada0",
+ "created": "2026-12-11",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.skill-find-the-device",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a file of the CASE workbench's sample context",
+ "tags": [
+  "skill"
+ ],
+ "title": "Skill Find the device, the markdown it is loaded with",
+ "version": 1
+}

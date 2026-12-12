@@ -1,0 +1,26 @@
+{
+ "content_hash": "8cb15d41eb00b83a0566180c6f015adfd2506e44e4e6ac1c3525ec343537322b",
+ "created": "2026-01-05",
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-01-05 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "skill.log-reading",
+ "kind": "skill",
+ "knowledge": [
+  "know.alert-fatigue"
+ ],
+ "needs": "Read access to the logs of the systems in scope.",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "tags": [],
+ "title": "Reading logs",
+ "tools": [
+  "tool.queue-reader",
+  "tool.not-yet-written"
+ ],
+ "version": 1
+}

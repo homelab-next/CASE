@@ -1,0 +1,24 @@
+{
+ "body_file": "know.procedure-assemble-sop@1-body.md",
+ "body_sha256": "e72cfe134ef184ccb7b31056fd75f4dabaf6ff9fb7dabdfc29ec683055f88abf",
+ "content_hash": "184ce1d49ded60fc48bde3c5b02a92e8f62f7a86b66ddecd74c2ff45484f99a4",
+ "created": "2026-12-11",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.procedure-assemble-sop",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a file of the CASE workbench's sample context",
+ "tags": [
+  "procedure"
+ ],
+ "title": "Procedure Assembly procedure, the markdown it is loaded with",
+ "version": 1
+}

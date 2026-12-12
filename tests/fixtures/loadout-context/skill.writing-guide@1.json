@@ -1,0 +1,27 @@
+{
+ "content_hash": "6c4849c566180557c91f81ae51ba6f591012345268660dd182bd58646bcf5f8a",
+ "created": "2026-12-11",
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [
+  "skill states no needs"
+ ],
+ "id": "skill.writing-guide",
+ "kind": "skill",
+ "knowledge": [
+  "know.skill-writing-guide"
+ ],
+ "needs": "",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "tags": [
+  "skill"
+ ],
+ "title": "Writing guide",
+ "tools": [],
+ "version": 1
+}

@@ -1,0 +1,27 @@
+{
+ "content_hash": "4b00a841cb4a57ed2fc7c4fa0eb356b5038d36ce02eb5a64b2679a34a5d2b5cc",
+ "created": "2026-12-11",
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [
+  "skill states no needs"
+ ],
+ "id": "skill.sat-ach",
+ "kind": "skill",
+ "knowledge": [
+  "know.skill-sat-ach"
+ ],
+ "needs": "",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "tags": [
+  "skill"
+ ],
+ "title": "Analysis of competing hypotheses",
+ "tools": [],
+ "version": 1
+}

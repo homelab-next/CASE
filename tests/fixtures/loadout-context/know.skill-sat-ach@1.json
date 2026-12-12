@@ -1,0 +1,24 @@
+{
+ "body_file": "know.skill-sat-ach@1-body.md",
+ "body_sha256": "0b00bd456ff3ad59e1dbb53b848d2bfae48547bc7a9b98a73d520593cb45d91d",
+ "content_hash": "026ddbc015f5f4ef08e057679dfa52650f34ec261e50943884b99047507febf2",
+ "created": "2026-12-11",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.skill-sat-ach",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a file of the CASE workbench's sample context",
+ "tags": [
+  "skill"
+ ],
+ "title": "Skill Analysis of competing hypotheses, the markdown it is loaded with",
+ "version": 1
+}

@@ -1,0 +1,24 @@
+{
+ "body_file": "know.standard-icd203@1-body.md",
+ "body_sha256": "96498089fca1858ca19284f7604c4733a62f596a6999bb697347b20f4c199404",
+ "content_hash": "385fa290f3306051fcf2edac06d6ab333302509c5c0f1e3ebb4fa799acbd1db0",
+ "created": "2026-12-11",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.standard-icd203",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a file of the CASE workbench's sample context",
+ "tags": [
+  "standard"
+ ],
+ "title": "Standard Likelihood and confidence terms (after ICD 203)",
+ "version": 1
+}

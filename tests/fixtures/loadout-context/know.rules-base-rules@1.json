@@ -1,0 +1,24 @@
+{
+ "body_file": "know.rules-base-rules@1-body.md",
+ "body_sha256": "925f90137671027d0e5e62fc5df3bb9aa79eab2066b4203a9d99121d6210fc4b",
+ "content_hash": "8c7ba0fcd000c75c0a12fb3fad001d431ee32ee289a10e994ee45958feb29c64",
+ "created": "2026-12-11",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.rules-base-rules",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a file of the CASE workbench's sample context",
+ "tags": [
+  "rules"
+ ],
+ "title": "Rules Rules for every agent",
+ "version": 1
+}

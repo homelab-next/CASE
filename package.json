@@ -17,7 +17,8 @@
     "new-root": "bun run scripts/new-root.ts",
     "synth": "bun run src/cli/synth.ts",
     "roles": "bun run src/cli/roles.ts",
-    "personas": "bun run src/cli/personas.ts",
+    "context": "bun run src/cli/context.ts",
+    "personas": "bun run src/cli/context.ts",
     "sample:data": "bun run scripts/make-sample-data.ts",
     "sample:fixture": "bun run sample/fixture/reputation-server.ts"
   },

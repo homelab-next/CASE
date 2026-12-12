@@ -1,0 +1,24 @@
+{
+ "body_file": "know.skill-ask-the-person@1-body.md",
+ "body_sha256": "a159e935098f0b64f3e118d417c39bba7cb4be502d4c7853397cdf57f1766190",
+ "content_hash": "ceb890843864ce55b08c495776adbbf23da1a91e562721eae1ade2b94ce4c0ca",
+ "created": "2026-12-11",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.skill-ask-the-person",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a file of the CASE workbench's sample context",
+ "tags": [
+  "skill"
+ ],
+ "title": "Skill Ask the person, the markdown it is loaded with",
+ "version": 1
+}

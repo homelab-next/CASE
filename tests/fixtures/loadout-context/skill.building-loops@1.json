@@ -1,0 +1,27 @@
+{
+ "content_hash": "060e61699691a65c65d332631089eacdf53ee6804cdab782eb130f59b3f6564a",
+ "created": "2026-12-11",
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [
+  "skill states no needs"
+ ],
+ "id": "skill.building-loops",
+ "kind": "skill",
+ "knowledge": [
+  "know.skill-building-loops"
+ ],
+ "needs": "",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "tags": [
+  "skill"
+ ],
+ "title": "Building loops",
+ "tools": [],
+ "version": 1
+}

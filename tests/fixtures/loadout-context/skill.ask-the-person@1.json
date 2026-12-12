@@ -1,0 +1,27 @@
+{
+ "content_hash": "ec1d6062d51ba956db241794c11e2503d44c02f08bdec5d156fb07e7769e42c9",
+ "created": "2026-12-11",
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [
+  "skill states no needs"
+ ],
+ "id": "skill.ask-the-person",
+ "kind": "skill",
+ "knowledge": [
+  "know.skill-ask-the-person"
+ ],
+ "needs": "",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "tags": [
+  "skill"
+ ],
+ "title": "Ask the person",
+ "tools": [],
+ "version": 1
+}

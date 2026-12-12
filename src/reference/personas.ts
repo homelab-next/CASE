@@ -13,8 +13,8 @@ export const PERSONAS_DIR = join(import.meta.dir, "..", "..", "sample", "context
 export interface LoadoutPersona { id: string; title: string; body_file: string; text: string }
 export type PersonaRead = { ok: true; persona: LoadoutPersona } | { ok: false; id: string; why: string };
 
-const setting = (dir: string | undefined): string | null => (dir === undefined || dir.trim() === "" ? null : dir);
-const json = (file: string): unknown => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return undefined; } };
+export const setting = (dir: string | undefined): string | null => (dir === undefined || dir.trim() === "" ? null : dir);
+export const json = (file: string): unknown => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return undefined; } };
 
 /** One persona from the LOADOUT folder: the title of persona.<id>@1.json and the body named by know.persona-<id>@1.json (default know.persona-<id>@1-body.md). */
 export function loadoutPersona(id: string, dir: string | undefined = process.env[LOADOUT_ENV]): PersonaRead {
@@ -39,7 +39,7 @@ export function personaFile(p: LoadoutPersona): string {
 
 const told = new Set<string>();
 /** Says a note once a process, on stderr. */
-function note(why: string): void {
+export function note(why: string): void {
   if (told.has(why)) return;
   told.add(why);
   process.stderr.write(`note: ${why}\n`);

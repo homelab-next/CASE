@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { cleanEnv } from "../helpers/clean-env";
 import { applyLoadoutPersonas, loadoutPersona, PERSONAS_DIR, syncPersonas } from "../../src/reference/personas";
 
-const FIXTURE = join(import.meta.dir, "..", "fixtures", "loadout-personas");
+const FIXTURE = join(import.meta.dir, "..", "fixtures", "loadout-context");
 const REPO = join(import.meta.dir, "..", "..");
 const copies = readdirSync(PERSONAS_DIR).filter((n) => n.endsWith(".md") && n !== "README.md").sort();
 
@@ -61,11 +61,11 @@ test("the loader rule: LOADOUT's text is used only when it is byte for byte the 
 test("bun run personas sync says what it did, and refuses without the setting", () => {
   const home = mkdtempSync(join(tmpdir(), "personas-home-"));
   try {
-    const none = Bun.spawnSync(["bun", "run", "src/cli/personas.ts", "sync"], { cwd: REPO, env: cleanEnv(home, { CASE_LOADOUT_DIR: "" }), stdout: "pipe", stderr: "pipe" });
+    const none = Bun.spawnSync(["bun", "run", "src/cli/context.ts", "sync"], { cwd: REPO, env: cleanEnv(home, { CASE_LOADOUT_DIR: "" }), stdout: "pipe", stderr: "pipe" });
     expect(none.exitCode).toBe(1);
     expect(none.stderr.toString()).toContain("CASE_LOADOUT_DIR is not set");
-    const ok = Bun.spawnSync(["bun", "run", "src/cli/personas.ts", "sync"], { cwd: REPO, env: cleanEnv(home, { CASE_LOADOUT_DIR: FIXTURE }), stdout: "pipe", stderr: "pipe" });
+    const ok = Bun.spawnSync(["bun", "run", "src/cli/context.ts", "sync"], { cwd: REPO, env: cleanEnv(home, { CASE_LOADOUT_DIR: FIXTURE }), stdout: "pipe", stderr: "pipe" });
     expect(ok.exitCode).toBe(0);
-    expect(ok.stdout.toString()).toContain("0 written, 14 already the same, 0 not in LOADOUT");
+    expect(ok.stdout.toString()).toContain("personas: 0 written, 14 already the same, 0 not in LOADOUT");
   } finally { rmSync(home, { recursive: true }); }
 });

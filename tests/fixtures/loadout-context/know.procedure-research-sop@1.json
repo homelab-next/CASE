@@ -1,0 +1,24 @@
+{
+ "body_file": "know.procedure-research-sop@1-body.md",
+ "body_sha256": "1eb03f822d0bff579b276fd08a1d1b3132d8be06165b56416fdca762634dd477",
+ "content_hash": "cd09b3dc592797d555b7f82ab069c40a710c3e43a93c0c1a88fe8428a488df41",
+ "created": "2026-12-11",
+ "date": null,
+ "defaults": [
+  "version: 1 (default)",
+  "created: 2026-12-11 (default, the date of the add)"
+ ],
+ "gap_notes": [],
+ "id": "know.procedure-research-sop",
+ "kind": "knowledge",
+ "reference_checks": [],
+ "replaces": null,
+ "review_date": null,
+ "schema": "loadout-record/1",
+ "source": "a file of the CASE workbench's sample context",
+ "tags": [
+  "procedure"
+ ],
+ "title": "Procedure Research procedure, the markdown it is loaded with",
+ "version": 1
+}

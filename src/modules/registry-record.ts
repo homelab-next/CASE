@@ -8,7 +8,7 @@ import type { Ledger } from "../core/ledger";
 import type { Actor } from "../core/types";
 import type { RootConfig, WorkbenchRoot } from "./config";
 import { parseManifestFile, withoutNulls } from "./manifests";
-import { applyLoadoutPersonas } from "../reference/personas";
+import { applyLoadoutContext } from "../reference/context";
 import { Registry } from "./registry";
 
 const DEFAULT_ACTOR: Actor = { kind: "system", id: "registry" };
@@ -155,7 +155,7 @@ export function loadRegistry(roots: WorkbenchRoot[], opts: { chain?: Ledger; act
     }
   }
   checkOwnHashes(registry);
-  applyLoadoutPersonas(registry.manifests()); // with CASE_LOADOUT_DIR set, says plainly where the copy differs from LOADOUT or LOADOUT lacks it
+  applyLoadoutContext(registry.manifests()); // with CASE_LOADOUT_DIR set, says plainly where the copy differs from LOADOUT or LOADOUT lacks it
   if (opts.content !== undefined) storeManifests(registry, opts.content);
   if (opts.chain !== undefined) recordRegistry(registry, opts.chain, opts.actor ?? DEFAULT_ACTOR);
   return registry;
