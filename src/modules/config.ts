@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { parseYamlBounded } from "../core/yaml-guard";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -245,7 +246,7 @@ const expandHome = (p: string, home: string): string => (p === "~" ? home : p.st
 function readFile(path: string): Record<string, unknown> {
   let parsed: unknown;
   try {
-    parsed = Bun.YAML.parse(readFileSync(path, "utf8"));
+    parsed = parseYamlBounded(readFileSync(path, "utf8"));
   } catch (err) {
     throw new ConfigError(`${path}: cannot be read as YAML: ${(err as Error).message.split("\n")[0]}`);
   }

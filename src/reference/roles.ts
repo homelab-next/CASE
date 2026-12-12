@@ -2,6 +2,7 @@
 // The NICE role index (reference/nice/roles.yaml): each v2.2.0 work role with its skill, the loops that perform it, the seat proposed to
 // hold it and the report kinds it produces and consumes. Checked in code against the NICE file (every role once, the file's own ids,
 // titles and categories) and against the loop manifests (a built loop is one today). coverage() says, per role, what runs now.
+import { parseYamlBounded } from "../core/yaml-guard";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NO_ROLE_SEAT_KINDS, REQUESTER } from "../core/org";
@@ -53,7 +54,7 @@ export function loopManifestExists(roots: string[] = LOOP_ROOTS): (id: string) =
   return (id) => roots.some((root) => {
     const file = join(root, "loops", `${id}.yaml`);
     if (!existsSync(file)) return false;
-    const m = Bun.YAML.parse(readFileSync(file, "utf8")) as unknown;
+    const m = parseYamlBounded(readFileSync(file, "utf8")) as unknown;
     return isObj(m) && m.kind === "loop" && m.id === id;
   });
 }
@@ -110,7 +111,7 @@ export function parseRoles(raw: unknown, nice: Nice, loopExists: (id: string) =>
 
 /** The committed index, checked against the committed NICE file and the loops of the sample and synthetic roots. */
 export function loadRoles(file: string = ROLES_FILE, nice: Nice = loadNice(), roots: string[] = LOOP_ROOTS): RoleIndex {
-  return parseRoles(Bun.YAML.parse(readFileSync(file, "utf8")) as unknown, nice, loopManifestExists(roots));
+  return parseRoles(parseYamlBounded(readFileSync(file, "utf8")) as unknown, nice, loopManifestExists(roots));
 }
 
 /**

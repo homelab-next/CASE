@@ -2,6 +2,7 @@
 // names, a source as a shape), searches every byte for the workbench's secret values, and packs it. Import reads the file twice: a plan from
 // a first pass that writes nothing, then each new file written with "wx" under a new folder of the imports directory, a root that is not
 // trusted until the person says so.
+import { parseYamlBounded } from "../core/yaml-guard";
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { canonical } from "../core/canonical";
@@ -56,7 +57,7 @@ export function sourceShape(text: string): string {
   const plain = text.replace(/^\uFEFF/, "");
   const fm = FRONT_MATTER.exec(plain);
   const yaml = fm === null ? plain : (fm[2] ?? "");
-  const parsed: unknown = Bun.YAML.parse(yaml);
+  const parsed: unknown = parseYamlBounded(yaml);
   if (!isMapping(parsed)) throw new LoopFileError("a source manifest is a mapping");
   const want = shapedBody(parsed);
   const placed = PLACE_KEYS.flatMap((k) => (typeof parsed[k] === "string" && (parsed[k] as string).length >= 4 && parsed[k] !== "unset" ? [[k, parsed[k] as string] as const] : []));

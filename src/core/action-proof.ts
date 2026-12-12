@@ -3,6 +3,7 @@
 // recomputed; each approval is the request's, written after it by a person who holds the seat (or a persona of that seat in a synthetic org, simulated), once per seat and once per signer; the rule is recomputed from the loop
 // and the org the run bound (never read from the entry): one signer from each of its seat kinds (each_seat), as many approvals as it has seats; the execution's sign_hashes are the recomputed hashes in seat order; its
 // instant is not before the request or an approval; it comes after no freeze; its target is spelled exactly and inside the scope signed before the request. It reads no store and no truth.
+import { parseYamlBounded } from "./yaml-guard";
 import { isActionEntryType, targetSpellingProblem, TARGET_TYPE } from "./actions";
 import { fullPayloadProblem, signHashOf } from "./actions-hash";
 import { eachSeatProblem, executeRule, qualifies, signerId, signerKey, SMALL_ORG_ID, sodVerdict } from "./org";
@@ -34,7 +35,7 @@ function executeStageOf(caseDir: string, lock: unknown): { id: string; body: Rec
     const bytes = blobOf(caseDir, { blob: it.hash });
     if (bytes === null) continue;
     let body: unknown = null;
-    try { body = Bun.YAML.parse(new TextDecoder().decode(bytes)); } catch { body = null; }
+    try { body = parseYamlBounded(new TextDecoder().decode(bytes)); } catch { body = null; }
     if (isObj(body) && body.role === "execute") found.push({ id: it.id, body });
   }
   if (found.length === 0) return "the lock its run bound names no execute stage whose manifest the case keeps";

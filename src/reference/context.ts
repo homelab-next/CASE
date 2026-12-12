@@ -3,6 +3,7 @@
 // personas.ts). A run always reads CASE's copy (its hash is what the ledger records). With CASE_LOADOUT_DIR set, a copy LOADOUT lacks or that
 // differs from it is a plain note, and `bun run context sync` rewrites the copies. A profile is not synced (LOADOUT holds it as a group, another
 // shape): only whether its personas and skills exist in LOADOUT is noted. objective.yaml, framework.yaml and schemas/ are CASE's own.
+import { parseYamlBounded } from "../core/yaml-guard";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isObj } from "../core/state/guards";
@@ -60,7 +61,7 @@ export function profileNotes(path: string, dir: string | undefined = process.env
   const d = setting(dir);
   if (d === null) return [];
   let body: unknown;
-  try { body = Bun.YAML.parse(readFileSync(path, "utf8")); } catch { return []; }
+  try { body = parseYamlBounded(readFileSync(path, "utf8")); } catch { return []; }
   if (!isObj(body) || !isObj(body.stages)) return [];
   const pid = typeof body.id === "string" ? body.id : basename(path);
   const out: string[] = [];

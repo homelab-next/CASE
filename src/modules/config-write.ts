@@ -1,4 +1,5 @@
 // Writing what a person may change from the interface into the configuration file by a line edit: cases.on_complete, and one more trusted root.
+import { parseYamlBounded } from "../core/yaml-guard";
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -35,7 +36,7 @@ const isContent = (line: string): boolean => line.trim() !== "" && !line.trimSta
 function parse(text: string): Record<string, unknown> {
   let parsed: unknown;
   try {
-    parsed = Bun.YAML.parse(text);
+    parsed = parseYamlBounded(text);
   } catch {
     throw UNSAFE;
   }
