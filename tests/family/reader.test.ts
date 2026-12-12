@@ -6,12 +6,12 @@ import { FamilyReader } from "../../src/family/service";
 import { argv, listed } from "../../src/family/run";
 import type { FamilyListAnswer } from "../../src/family/wire";
 import { answerDoc, catalogueDoc, describeDoc, item, json, makeStub } from "../helpers/family-stub";
-import type { Stub } from "../helpers/family-stub";
+import type { Behaviours, Stub } from "../helpers/family-stub";
 
 const stubs: Stub[] = [];
 afterEach(() => { for (const s of stubs.splice(0)) rmSync(s.dir, { recursive: true, force: true }); });
-const stub = (b: Parameters<typeof makeStub>[0] = {}): Stub => { const s = makeStub(b); stubs.push(s); return s; };
-const good = (extra: Parameters<typeof makeStub>[0] = {}): Parameters<typeof makeStub>[0] => ({
+const stub = (b: Behaviours = {}): Stub => { const s = makeStub(b); stubs.push(s); return s; };
+const good = (extra: Behaviours = {}): Behaviours => ({
   describe: { out: json(describeDoc()) }, catalogue: { out: json(catalogueDoc([item("T1001"), item("T1002")])) }, ...extra,
 });
 const reader = (s: Stub, data = true, limits: { timeoutMs?: number } = { timeoutMs: 15_000 }): FamilyReader =>

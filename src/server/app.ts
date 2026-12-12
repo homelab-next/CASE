@@ -36,6 +36,8 @@ import { memoryRoutes } from "./memory-routes";
 import { improveRoutes } from "./improve-routes";
 import { explorerRoutes } from "./explorer";
 import { linksRoutes } from "./links";
+import { familyRoutes } from "./family";
+import { FamilyReader } from "../family/service";
 import type { StoreRouteDeps } from "./store-routes";
 import { agentView } from "./converse";
 import { routesFor } from "./seek";
@@ -205,6 +207,8 @@ export function createApp(opts: AppOptions): App {
   const explorerTable = explorerRoutes({ hub, shown: (r) => shown(deps, r) });
   const linksTable = linksRoutes({ hub, deps, user: config.user, now, shown: (r) => shown(deps, r) });
 
+  const familyTable = familyRoutes(new FamilyReader(config.family?.modules ?? {}));
+
   const routes: Route[] = [
     { method: "GET", path: /^\/$/, needs: { read: "page" }, kind: "page", handle: () => text(assets.html, "text/html; charset=utf-8") },
     { method: "GET", path: /^\/app\.js$/, needs: { read: "page" }, kind: "api", handle: () => text(assets.js, "text/javascript; charset=utf-8") },
@@ -371,6 +375,7 @@ export function createApp(opts: AppOptions): App {
     ...improveTable,
     ...explorerTable,
     ...linksTable,
+    ...familyTable,
     ...registeredRoutes(),
   ];
 
