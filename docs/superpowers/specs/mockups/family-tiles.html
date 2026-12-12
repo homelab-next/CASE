@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CASE: family tiles, proposed screens (mock-up)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* The variables and the base rules are copied from src/web/style.css so that the mock-up looks like the workbench. */
+:root {
+  --bg: #0b1020; --panel: #121a2e; --panel-2: #18223a; --line: #26324d; --text: #dbe4f5; --muted: #8a97b3;
+  --accent: #7cc4ff; --green: #5fd38d; --amber: #f2b84b; --violet: #b69cff; --blue: #6fa8ff;
+  --radius: 10px; --radius-lg: 16px; --font: system-ui, sans-serif; --mono: ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+h1, h2, h3 { font-weight: 300; margin: 0 0 8px; }
+h1 { font-size: 24px; } h2 { font-size: 18px; } h3 { font-size: 15px; }
+p { margin: 0 0 8px; }
+code, .mono { font-family: var(--mono); }
+button, input { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; }
+main { padding: 16px; max-width: 1200px; margin: 0 auto; }
+section, aside { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 400; }
+.chip { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+.done { color: var(--green); border-color: var(--green); }
+.attention { color: var(--amber); border-color: var(--amber); }
+.system { color: var(--blue); border-color: var(--blue); }
+.agent { color: var(--violet); border-color: var(--violet); }
+.plain { color: var(--muted); }
+.muted, .hint { color: var(--muted); }
+.columns { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; }
+.columns section { min-width: 240px; text-align: left; }
+.columns h2 { font-weight: 700; margin: 0; }
+.modes { display: flex; flex-direction: column; gap: 8px; }
+.mode { display: flex; justify-content: space-between; gap: 16px; width: 100%; padding: 10px 14px; text-align: left; }
+.mode.soon { opacity: 0.55; }
+.mode .count { color: var(--muted); }
+.say { color: var(--amber); }
+.home { display: flex; flex-direction: column; align-items: center; gap: 20px; text-align: center; padding: 32px 16px; }
+.home h1 { font-size: 32px; }
+.trail { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); display: inline-block; }
+.pill { border: 1px solid var(--accent); border-radius: 999px; padding: 2px 10px; }
+
+/* Only the mock-up has these: the frame around each screen and the notes for the owner. */
+.sheet { border-top: 3px solid var(--line); margin-top: 40px; padding-top: 20px; }
+.sheet > h2 { font-weight: 700; }
+.frame { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg); margin: 12px 0; overflow: hidden; }
+.reads { background: var(--panel-2); border: 1px dashed var(--muted); border-radius: var(--radius); padding: 10px 12px; margin: 12px 0; }
+.reads h3 { font-weight: 700; margin-bottom: 4px; }
+.reads ul { margin: 4px 0 0; padding-left: 20px; }
+.banner { border: 1px solid var(--amber); color: var(--amber); border-radius: var(--radius); padding: 6px 10px; margin: 0 0 10px; }
+.from { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+.two { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+.bytes { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.waiting { display: flex; gap: 12px; align-items: center; justify-content: center; }
+@media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>CASE: family tiles, proposed screens</h1>
+<p class="muted">A mock-up for the owner to mark up. It goes with <code>docs/superpowers/specs/2026-12-12-family-connections-design.md</code>. Nothing here is built. Every name, number, question and hash is invented. The page needs no network and no script.</p>
+<p class="muted">Each screen sits in a frame. The dashed box under a frame says what the screen reads, what it never does, and what it shows when the module is missing, old or answers badly.</p>
+
+<!-- ====================================================================== -->
+<div class="sheet">
+<h2>1. Home</h2>
+<p class="muted">Seven tiles show a module's data (step 1). Six stay dimmed. Two things are new: the line "Waiting on you" and the line "Modules". The analyst's view is shown; a leader sees Resources only.</p>
+
+<div class="frame"><div class="home">
+  <h1>How can I help you today?</h1>
+  <p class="waiting"><button type="button"><strong>Waiting on you: 6</strong></button> <span class="muted">3 gates · 1 tasking · 2 to decide in a module</span></p>
+  <div class="columns">
+    <section>
+      <h2>Do the work</h2><p class="muted">Pick up a case</p>
+      <div class="modes">
+        <button type="button" class="mode soon"><span>Work tickets</span><span class="count">soon</span></button>
+        <button type="button" class="mode"><span>Investigate</span><span class="count">3 open</span></button>
+        <button type="button" class="mode"><span>Hunt</span><span class="count">706 plans</span></button>
+        <button type="button" class="mode soon"><span>Actors</span><span class="count">soon</span></button>
+        <button type="button" class="mode soon"><span>My folders</span><span class="count">soon</span></button>
+      </div>
+    </section>
+    <section>
+      <h2>Resources</h2><p class="muted">What steers the work</p>
+      <div class="modes">
+        <button type="button" class="mode"><span>Loops</span><span class="count">9 usable</span></button>
+        <button type="button" class="mode"><span>Memory</span><span class="count">2 to review</span></button>
+        <button type="button" class="mode"><span>Strategy</span><span class="count">12 items</span></button>
+        <button type="button" class="mode"><span>Requirements</span><span class="count">9 questions</span></button>
+        <button type="button" class="mode"><span>Gaps</span><span class="count">41 gaps</span></button>
+        <button type="button" class="mode"><span>Learn</span><span class="count">not answering</span></button>
+        <button type="button" class="mode"><span>Agent inventory</span><span class="count">297 records</span></button>
+      </div>
+    </section>
+  </div>
+  <p class="muted">Modules: 8 of 10 answering · <span class="say">1 not answering, 1 not set up</span></p>
+  <div><input type="text" placeholder="investigate CASE-1" size="40" aria-label="Command"></div>
+  <p class="hint">Press ? for keys</p>
+</div></div>
+
+<div class="reads">
+  <h3>What this screen reads</h3>
+  <ul>
+    <li>Each live tile's count: one call of the module's <code>list --json</code> (the <code>total</code> of the answer), made by the server and kept for five minutes. The Gaps count is the sum of <code>gaps --json</code> over the modules that answered.</li>
+    <li>A tile whose module did not answer says so in two words ("not answering", "not set up", "too old") and still opens: its screen says why.</li>
+    <li>"Waiting on you" counts CASE's own waiting gates, and from step 2 the taskings not yet accepted. "To decide in a module" is read only: it counts items a module lists as waiting for a decision.</li>
+    <li>Priorities (leader only) is not in this view. The requester's three tiles (Ask for help, My requests, Give feedback) stay dimmed.</li>
+  </ul>
+  <h3>What it never does</h3>
+  <ul><li>It writes no ledger entry and changes nothing in any module. A count is not custody: it is a number read a moment ago.</li></ul>
+</div>
+</div>
+
+<!-- ====================================================================== -->
+<div class="sheet">
+<h2>2. Hunt</h2>
+<p class="muted">A list from a module, shown by the shared reader. The other list tiles (Requirements, Learn, Agent inventory, Priorities) use this same screen with other columns.</p>
+
+<div class="frame"><main>
+  <div class="trail"><span class="dot"></span><span class="muted">›</span><span class="pill">Hunt</span></div>
+  <h1>Hunt: which plan?</h1>
+  <p class="from">From HUNT 0.1.0 · catalogue <span class="mono">3e9938fa…</span> · read 14:02 · public content · <span class="chip plain">read only</span></p>
+  <p><input type="text" placeholder="Search by ID or title" size="40" aria-label="Filter"> <span class="muted">706 plans · showing 6</span></p>
+  <table>
+    <thead><tr><th>ID</th><th>Title</th><th>Windows</th><th>Linux</th><th>Does</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">T1003.001</td><td>LSASS Memory</td><td><span class="chip done">tested</span></td><td><span class="chip plain">not-covered</span></td><td><span class="chip plain">read-only</span></td></tr>
+      <tr><td class="mono">T1021.001</td><td>Remote Desktop Protocol</td><td><span class="chip system">reviewed</span></td><td><span class="chip plain">not-covered</span></td><td><span class="chip plain">read-only</span></td></tr>
+      <tr><td class="mono">T1053.005</td><td>Scheduled Task</td><td><span class="chip system">reviewed</span></td><td><span class="chip plain">not-covered</span></td><td><span class="chip plain">read-only</span></td></tr>
+      <tr><td class="mono">T1059.001</td><td>PowerShell</td><td><span class="chip attention">drafted</span></td><td><span class="chip plain">not-covered</span></td><td><span class="chip plain">read-only</span></td></tr>
+      <tr><td class="mono">T1078</td><td>Valid Accounts</td><td><span class="chip attention">drafted</span></td><td><span class="chip attention">drafted</span></td><td><span class="chip plain">read-only</span></td></tr>
+      <tr><td class="mono">T1110.003</td><td>Password Spraying</td><td><span class="chip plain">skeleton</span></td><td><span class="chip plain">skeleton</span></td><td><span class="chip plain">read-only</span></td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="margin-top:10px">Status words are HUNT's own: tested (run against the real thing and recorded), reviewed (someone other than the author passed it), drafted (written, unchecked), skeleton and not-covered (nothing usable). A word CASE does not know is shown as written, in grey.</p>
+
+  <section style="margin-top:12px">
+    <h3>T1053.005 Scheduled Task · Steps · Windows</h3>
+    <p class="from">status: reviewed (windows) · plan <span class="mono">dc9b6f82…</span></p>
+    <pre class="bytes">1. List the scheduled tasks created in the window, with the account that created each.
+2. Set aside the tasks the software inventory explains.
+3. For each task left, read what it runs and where that file came from.</pre>
+    <p class="muted" style="margin-top:8px">The text is shown as plain text, exactly as the module printed it. Nothing in it is a link, a button or an instruction to the workbench.</p>
+  </section>
+</main></div>
+
+<div class="reads">
+  <h3>What this screen reads</h3>
+  <ul>
+    <li>Once, when the server first needs it: <code>hunt describe --json</code> (<code>library-describe/1</code>): the contract number, the version, the status words with their tiers and meanings.</li>
+    <li>The list: <code>hunt catalogue --json</code> (<code>library-catalogue/1</code>). CASE recomputes <code>content_sha256</code> before showing a row.</li>
+    <li>An opened plan: <code>hunt get T1053.005 --section steps --platform windows --json</code> (<code>library-answer/1</code>). The ID is sent only if it is one the catalogue listed.</li>
+  </ul>
+  <h3>What it never does</h3>
+  <ul>
+    <li>It starts no hunt, makes no case, runs no query and writes no <code>hunt-outcome/1</code>. A plan's text is never put in a model's pack by this screen.</li>
+  </ul>
+  <h3>When the module is missing, old or answers badly</h3>
+  <ul>
+    <li>Not set up: "HUNT is not set up. Add it under <code>family.modules</code> in the configuration." No list.</li>
+    <li>Not answering (cannot start, 20 seconds, more than 16 MiB): one sentence, and the last good list if one is held, marked "from 13:40".</li>
+    <li>Too old or unknown: a contract number other than 1, or a schema number CASE does not know: refused, with both numbers named.</li>
+    <li>Badly formed: not JSON, a key twice, a wrong hash, a missing required key: refused whole. A bad single row: left out and counted ("3 rows left out").</li>
+    <li>Exit 3 (served, incomplete): shown, with the amber line "HUNT says this list is not whole".</li>
+  </ul>
+</div>
+</div>
+
+<!-- ====================================================================== -->
+<div class="sheet">
+<h2>3. Gaps</h2>
+<p class="muted">One screen over several modules. Each module's rows stay under its own name; nothing is merged or ranked across modules.</p>
+
+<div class="frame"><main>
+  <div class="trail"><span class="dot"></span><span class="muted">›</span><span class="pill">Gaps</span></div>
+  <h1>Gaps</h1>
+  <p class="from">Read 14:02 from 6 modules · <span class="chip plain">read only</span></p>
+  <p>
+    <span class="chip">Strategy 8</span> <span class="chip">Requirements 4</span> <span class="chip">Plans 4</span>
+    <span class="chip">Agent inventory 21</span> <span class="chip">Detection 4</span> <span class="chip attention">Learn: not answering</span>
+  </p>
+
+  <section style="margin-top:12px">
+    <h3>Strategy <span class="muted">· Strat2Task 0.2.2 · private</span></h3>
+    <table>
+      <thead><tr><th>About</th><th>Gap</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">T-05</td><td><span class="chip attention">no-library-item</span></td><td>Nothing in the snapshots does "Explain every new local administrator".</td></tr>
+        <tr><td class="mono">E-02</td><td><span class="chip attention">no-target</span></td><td>The effect has a measure with no target.</td></tr>
+        <tr><td class="mono">T-07</td><td><span class="chip plain">suggested-target</span></td><td>A model suggested the target; nobody has agreed it.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section style="margin-top:12px">
+    <h3>Requirements <span class="muted">· ASQ 0.1.0 · private</span></h3>
+    <p class="banner">ASQ note: expiry was not checked, because no date was given. CASE gives no date: a past date is shown, and nothing is blocked by one.</p>
+    <table>
+      <thead><tr><th>ID</th><th>Question</th><th>Kind</th><th>Gap</th><th>Due</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">ASQ-0004</td><td>Which accounts are exempt from the lockout rule?</td><td>CCIR</td><td><span class="chip attention">no-answer</span></td><td>2027-01-15</td></tr>
+        <tr><td class="mono">ASQ-0007</td><td>Who owns the build servers of the eastern site?</td><td>RFI</td><td><span class="chip attention">not-assigned</span></td><td class="muted">none</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section style="margin-top:12px">
+    <h3>Learn <span class="muted">· LEARN</span></h3>
+    <p class="say">LEARN did not answer within 20 seconds. Nothing is shown for it. The other modules are not affected.</p>
+  </section>
+</main></div>
+
+<div class="reads">
+  <h3>What this screen reads</h3>
+  <ul>
+    <li>For each module set up that lists a <code>gaps</code> command in its describe: <code>&lt;command&gt; gaps --json</code> (<code>library-answer/1</code>), one call each, side by side, each with its own time limit.</li>
+    <li>The columns are the keys the shared reader knows (<code>id</code>, <code>title</code>, <code>type</code>, <code>kind</code>, <code>state</code>, <code>due</code>, <code>why</code>). Any other key a module adds is ignored, never shown raw.</li>
+    <li>A module's <code>notes</code> are shown above its rows, one line each. <code>private: true</code> is shown as the word "private".</li>
+  </ul>
+  <h3>What it never does</h3>
+  <ul>
+    <li>It closes no gap, assigns nothing and decides nothing. It does not add the modules' gaps into one score or one order: each module's words stay its own.</li>
+    <li>A due date is shown as the module wrote it. No date hides, blocks or changes a row.</li>
+  </ul>
+  <h3>When a module is missing, old or answers badly</h3>
+  <ul><li>Only that module's part says so. One module failing never empties the screen.</li></ul>
+</div>
+</div>
+
+<!-- ====================================================================== -->
+<div class="sheet">
+<h2>4. Modules</h2>
+<p class="muted">Where the person sees what CASE found, and why a tile is empty. Opened from the "Modules" line on Home. It is also the way to reach a module that has no tile.</p>
+
+<div class="frame"><main>
+  <div class="trail"><span class="dot"></span><span class="muted">›</span><span class="pill">Modules</span></div>
+  <h1>Modules</h1>
+  <p class="from">Read from the configuration and from each module's <code>describe --json</code> at 14:02 · <button type="button">Ask again</button></p>
+  <table>
+    <thead><tr><th>Module</th><th>Version</th><th>Contract</th><th>Data</th><th>State</th><th>Tile</th></tr></thead>
+    <tbody>
+      <tr><td>HUNT</td><td>0.1.0</td><td>1</td><td>its own, public</td><td><span class="chip done">answering</span></td><td>Hunt</td></tr>
+      <tr><td>Strat2Task</td><td>0.2.2</td><td>1</td><td>a folder is set</td><td><span class="chip done">answering</span></td><td>Strategy, Gaps</td></tr>
+      <tr><td>GOALS</td><td>0.3.1</td><td>1</td><td>a folder is set</td><td><span class="chip done">answering</span></td><td>Strategy, Gaps</td></tr>
+      <tr><td>ASQ</td><td>0.1.0</td><td>1</td><td>a folder is set</td><td><span class="chip done">answering</span></td><td>Requirements, Gaps</td></tr>
+      <tr><td>PLANS</td><td>0.2.3</td><td>1</td><td><span class="say">no folder set</span></td><td><span class="chip attention">invented examples</span></td><td>Priorities, Gaps</td></tr>
+      <tr><td>LOADOUT</td><td>0.1.0</td><td>1</td><td>a folder is set</td><td><span class="chip attention">changed: was 0.0.9</span></td><td>Agent inventory, Gaps</td></tr>
+      <tr><td>LEARN</td><td class="muted">not known</td><td class="muted">not known</td><td>a folder is set</td><td><span class="chip attention">not answering</span></td><td>Learn, Gaps</td></tr>
+      <tr><td>DETECT</td><td>0.1.0</td><td>1</td><td>a folder is set</td><td><span class="chip done">answering</span></td><td>Gaps · <a href="#">open its list</a></td></tr>
+      <tr><td>PUBLISH</td><td>0.1.0</td><td>1</td><td>a folder is set</td><td><span class="chip done">answering</span></td><td><a href="#">open its list</a></td></tr>
+      <tr><td>EVAL</td><td class="muted">none</td><td class="muted">none</td><td class="muted">none</td><td><span class="chip plain">not set up</span></td><td class="muted">none</td></tr>
+    </tbody>
+  </table>
+
+  <section style="margin-top:12px">
+    <h3>LEARN: not answering</h3>
+    <p>The command CASE was given for LEARN ran for 20 seconds and was stopped. CASE read nothing from it.</p>
+    <p class="muted">CASE shows no text the command printed, because a failing program's words are not checked. Run <code>bun run family check learn</code> in a terminal to see them.</p>
+  </section>
+  <section style="margin-top:12px">
+    <h3>PLANS: invented examples</h3>
+    <p>No data folder is set for PLANS, so it answers from the invented examples it ships with. The Priorities tile says so on every screen.</p>
+  </section>
+  <section style="margin-top:12px">
+    <h3>LOADOUT: changed</h3>
+    <p>The version read now (0.1.0) is not the one in the configuration's note (0.0.9). Its data is shown. This is a note, not a refusal.</p>
+    <p class="muted">A run does not read LOADOUT from here. A run reads CASE's own copy of the text, because the ledger records the hash of the file it loaded. <code>bun run context sync</code> is still how the copy is renewed.</p>
+  </section>
+</main></div>
+
+<div class="reads">
+  <h3>What this screen reads</h3>
+  <ul>
+    <li>The configuration's <code>family.modules</code> (for each module: the command as a list of words, a data folder or none, and an optional note of the version last looked at).</li>
+    <li><code>&lt;command&gt; describe --json</code> of each module that is set up.</li>
+  </ul>
+  <h3>What it never does</h3>
+  <ul>
+    <li>It does not find modules by itself: no search of the disk, no path guessed, no install. A module the configuration does not name does not exist for CASE.</li>
+    <li>It does not change the configuration. Setting a module up is editing the configuration file, as a module root is added today.</li>
+    <li>It shows no path of the machine, and no text from a command that failed.</li>
+  </ul>
+</div>
+</div>
+
+<!-- ====================================================================== -->
+<div class="sheet">
+<h2>5. A tasking, accepted and answered (step 2)</h2>
+<p class="muted">The Work tickets tile becomes the place a tasking from Strat2Task waits. Two moments are shown side by side: before the person accepts it, and after the case is published. The tile's name is a question for the owner.</p>
+
+<div class="frame"><main>
+  <div class="trail"><span class="dot"></span><span class="muted">›</span><span class="pill">Work tickets</span><span class="muted">›</span><span class="pill">TK-T-03</span></div>
+  <h1>Tasking TK-T-03</h1>
+  <p class="from">From Strat2Task 0.2.2 · tasking <span class="mono">c63f292e…</span> hash holds · task <span class="mono">a8eaee59…</span> · filed 2026-12-12 · <span class="chip attention">waiting on you</span></p>
+
+  <div class="two">
+    <section>
+      <h3>What is asked</h3>
+      <table>
+        <tbody>
+          <tr><th>Task</th><td>Explain who created a given scheduled task.</td></tr>
+          <tr><th>Why</th><td>S-01 Keep administrative access under the owner's control. · O-01 Know of every new means of persistence within a day. · E-01 Unexplained scheduled tasks are explained or removed.</td></tr>
+          <tr><th>Gate</th><td><span class="chip done">none</span> <span class="muted">a person confirmed the chain as it is now</span></td></tr>
+          <tr><th>Loop</th><td>investigation <span class="chip done">built</span> <span class="muted">the loop's hash is the one the tasking matched</span></td></tr>
+          <tr><th>Measures</th><td>creator-explained (performance, target true) <span class="chip attention">CASE does not record it</span><br>elapsed_seconds (performance, target 900) <span class="chip done">recorded</span></td></tr>
+        </tbody>
+      </table>
+      <p class="banner" style="margin-top:10px">One measure of performance is not one CASE records. Strat2Task will keep the outcome and will not count this run as "exercised".</p>
+
+      <h3 style="margin-top:12px">What only you can give</h3>
+      <p class="muted">A tasking holds no host, account, address, window or marking. They are yours.</p>
+      <p><input type="text" value="Who created the task UpdaterSvc on WS-0142?" size="48" aria-label="Question"></p>
+      <p><input type="text" value="host=WS-0142" size="20" aria-label="Start"> <input type="text" value="2026-12-01T00:00Z" size="16" aria-label="From"> <input type="text" value="2026-12-08T00:00Z" size="16" aria-label="To"> <span class="chip" style="color:#ffb000;border-color:#ffb000">TLP:AMBER</span></p>
+      <p><button type="button">Accept: make a case</button> <button type="button">Decline</button> <span class="muted">Accepting makes the case and stops. The run is started by you, and its plan gate is yours.</span></p>
+    </section>
+
+    <aside>
+      <h3>The objective it brings</h3>
+      <p class="muted">Written into your trusted root only when you accept, as you, and recorded.</p>
+      <pre class="bytes">kind: objective
+id: s2t-t-03
+title: Explain who created a given scheduled task.
+chain:
+  strategic: Keep administrative access under the owner's control.
+  operational: Know of every new means of persistence within a day.
+  tactical: Unexplained scheduled tasks are explained or removed.
+  task: Explain who created a given scheduled task.
+measures:
+  - { id: elapsed_seconds, kind: mop, title: Seconds from question to product, target: 900 }</pre>
+    </aside>
+  </div>
+
+  <section style="margin-top:16px">
+    <h3>After the case is published: the outcome to hand back <span class="muted">· CASE-12, run 1</span></h3>
+    <div class="two">
+      <div>
+        <p>These are the exact bytes of the file. Nothing else leaves the case with it.</p>
+        <pre class="bytes">{"date":"2026-12-12","executor":"case 0.41.0","library":"s2t",
+ "measures":[{"id":"elapsed_seconds","value":742}],
+ "run":"CASE-12/1","schema":"s2t-outcome/1",
+ "task_sha256":"a8eaee59c9ec342f5653ec9e6c4e637c750dfb71577c98cb83e2b9ab9d2d8a7f",
+ "tasking":"TK-T-03",
+ "tasking_sha256":"c63f292e71249a3d23eff587e5f1d408fa3b981182a45307e9c8f4744d0e93c1",
+ "version":"0.2.2"}</pre>
+      </div>
+      <div>
+        <p><span class="chip done">s2t outcome check: passes</span></p>
+        <p class="muted">The value is computed again from the ledger before it is written. The case is TLP:AMBER; the file holds one number and three hashes.</p>
+        <p><button type="button">Write the outcome file</button></p>
+        <p class="muted">The file goes to CASE's outbox folder. You put it in the strategy folder's <code>records/outcomes/</code>. CASE writes nothing into another module's folder.</p>
+      </div>
+    </div>
+  </section>
+</main></div>
+
+<div class="reads">
+  <h3>What this screen reads</h3>
+  <ul>
+    <li>A tasking file (<code>s2t-tasking/2</code>) a person put in CASE's inbox folder, or named with <code>bun run family take FILE</code>. Its hash (<code>header.tasking_sha256</code>) is recomputed. Its <code>for.case</code> part holds the objective and the start arguments that <code>s2t export case</code> also writes.</li>
+    <li>CASE's own loops, to say whether the loop the tasking names is loaded and whether its hash is the one the tasking matched.</li>
+    <li>For the outcome: the case's own ledger (<code>feedback.recorded</code>, recomputed), and <code>s2t outcome check FILE --json</code> on the bytes before they are offered.</li>
+  </ul>
+  <h3>What it never does</h3>
+  <ul>
+    <li>It never makes a case without the person, never starts a run, never passes a gate.</li>
+    <li>It refuses a tasking whose gate is not <code>none</code>, whose hash does not hold, or whose schema number it does not know. It never confirms a chain for Strat2Task.</li>
+    <li>It never writes into the strategy folder, into a HUB case, or into any module's folder. It never sends a file anywhere.</li>
+    <li>Every text of the tasking is shown as one line of plain text. None of it is an instruction to CASE or to a model.</li>
+  </ul>
+  <h3>What is recorded</h3>
+  <ul>
+    <li>Filing: <code>tasking.filed</code> on the workbench chain. Declining: <code>tasking.declined</code>, by the person.</li>
+    <li>Accepting: <code>manifest.written</code> (the objective, why "import") on the workbench chain; in the new case's first commit <code>case.created</code>, <code>case.loop_set</code> and <code>tasking.received</code> (the tasking's bytes as a blob, its two hashes, the objective's hash, the loop's hash).</li>
+    <li>Writing the outcome: <code>outcome.written</code> in the case, by the person: the file's bytes as a blob, its hash, and the head of the ledger it was computed from.</li>
+  </ul>
+</div>
+</div>
+
+</main>
+</body>
+</html>
