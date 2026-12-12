@@ -98,7 +98,7 @@ test("a non-zero exit is not answering, and its output is never shown; a refusal
   const exit5 = fails(await reader(stub(good({ describe: { out: json(describeDoc()), code: 5 } }))).list("hunt"));
   expect(exit5).toMatchObject({ state: "not answering" });
   expect(exit5.say).toContain("exit code 5");
-  const refusal = json({ schema: "library-answer/1", library: "hunt", ok: false, error: { code: "unknown-id", message: "<script>alert(1)</script> /home/someone/secret" } });
+  const refusal = json({ schema: "library-answer/1", library: "hunt", ok: false, error: { code: "unknown-id", message: "<script>alert(1)</script> /srv/someone/secret" } });
   const r = fails(await reader(stub(good({ describe: { out: refusal, code: 2 } }))).list("hunt"));
   expect(r.state).toBe("refused");
   expect(r.say).toBe("the module does not know that item");

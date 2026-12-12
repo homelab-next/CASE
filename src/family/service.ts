@@ -56,7 +56,7 @@ export class FamilyReader {
     return { token, command: m.command, ...(m.cwd === undefined ? {} : { cwd: m.cwd }), ...(m.data === undefined ? {} : { data: m.data }) };
   }
 
-  private run(spec: Spec, call: Call, big = false): Promise<Ran> {
+  private ask(spec: Spec, call: Call, big = false): Promise<Ran> {
     return runModule(spec, call, { ...this.limits, maxBytes: big ? CATALOGUE_LIMIT : SMALL_LIMIT }).then((r) => {
       // the text a failing command printed on standard error is kept only when the caller asked for it (`family check`); the page is never given it
       if (this.limits.keepStderr === true && r.stderr !== "") this.errors.set(spec.token, block(r.stderr, 2000).text);
@@ -71,7 +71,7 @@ export class FamilyReader {
     return this.held(`${token}|describe`, async (): Promise<Opened> => {
       const spec = this.spec(token);
       if (spec === null) return { ok: false, state: "not answering", say: "it is not set up" };
-      const r = readDescribe(await this.run(spec, { verb: "describe" }), token);
+      const r = readDescribe(await this.ask(spec, { verb: "describe" }), token);
       return r.ok ? { ok: true, described: r.described, spec } : r;
     });
   }
@@ -80,7 +80,7 @@ export class FamilyReader {
     return this.held(`${token}|catalogue`, async (): Promise<Listing> => {
       const o = await this.open(token);
       if (!o.ok) return o;
-      const r = readCatalogue(await this.run(o.spec, { verb: "catalogue" }, true), token, o.described, CATALOGUE_LIMIT);
+      const r = readCatalogue(await this.ask(o.spec, { verb: "catalogue" }, true), token, o.described, CATALOGUE_LIMIT);
       if (!r.ok) return r;
       const held = this.project(token, o.described, r.catalogue, this.modules[token]!);
       this.good.set(token, held.view);
@@ -167,7 +167,7 @@ export class FamilyReader {
     const o = await this.open(token);
     if (!o.ok) return this.failed(token, o);
     const key = `${token}|get|${id}|${wanted}|${platform ?? ""}`;
-    const got = await this.held(key, async () => readAnswer(await this.run(spec, { verb: "get", id: listedId, options }), token));
+    const got = await this.held(key, async () => readAnswer(await this.ask(spec, { verb: "get", id: listedId, options }), token));
     if (!got.ok) return this.failed(token, got);
     const a = got.answer;
     const trust = a.trust ?? {};

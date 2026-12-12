@@ -42,14 +42,12 @@ A single-page workbench for threat-intelligence work that serves three kinds of 
 Home (kiosk)
 ├── Get help            (requesters)
 │   ├── Ask for help          → self-help panel
-│   ├── My requests           (soon)
 │   └── Give feedback         → feedback panel
 ├── Do the work         (analysts)
 │   ├── Work tickets          → pick one → work area
 │   ├── Investigate           → pick one → work area
-│   ├── Hunt                  → pick one (+ New hunt) → work area
-│   ├── Actors                → pick one → work area
-│   └── My folders            → folder panel → case → work area (with file tree)
+│   ├── Hunt                  → HUNT's plans, read only (a family module; see the README) → a plan's sections
+│   └── Actors                → pick one → work area
 └── Resources           (analysts and leaders)
     ├── Strategy              → strategy-to-task tree
     ├── Requirements          → requirement sets
@@ -66,6 +64,7 @@ Home (kiosk)
 - Centred question in light type: "How can I help you today?"
 - Below it, up to three columns, each with a bold title and a one-line subtitle, holding stacked mode tiles. Each tile shows the mode name and a short count ("4 queued", "1 open", "soon").
 - A command input under the columns (analysts only): "investigate CASE-1", "open hunt", "research …".
+- Under the columns (analysts only), a line "Modules: 1 of 1 answering" opens the **Modules** screen: for each module of the family the configuration names, whether CASE found it, its version and contract, whether a data folder is set (with none, the module's own examples are shown under a banner saying they are not your data), and why a tile is empty. The **Hunt** tile reads HUNT's plans and shows them, read only; My requests and My folders are not tiles.
 - A muted hint line at the bottom.
 - "Soon" tiles are dimmed but still clickable (they open an explanatory empty stage).
 

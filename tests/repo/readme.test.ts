@@ -82,7 +82,7 @@ test("each documented command runs with --help as documented, and every flag and
 
 test("the README's sections come in order", () => {
   const heads = [...README.matchAll(/^## (.+)$/gm)].map((m) => m[1]!);
-  expect(heads).toEqual(["What this is", "Run the sample", "Release notes: PATH and workbench releases", "Point it at your own data", "The person", "Before a run", "A local model", "Custody", "Cases: load and unload", "Loops", "Build a loop with help", "Memory", "Improve a loop", "Seats and signed gates", "Handoffs and links", "Triggers, recurrence and a simulated clock", "Registers", "A synthetic company", "Org-shaped synthetic data", "Insider and legal", "Evidence objects", "Hardened builds", "NICE work roles", "Actions and effects", "Known limits"]);
+  expect(heads).toEqual(["What this is", "Run the sample", "Release notes: PATH and workbench releases", "Point it at your own data", "The person", "Before a run", "A local model", "Custody", "Cases: load and unload", "Loops", "Build a loop with help", "Memory", "Improve a loop", "Seats and signed gates", "Handoffs and links", "Triggers, recurrence and a simulated clock", "Registers", "A synthetic company", "Org-shaped synthetic data", "Insider and legal", "Evidence objects", "Hardened builds", "NICE work roles", "Actions and effects", "Family modules", "Known limits"]);
 });
 
 /** A root made from the README's own types, sources and pivots (with `edit` applied to the pivots), and preflight's checks on it. */
@@ -279,4 +279,9 @@ test("the README and the org-data guide say what --hardened is, when to use it, 
 test("the README says what 0.40.0 changes for an existing data folder: every check at load, unload and the integrity chip, and how to check cases first", () => {
   expect(README).toContain("## Upgrading to 0.40.0");
   for (const words of ["load, unload and the integrity chip now run every verification check", "bun run verify", "--chain <data_dir>/workbench.sqlite", "Unload"]) expect({ words, named: README.includes(words) }).toEqual({ words, named: true });
+});
+
+test("the README says how a family module is configured, that it is read only, that examples carry a banner, and the real-module test it keeps", () => {
+  for (const words of ["## Family modules", "family:\n  modules:", "`command`", "without a shell", "`not set up`", "not your data", "bun run family check", "tests/family/real-hunt.test.ts", "tests/family/pins.json", "Workbench 0.41.0"]) expect({ words, named: README.includes(words) }).toEqual({ words, named: true });
+  expect(Object.keys(SCRIPTS)).toContain("family");
 });
