@@ -12,6 +12,8 @@ function modeOf(route: Route): string | null {
     case "soon": return route.mode;
     case "loops": case "loop": case "loop_edit": return "loops";
     case "memory": return "memory";
+    case "modules": return null;
+    case "family": return route.module;
     default: return "investigate";
   }
 }

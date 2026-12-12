@@ -23,7 +23,7 @@ export interface FamilyCell { text: string; tier: Tier }
 export interface FamilyRow { id: string; cells: FamilyCell[] }
 export interface FamilyMeaning { word: string; tier: Tier; means: string }
 export interface FamilyListView {
-  token: string; name: string; title: string; version: string; read_at: string;
+  token: string; name: string; title: string; unit: string; version: string; read_at: string;
   private: boolean; hash8: string | null; examples: boolean; whole: boolean;
   more: number; left_out: number; notes: string[];
   columns: string[]; rows: FamilyRow[]; meanings: FamilyMeaning[];
@@ -41,3 +41,7 @@ export interface FamilyItemView {
 export type Failed = { ok: false; token: string; name: string; state: Exclude<ModuleState, "answering">; say: string };
 export type FamilyListAnswer = { ok: true; view: FamilyListView } | (Failed & { last_good: FamilyListView | null });
 export type FamilyItemAnswer = { ok: true; view: FamilyItemView } | Failed;
+
+/** The modules that have a screen in the page, and what a plain token is (a module, an item, a section or a platform in an address). tokens.ts's table of tiles is held to this list by a test. */
+export const FAMILY_SCREENS: readonly string[] = ["hunt"];
+export const isToken = (x: unknown): x is string => typeof x === "string" && /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/.test(x);

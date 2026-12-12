@@ -119,7 +119,7 @@ export class FamilyReader {
     if (conf.seen !== undefined && conf.seen !== c.version) notes.push(`changed: was ${oneLine(conf.seen, 64).text}`);
     return {
       view: {
-        token, name, title: d.title, version: c.version, read_at: iso(this.now()), private: d.catalogue.private, hash8: hash8(c.hash), examples: conf.data === undefined, whole: c.whole,
+        token, name, title: d.title, unit: TILE_MODULES.find((m) => m.token === token)?.unit ?? "rows", version: c.version, read_at: iso(this.now()), private: d.catalogue.private, hash8: hash8(c.hash), examples: conf.data === undefined, whole: c.whole,
         more, left_out: leftOut, notes, columns: ["Title", ...cols, "Does"], rows,
         meanings: d.statuses, from_memory: null,
       },

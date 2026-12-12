@@ -11,6 +11,8 @@ import { loopsView } from "./views/loops";
 import { loopView } from "./views/loop";
 import { loopEditView } from "./views/loopedit";
 import { memoryView } from "./views/memory";
+import { familyItemView, familyListView, modulesView } from "./views/family";
+import { FAMILY_SCREENS, isToken } from "../family/wire";
 import { queueView } from "./views/queue";
 import { topBar } from "./views/topbar";
 import { caseScreenFor } from "./views/workarea";
@@ -23,7 +25,8 @@ import { nextThing } from "./derive";
 /** A lens's id, as its entry in the registry (src/web/lenses/index.ts) names it. */
 export type LensId = string;
 export type Route = { screen: "home" } | { screen: "pick" } | { screen: "new"; loop?: string } | { screen: "store" } | { screen: "soon"; mode: string } | { screen: "case"; id: string; at?: number }
-  | { screen: "loops" } | { screen: "loop"; id: string } | { screen: "loop_edit"; id: string } | { screen: "memory" } | { screen: "queue" };
+  | { screen: "loops" } | { screen: "loop"; id: string } | { screen: "loop_edit"; id: string } | { screen: "memory" } | { screen: "queue" }
+  | { screen: "modules" } | { screen: "family"; module: string; id?: string; section?: string; platform?: string };
 
 /** A loop's id as the server takes one: letters, digits, ".", "_" and "-", starting with a letter or digit, at most 64, never "..". */
 const LOOP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -31,7 +34,8 @@ const loopId = (s: string | undefined): s is string => s !== undefined && LOOP_I
 
 /**
  * "#/" · "#/investigate" · "#/investigate/new" · "#/investigate/new/<loop>" · "#/investigate/store" · "#/soon/<mode>" · "#/case/CASE-1" · "#/loops" ·
- * "#/case/CASE-1/at/<seq>" (the case, replayed at that entry once it has arrived) · "#/loops/<loop>" · "#/loops/<loop>/edit" · "#/memory" · "#/queue". Anything else is home.
+ * "#/case/CASE-1/at/<seq>" (the case, replayed at that entry once it has arrived) · "#/loops/<loop>" · "#/loops/<loop>/edit" · "#/memory" · "#/queue" · "#/modules" ·
+ * "#/family/<module>" · "#/family/<module>/<id>" · "#/family/<module>/<id>/<section>" · "#/family/<module>/<id>/<section>/<platform>" (a module with a tile; names are plain tokens). Anything else is home.
  */
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter((p) => p !== "");
@@ -52,6 +56,11 @@ export function parseRoute(hash: string): Route {
   }
   if (parts[0] === "memory" && parts.length === 1) return { screen: "memory" };
   if (parts[0] === "queue" && parts.length === 1) return { screen: "queue" };
+  if (parts[0] === "modules" && parts.length === 1) return { screen: "modules" };
+  if (parts[0] === "family" && parts.length >= 2 && parts.length <= 5 && FAMILY_SCREENS.includes(parts[1]!) && parts.slice(2).every(isToken)) {
+    const [, module, id, section, platform] = parts as [string, string, string?, string?, string?];
+    return { screen: "family", module, ...(id === undefined ? {} : { id }), ...(section === undefined ? {} : { section }), ...(platform === undefined ? {} : { platform }) };
+  }
   if (parts[0] === "case" && parts.length === 2 && /^CASE-[1-9][0-9]{0,8}$/.test(parts[1]!)) return { screen: "case", id: parts[1]! };
   if (parts[0] === "case" && parts.length === 4 && /^CASE-[1-9][0-9]{0,8}$/.test(parts[1]!) && parts[2] === "at" && /^(?:0|[1-9][0-9]{0,8})$/.test(parts[3]!)) {
     return { screen: "case", id: parts[1]!, at: Number(parts[3]) };
@@ -72,6 +81,8 @@ export function routeHash(route: Route): string {
     case "loop_edit": return `#/loops/${route.id}/edit`;
     case "memory": return "#/memory";
     case "queue": return "#/queue";
+    case "modules": return "#/modules";
+    case "family": return `#/family/${[route.module, route.id, route.section, route.platform].filter((x) => x !== undefined).join("/")}`;
   }
 }
 
@@ -152,6 +163,7 @@ export function startApp(ui: Ui, root: HTMLElement, opts: AppOptions = {}): { de
       if (route.screen === "case") { if (!(handlers.closeLens?.() ?? false)) nav.go({ screen: "pick" }); }
       else if (route.screen === "new" && route.loop !== undefined) nav.go({ screen: "loop", id: route.loop });
       else if (route.screen === "new" || route.screen === "store") nav.go({ screen: "pick" });
+      else if (route.screen === "family" && route.id !== undefined) nav.go({ screen: "family", module: route.module });
       else if (route.screen === "loop") nav.go({ screen: "loops" });
       else if (route.screen === "loop_edit") nav.go({ screen: "loop", id: route.id });
       else if (route.screen !== "home") nav.go({ screen: "home" });
@@ -237,6 +249,8 @@ export function startApp(ui: Ui, root: HTMLElement, opts: AppOptions = {}): { de
       case "loop_edit": view = loopEditView(shell, next.id); break;
       case "memory": view = memoryView(shell); break;
       case "queue": view = queueView(shell); break;
+      case "modules": view = modulesView(shell); break;
+      case "family": view = next.id === undefined ? familyListView(shell, next.module) : familyItemView(shell, next.module, next.id, next.section ?? null, next.platform ?? null); break;
       case "case": view = (opts.caseScreen ?? caseScreenFor(ui))({ store: store!, nav }, (hs) => { handlers = hs; }); break;
     }
     clear(stage);

@@ -1,4 +1,6 @@
 import type { LoopSummaryView, Me, MemoryView } from "../../core/wire";
+import type { FamilyModulesView } from "../../family/wire";
+import { clear } from "../dom";
 import { parseCommand, perform } from "../commands";
 import type { Route, Shell, Screen } from "../app";
 
@@ -9,13 +11,11 @@ const AL = ["analyst", "leader"] as const;
 const R = ["requester"] as const;
 export const MODES: readonly Mode[] = [
   { id: "ask", column: "help", label: "Ask for help", roles: R, live: false },
-  { id: "requests", column: "help", label: "My requests", roles: R, live: false },
   { id: "feedback", column: "help", label: "Give feedback", roles: R, live: false },
   { id: "tickets", column: "work", label: "Work tickets", roles: A, live: false },
   { id: "investigate", column: "work", label: "Investigate", roles: A, live: true },
-  { id: "hunt", column: "work", label: "Hunt", roles: A, live: false },
+  { id: "hunt", column: "work", label: "Hunt", roles: A, live: true },
   { id: "actors", column: "work", label: "Actors", roles: A, live: false },
-  { id: "folders", column: "work", label: "My folders", roles: A, live: false },
   { id: "loops", column: "resources", label: "Loops", roles: A, live: true },
   { id: "memory", column: "resources", label: "Memory", roles: ["analyst"], live: true },
   { id: "strategy", column: "resources", label: "Strategy", roles: AL, live: false },
@@ -29,7 +29,7 @@ export const MODES: readonly Mode[] = [
 /** Where a mode's tile goes: a live mode to its own screen, the rest to the honest "not built yet". */
 export function modeRoute(m: Mode): Route {
   if (!m.live) return { screen: "soon", mode: m.id };
-  return m.id === "loops" ? { screen: "loops" } : m.id === "memory" ? { screen: "memory" } : { screen: "pick" };
+  return m.id === "loops" ? { screen: "loops" } : m.id === "memory" ? { screen: "memory" } : m.id === "hunt" ? { screen: "family", module: "hunt" } : { screen: "pick" };
 }
 
 const COLUMNS: { id: Mode["column"]; title: string; subtitle: string }[] = [
@@ -47,10 +47,13 @@ export function homeView(shell: Shell): Screen {
   let loops: LoopSummaryView[] | null | "failed" = null;
   /** The proposals the Memory page has to review: null until the store's read answers, "failed" when it did not. */
   let toReview: number | null | "failed" = null;
+  /** The family modules the server read (an analyst's read only): null until it answers, "failed" when it did not. A tile's count and the Modules line are its. */
+  let family: FamilyModulesView | null | "failed" = null;
   let destroyed = false;
   /** Investigate's, Loops' and Memory's counts are the server's answers: "…" until they come, nothing when the read failed. */
   const count = (m: Mode): string => {
     if (!m.live) return "soon";
+    if (m.id === "hunt") return family === null ? "…" : family === "failed" ? "" : (family.modules.find((x) => x.tiles.includes(m.id))?.count ?? "");
     if (m.id === "memory") return toReview === null ? "…" : toReview === "failed" ? "" : `${toReview} to review`;
     if (m.id === "loops") return loops === null ? "…" : loops === "failed" ? "" : `${loops.filter((l) => l.usable).length} usable`;
     const status = shell.casesStatus();
@@ -69,6 +72,18 @@ export function homeView(shell: Shell): Screen {
       h("div", { class: "modes" }, modes.map(makeTile)));
   });
 
+  /** One line under the columns: how many of the modules the configuration names answer, and the way to the Modules screen. */
+  const modulesLine = h("p", { class: "muted modules-line", data: { line: "modules" } });
+  const paintModules = (): void => {
+    clear(modulesLine);
+    if (family === null || family === "failed") return;
+    const named = family.modules.filter((m) => m.state !== "not set up");
+    const unset = family.modules.length - named.length;
+    const text = named.length === 0 ? "Modules: none set up" : `Modules: ${family.answering} of ${named.length} answering`;
+    const trouble = [named.length - family.answering > 0 ? `${named.length - family.answering} not answering` : "", unset > 0 ? `${unset} not set up` : "", family.examples ? "showing examples, not your data" : ""].filter((x) => x !== "");
+    modulesLine.append(h("button", { type: "button", class: "link-button", data: { action: "open-modules" }, name: "Modules", title: "Which modules CASE found, and why a tile is empty", on: { click: () => nav.go({ screen: "modules" }) } }, text),
+      trouble.length === 0 ? "" : ` · ${trouble.join(" · ")}`);
+  };
   const say = h("p", { class: "say", role: "status" });
   const loadError = h("p", { class: "load-error say", role: "alert" });
   const command = role === "analyst"
@@ -93,6 +108,7 @@ export function homeView(shell: Shell): Screen {
     h("h1", null, "How can I help you today?"),
     loadError,
     h("div", { class: "columns" }, columns),
+    role === "analyst" ? modulesLine : null,
     command === null ? null : h("div", { class: "home-command" }, command, say),
     h("p", { class: "hint" }, "Press ? for keys"));
 
@@ -108,6 +124,9 @@ export function homeView(shell: Shell): Screen {
   };
   if (MODES.some((m) => m.id === "loops" && m.roles.includes(role))) {
     ui.api.loops().then((list) => { if (destroyed) return; loops = list; repaint("loops"); }, () => { if (destroyed) return; loops = "failed"; repaint("loops"); });
+  }
+  if (MODES.some((m) => m.id === "hunt" && m.roles.includes(role))) {
+    ui.api.familyModules().then((v) => { if (destroyed) return; family = v; repaint("hunt"); paintModules(); }, () => { if (destroyed) return; family = "failed"; repaint("hunt"); });
   }
   if (MODES.some((m) => m.id === "memory" && m.roles.includes(role))) {
     const proposals = (v: MemoryView): number => v.groups.reduce((n, g) => n + g.lessons.filter((l) => l.status === "proposed").length, 0);

@@ -681,3 +681,10 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .explorer-panel .error { color: var(--red, var(--amber)); }
 .lens-steps .via { color: var(--muted); font-size: 12px; font-family: var(--mono); }
 @media (max-width: 900px) { .explorer-columns { grid-template-columns: 1fr; } }
+[data-screen=modules] table, [data-screen=family] table { border-collapse: collapse; width: max-content; max-width: 100%; }
+[data-screen=modules] th, [data-screen=modules] td, [data-screen=family] th, [data-screen=family] td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.banner { border: 1px dashed var(--amber); border-radius: var(--radius); padding: 6px 10px; }
+.family-body .from { font-family: var(--mono); font-size: 12px; }
+.family-body pre.bytes { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; max-width: 100%; }
+.family-body .chip.current { border-color: var(--accent); }
+.modules-line { margin: 8px 0 0; }

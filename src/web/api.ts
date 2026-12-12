@@ -2,6 +2,7 @@ import type { ExplorePlan } from "pivot/plan/explore";
 import type { ExplorerGraph } from "pivot/plan/explorer-types";
 import type { ExplorerExploreReq, ExplorerPrefill } from "../core/explorer";
 import type { LinksView } from "../core/wire";
+import type { FamilyItemAnswer, FamilyListAnswer, FamilyModulesView } from "../family/wire";
 import type { Entry, Marking, ModelChoice, Trigger } from "../core/types";
 import type { AgentView, BuilderSummaryView, BuilderView, CaseMemoryView, CaseSummaryView, CommandResult, Custody, Difference, GateView, ImproveView, LoopFileView, LoopSummaryView, LoopView, Me, MemoryView, ModelView, NewCaseInput, NewImproveInput, Preview, QueueView, Reference, RouteList, StoreView } from "../core/wire";
 
@@ -50,6 +51,11 @@ export interface Api {
   deleteStored(file: string, id: string): Promise<Refusable>;
   /** Saves the one setting the interface may change. */
   setSetting(key: "cases.on_complete", value: "keep" | "unload"): Promise<Refusable>;
+  /** The family modules and whether each answers; `again` drops what the server held. Reads only: nothing is written anywhere. */
+  familyModules(again?: boolean): Promise<FamilyModulesView>;
+  /** A module's list, and one item of it by a section and a platform the module listed. In CASE's own text-only shape. */
+  familyList(token: string, again?: boolean): Promise<FamilyListAnswer>;
+  familyItem(token: string, id: string, section: string | null, platform: string | null): Promise<FamilyItemAnswer>;
   /** The loops the registry holds, usable or not, and one loop as an outline. */
   loops(): Promise<LoopSummaryView[]>; loop(id: string): Promise<LoopView>;
   /** The files of the loop store, each with what an import would do now. */
@@ -193,6 +199,9 @@ export function makeApi(fetcher: Fetcher, origin: string, entries: EntrySource):
     load: (file) => refusable("/api/store/load", { file }),
     deleteStored: (file, id) => refusable("/api/store/delete", { file, id }),
     setSetting: (key, value) => refusable("/api/settings", { key, value }),
+    familyModules: (again) => read<FamilyModulesView>(`/api/family/modules${again === true ? "?again=1" : ""}`),
+    familyList: (token, again) => read<FamilyListAnswer>(`/api/family/${seg(token)}/list${again === true ? "?again=1" : ""}`),
+    familyItem: (token, id, section, platform) => read<FamilyItemAnswer>(`/api/family/${seg(token)}/item/${seg(id)}${[section === null ? "" : `section=${seg(section)}`, platform === null ? "" : `platform=${seg(platform)}`].filter((q) => q !== "").map((q, i) => `${i === 0 ? "?" : "&"}${q}`).join("")}`),
     loops: () => read<LoopSummaryView[]>("/api/loops"),
     loop: (id) => read<LoopView>(`/api/loops/${seg(id)}`),
     loopFiles: () => read<LoopFileView[]>("/api/loop-files"),

@@ -13,7 +13,7 @@ const two = async (q: Page): Promise<void> => {
 };
 
 test("routes parse and print, and anything else is home", () => {
-  for (const h of ["#/", "#/investigate", "#/investigate/new", "#/investigate/store", "#/soon/hunt", "#/case/CASE-1"]) expect(routeHash(parseRoute(h))).toBe(h);
+  for (const h of ["#/", "#/investigate", "#/investigate/new", "#/investigate/store", "#/soon/actors", "#/case/CASE-1", "#/modules", "#/family/hunt", "#/family/hunt/T1003.001", "#/family/hunt/T1003.001/steps/windows"]) expect(routeHash(parseRoute(h))).toBe(h);
   expect(parseRoute("#/case/x")).toEqual({ screen: "home" });
   expect(parseRoute("")).toEqual({ screen: "home" });
   expect(parseRoute("#/nonsense/1")).toEqual({ screen: "home" });
@@ -24,9 +24,10 @@ test("an analyst's home has Do the work and Resources, with Investigate live and
   const p = await open();
   expect(p.q("[data-screen=home] h1").textContent).toBe("How can I help you today?");
   expect(p.all("[data-column] h2").map((e) => e.textContent)).toEqual(["Do the work", "Resources"]);
-  expect(p.all("[data-column=work] button").map((e) => e.textContent)).toEqual(["Work ticketssoon", "Investigate0 open", "Huntsoon", "Actorssoon", "My folderssoon"]);
+  expect(p.all("[data-column=work] button").map((e) => e.textContent)).toEqual(["Work ticketssoon", "Investigate0 open", "Huntnot set up", "Actorssoon"]);
   expect(p.all("[data-column=resources] button").map((e) => e.getAttribute("aria-label"))).not.toContain("Priorities: soon");
-  expect(p.q("[data-mode=hunt]").className).toContain("soon");
+  expect(p.q("[data-mode=hunt]").className).not.toContain("soon");
+  expect(p.q("[data-mode=actors]").className).toContain("soon");
   expect(p.q("[aria-label=Command]").getAttribute("placeholder")).toBe("investigate CASE-1");
   expect(p.text()).toContain("Press ? for keys");
 });
@@ -34,7 +35,7 @@ test("an analyst's home has Do the work and Resources, with Investigate live and
 test("a requester's home has Get help only and no command input", async () => {
   const p = await open({ role: "requester" });
   expect(p.all("[data-column] h2").map((e) => e.textContent)).toEqual(["Get help"]);
-  expect(p.all("[data-column=help] button").map((e) => e.textContent)).toEqual(["Ask for helpsoon", "My requestssoon", "Give feedbacksoon"]);
+  expect(p.all("[data-column=help] button").map((e) => e.textContent)).toEqual(["Ask for helpsoon", "Give feedbacksoon"]);
   expect(p.root.querySelector("[aria-label=Command]")).toBeNull();
 });
 
@@ -53,10 +54,10 @@ test("the Investigate count is the cases whose run is not finished", async () =>
 
 test("a soon tile opens an explanatory stage", async () => {
   const p = await open();
-  p.click("[data-mode=hunt]");
-  expect(p.q("[data-screen=soon] h1").textContent).toBe("Hunt");
+  p.click("[data-mode=actors]");
+  expect(p.q("[data-screen=soon] h1").textContent).toBe("Actors");
   expect(p.text()).toContain("Not built yet. This part comes after the investigation slice.");
-  expect(p.win.location.hash).toBe("#/soon/hunt");
+  expect(p.win.location.hash).toBe("#/soon/actors");
 });
 
 test("which one? lists New investigation first, then cases newest first, and filters", async () => {

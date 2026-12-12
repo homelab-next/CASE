@@ -139,7 +139,7 @@ test("the svg helper writes attribute names from a fixed list, none starting wit
 });
 
 test("src/web imports only src/web, src/core/state and src/core/wire (and the shared type files)", () => {
-  const allowed = [WEB, join(REPO, "src/core/state"), join(REPO, "src/core/wire.ts"), join(REPO, "src/core/types.ts"), join(REPO, "src/core/canonical.ts"), join(REPO, "src/core/explorer.ts")];
+  const allowed = [WEB, join(REPO, "src/core/state"), join(REPO, "src/core/wire.ts"), join(REPO, "src/core/types.ts"), join(REPO, "src/core/canonical.ts"), join(REPO, "src/core/explorer.ts"), join(REPO, "src/family/wire.ts")];
   // slice 19: the explorer draws PATH's pure plan code in the page (ruling R1): modules that import only each other's types and constants, checked here
   const PURE = new Set(["pivot/plan/finalplan", "pivot/plan/layers", "pivot/plan/suggest", "pivot/plan/explorer-types", "pivot/version"]);
   const PLAN = join(REPO, "node_modules", "pivot", "src");
