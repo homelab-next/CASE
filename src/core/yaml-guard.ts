@@ -1,7 +1,7 @@
 // The work of reading YAML, bounded. Bun.YAML.parse answers an alias (`*a`) or a merge key with the very array or object the anchor made, so a few
 // hundred bytes can be a tree of billions of nodes once something walks it (canonical() does, in pivot's manifest parser). This reads the text once,
 // then walks the result once with a visited set and refuses at the first collection reached twice, at the node limit and at the depth limit. The
-// size limit holds for plain input too. pivot has the same guard from the release after v0.18.0; until the pin moves, this is the workbench's own.
+// size limit holds for plain input too. pivot has the same guard (v0.18.1, `pivot/base/yaml`) for the manifests, secrets and service configuration it reads; the seam keeps `base/` out of `src/`, so this is the workbench's own copy for the YAML the workbench reads itself.
 
 export const YAML_MAX_BYTES = 1_048_576;
 export const YAML_MAX_NODES = 100_000;

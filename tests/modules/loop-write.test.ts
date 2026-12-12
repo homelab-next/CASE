@@ -551,3 +551,17 @@ test("copyOf, draftOf and keptStages keep a probe stage's probe", () => {
   const draft = draftOf(loop);
   expect(keptStages(draft, loop)).toEqual(["probe"]);
 });
+
+const bombYaml = (levels: number): string =>
+  "kind: source\nid: bomb\na0: &a0 [1, 2]\n" + Array.from({ length: levels }, (_, i) => `a${i + 1}: &a${i + 1} [${Array(9).fill(`*a${i}`).join(", ")}]`).join("\n") + "\n";
+
+test("a small alias-heavy manifest is refused quickly by pivot's parser, in a save check and in the registry listing a root", () => {
+  const t = Date.now();
+  const check = checkChange(deps(), root, [{ path: "sources/bomb.yaml", text: bombYaml(9) }]);
+  expect(check.ok).toBe(false);
+  expect(check.problems.join("\n")).toMatch(/alias or merge key/);
+  writeFileSync(join(root, "sources", "bomb.yaml"), bombYaml(9));
+  const registry = loadRegistry([{ path: root, trusted: true, credentials: [] }], { chain: wb.chain, content: wb.chainBlobs });
+  expect(registry.problems.some((p) => p.path === join(root, "sources", "bomb.yaml") && /alias or merge key/.test(p.error))).toBe(true);
+  expect(Date.now() - t).toBeLessThan(3000);
+});

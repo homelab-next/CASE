@@ -49,8 +49,6 @@ function where(re: RegExp): string[] {
 }
 
 /** The modules that moved to pivot; each is now a one-line re-export. */
-/** Re-exports pivot and adds the bounded YAML read in front of parseManifestFile; becomes a plain shim again when the pin moves. */
-const GUARDED_SHIM = "src/modules/manifests.ts";
 const SHIMS = [
   ...["manifests", "registry", "observables", "playbooks", "inventories", "sqlguard", "secrets", "seeker", "observe"].map((m) => `src/modules/${m}.ts`),
   ...["files", "http", "index", "local-child", "local-host", "placeholders", "rows", "shared", "sqlite", "trino", "types"].map((m) => `src/modules/connectors/${m}.ts`),
@@ -147,13 +145,6 @@ test("the seam test refuses a connector's run called outside the runner, compose
 test("each moved module is a re-export and nothing else", () => {
   for (const f of SHIMS) {
     const lines = readFileSync(join(REPO, f), "utf8").trim().split("\n").filter((l) => !l.startsWith("//"));
-    if (f === GUARDED_SHIM) {
-      // the one exception while the pin is at a pivot that walks an alias bomb: it still re-exports pivot's module whole, and adds only the guard
-      expect(lines.filter((l) => l.startsWith("export * from "))).toEqual(['export * from "pivot/catalogue/manifests";']);
-      expect(lines.filter((l) => /^export (?!\* from )/.test(l))).toEqual([expect.stringMatching(/^export function parseManifestFile\(/)]);
-      expect(lines.join("\n")).toContain("parseYamlBounded(");
-      continue;
-    }
     expect(lines).toEqual([expect.stringMatching(/^export \* from "pivot\/[\w\/-]+";$/)]);
   }
 });
@@ -198,9 +189,9 @@ test("the workbench's canonical, hash and schema agree with pivot's on the vecto
 
 test("the installed pivot is the tag the lock file pins (by the tag object's hash)", () => {
   const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
-  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/PATH#v0.18.0" });
+  expect(pkg.dependencies).toEqual({ pivot: "github:homelab-next/PATH#v0.18.1" });
   const installed = JSON.parse(readFileSync(join(PIVOT, "package.json"), "utf8")) as { name: string; version: string };
-  expect(installed).toMatchObject({ name: "pivot", version: "0.18.0" });
+  expect(installed).toMatchObject({ name: "pivot", version: "0.18.1" });
   const lock = readFileSync(join(REPO, "bun.lock"), "utf8");
   const pinned = lock.match(/"pivot": \["pivot@github:homelab-next\/PATH#([0-9a-f]{7,40})"/);
   expect(pinned).not.toBeNull();
@@ -225,8 +216,8 @@ const PARTS: TruthPart[] = [
   { id: "not-benign", scorer: "forbid", field: "verdict", values: ["benign"] },
 ];
 
-test("pivot v0.18.0: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
-  expect(PIVOT_VERSION).toBe("0.18.0");
+test("pivot v0.18.1: its version, GroundTruth format 2 read beside format 1, sourceHealthTruths and the profile pivot field", () => {
+  expect(PIVOT_VERSION).toBe("0.18.1");
   expect(GROUND_TRUTH_FORMAT).toBe(2);
   const enc = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
   const one = readGroundTruth(enc(TRUTH_ONE));
@@ -383,10 +374,10 @@ test("pivot v0.6.0: every value the workbench imports by name from pivot is stil
 
 // ---------- slice 18: PATH v0.8.0, the triage truth and the cost part ----------
 
-test("PATH v0.18.0: its version and the shared constants equal CASE's (parts, fields, dispositions, routes, truth kinds)", async () => {
+test("PATH v0.18.1: its version and the shared constants equal CASE's (parts, fields, dispositions, routes, truth kinds)", async () => {
   const truth = (await import("pivot/synth/truth")) as Record<string, unknown>;
   const version = (await import("pivot/version")) as { VERSION: string };
-  expect(version.VERSION).toBe("0.18.0");
+  expect(version.VERSION).toBe("0.18.1");
   expect(truth.PART_SCORERS).toEqual([...casePartsMod.PART_SCORERS]);
   expect(truth.PART_FIELDS).toEqual([...casePartsMod.PART_FIELDS]);
   expect(truth.RESERVED_PART_FIELDS).toEqual([...casePartsMod.RESERVED_PART_FIELDS]);
