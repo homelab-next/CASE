@@ -28,6 +28,7 @@ const hash8 = (h: unknown): string | null => (typeof h === "string" && /^[0-9a-f
 export class FamilyReader {
   private readonly cache = new Map<string, { at: number; value: Promise<unknown> }>();
   private readonly good = new Map<string, FamilyListView>();
+  private readonly errors = new Map<string, string>();
   private readonly now: () => number;
   private readonly hold: number;
   private readonly limits: Limits;
@@ -56,8 +57,15 @@ export class FamilyReader {
   }
 
   private run(spec: Spec, call: Call, big = false): Promise<Ran> {
-    return runModule(spec, call, { ...this.limits, maxBytes: big ? CATALOGUE_LIMIT : SMALL_LIMIT });
+    return runModule(spec, call, { ...this.limits, maxBytes: big ? CATALOGUE_LIMIT : SMALL_LIMIT }).then((r) => {
+      // the text a failing command printed on standard error is kept only when the caller asked for it (`family check`); the page is never given it
+      if (this.limits.keepStderr === true && r.stderr !== "") this.errors.set(spec.token, block(r.stderr, 2000).text);
+      return r;
+    });
   }
+
+  /** What a command last printed on standard error, cleaned for a terminal; only when `keepStderr` was asked for. */
+  stderrOf(token: string): string { return this.errors.get(token) ?? ""; }
 
   private open(token: string): Promise<Opened> {
     return this.held(`${token}|describe`, async (): Promise<Opened> => {

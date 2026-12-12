@@ -17,6 +17,8 @@ export interface Behaviour {
   pad?: number;
   /** start a child that outlives its parent unless the group is killed, and write its pid to this file */
   child?: string;
+  /** text for standard error */
+  err?: string;
 }
 export type Behaviours = Partial<Record<"describe" | "catalogue" | "get" | "list" | "gaps", Behaviour>>;
 
@@ -26,6 +28,7 @@ const dir = __dirname;
 const verb = process.argv.find((a) => ["describe", "catalogue", "get", "list", "gaps"].includes(a));
 fs.appendFileSync(path.join(dir, "calls.log"), JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: Object.keys(process.env).sort() }) + "\\n");
 const b = JSON.parse(fs.readFileSync(path.join(dir, "behaviour.json"), "utf8"))[verb] || {};
+if (b.err) process.stderr.write(b.err);
 if (b.child) { const c = cp.spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" }); fs.writeFileSync(b.child, String(c.pid)); }
 if (b.hang) { setInterval(() => {}, 1000); }
 else if (b.flood) { const chunk = "x".repeat(65536); (function go() { while (process.stdout.write(chunk)) {} process.stdout.once("drain", go); })(); }

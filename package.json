@@ -18,6 +18,7 @@
     "synth": "bun run src/cli/synth.ts",
     "roles": "bun run src/cli/roles.ts",
     "context": "bun run src/cli/context.ts",
+    "family": "bun run src/cli/family.ts",
     "personas": "bun run src/cli/context.ts",
     "sample:data": "bun run scripts/make-sample-data.ts",
     "sample:fixture": "bun run sample/fixture/reputation-server.ts"

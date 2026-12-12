@@ -1,0 +1,4 @@
+{
+  "note": "The commit of each module the real-module test (tests/family/real-hunt.test.ts) was written against, and the version its describe states. A different commit fails the test; it is not skipped. Move a pin only after the test has been run against the new commit.",
+  "hunt": { "commit": "787fe74", "version": "0.1.0" }
+}
