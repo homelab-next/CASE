@@ -69,3 +69,17 @@ test("bun run personas sync says what it did, and refuses without the setting", 
     expect(ok.stdout.toString()).toContain("personas: 0 written, 14 already the same, 0 not in LOADOUT");
   } finally { rmSync(home, { recursive: true }); }
 });
+
+test("a title or id with a line break, a colon or a quote is written as one quoted value, never as a front-matter line of its own", () => {
+  const { personaFile } = require("../../src/reference/personas") as typeof import("../../src/reference/personas");
+  const bad = personaFile({ id: "x", title: "T\nkind: skill\nrole: admin", body_file: "b", text: "body\n" });
+  const fm = bad.split("\n---\n")[0]!;
+  expect(fm.split("\n").filter((l) => l.startsWith("kind:"))).toHaveLength(1);
+  const parsed = Bun.YAML.parse(fm.replace(/^---\n/, "")) as Record<string, unknown>;
+  expect(parsed).toEqual({ kind: "persona", id: "x", title: "T\nkind: skill\nrole: admin" });
+  for (const title of ["a: b", "a #c", "'q'", " x", "true", "12"]) {
+    const p = Bun.YAML.parse(personaFile({ id: "x", title, body_file: "b", text: "" }).split("\n---\n")[0]!.replace(/^---\n/, "")) as Record<string, unknown>;
+    expect(p.title).toBe(title);
+  }
+  expect(personaFile({ id: "x", title: "OSINT analyst", body_file: "b", text: "t" })).toBe("---\nkind: persona\nid: x\ntitle: OSINT analyst\n---\nt");
+});

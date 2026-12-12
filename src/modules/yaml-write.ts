@@ -55,3 +55,10 @@ export function toYaml(value: Json): string {
   block(value, 0, out);
   return `${out.join("\n")}\n`;
 }
+
+/** Words of letters, digits and single spaces and dots, dashes, slashes and brackets: what a YAML parser reads back as the same string with no quotes. */
+const PLAIN_VALUE = /^[A-Za-z0-9](?:[A-Za-z0-9 ._()/-]*[A-Za-z0-9.)])?$/;
+/** A string as the value of a front-matter line: as it is when it is plain, else a double-quoted scalar, so no line break, `: `, ` #`, quote or control character can start a line or a field of its own. */
+export function frontMatterValue(s: string): string {
+  return PLAIN_VALUE.test(s) && !KEYWORDS.has(s.toLowerCase()) && !/^[0-9.+-]*$/.test(s) ? s : quoted(s);
+}

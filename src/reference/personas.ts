@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isObj } from "../core/state/guards";
+import { frontMatterValue } from "../modules/yaml-write";
 import { LOADOUT_ENV } from "./nice";
 
 /** Where CASE's copies are. */
@@ -34,7 +35,7 @@ export function loadoutPersona(id: string, dir: string | undefined = process.env
 
 /** The bytes of a persona file: the front matter (kind, id, title) and the body. */
 export function personaFile(p: LoadoutPersona): string {
-  return `---\nkind: persona\nid: ${p.id}\ntitle: ${p.title}\n---\n${p.text}`;
+  return `---\nkind: persona\nid: ${frontMatterValue(p.id)}\ntitle: ${frontMatterValue(p.title)}\n---\n${p.text}`;
 }
 
 const told = new Set<string>();
