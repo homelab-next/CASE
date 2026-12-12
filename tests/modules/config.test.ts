@@ -344,7 +344,7 @@ test("with no org key the configuration is today's plus org: null and synthetic:
   expect(c.org).toBeNull();
   expect(c.synthetic).toBe(false);
   const { org: _org, synthetic: _synthetic, ...rest } = c;
-  expect(Object.keys(rest).sort()).toEqual(["actions", "builder", "cases", "data_dir", "glean", "improve", "limits", "loops", "marking_policy", "memory", "path", "questions", "registers", "research", "role", "roots", "secrets_file", "seeker", "server", "triggers", "user", "write_path"]);
+  expect(Object.keys(rest).sort()).toEqual(["actions", "builder", "cases", "data_dir", "family", "glean", "improve", "limits", "loops", "marking_policy", "memory", "path", "questions", "registers", "research", "role", "roots", "secrets_file", "seeker", "server", "triggers", "user", "write_path"]);
   expect(loadConfig({ env: {}, home: "/h", repoRoot: "/repo" })).toMatchObject({ org: null, synthetic: false });
 });
 
@@ -364,4 +364,29 @@ test("synthetic is true exactly when a synth.json lies beside the configuration 
   file(dir, `setup/${SYNTH_SETUP_FILE}`, "{}\n");
   expect(SYNTH_SETUP_FILE).toBe("synth.json");
   expect(loadConfig({ path: p, env: {}, home: "/h", repoRoot: "/repo" }).synthetic).toBe(true);
+});
+
+test("family.modules names each module's command (one to eight words) and its folders; a module the file does not name is not set up, never guessed", () => {
+  const dir = tmp();
+  expect(loadConfig({ env: {}, home: dir, repoRoot: dir }).family).toEqual({ modules: {} });
+  const p = file(dir, "c/config.yaml", ["family:", "  modules:", "    hunt: { command: [python3, -m, attackhunt], cwd: ../checkout, data: ~/hunt-data, seen: '0.1.0' }", "    loadout: { command: [loadout] }", ""].join("\n"));
+  const c = loadConfig({ path: p, env: {}, home: "/h", repoRoot: dir });
+  expect(c.family.modules).toEqual({
+    hunt: { command: ["python3", "-m", "attackhunt"], cwd: join(dir, "checkout"), data: "/h/hunt-data", seen: "0.1.0" },
+    loadout: { command: ["loadout"] },
+  });
+});
+
+test("family.modules refuses a token the family table does not hold, an empty or long command, a word that is not text, and an unknown key", () => {
+  const dir = tmp();
+  const load = (body: string): void => { loadConfig({ path: file(dir, "bad.yaml", `family:\n  modules:\n${body}\n`), env: {}, home: dir, repoRoot: dir }); };
+  expect(() => load("    hunter: { command: [x] }")).toThrow(/not a module this workbench knows/);
+  expect(() => load("    hunt: { command: [] }")).toThrow(ConfigError);
+  expect(() => load("    hunt: { command: [a, b, c, d, e, f, g, h, i] }")).toThrow(ConfigError);
+  expect(() => load("    hunt: { command: [1] }")).toThrow(ConfigError);
+  expect(() => load("    hunt: { command: [\"\"] }")).toThrow(ConfigError);
+  expect(() => load("    hunt: { command: \"hunt --json\" }")).toThrow(ConfigError);
+  expect(() => load("    hunt: { command: [hunt], shell: true }")).toThrow(ConfigError);
+  expect(() => load("    hunt: { command: [\"a\\0b\"] }")).toThrow(/NUL/);
+  expect(() => load("    hunt: { cwd: x }")).toThrow(ConfigError);
 });

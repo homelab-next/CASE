@@ -11,6 +11,8 @@ import { validate } from "../core/schema";
 import { MARKINGS, WHERES } from "../core/types";
 import type { Marking, Where } from "../core/types";
 import type { RootConfig } from "pivot/catalogue/roots";
+import { tokenInfo } from "../family/tokens";
+import type { FamilyModuleConfig } from "../family/tokens";
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -48,6 +50,8 @@ export interface Config {
   questions: { max_open: number };
   /** At most this many times in a run Research sends the work back to Plan for values the workbench extracted; 0 turns it off. */
   glean: { max_sendbacks: number };
+  /** The family's modules, by token: the command that starts each (run without a shell) and its data folder. Empty unless the file names some; a tile of a module not named says "not set up". */
+  family: { modules: Record<string, FamilyModuleConfig> };
   cases: {
     /** The case store folder. */
     store: string;
@@ -153,6 +157,24 @@ const CONFIG_SCHEMA: Schema = {
       type: "object",
       additionalProperties: false,
       properties: Object.fromEntries(MARKINGS.map(m => [m, whereList])),
+    },
+    family: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        modules: {
+          type: "object",
+          additionalProperties: {
+            type: "object",
+            additionalProperties: false,
+            required: ["command"],
+            properties: {
+              command: { type: "array", minItems: 1, maxItems: 8, items: { type: "string", minLength: 1, maxLength: 1000 } },
+              cwd: { type: "string", minLength: 1 }, data: { type: "string", minLength: 1 }, seen: { type: "string", minLength: 1, maxLength: 64 },
+            },
+          },
+        },
+      },
     },
     server: { type: "object", additionalProperties: false, properties: { port: { type: "integer", minimum: 0, maximum: 65535 } } },
     research: { type: "object", additionalProperties: false, properties: { parallel: { type: "integer", minimum: 1 } } },
@@ -275,6 +297,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
   const given = raw as {
     data_dir?: string; user?: string; role?: Config["role"]; org?: string; roots?: { path: string; trusted?: boolean; credentials?: string[] }[];
     secrets_file?: string; seeker?: string; marking_policy?: Partial<Record<Marking, Where[]>>;
+    family?: { modules?: Record<string, FamilyModuleConfig> };
     server?: { port?: number }; research?: { parallel?: number }; questions?: { max_open?: number }; glean?: { max_sendbacks?: number };
     cases?: { store?: string; on_complete?: "keep" | "unload"; max_bytes?: number };
     triggers?: { enabled?: boolean };
@@ -310,6 +333,7 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
     secrets_file: given.secrets_file !== undefined ? place(given.secrets_file) : existsSync(defaultSecrets) ? defaultSecrets : null,
     seeker: given.seeker ?? "cheapest",
     marking_policy: { ...DEFAULT_POLICY, ...given.marking_policy },
+    family: { modules: familyModules(given.family?.modules ?? {}, place, path) },
     server: { port: given.server?.port ?? 4747 },
     research: { parallel: given.research?.parallel ?? 3 },
     questions: { max_open: given.questions?.max_open ?? DEFAULT_MAX_OPEN_QUESTIONS },
@@ -362,6 +386,17 @@ export function loadConfig(opts: { path?: string; env?: Record<string, string | 
   const staged = stagedProblem(config);
   if (staged !== null) throw new ConfigError(`${path ?? "the default configuration"}: improve.staged ${staged}`);
   return config;
+}
+
+/** The configured modules with their folders placed; a token the family table does not hold, or a word with a NUL in it, is refused. */
+function familyModules(given: Record<string, FamilyModuleConfig>, place: (p: string) => string, path: string | null): Record<string, FamilyModuleConfig> {
+  const out: Record<string, FamilyModuleConfig> = {};
+  for (const [token, m] of Object.entries(given)) {
+    if (tokenInfo(token) === null) throw new ConfigError(`${path ?? "the default configuration"}: family.modules.${token.slice(0, 40)} is not a module this workbench knows`);
+    if (m.command.some((w) => w.includes("\0"))) throw new ConfigError(`${path ?? "the default configuration"}: family.modules.${token}.command has a word with a NUL in it`);
+    out[token] = { command: [...m.command], ...(m.cwd === undefined ? {} : { cwd: place(m.cwd) }), ...(m.data === undefined ? {} : { data: place(m.data) }), ...(m.seen === undefined ? {} : { seen: m.seen }) };
+  }
+  return out;
 }
 
 /** True when `a` is `b` or a folder inside it. */
