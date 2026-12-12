@@ -126,7 +126,7 @@ export function homeView(shell: Shell): Screen {
     ui.api.loops().then((list) => { if (destroyed) return; loops = list; repaint("loops"); }, () => { if (destroyed) return; loops = "failed"; repaint("loops"); });
   }
   if (MODES.some((m) => m.id === "hunt" && m.roles.includes(role))) {
-    ui.api.familyModules().then((v) => { if (destroyed) return; family = v; repaint("hunt"); paintModules(); }, () => { if (destroyed) return; family = "failed"; repaint("hunt"); });
+    Promise.resolve().then(() => ui.api.familyModules()).then((v) => { if (destroyed) return; family = v; repaint("hunt"); paintModules(); }, () => { if (destroyed) return; family = "failed"; repaint("hunt"); });
   }
   if (MODES.some((m) => m.id === "memory" && m.roles.includes(role))) {
     const proposals = (v: MemoryView): number => v.groups.reduce((n, g) => n + g.lessons.filter((l) => l.status === "proposed").length, 0);
