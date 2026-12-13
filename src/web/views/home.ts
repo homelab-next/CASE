@@ -1,4 +1,5 @@
 import type { LoopSummaryView, Me, MemoryView } from "../../core/wire";
+import { homeNote } from "../../family/wire";
 import type { FamilyModulesView } from "../../family/wire";
 import { clear } from "../dom";
 import { parseCommand, perform } from "../commands";
@@ -80,7 +81,7 @@ export function homeView(shell: Shell): Screen {
     const named = family.modules.filter((m) => m.state !== "not set up");
     const unset = family.modules.length - named.length;
     const text = named.length === 0 ? "Modules: none set up" : `Modules: ${family.answering} of ${named.length} answering`;
-    const trouble = [named.length - family.answering > 0 ? `${named.length - family.answering} not answering` : "", unset > 0 ? `${unset} not set up` : "", family.examples ? "showing examples, not your data" : ""].filter((x) => x !== "");
+    const trouble = [named.length - family.answering > 0 ? `${named.length - family.answering} not answering` : "", unset > 0 ? `${unset} not set up` : "", homeNote(family.examples, family.library)].filter((x) => x !== "");
     modulesLine.append(h("button", { type: "button", class: "link-button", data: { action: "open-modules" }, name: "Modules", title: "Which modules CASE found, and why a tile is empty", on: { click: () => nav.go({ screen: "modules" }) } }, text),
       trouble.length === 0 ? "" : ` · ${trouble.join(" · ")}`);
   };

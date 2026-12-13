@@ -688,3 +688,6 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .family-body pre.bytes { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; max-width: 100%; }
 .family-body .chip.current { border-color: var(--accent); }
 .modules-line { margin: 8px 0 0; }
+[data-screen=family] .tag, [data-screen=family] .chip, [data-screen=modules] .tag, [data-screen=modules] .chip { white-space: nowrap; overflow-wrap: normal; }
+[data-screen=family] th, [data-screen=modules] th { white-space: nowrap; overflow-wrap: normal; }
+.family-body { overflow-x: auto; max-width: 100%; }

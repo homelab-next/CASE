@@ -2,8 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { page } from "../helpers/dom";
 import type { Page } from "../helpers/dom";
-import { FAMILY_SCREENS } from "../../src/family/wire";
-import { TILE_MODULES } from "../../src/family/tokens";
+import { FAMILY_SCREENS, homeNote, modulesBanner, noDataBanner } from "../../src/family/wire";
+import { FAMILY_TOKENS, TILE_MODULES, tokenInfo } from "../../src/family/tokens";
 import { answerDoc, catalogueDoc, describeDoc, item, json, makeStub } from "../helpers/family-stub";
 import type { Behaviours, Stub } from "../helpers/family-stub";
 
@@ -89,16 +89,17 @@ test("a plan opens to its text, preformatted, with the trust line first; a secti
 test("with no data folder set the examples are shown under a banner on Home's line, the Modules screen, the list and the item", async () => {
   const q = await open(hostile, false);
   await tileCame(q);
-  expect(q.q("[data-line=modules]").textContent).toContain("showing examples, not your data");
+  expect(q.q("[data-line=modules]").textContent).toContain("showing a shipped public library, no data folder of your own");
   q.click("[data-action=open-modules]");
   await wait(q, "[data-screen=modules] table");
-  expect(q.q("[data-banner=examples]").textContent).toContain("not your data");
-  expect(q.q("[data-module=hunt]").textContent).toContain("no folder set: examples");
+  expect(q.q("[data-banner=examples]").textContent).toContain("public library they ship");
+  expect(q.q("[data-module=hunt]").textContent).toContain("no folder set: its public library");
   q.win.location.hash = "#/family/hunt"; await wait(q, "[data-screen=family] tbody tr");
-  expect(q.q("[data-banner=examples]").textContent).toContain("examples that ship with HUNT");
+  expect(q.q("[data-banner=examples]").textContent).toContain("These are the plans that ship with HUNT, its public library. No data folder of your own is set.");
   expect(q.q("[data-banner=examples]").textContent).toContain("family.modules.hunt.data");
   q.win.location.hash = "#/family/hunt/T1001"; await wait(q, "pre.bytes");
-  expect(q.q("[data-banner=examples]").textContent).toContain("not your data");
+  expect(q.q("[data-banner=examples]").textContent).toContain("its public library");
+  expect(q.q("[data-banner=examples]").textContent).not.toContain("not your data");
 });
 
 test("the Modules screen says, for every module, whether CASE found it and why; one failing never empties another's row; Ask again reads again", async () => {
@@ -140,4 +141,13 @@ test("only the analyst has these screens: a leader's address for them is Home", 
   await p.settle();
   expect(p.root.querySelector("[data-screen=home]")).not.toBeNull();
   expect(p.root.querySelector("[data-line=modules]")).toBeNull();
+});
+
+test("the banner's words depend on what CASE's table says the module ships: invented examples say they are not your data, a public library does not", () => {
+  expect(noDataBanner("LOADOUT", "loadout", "examples")).toBe("These are the examples that ship with LOADOUT. They are not your data. To show your own, set a data folder under family.modules.loadout.data in the configuration.");
+  expect(noDataBanner("HUNT", "hunt", "library")).toBe("These are the plans that ship with HUNT, its public library. No data folder of your own is set. To show your own, set a data folder under family.modules.hunt.data in the configuration.");
+  expect(homeNote(true, false)).toBe("showing examples, not your data");
+  expect(modulesBanner(true, true)).toContain("Those are not your data.");
+  expect(tokenInfo("hunt")!.ships).toBe("library");
+  expect(FAMILY_TOKENS.filter((t) => t.token !== "hunt").every((t) => t.ships === "examples")).toBe(true);
 });

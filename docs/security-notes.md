@@ -138,7 +138,7 @@ What stays weak:
 - **A configured command is code the person chose to run.** CASE checks what it prints, not what it does. A module that writes, calls out or reads elsewhere is not stopped by CASE; the family's own "takes no action" tests are what hold that. Its working folder is its own, but it runs as the person who started the server and can read what that person can read.
 - **`private` is the module's word.** CASE shows it and keeps module data away from models (nothing here reaches a pipeline or a pack); it cannot check it. A module that does not say is shown as private.
 - **A tile is not custody.** Nothing a tile showed is recorded. A screen says when it was read and from which version; that is all.
-- **Examples can be mistaken for data.** With no data folder a module answers from the examples it ships, with exit 0 and often `private: false`; nothing in its answer says so. CASE says it from its own configuration, in a banner on every family screen.
+- **Shipped content can be mistaken for data.** With no data folder a module answers from what it ships (invented examples, or for HUNT its public library), with exit 0 and often `private: false`; nothing in its answer says which. CASE says it from its own configuration and its own table of what each module ships (`src/family/tokens.ts`), in a banner on every family screen; the table is CASE's knowledge of the module, not the module's word.
 - **The hash shows an accident, not an author.** A catalogue whose hash matches was not changed by accident; a module that prints a consistent lie is believed.
 
 ## What the page guarantees

@@ -282,6 +282,6 @@ test("the README says what 0.40.0 changes for an existing data folder: every che
 });
 
 test("the README says how a family module is configured, that it is read only, that examples carry a banner, and the real-module test it keeps", () => {
-  for (const words of ["## Family modules", "family:\n  modules:", "`command`", "without a shell", "`not set up`", "not your data", "bun run family check", "tests/family/real-hunt.test.ts", "tests/family/pins.json", "Workbench 0.41.0"]) expect({ words, named: README.includes(words) }).toEqual({ words, named: true });
+  for (const words of ["## Family modules", "family:\n  modules:", "`command`", "without a shell", "`not set up`", "not your data", "public library", "bun run family check", "tests/family/real-hunt.test.ts", "tests/family/pins.json", "Workbench 0.41.0"]) expect({ words, named: README.includes(words) }).toEqual({ words, named: true });
   expect(Object.keys(SCRIPTS)).toContain("family");
 });

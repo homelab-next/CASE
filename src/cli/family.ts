@@ -4,6 +4,7 @@
 import { ConfigError, loadConfig } from "../modules/config";
 import { FamilyReader } from "../family/service";
 import { tokenInfo } from "../family/tokens";
+import { modulesBanner, noDataWord } from "../family/wire";
 
 const USAGE = "usage: bun run family check [<module>] [--config <file>]";
 export interface Io { log(line: string): void; error(line: string): void }
@@ -35,7 +36,7 @@ export async function family(argv: string[], io: Io): Promise<number> {
   const rows = view.modules.filter((m) => token === undefined || m.token === token);
   const table = [["Module", "Version", "Contract", "Data", "State"], ...rows.map((m) => [
     m.token, m.version ?? "", m.contract === null ? "" : String(m.contract),
-    m.state === "not set up" ? "" : m.data === "set" ? "folder set" : "no folder: examples",
+    m.state === "not set up" ? "" : m.data === "set" ? "folder set" : noDataWord(m.ships, true),
     `${m.state}${m.changed === null ? "" : ` (changed: ${m.changed})`}`,
   ])];
   const widths = table[0]!.map((_, i) => Math.max(...table.map((r) => r[i]!.length)));
@@ -45,7 +46,7 @@ export async function family(argv: string[], io: Io): Promise<number> {
     const err = reader.stderrOf(m.token);
     if (m.state !== "answering" && m.state !== "not set up" && err !== "") io.log(`${m.token}: standard error:\n${err.trimEnd().split("\n").map((l) => `  ${l}`).join("\n")}`);
   }
-  if (rows.some((m) => m.examples)) io.log("Some modules have no data folder set and answer from the examples they ship. Those are not your data.");
+  if (view.examples || view.library) io.log(modulesBanner(rows.some((m) => m.examples && m.ships === "examples"), rows.some((m) => m.examples && m.ships === "library")));
   return rows.some((m) => (token !== undefined || m.state !== "not set up") && m.state !== "answering") ? 1 : 0;
 }
 

@@ -191,8 +191,8 @@ test("no data folder set: the module's shipped examples are shown and the view s
   if (!a.ok) throw new Error(a.say);
   expect(a.view.examples).toBe(true);
   const m = await reader(stub(good()), false).modulesView();
-  expect(m.examples).toBe(true);
-  expect(m.modules.find((x) => x.token === "hunt")).toMatchObject({ state: "answering", data: "none", examples: true, count: "2 plans" });
+  expect(m).toMatchObject({ examples: false, library: true });   // HUNT ships its public library, not invented examples
+  expect(m.modules.find((x) => x.token === "hunt")).toMatchObject({ state: "answering", data: "none", examples: true, ships: "library", count: "2 plans" });
 });
 
 test("the version differing from `seen` is a note, never a refusal", async () => {

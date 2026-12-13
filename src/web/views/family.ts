@@ -1,7 +1,8 @@
 // The family screens: the Modules screen, a module's list and one item of it. They draw CASE's own text-only shape (src/family/wire.ts) with the
 // page's `h()`: every string a module printed is a text node, no value becomes markup, an address, a class name or a command. A tier is one of four
 // words and picks the tag kind from a fixed list. A module's text is never passed to the Markdown renderer, and a URL in it stays text.
-import type { FamilyItemView, FamilyListView, FamilyModuleView, FamilyModulesView, Tier } from "../../family/wire";
+import { modulesBanner, noDataBanner, noDataWord } from "../../family/wire";
+import type { FamilyItemView, FamilyListView, FamilyModuleView, FamilyModulesView, Ships, Tier } from "../../family/wire";
 import type { Screen, Shell } from "../app";
 import { tag } from "../chips";
 import type { TagKind } from "../chips";
@@ -13,9 +14,8 @@ const when = (iso: string): string => `${iso.slice(0, 10)} ${iso.slice(11, 16)} 
 const labelOf = (mode: string): string => MODES.find((m) => m.id === mode)?.label ?? mode;
 
 /** The banner every screen carries while a module answers from the examples it ships. */
-function examplesBanner(shell: Shell, name: string, key: string): HTMLElement {
-  return shell.ui.h("p", { class: "banner say", role: "note", data: { banner: "examples" } },
-    `These are the examples that ship with ${name}. They are not your data. To show your own, set a data folder under family.modules.${key}.data in the configuration.`);
+function examplesBanner(shell: Shell, name: string, key: string, ships: Ships): HTMLElement {
+  return shell.ui.h("p", { class: "banner say", role: "note", data: { banner: "examples" } }, noDataBanner(name, key, ships));
 }
 
 /** The Modules screen: one row for every module the configuration names, and the module of each tile. */
@@ -32,10 +32,10 @@ export function modulesView(shell: Shell): Screen {
     clear(from);
     from.append(`Read from the configuration and from each module's describe at ${when(v.read_at)} · `, again, " ", tag(ui, "human", "read only", "Nothing here writes to a module or to a case"));
     clear(body);
-    if (v.examples) body.append(h("p", { class: "banner say", role: "note", data: { banner: "examples" } }, "Some modules have no data folder set and answer from the examples they ship. Those are not your data."));
+    if (v.examples || v.library) body.append(h("p", { class: "banner say", role: "note", data: { banner: "examples" } }, modulesBanner(v.examples, v.library)));
     const rows = v.modules.map((m: FamilyModuleView) => h("tr", { data: { module: m.token } },
       h("td", null, m.name), h("td", null, m.version ?? ""), h("td", null, m.contract === null ? "" : String(m.contract)),
-      h("td", null, m.state === "not set up" ? "" : m.data === "set" ? "a folder is set" : "no folder set: examples"),
+      h("td", null, m.state === "not set up" ? "" : m.data === "set" ? "a folder is set" : noDataWord(m.ships)),
       h("td", null, tag(ui, m.state === "answering" ? "done" : "attention", m.state), m.changed === null ? null : h("span", { class: "muted" }, ` changed: ${m.changed}`), m.say === null ? null : h("div", { class: "say", role: "status" }, m.say)),
       h("td", null, m.tiles.map(labelOf).join(", "))));
     body.append(h("table", { name: "Modules" },
@@ -74,7 +74,7 @@ export function familyListView(shell: Shell, module: string): Screen {
     body.append(...lead);
     const v = view;
     if (v === null) return;
-    if (v.examples) body.append(examplesBanner(shell, v.name, v.token));
+    if (v.examples) body.append(examplesBanner(shell, v.name, v.token, v.ships));
     body.append(from(v));
     const found = h("span", { class: "muted", role: "status" });
     const table = h("tbody", null);
@@ -129,7 +129,7 @@ export function familyItemView(shell: Shell, module: string, id: string, section
   const draw = (v: FamilyItemView): void => {
     clear(body);
     el.querySelector("h1")!.textContent = `${v.id} ${v.title}`;
-    if (v.examples) body.append(examplesBanner(shell, v.name, v.token));
+    if (v.examples) body.append(examplesBanner(shell, v.name, v.token, v.ships));
     body.append(h("p", { class: "from muted" }, `From ${v.name} ${v.version} · read ${when(v.read_at)} · ${v.private ? "private" : "public content"} · `, tag(ui, "human", "read only", "Nothing here writes to a module or to a case"),
       v.plan_hash8 === null ? "" : ` · plan ${v.plan_hash8}…`));
     body.append(h("div", { class: "chips", role: "group", name: "Sections" }, v.sections.map((s) =>

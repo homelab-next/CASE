@@ -33,6 +33,9 @@ async function theFamily(path: string): Promise<void> {
   await tab.click("[data-mode=hunt]");
   await tab.waitFor(`document.querySelectorAll("[data-screen=family] tbody tr").length === 2`);
   expect(await text("[data-screen=family] tbody tr td:nth-child(2)")).toBe(EVIL);
+  // at 1400 px no chip is taller than one line and no heading or chip breaks inside a word
+  expect(await tab.evaluate<number>(`innerWidth`)).toBe(1400);
+  expect(await tab.evaluate<string[]>(`[...document.querySelectorAll("[data-screen=family] .tag, [data-screen=family] .chip, [data-screen=family] th")].filter((e) => e.getClientRects().length > 1 || e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).lineHeight || "30") * 1.6).map((e) => e.textContent)`)).toEqual([]);
   expect(await loose()).toBe(0);
   await tab.click("[aria-label='Open T1001']");
   await tab.waitFor(`document.querySelector("pre.bytes") !== null`);

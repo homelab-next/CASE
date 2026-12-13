@@ -28,11 +28,11 @@ test("family check prints one row a module: version, contract, data, state; exit
   expect(await t.run(["check", "hunt"])).toBe(0);
 });
 
-test("a module with no data folder says it answers from examples", async () => {
+test("a module with no data folder says what it answers from: HUNT, its public library", async () => {
   const t = setup(good, "", false);
   expect(await t.run(["check"])).toBe(0);
-  expect(t.out.join("\n")).toContain("no folder: examples");
-  expect(t.out.join("\n")).toContain("not your data");
+  expect(t.out.join("\n")).toContain("no folder: public library");
+  expect(t.out.join("\n")).toContain("public library they ship");
 });
 
 test("a failing module is exit 1 and the text it printed on standard error is shown, cleaned of control characters, which the page never shows", async () => {

@@ -127,7 +127,7 @@ export class FamilyReader {
     if (conf.seen !== undefined && conf.seen !== c.version) notes.push(`changed: was ${oneLine(conf.seen, 64).text}`);
     return {
       view: {
-        token, name, title: d.title, unit: TILE_MODULES.find((m) => m.token === token)?.unit ?? "rows", version: c.version, read_at: iso(this.now()), private: d.catalogue.private, hash8: hash8(c.hash), examples: conf.data === undefined, whole: c.whole,
+        token, name, title: d.title, unit: TILE_MODULES.find((m) => m.token === token)?.unit ?? "rows", version: c.version, read_at: iso(this.now()), private: d.catalogue.private, hash8: hash8(c.hash), examples: conf.data === undefined, ships: tokenInfo(token)!.ships, whole: c.whole,
         more, left_out: leftOut, notes, columns: ["Title", ...cols, "Does"], rows,
         meanings: d.statuses, from_memory: null,
       },
@@ -185,7 +185,7 @@ export class FamilyReader {
       ok: true,
       view: {
         token, name: tokenInfo(token)!.name, id, title: oneLine(a.data.title, CELL_MAX).text, version: a.version || o.described.version, read_at: iso(this.now()),
-        private: a.private, examples: this.modules[token]!.data === undefined, whole: a.whole, notes,
+        private: a.private, examples: this.modules[token]!.data === undefined, ships: tokenInfo(token)!.ships, whole: a.whole, notes,
         section: wanted, platform, sections: o.described.sections.filter((s) => known.sections.has(s.name)), platforms: [...known.platforms].sort(),
         trust_line: oneLine(trust.line, CELL_MAX).text, statuses, plan_hash8: known.hash, text: text.text, missing,
       },
@@ -197,7 +197,7 @@ export class FamilyReader {
     const tokens = FAMILY_TOKENS.map((t) => t.token).filter((t) => this.modules[t] !== undefined || TILE_MODULES.some((m) => m.token === t));
     const rows = await Promise.all(tokens.map((t) => this.moduleRow(t)));
     const set = rows.filter((r) => r.state !== "not set up");
-    return { read_at: iso(this.now()), modules: rows, answering: rows.filter((r) => r.state === "answering").length, set_up: set.length, examples: set.some((r) => r.examples) };
+    return { read_at: iso(this.now()), modules: rows, answering: rows.filter((r) => r.state === "answering").length, set_up: set.length, examples: set.some((r) => r.examples && r.ships === "examples"), library: set.some((r) => r.examples && r.ships === "library") };
   }
 
   private async moduleRow(token: string): Promise<FamilyModuleView> {
@@ -205,12 +205,12 @@ export class FamilyReader {
     const tiles = TILE_MODULES.filter((m) => m.token === token).map((m) => m.mode);
     const base = { token, name: info.name, tiles };
     if (this.modules[token] === undefined) {
-      return { ...base, state: "not set up", say: notSetUp(token), version: null, contract: null, data: "none", examples: false, changed: null, count: tiles.length > 0 ? "not set up" : null };
+      return { ...base, state: "not set up", say: notSetUp(token), version: null, contract: null, data: "none", examples: false, ships: info.ships, changed: null, count: tiles.length > 0 ? "not set up" : null };
     }
     const conf = this.modules[token]!;
     const data = conf.data === undefined ? "none" : "set";
     const o = await this.open(token);
-    if (!o.ok) return { ...base, state: o.state, say: o.say, version: null, contract: null, data, examples: false, changed: null, count: tiles.length > 0 ? o.state : null };
+    if (!o.ok) return { ...base, state: o.state, say: o.say, version: null, contract: null, data, examples: false, ships: info.ships, changed: null, count: tiles.length > 0 ? o.state : null };
     let state: ModuleState = "answering";
     let say: string | null = null;
     let count: string | null = null;
@@ -221,7 +221,7 @@ export class FamilyReader {
       else { state = l.state; say = l.say; count = l.state; }
     }
     return {
-      ...base, state, say, version: o.described.version, contract: o.described.contract, data, examples: conf.data === undefined,
+      ...base, state, say, version: o.described.version, contract: o.described.contract, data, examples: conf.data === undefined, ships: info.ships,
       changed: conf.seen !== undefined && conf.seen !== o.described.version ? `was ${oneLine(conf.seen, 64).text}` : null, count,
     };
   }
