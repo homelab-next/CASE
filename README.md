@@ -1,6 +1,6 @@
 # CASE: Case Analysis & Synthesis Environment
 
-CASE is an analyst workbench with a browser page. You ask a question about your own network, agents plan and run the queries and draft findings, and you stay at the gates: nothing is published until you press Approve. TypeScript on Bun (1.3 or later), version 0.41.0. The repository has no licence file. Inside the code it still carries the old name `research-workbench`, and the page is titled Workbench; on GitHub it is `homelab-next/CASE`. More on names and the ledger: [docs/about.md](docs/about.md).
+CASE is an analyst workbench with a browser page. You ask a question about your own network, agents plan and run the queries and draft findings, and you stay at the gates: nothing is published until you press Approve. TypeScript on Bun (1.3 or later), version 0.41.0. Apache License 2.0 (`LICENSE`, `NOTICE`). Inside the code it still carries the old name `research-workbench`, and the page is titled Workbench; on GitHub it is `homelab-next/CASE`. More on names and the ledger: [docs/about.md](docs/about.md).
 
 ## Status
 
