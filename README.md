@@ -95,3 +95,6 @@ CASE reads other modules of the family through the commands its configuration na
 - [docs/superpowers/specs/2026-11-23-investigation-slice-design.md](docs/superpowers/specs/2026-11-23-investigation-slice-design.md): the design of the first slice and what it leaves out.
 
 Tests: `bun test` (the whole suite takes about 25 minutes; `bun test tests/repo` covers this README and the docs).
+
+Before a push: `tools/check` (the privacy scan, the copies, the suite; `--fast` for the quick part).
+Pre-push hook: `tools/install-prepush-hook.sh` (add `--fast` for the quick part).
