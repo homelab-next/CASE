@@ -1,0 +1,27 @@
+# Known limits
+
+- Build with help offers the models that the loops' stages name, so in the interface a builder conversation cannot be given the sample's scripted builder (`scripted / sample-builder`); the tests above set it through the conversation's model route.
+- A route that is in flight cannot be ended. Stopping the run stops what comes next, not a query already started.
+- A lookup run from the Pivot budget block is recorded, but is not part of the route's trail.
+- The files database is rebuilt for each query, so a large file source is slow.
+- The entry stream has no backpressure limit, and each read opens the case again.
+- A family module's private data is on the screen for whoever can open the loopback address, as a case is; `private` is the module's own word. See [docs/security-notes.md](security-notes.md).
+- There is no sign-in. The server answers on `127.0.0.1` only, for one person on one machine. See [docs/security-notes.md](security-notes.md) for what is and is not guaranteed.
+- Source text is untrusted. Rows, notes and manifest text from a source are shown as text and treated as data, but a source can still say something misleading.
+- A source's own words can reach a model. Text from an untrusted root (source and pivot titles, quality notes, the titles of cards made from its sources) is withheld from what a model is shown, but a source from a trusted root can still say something misleading.
+- The lake guard is strict, and it is written for one query engine's rules. It has been tested against a stand-in, not against every way an engine can read a statement. Treat it as one safeguard among several (read-only access, `adhoc: false`, the row estimate and the budget), not the only one.
+- A card that a published product cites can be discarded afterwards. The published bundle is unchanged, but the case no longer shows the card as live.
+- A server error from a case ledger that cannot be read shows as a generic 500.
+- A playbook cannot be given a budget: a costly lookup in it waits, and a person runs that pivot by hand.
+- A step starts from the type its earlier step's pivot yields, not from a named column of its rows.
+- The fast model (`fast_model` in a stage manifest) has no dropdown; it is set in the manifest only.
+- Run one researcher at a time against a real lake (`research.parallel: 1`, which `new-root` sets).
+- A statement by the person is not drawn in the Timeline or the Graph: it observed nothing in a source. Its values show on its card.
+- A reviewer that keeps failing a draft only over a value you overruled pauses the run each time (it cannot move the value back, but "Evaluation failed on this revision" stays a publish blocker): edit the draft, or choose another model for that reviewer.
+- An overrule sets a finding's likelihood, confidence or place in code; the confidence basis and reasoning are the analyst's until its next Assemble pass rewrites them. An overrule made with no run in progress reaches the next run's drafts but is not sent to the analyst as a reason.
+- A blocking question holds the run after its stage's pass, not inside it: that stage does not run again on resume, so it finished its work without the answer. The stages after it read the answer.
+- The case store may be shared by several workbenches, so a temporary `.part` file an unload left behind after a stop is never removed by the workbench: the Case store view and `store list` count it as a leftover, and you remove it by hand. Its name carries the case's marking (`.tmp-CASE-1.TLP-AMBER-<pid>-<uuid>.part`), and it is a whole copy of the case.
+- An unload never replaces a file of another case that has the same id (two workbenches sharing a store or an export folder both have a CASE-1), nor a later or diverging copy of the same case: it is refused and nothing is written. It replaces only an earlier copy of the same case. A store or `--to` folder inside `<data_dir>/cases` is refused.
+- The Case store view and `store list` check each file against its own ledger: a file whose `case.json` gives another title, question, marking, starting value, status or products than its ledger is listed as unreadable, and a load refuses it.
+- A case file from another workbench whose id this workbench used once, for a case now unloaded elsewhere (not to this store), cannot be told from that case coming back, so it loads.
+- A tab does not read the custody or the blobs of a case while it is being unloaded. A read already on its way when the unload began is refused with 409 (the browser may log that); it is not shown as a failed check, and it is asked again if the case stays.

@@ -106,3 +106,7 @@ The acceptance test builds a small setup (stack plus effects only) and runs thre
 ## What no ledger proves
 
 The ledgers prove the sequence of requests, approvals, executions and queries, and that the hashes hold. They do not prove that a containment worked in the real world. Only a later query of simulated time shows what the effect was, and only in the simulator.
+
+## Overview
+
+In a synthetic `--effects` setup a person can request, approve and execute a containment action (isolate a host, disable an account). The one connector is a simulator: it reports only accepted or refused and the target's state, and an analyst learns whether containment took only by querying later simulated time. Acting is refused in any real setup. See `docs/effects.md`, and `docs/seats.md` for the execute gate.

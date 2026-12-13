@@ -30,6 +30,7 @@ import { synthAnswer } from "../../src/synth/answer";
 import { setupOf } from "../../src/synth/setup";
 import type { SynthContext } from "../../src/synth/setup";
 import { readIndex, synthTasks } from "../../src/synth/tasks";
+import { README as README_AND_DOCS } from "../helpers/readme-docs";
 
 const REPO = join(import.meta.dir, "..", "..");
 const STACK: Partial<SynthParams> = { ...TINY_PARAMS, layout: "stack" };
@@ -293,7 +294,7 @@ test("the health week runs on the scripted model over the stack's six sources, a
 // ---------- the documents ----------
 
 test("the README and docs/synthetic-company.md describe the stack layout: the build, the pin, its sources, its case types and its pivots", () => {
-  const readme = readFileSync(join(REPO, "README.md"), "utf8");
+  const readme = README_AND_DOCS;
   const doc = readFileSync(join(REPO, "docs", "synthetic-company.md"), "utf8");
   expect(readme).toContain("bun run synth build <synth> --scripted --layout stack");
   expect(readme).toContain("pinned to the tag `v0.18.1`");

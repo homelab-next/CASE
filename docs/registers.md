@@ -104,3 +104,7 @@ Limit: the closure truth is partly circular. A claim is true when the lake holds
 - #21 `pir-register` and the `pir` register (needs the PL product kind): later.
 - The `systems` register and the `not-system-owner` separation clause: later; the clause stays reserved.
 - Pack, export or import of a register; a real-setup claim intake; a register read by a loop that is not triggered.
+
+## Registers: overview
+
+Exceptions (waivers) and plan-of-action items are kept in registers of their own, a hash-chained ledger beside the cases. Only a publish gate a person passes writes an entry, from what was signed and the subject the case was handed; a case reads a register only through a version it bound at its start, and a claim that an item is fixed is closed by measurement or, if a person attests, recorded as overruled. The stack layout's control test, control assessment, exception review and remediation verify loops use them. What is built, the controls month, `synth claims`, what `verify` checks and what it cannot prove, and what is deferred are in [docs/registers.md](registers.md).

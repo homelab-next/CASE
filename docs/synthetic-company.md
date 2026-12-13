@@ -353,3 +353,92 @@ bun run synth claims --plant N --config <dir>/config.yaml
 
 Its public file is `<setup>/claims.json`; the truth of each claim is kept beside the cases and read only by `bun run synth answer`. The closure truth is partly circular, as [registers.md](registers.md) explains. Nothing in the month is a person's signature: personas pass the gates of the synthetic month and every such entry is recorded `simulated`.
 
+
+## Build and use a setup
+
+A **synthetic setup** is a whole workbench over an invented company: pivot's fake lake (a month of thirteen log sources, with their noise,
+their mess and nine planted storylines), a root over it, and the ground truth of each storyline. It is for practising investigations and for
+giving the improve loop tasks whose answers are known. It shares nothing with your own setup: it is built in a folder of its own, with its
+own data folder, its one trusted root and its own configuration, and it never reads or writes `<lake>`, your data folder, your roots or your
+configuration. Everything in it is synthetic. What is in it, how a query is priced and where its answers are kept is in
+[docs/synthetic-company.md](synthetic-company.md).
+
+Build one in a new or empty folder `<synth>` outside `<repo>`, on the scripted model or on a model of yours:
+
+```bash
+bun run synth build <synth> --scripted
+bun run synth build <synth> --base-url http://127.0.0.1:1234/v1 --model example/model-a
+```
+
+`--layout stack` builds the same company in pivot's second shape, a security stack's: a Wazuh archive (`wazuh_events`, with the UniFi
+firewall's CEF lines in it), the OpenSearch alert index (`wazuh_alerts`), seven OCSF tables, a SafeLine-style WAF (`safeline_attack_events`
+and a modelled `waf_requests`), a honeypot (`honeypot_events`) and Wazuh's agent list (`wazuh_agents`), six sources in all, with eleven
+storylines, two of them of the case types `web-attack` and `blocked-connection`. With no flag, or `--layout generic`, the build is the one
+above, unchanged:
+
+```bash
+bun run synth build <synth> --scripted --layout stack
+```
+
+Its pivots read the tools' JSON with SQLite's `json_extract` (Trino spells it `json_extract_scalar`), its health week is compared over the
+stack's own profile pivots, and a stack seed's costly step is accepted with a budget; what each table mirrors, its storylines, its mess and
+three worked pivots are in [docs/synthetic-company.md](synthetic-company.md#the-stack-layout-the-same-company-in-a-security-stacks-shape).
+
+**Alert triage.** A stack setup also holds an L1 queue (the alerts at level 8 or more, grouped per entity within two hours), a modelled ITSM source
+(changes and a CMDB) and loop #1, `intake-triage`, of the case type `alert-triage`. The analyst drafts a **`triage-note`** with the stage tool
+`propose_disposition` (a disposition and a route; code fills the alerts it disposes and the seats its route reaches), a `soc-analyst` seat signs the
+publish gate, and the note is scored in code by the **`cost` scorer**: a true alert called false costs the whole task, a false one called true a part
+of it. `bun run synth triage` makes the queue's cases in time order, blind to what is true of them; `bun run synth seed-tasks --triage` seeds a
+stratified blind sample for an improve run; `bun run synth queue --score` prints the class-balanced score; and the **queue view** (`#/queue`) lists the
+triage cases with their disposition, route and seats once published. A generic setup has none of it. What it is and how it is scored is in
+[docs/triage.md](triage.md).
+
+The build refuses a folder that is not empty, a folder inside this repository, and a folder that is, holds or sits inside the data folder, a
+root or a store of the configuration the workbench would load with no `--config`, and it fails closed: when that configuration is named
+but does not load, the build is refused, naming it. It prints the tables with their simulated sizes and the storylines placed by a neutral
+label (`story-1` … `story-9`) and case type, never an id, a title or whether one is malicious: an agent working a case is never told which
+storyline it is. A `--scripted` setup's stages name the scripted model `synth-run`,
+which is not shipped: write `<synth>/root/scripts/synth-run.yaml` before a run. Every other form takes the setup's own configuration and
+refuses one with no `synth.json` beside it, so a synthetic case is never made in your data folder:
+
+```bash
+bun run serve --config <synth>/config.yaml
+bun run synth tasks --config <synth>/config.yaml
+bun run synth answer CASE-1 --config <synth>/config.yaml
+bun run synth seed-tasks --config <synth>/config.yaml
+bun run improve start investigation --type suspicious-signin --marking TLP:GREEN --config <synth>/config.yaml
+```
+
+`serve` opens the setup on port 4757. `synth tasks` (with the server stopped) makes a case for each storyline's task, titled `[synthetic] …`,
+of its case type, marked `TLP:GREEN`, and puts its ground truth beside the cases folder, at `<data>/synth-truth/<case>/ground-truth.json`.
+Work the case as any other; once it is published, `synth answer` sets its known answer from that truth, as you. `synth seed-tasks` makes, for
+each storyline, a case of the scripted seed loop `synth-seed`, accepts its plan with no budget, approves its product and sets its known answer:
+a task for the improve loop at once, with nothing costly run. Its product judges nothing (it is not the answer, so Propose is never shown the
+truth). `improve start` then tries changed versions of the investigation loop against those tasks. `bun run synth show --config
+<synth>/config.yaml` prints the setup and the case each storyline label became; `tasks --only story-2` and `seed-tasks --only` take labels;
+`--reveal` maps each label to its storyline and verdict, and spoils the cases.
+
+**Source health.** Besides the storylines, a setup built with pivot v0.4.0 holds a truth of the sources' own health for each week of the
+period (`<synth>/truth/source-health-<k>.json`, at most 5; a tiny setup has one), made from what the mess did. `synth tasks` makes a case of
+the type `source-gap` for each, labelled `health-1`, `health-2` …, which the loop `source-health` works: `profile` proposes a plan of aggregate-only
+profile queries in code and waits at the plan gate for you, `research` runs what you accept, `compare` turns the stored results and the
+sources' quality notes into items in code, and the analyst assembles a **conformance report**: its items, each `conform`, `deviate` or
+`unknown`, measured or declared by code or stated by the analyst. Its known answer scores the deviating items as a set, with the gap's hours
+and the clock skew's minutes as metrics. `seed-tasks` seeds one with the plan accepted in its free steps only, with no budget, so only the free sources are measured.
+What the parts, the envelope and the two stages are is in [docs/known-answers.md](known-answers.md); slice 17 adds signers, slice 18
+the triage note's disposition and route.
+
+**What costs money there.** Nothing is real money: the `fakeathena` connector bills in simulated USD, as a scanning lake does. Seven sources
+are costly (`signins`, `process`, `dns`, `proxy`, `flows`, `email`, `cloud`): 5 USD a terabyte of the simulated bytes a statement reads, only
+the days its window touches and the share of the columns it names, at least 10 MB a query. `reputation` costs 0.002 USD a lookup; `groups`,
+`dhcp`, `wifi`, `vulns` and `assets` are free. At the plan gate each costly step shows its estimate in USD, made by an estimate query the
+runner records, and waits for the budget you give it; a budget below the estimate runs nothing of it:
+
+```bash
+bun run investigate accept-plan CASE-1 --budget s2=0.5 --config <synth>/config.yaml
+```
+
+**Sizes.** The default company (30 days, 200 people, 300 hosts, 3 sites) is a lake file of about 1.1 GB whose tables read, at the default
+scale, as a few terabytes. The tests build a tiny one (4 days, 12 people, 16 hosts, 2 sites, a twentieth of the volume): a file under 1 MB
+whose tables read as about 13 GB. A build is projected first (the rows of each table at their width, times 1.8 for SQLite's overhead), and one
+projected over 2 GB is refused before a file is made; take fewer days, hosts, people or less volume.

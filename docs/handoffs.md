@@ -58,3 +58,15 @@ For a handoff decision, verify checks that the seat is one the request names, th
 ## Matter handoffs (slice 24)
 
 A cybercrime matter's loops (evidence intake, examination, investigation, legal package) hand work to one another like any other handoff. The links are records and the labels are recorded, not enforced (see [compartments.md](compartments.md)). Intake triage has no route to a matter: PATH has no such route, so a person starts the matter (see [evidence.md](evidence.md)).
+
+## Handoffs and links: overview
+
+A **handoff** is one case starting work in another case. Each kind is recorded in both cases' ledgers, and a request does not start the receiver until the named seat accepts it at the receiver's gate. The kinds are: `child` and `child-async` (a child case the sender waits on or does not), `spawn` (a case started and left to run), `request` (accepted by a seat at the receiver's gate before it runs), and `notify` and `escalate`. Notify and escalate are built, but no stack loop uses them yet. A loop fans out to at most `loops.max_fan_out` receivers at once (default 16, at most 64), and a `collect` stage waits for them; items beyond the cap are recorded and never started.
+
+A loop declares its handoffs under the `handoffs` key. They fire after the loop's signed publish. An unknown receiver, a handoff to the case itself, a cycle, or a fan-out above the cap is refused when the loop loads. The **Links** panel of a case lists its handoffs both ways, and the queue has a **Handoff** column.
+
+The stack layout adds two report kinds: an **action request** (AR, whose list of proposed changes is `changes`) and an **after-action** (AA). Its three loops are the incident-response hub, the after-action and the action-request loops. Intake triage (version 2) sends an escalated triage to the hub as a request and starts the investigation as a spawn. The hub fans out over the delivered product, and each receiving case takes its loop's case type. Incident-response hands off on the product of kind `assessment`, and the hub to after-action edge is a spawn. Publishing an AR needs a seat of soc-analyst, threat-analyst, security-architect or security-manager; the accepting owner's seat is not checked at publish yet.
+
+In the stack org, persona-ir holds the seat ir-lead. Under `not-requester`, the requester cannot accept their own request. In a setup with no org file there is no separation of duties between cases; that is a provisional ruling, and the owner may overrule it. `verify` prints a line for each handoff, and a received request prints twice, once in each ledger.
+
+Open items: an AR stays prose plus a verify plan; links reveal that a case exists until compartments exist; loops #27 and #28 are built in slice 21 (#42 is dropped, see docs/registers.md); loops #29, #53 and #46 are built in slice 22 (see [docs/org-data.md](org-data.md)); and the action-request receiver is a stand-in. The details are in [docs/handoffs.md](handoffs.md).

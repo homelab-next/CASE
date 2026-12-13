@@ -70,3 +70,7 @@ The month acceptance test checks that every case verifies, replays equal to live
 - Compartments and TLP do not hide anything, and nothing here refuses a request by label.
 - `#33 legal-review` is not built.
 - The `synthetic-72h` clock is invented. No real statute is modelled; real regimes wait for a later slice.
+
+## Overview
+
+Slice 23 adds insider inquiries, a deconfliction check and a breach assessment on an invented 72-hour clock, built with `synth build --org --insider`. Seats for counsel, privacy officer, HR partner and a white cell are personas in synthetic setups only. Compartment and TLP labels are recorded and verified but never enforced; the future access layer will do that. The details, limits and the first month are in [docs/insider-legal.md](insider-legal.md).

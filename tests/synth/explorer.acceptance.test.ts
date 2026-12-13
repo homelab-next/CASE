@@ -29,6 +29,7 @@ import { synthTasks } from "../../src/synth/tasks";
 import type { SynthContext } from "../../src/synth/setup";
 import { setupOf } from "../../src/synth/setup";
 import { readIndex } from "../../src/synth/tasks";
+import { README as README_AND_DOCS } from "../helpers/readme-docs";
 
 const STACK: Partial<SynthParams> = { ...TINY_PARAMS, layout: "stack" };
 const STORY = "waf-burst";
@@ -240,7 +241,7 @@ test("a costly step of the person's plan accepted with no budget does not run", 
 
 test("the README and the GUI guide describe the explorer at the plan gate: its two buttons, the rules it keeps and what it cannot do", () => {
   const repo = join(import.meta.dir, "..", "..");
-  const readme = readFileSync(join(repo, "README.md"), "utf8");
+  const readme = README_AND_DOCS;
   const guide = readFileSync(join(repo, "docs", "gui-guide.md"), "utf8");
   for (const text of [readme, guide]) for (const w of ["Edit in explorer", "Accept edited plan", "Propose only", "probe child"]) expect({ w, named: text.includes(w) }).toEqual({ w, named: true });
   for (const w of ["/api/cases/:id/explorer/", "separation of duties", "`via`", "pinned"]) expect({ w, named: readme.includes(w) }).toEqual({ w, named: true });

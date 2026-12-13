@@ -91,3 +91,11 @@ A setup that is already built is not changed: `--hardened` applies to a build ma
 - No asks credit is given for #29.
 - The badge table is deferred to slice 23, with the other person-level data that needs a compartment.
 - The tenancy is three units in one lake. Whether units should be tenants is open (Q5).
+
+## Org-shaped data and hardened builds: overview
+
+
+A stack setup built with `--org` (and `--variants N` for more placements of each storyline) adds an invented org: three business units with owner seats, modelled people, HR events, helpdesk tickets and entitlements (TLP:AMBER, invented people only, built only with `--org`), the access-review, connectivity and capability loops, and three scoring commands, `synth answer`, `synth route-score` and `synth discriminate`. What it holds, its markings and its limits are in [docs/org-data.md](org-data.md).
+
+
+`synth build --layout stack --hardened` builds the stack storylines to the standard the org, insider and evidence layers already meet: no query separates a storyline's rows from the background's but its intended signals (PATH v0.12.0's opt-in parameter; stack layout only, with or without `--org`, `--insider`, `--evidence`). Use it for measurement and improvement runs on the triage loop, because the older storylines have artifact tells. A setup that is already built is not changed, and a baseline or a measurement is comparable only within the same build mode. See [docs/org-data.md](org-data.md).

@@ -223,3 +223,39 @@ with `not-author` and `not-same-team` against the Harden phase's authors, then a
 remains). It needs two things this slice leaves out: separation of duties across cases (a clause that reads the children's ledgers, as
 verify's links already do) and request and spawn handoffs between cases (slice 19). Seats, rules, sign-offs and decision records as built
 here carry over unchanged.
+
+## Seats and signed gates: overview
+
+A gate can name who signs it. An org file, a manifest of kind `org` in a trusted root, lists teams, **seats** (each acting as the seat
+kinds its NICE work roles justify) and the persons who hold them over windows; the configuration names it with `org: <id>`. A gate's
+stage names its signers, `signers: { seats, quorum, sod }`, and the org may only strengthen that rule (narrower seats, a larger quorum,
+more clauses), so a tiered or a swarm SOC is a change of the org file only. Each sign-off is a `gate.signed` entry in a seat's name,
+judged against the clauses `not-author`, `not-requester` and `not-same-team` from the case's own ledger, when you sign and again by
+`bun run verify`. One person may sign a gate whose clauses they fail only with the org's `single_signer_sod` policy, which is off by
+default and allowed only in an org of one person; the sign-off records what it waived. A **decision gate** is a publish gate with
+options: the analyst drafts a decision record, the signers choose, and code records the decision. With no `org:` key nothing changes: a
+small org of one person passes any gate that names no seats, as before. There is no sign-in: a second person signs by running the
+workbench under their own configuration.
+
+```bash
+bun run investigate accept-plan CASE-1 --budget s3=1 --seat soc-l2 --note "free steps first"
+bun run investigate approve CASE-1 --seat ao --option deny --note "the risk is not accepted"
+```
+
+`approve` also takes `--condition TEXT` (repeated) and `--expiry ISO` where the option asks for them; one short of the quorum is recorded
+and the run keeps waiting. The browser shows, at the gate, the rule, the sign-offs so far, the seats you may sign as and the clause that
+stops you, and the server takes the same fields on `accept_plan` and `approve`. `add_document` gives a document as your statements, part by part.
+
+**In a synthetic setup** a new setup's configuration names `user: synth-person` and `org: acme`, a tiered SOC and CSIRT company with
+personas. `bun run synth reviews` makes one case each of the review-only loops `authorize-system`, `risk-decision` and `design-review`,
+from synthetic package documents, each run to its decision gate; `bun run synth sign` (or `simulate_sign`, the browser's "Sign as
+persona") makes a persona sign one, with the server stopped:
+
+```bash
+bun run synth reviews --config <synth>/config.yaml
+bun run synth sign CASE-1 --persona persona-ao --option authorize-with-conditions \
+  --condition "close F-7 by its plan of action's date" --expiry 2027-06-01T00:00:00.000Z --note "on the owner's plan" --config <synth>/config.yaml
+```
+
+A persona's sign-off is `simulated`, never counted, and a real workbench refuses to load a case that holds one. The org file, the merge,
+the clauses, decision records, the fence and the verify lines are in [docs/seats.md](seats.md).

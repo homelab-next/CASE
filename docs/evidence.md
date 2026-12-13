@@ -103,3 +103,7 @@ A cited copy that does not match its claim scores 0 with reason `custody`. Every
 - intake-triage has no route to the matter: PATH has no such route, so a person starts the matter.
 
 Labels only: enforcement of compartments and TLP belongs to the owner's future access layer.
+
+## Overview
+
+Slice 24 adds evidence objects to the cybercrime matter: a frozen evidence set, exhibits with custody transfers, a lineage check and a legal hold, built with `synth build --org --insider --evidence` on invented, modelled data. The custody check hard-fails a product that cites what its custody chain does not support. These are labels and records: nothing here refuses a read. The details, limits, what was not built and the first month are in [docs/evidence.md](evidence.md).

@@ -173,3 +173,11 @@ on a trigger, the OnCalendar subset above (UTC only; the time zone is not a fiel
 - Item #16 has no ranking: the vulnerability report is a weekly diff of counts and members, not an NDCG-scored ranking.
 - `deadline_clock`, `version` and `supersedes` stay reserved envelope names; a deadline is a ledger entry, not a product field.
 - The stack's `standing_step_max` default (5) is provisional and revocable by the owner.
+
+## Triggers, recurrence and a simulated clock: overview
+
+A loop may declare triggers (a UTC calendar schedule, an `alert.item` event, or a manual fire). A trigger starts a case and runs it to its first gate, and passes nothing:
+a person still passes every gate. Recurring cases link to their previous run and carry its last product as a baseline. A person may grant a bounded standing budget at a
+plan gate, used only when a person ticks "use standing budget"; a deadline clock can lapse and notify, and signs and closes nothing. A synthetic setup has a simulated clock
+that clamps each query's window to the instant it was asked. Stack loops `posture-report`, `vm-weekly`, `warning-watch` and `intake-triage` (version 4 in a stack setup, 5 with an org, 6 with the insider layout) use these.
+The details, the commands and what `verify` can and cannot prove are in [docs/triggers.md](triggers.md).

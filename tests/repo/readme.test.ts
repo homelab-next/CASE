@@ -14,9 +14,11 @@ import { cleanEnv } from "../helpers/clean-env";
 import { startModelStandin } from "../helpers/model-standin";
 import { loaded } from "../helpers/signed-case";
 import type { Body } from "../helpers/signed-case";
+import { MOVED_PAGES, missingLinks, README as README_ALL, README_ONLY } from "../helpers/readme-docs";
 
 const REPO = join(import.meta.dir, "..", "..");
-const README = readFileSync(join(REPO, "README.md"), "utf8");
+// the README and the docs pages its sections moved to (tests/helpers/readme-docs.ts)
+const README = README_ALL;
 const SCRIPTS = (JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 
 const dirs: string[] = [];
@@ -80,9 +82,12 @@ test("each documented command runs with --help as documented, and every flag and
   }
 });
 
-test("the README's sections come in order", () => {
-  const heads = [...README.matchAll(/^## (.+)$/gm)].map((m) => m[1]!);
-  expect(heads).toEqual(["What this is", "Run the sample", "Release notes: PATH and workbench releases", "Point it at your own data", "The person", "Before a run", "A local model", "Custody", "Cases: load and unload", "Loops", "Build a loop with help", "Memory", "Improve a loop", "Seats and signed gates", "Handoffs and links", "Triggers, recurrence and a simulated clock", "Registers", "A synthetic company", "Org-shaped synthetic data", "Insider and legal", "Evidence objects", "Hardened builds", "NICE work roles", "Actions and effects", "Family modules", "Known limits"]);
+test("the README's sections come in order, and every page it links to exists", () => {
+  const heads = [...README_ONLY.matchAll(/^## (.+)$/gm)].map((m) => m[1]!);
+  expect(heads).toEqual(["Status", "Run the sample", "Point it at your own data", "The commands", "What it does not do", "Where it sits in the family", "Where to read more"]);
+  expect(missingLinks()).toEqual([]);
+  // every page the old README's sections moved to is one the README names
+  for (const p of MOVED_PAGES) if (!["handoffs.md", "triggers.md", "registers.md", "org-data.md", "insider-legal.md", "evidence.md", "effects.md"].includes(p)) expect(README_ONLY, p).toContain(`docs/${p}`);
 });
 
 /** A root made from the README's own types, sources and pivots (with `edit` applied to the pivots), and preflight's checks on it. */
@@ -268,7 +273,7 @@ test("the docs say what slice 18 built: triage.md, the stack's queue, the queue 
 });
 
 test("the README and the org-data guide say what --hardened is, when to use it, that built setups do not change, and that measurements compare only within one build mode (0.28.0)", () => {
-  const readme = readFileSync(join(import.meta.dir, "..", "..", "README.md"), "utf8");
+  const readme = README;
   const guide = readFileSync(join(import.meta.dir, "..", "..", "docs", "org-data.md"), "utf8");
   for (const text of [readme, guide]) {
     for (const word of ["--hardened", "stack layout", "already built", "same build mode"]) expect(text).toContain(word);
