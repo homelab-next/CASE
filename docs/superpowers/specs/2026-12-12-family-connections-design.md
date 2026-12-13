@@ -620,6 +620,8 @@ Listed, not smoothed over. Each says what this design does about it.
 
 ## 10. Questions only the owner can answer
 
+**Answered by the owner on 2026-12-12 (slice 1a is built on these):** question 3, the Learn tile is LEARN's lessons; question 4, My requests and My folders are removed, and Ask for help, Give feedback and Actors stay dimmed; question 5, the Modules screen is kept; question 6, yes, under a banner. One thing found in building: HUNT's shipped plans are its public library and not invented examples, so the banner says which of the two a module ships, from an entry in CASE's own table of modules. The other questions are open.
+
 Each with a recommendation. Any ruling here may be overruled later.
 
 1. **Which door first: Strat2Task's tasking, or HUB's brief?** Recommended: the tasking (2b, 2c), then the brief (2d). The tasking needs no change
