@@ -61,7 +61,7 @@ export function makeOrbitDetail(ui: Ui, open: Open, host: DetailHost): { el: HTM
   const explainBox = (kind: NodeKind, extra?: string): HTMLElement | null => {
     if (!host.explain()) return null;
     const w = EXPLAIN[kind];
-    return h("div", { class: "explain", data: { explain: kind } }, h("b", null, w.name), ` ${w.says}`, w.key === null ? null : [" Key: ", h("kbd", null, w.key), "."], extra === undefined ? null : ` ${extra}`);
+    return h("div", { class: "explain", data: { explain: kind } }, h("span", { class: "strong" }, w.name), ` ${w.says}`, w.key === null ? null : [" Key: ", h("kbd", null, w.key), "."], extra === undefined ? null : ` ${extra}`);
   };
   const act = (id: string, label: string, key: string, onClick: () => void, off = false): HTMLElement =>
     h("button", { type: "button", class: "orbit-act", data: { "orbit-action": id }, disabled: off, on: { click: onClick } }, label, key === "" ? null : h("kbd", null, key));
@@ -71,7 +71,7 @@ export function makeOrbitDetail(ui: Ui, open: Open, host: DetailHost): { el: HTM
   };
   const rowOf = (m: OrbitModel, id: string): HTMLElement => {
     const c = m.cards.get(id);
-    return h("div", { class: "orbit-link", role: "button", tabindex: -1, data: { key: id }, on: { click: () => host.select(id) } }, h("b", null, id), ` ${c?.title ?? ""}`);
+    return h("div", { class: "orbit-link", role: "button", tabindex: -1, data: { key: id }, on: { click: () => host.select(id) } }, h("span", { class: "strong" }, id), ` ${c?.title ?? ""}`);
   };
 
   // ---------- the pieces, by kind ----------
@@ -179,7 +179,7 @@ export function makeOrbitDetail(ui: Ui, open: Open, host: DetailHost): { el: HTM
     ];
   };
   const morePanel = (m: OrbitModel, key: string): (HTMLElement | null)[] => {
-    if (key === "more:lanes") return [explainBox("morelanes"), h("h2", null, "More lanes"), h("div", { class: "orbit-links" }, host.hiddenLanes().map((l) => h("div", { class: "orbit-link", role: "button", tabindex: -1, data: { key: l.id }, on: { click: () => host.select(l.id) } }, h("b", null, l.title), ` ${plural(l.cards.length, "card", "cards")}`)))];
+    if (key === "more:lanes") return [explainBox("morelanes"), h("h2", null, "More lanes"), h("div", { class: "orbit-links" }, host.hiddenLanes().map((l) => h("div", { class: "orbit-link", role: "button", tabindex: -1, data: { key: l.id }, on: { click: () => host.select(l.id) } }, h("span", { class: "strong" }, l.title), ` ${plural(l.cards.length, "card", "cards")}`)))];
     if (key === "more:incoming") return [explainBox("more"), h("h2", null, `Incoming (${m.incoming.length})`), h("div", { class: "orbit-links" }, m.incoming.map((id) => rowOf(m, id)))];
     const lane = m.lanes.find((l) => `more:lane:${l.id}` === key)!;
     return lanePanel(m, lane, lane.title, "morecards", 12);
@@ -214,7 +214,7 @@ export function makeOrbitDetail(ui: Ui, open: Open, host: DetailHost): { el: HTM
       const kind = add !== null ? null : kindOf(model, key) ?? "hub";
       let body: (HTMLElement | null)[];
       if (add !== null) {
-        body = [host.explain() ? h("div", { class: "explain", data: { explain: "add" } }, h("b", null, "Add what you know"), " A fact you have that no lookup will find. It goes into Incoming as your statement, marked with how you know it.") : null,
+        body = [host.explain() ? h("div", { class: "explain", data: { explain: "add" } }, h("span", { class: "strong" }, "Add what you know"), " A fact you have that no lookup will find. It goes into Incoming as your statement, marked with how you know it.") : null,
           h("h2", null, "Add what you know"), statement.el, h("div", { class: "orbit-acts" }, act("close-add", "Done", "Esc", () => api.closeAdd()))];
       } else if (kind === "hub") body = hubPanel(model);
       else if (kind === "lane") { const l = model.lanes.find((x) => x.id === key)!; body = lanePanel(model, l, l.hyps.length === 0 ? l.title : `${l.hyps.map((x) => x.id).join("+")} · ${l.title}`, "lane"); }

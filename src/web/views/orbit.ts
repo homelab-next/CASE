@@ -110,7 +110,7 @@ export function makeOrbit(ui: Ui, open: Open, viewToggle: () => HTMLElement): Or
   const list = makeOrbitList(ui, {
     selected: () => sel, cursor: () => cursor, hovered: () => hover,
     isOpen: (k) => openLanes.has(k) || openCards.has(k), isPinned: (k) => pinned.has(k),
-    select: (k) => choose(k, true), hover: (k) => setHover(k), openDiscarded: () => nav.openLens("discarded"),
+    select: (k) => { choose(k, true); el.focus(); }, hover: (k) => setHover(k), openDiscarded: () => nav.openLens("discarded"),
     collapsed: (sec) => folded[sec], toggle: (sec) => { folded[sec] = !folded[sec]; ui.prefs.set("orbit:folded", folded); paint(); },
   });
 
@@ -230,7 +230,7 @@ export function makeOrbit(ui: Ui, open: Open, viewToggle: () => HTMLElement): Or
     if (!explain) { hideTip(); return; }
     const w = EXPLAIN[n.kind];
     clear(tip);
-    tip.append(h("b", null, n.name), h("div", null, n.state));
+    tip.append(h("span", { class: "strong" }, n.name), h("div", null, n.state));
     if (w.key !== null) tip.append(h("div", { class: "muted" }, "Key: ", h("kbd", null, w.key)));
     const r = stageBox.getBoundingClientRect();
     tip.style.setProperty("left", `${Math.max(0, Math.min(r.width - 250, e.clientX - r.left + 14))}px`);
@@ -287,7 +287,7 @@ export function makeOrbit(ui: Ui, open: Open, viewToggle: () => HTMLElement): Or
     const label = n.label;
     const lx = (b: NonNullable<typeof label>): number => (b.anchor === "start" ? b.box.x - n.x : b.anchor === "end" ? b.box.x + b.box.w - n.x - 3 : b.box.x + b.box.w / 2 - n.x);
     return s("g", { class: classes, translate: [n.x, n.y], role: "button", name: `${n.name}, ${n.state}`, data, aria: { pressed: String(sel === n.key) }, on: {
-      click: () => choose(n.key, true),
+      click: () => { choose(n.key, true); el.focus(); },
       pointerenter: (e) => { setHover(n.key); showTip(n, e as PointerEvent); },
       pointerleave: () => { setHover(null); hideTip(); },
     } },
@@ -386,8 +386,8 @@ export function makeOrbit(ui: Ui, open: Open, viewToggle: () => HTMLElement): Or
     legendBox.hidden = !legend;
     if (!legend) return;
     clear(legendBox);
-    legendBox.append(h("b", null, "What the shapes and colours mean"),
-      ...LEGEND.map((l) => h("div", { class: "lg" }, h("i", { class: l.swatch }), l.says)),
+    legendBox.append(h("span", { class: "strong" }, "What the shapes and colours mean"),
+      ...LEGEND.map((l) => h("div", { class: "lg" }, h("span", { class: `swatch ${l.swatch}` }), l.says)),
       h("button", { type: "button", class: "orbit-legend-close", on: { click: () => api.toggleLegend() } }, "Close"));
   };
 

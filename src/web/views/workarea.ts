@@ -150,6 +150,8 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
     el.classList.toggle("dock-bottom", side === "bottom");
     el.classList.toggle("has-lens", lensId !== null);
     el.classList.toggle("orbit-on", orb);
+    // the Orbit fills what is left of the window under whatever is above it (the page's top bar wraps at some widths), so the page itself does not scroll
+    if (orb) el.style.setProperty("--above", `${Math.max(0, Math.round(el.getBoundingClientRect().top + win.scrollY))}px`);
     orbitSlot.hidden = !orb;
     const words = orb && lensId !== null && ui.prefs.get<boolean>("explain", true, (v): v is boolean => typeof v === "boolean") ? LENS_WORDS[lensId] : undefined;
     lensWords.hidden = words === undefined;
@@ -214,6 +216,8 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
     frame = win.requestAnimationFrame(() => { frame = null; render(); });
   };
   const stopWatching = store.subscribe(schedule);
+  const onResize = (): void => { if (workView === "orbit") layout(); };
+  win.addEventListener("resize", onResize);
 
   // focus and selection follow the browser's focus
   el.addEventListener("focusin", (e) => {
@@ -234,6 +238,7 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
     update: render,
     destroy() {
       stopWatching();
+      win.removeEventListener("resize", onResize);
       if (frame !== null) win.cancelAnimationFrame(frame);
       lensView?.destroy?.();
       brief.destroy?.();

@@ -115,7 +115,7 @@ export function makeOrbitList(ui: Ui, host: ListHost): { el: HTMLElement; update
       clear(head);
       head.append(
         markingChip(ui, m.marking as Marking),
-        h("b", { class: "orbit-title" }, `${m.id} · ${m.title}`),
+        h("span", { class: "orbit-title strong" }, `${m.id} · ${m.title}`),
         h("div", { class: "m muted" }, stageLine, m.target === null ? null : ` · keep target ${m.lanes.find((l) => l.id === m.target)?.title ?? m.target}`));
       syncList(body, itemsOf(m), (i) => i.id, make, patch);
       // the discarded count is last: a button that opens the Discarded lens
