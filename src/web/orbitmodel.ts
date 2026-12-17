@@ -5,6 +5,7 @@ import type { CardState, CaseState, ProposalState, QuestionState } from "../core
 import { graphOf } from "../core/state/graph";
 import { valueKey } from "../core/state/observed";
 import type { Observable } from "../core/types";
+import type { NodeKind } from "./explain";
 import { cardStatus, cellText, knownValues, orderIncoming, stageMark } from "./derive";
 import type { CardStatus, IncomingView, StageMark } from "./derive";
 import { shownQuestions } from "./views/questions";
@@ -96,4 +97,27 @@ export function modelOf(state: CaseState, incomingView: IncomingView): OrbitMode
     links: links.filter((l) => { const k = `${l.card}>${l.from}`; if (seenLink.has(k)) return false; seenLink.add(k); return true; }),
     holders,
   };
+}
+
+/** What a selection key names: a lane, a card, a value of a card ("c3:1" is its second value), a proposal, a question, or one of the orbit's own nodes. Null when nothing here has that key. */
+export function kindOf(m: OrbitModel, key: string): NodeKind | null {
+  if (key === "hub") return "hub";
+  if (key === "newlane") return "newlane";
+  if (key === "more:lanes") return "morelanes";
+  if (key === "more:incoming") return "more";
+  if (key.startsWith("more:lane:")) return m.lanes.some((l) => l.id === key.slice("more:lane:".length)) ? "morecards" : null;
+  if (m.lanes.some((l) => l.id === key)) return "lane";
+  const c = m.cards.get(key);
+  if (c !== undefined) return c.place === "incoming" ? "incoming" : "card";
+  if (m.proposals.some((p) => p.id === key)) return "prop";
+  if (m.questions.some((q) => q.id === key)) return "question";
+  return valueOf(m, key) === null ? null : "value";
+}
+/** The value a key names ("<card>:<index>"), with its card. */
+export function valueOf(m: OrbitModel, key: string): { card: CardModel; value: ValueModel } | null {
+  const at = key.lastIndexOf(":");
+  if (at < 0) return null;
+  const card = m.cards.get(key.slice(0, at));
+  const value = card?.values[Number(key.slice(at + 1))];
+  return card === undefined || value === undefined ? null : { card, value };
 }

@@ -107,11 +107,14 @@ function laneName(l: LaneModel): { name: string; tag: string } {
   const ids = l.hyps.map((h) => h.id);
   return { name: `${ids.join("+")} · ${clip(l.hyps[0]!.statement, 20)}`, tag: ids.length > 1 ? `${ids[0]}+` : ids[0]! };
 }
-const resultOf = (hyps: readonly HypModel[]): "supported" | "refuted" | "open" => hyps[0]?.result ?? "open";
+export const resultOf = (hyps: readonly HypModel[]): "supported" | "refuted" | "open" => hyps[0]?.result ?? "open";
+/** The tone of a lane's node: its hypothesis's result when it has one. */
+export const laneTone = (l: LaneModel): Tone => (l.hyps.length === 0 ? "open" : resultOf(l.hyps) === "supported" ? "done" : resultOf(l.hyps) === "refuted" ? "refuted" : "open");
 /** What a lane's hypothesis result is called, as the person reads it. */
 export const RESULT_WORDS = { supported: "supported", refuted: "refuted", open: "open" } as const;
 
-function cardTone(c: CardModel, incoming: boolean): Tone {
+/** The tone of a card's node, and of its row in the list. */
+export function cardTone(c: CardModel, incoming: boolean): Tone {
   if (c.status === "proven negative") return "done";
   if (c.status === "partial") return "partial";
   if (c.madeBy === "agent" && incoming) return "agent";
@@ -158,7 +161,7 @@ export function layoutOrbit(model: OrbitModel, view: OrbitView): OrbitLayout {
     const p = polar(RINGS.lanes, a);
     const { name, tag } = laneName(l);
     const result = resultOf(l.hyps);
-    const tone: Tone = l.hyps.length === 0 ? "open" : result === "supported" ? "done" : result === "refuted" ? "refuted" : "open";
+    const tone = laneTone(l);
     const state = `${plural(l.cards.length, "kept card", "kept cards")}${l.hyps.length === 0 ? "" : ` · ${RESULT_WORDS[result]}`}${l.target ? " · keep target" : ""}`;
     const lane = add({ key: l.id, kind: "lane", x: p.x, y: p.y, r: RADII.lane, angle: a, parent: "hub", tone, text: tag, lane: l.id, target: l.target, name, state });
     edges.push({ key: `hub>${l.id}`, from: "hub", to: l.id, link: false, dashed: false });
@@ -266,3 +269,21 @@ export function layoutOrbit(model: OrbitModel, view: OrbitView): OrbitLayout {
   for (const nd of nodes) { grow({ x: nd.x - nd.r, y: nd.y - nd.r, w: 2 * nd.r, h: 2 * nd.r }); if (nd.label !== null) grow(nd.label.box); }
   return { nodes, edges, arcs, hubLabel, bounds: { x: Math.floor(x0 - 20), y: Math.floor(y0 - 20), w: Math.ceil(x1 - x0 + 40), h: Math.ceil(y1 - y0 + 40) }, dropped };
 }
+
+// ---------- the camera: zoom and pan, in the page's own frame (HOME_BOX is what the svg's viewBox shows) ----------
+/** A point `p` of the world is shown at `k * p + (tx, ty)` in the frame. */
+export interface Cam { k: number; tx: number; ty: number }
+export const WHOLE: Cam = { k: 1, tx: 0, ty: 0 };
+export const ZOOM = { min: 0.4, max: 4 } as const;
+const frameCentre = { x: HOME_BOX.x + HOME_BOX.w / 2, y: HOME_BOX.y + HOME_BOX.h / 2 };
+/** The camera that centres the world point (x, y) at zoom `k`. */
+export const camCentre = (x: number, y: number, k: number): Cam => { const z = Math.max(ZOOM.min, Math.min(ZOOM.max, k)); return { k: z, tx: round(frameCentre.x - z * x), ty: round(frameCentre.y - z * y) }; };
+/** The camera that shows all of `box`, centred, as large as it goes. */
+export const camFit = (box: Box): Cam => camCentre(box.x + box.w / 2, box.y + box.h / 2, Math.min(HOME_BOX.w / box.w, HOME_BOX.h / box.h));
+/** Zoom by `factor` about the frame point `at`, keeping the world point under it still. */
+export function camZoom(cam: Cam, at: { x: number; y: number }, factor: number): Cam {
+  const k = Math.max(ZOOM.min, Math.min(ZOOM.max, cam.k * factor));
+  const wx = (at.x - cam.tx) / cam.k, wy = (at.y - cam.ty) / cam.k;
+  return { k, tx: round(at.x - k * wx), ty: round(at.y - k * wy) };
+}
+export const camPan = (cam: Cam, dx: number, dy: number): Cam => ({ ...cam, tx: round(cam.tx + dx), ty: round(cam.ty + dy) });

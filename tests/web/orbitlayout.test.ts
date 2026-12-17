@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CAPS, HOME_BOX, RADII, layoutOrbit } from "../../src/web/orbitlayout";
+import { CAPS, HOME_BOX, RADII, WHOLE, ZOOM, camCentre, camFit, camPan, camZoom, layoutOrbit } from "../../src/web/orbitlayout";
 import type { Box, OrbitLayout, OrbitNode, OrbitView } from "../../src/web/orbitlayout";
 import type { CardModel, HypModel, LaneModel, OrbitModel } from "../../src/web/orbitmodel";
 
@@ -169,4 +169,19 @@ test("a case with no lanes, no run and nothing incoming still has a hub and a Ne
   const l = layoutOrbit(m, view());
   expect(l.nodes.map((n) => n.kind).sort()).toEqual(["hub", "newlane"]);
   expect(l.arcs).toEqual([]);
+});
+
+test("the camera: fit shows the whole box, centred; zoom keeps the point under the pointer still; pan moves it", () => {
+  const box = { x: 0, y: 0, w: 2040, h: 1680 };
+  const fit = camFit(box);
+  expect(fit.k).toBe(0.5);
+  expect([fit.k * 1020 + fit.tx, fit.k * 840 + fit.ty]).toEqual([HOME_BOX.x + HOME_BOX.w / 2, HOME_BOX.y + HOME_BOX.h / 2]);
+  const at = { x: 400, y: 300 };
+  const z = camZoom(WHOLE, at, 2);
+  expect(z.k).toBe(2);
+  expect([z.k * at.x + z.tx, z.k * at.y + z.ty]).toEqual([at.x, at.y]);
+  expect(camZoom(z, at, 100).k).toBe(ZOOM.max);
+  expect(camZoom(z, at, 0.0001).k).toBe(ZOOM.min);
+  expect(camPan(WHOLE, 10, -5)).toEqual({ k: 1, tx: 10, ty: -5 });
+  expect(camCentre(300, 200, 2)).toEqual({ k: 2, tx: HOME_BOX.x + HOME_BOX.w / 2 - 600, ty: HOME_BOX.y + HOME_BOX.h / 2 - 400 });
 });

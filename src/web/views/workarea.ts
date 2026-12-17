@@ -4,8 +4,10 @@ import { clear } from "../dom";
 import type { CaseHandlers, CaseScreen, LensId, Open } from "../app";
 import { dropCommand, enableDrag } from "../drag";
 import { LENSES } from "../lenses";
+import { LENS_WORDS } from "../explain";
 import type { LensDef } from "../lenses";
 import { flip } from "../motion";
+import { keymap } from "../keys";
 import { changedBy } from "../replay";
 import type { Ui, View } from "../ui";
 import { makeBrief } from "./brief";
@@ -14,9 +16,13 @@ import { makeCardCommands } from "./cardcommands";
 import type { CardEnv } from "./card";
 import { makeIncoming } from "./incoming";
 import { makeLanes } from "./lanes";
+import { makeOrbit } from "./orbit";
+import type { Orbit } from "./orbit";
 import { makeQuestionsPanel } from "./questions";
 import { makeShelf } from "./shelf";
 import type { Dock } from "./shelf";
+
+export type WorkView = "lanes" | "orbit";
 
 export interface WorkArea extends View {
   selected(): string | null;                         // the card that has the selection, in whichever column has focus
@@ -37,6 +43,11 @@ export interface WorkArea extends View {
   ask(text: string): void;
   /** The key actions of the work area, by the names KEYMAP gives them. */
   actions(): Record<string, () => void>;
+  /** A click on a card chip anywhere: opens and selects it in the view that is showing (Lanes or Orbit). */
+  focusCard(card: string): void;
+  /** "lanes" or "orbit": which view of the case is showing. */
+  view(): WorkView;
+  setView(view: WorkView): void;
   /** The Escape of the work area: back to live, else close the lens, else close the open cards. True when one did something. */
   escape(): boolean;
 }
@@ -48,7 +59,7 @@ export function caseScreenFor(ui: Ui): CaseScreen {
     const handlers: CaseHandlers = {
       openLens: (id, arg) => area.openLens(id, arg),
       closeLens: () => area.closeLens(),
-      focusCard: (card) => { area.open(card); area.select(card); },
+      focusCard: (card) => area.focusCard(card),
       cite: (card, section) => area.cite(card, section),
       pivot: (card, values) => area.pivot(card, values),
       ask: (text) => area.ask(text),
@@ -60,6 +71,8 @@ export function caseScreenFor(ui: Ui): CaseScreen {
     return area;
   };
 }
+
+const ORBIT_ACTIONS: string[] = keymap().filter((b) => b.area === "orbit").map((b) => b.action);
 
 export function makeWorkArea(ui: Ui, open: Open): WorkArea {
   const { h, win } = ui;
@@ -89,6 +102,16 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
   const incoming = makeIncoming(ui, store, pool.el, pool.patch);
   const lanes = makeLanes(ui, store, pool.el, pool.patch);
   let dock: Dock = ui.prefs.get<unknown>("dock", "bottom") === "right" ? "right" : "bottom";
+  // Orbit is a second view of the same case, a toggle and never the default; its choice is a pref (change the default here)
+  let workView: WorkView = ui.prefs.get<unknown>("workview", "lanes") === "orbit" ? "orbit" : "lanes";
+  let orbit: Orbit | null = null;
+  const toggleBtn = (): HTMLElement => {
+    const b = h("div", { class: "view-toggle", role: "group", name: "View of the case" });
+    const mk = (id: WorkView, label: string): HTMLElement => h("button", { type: "button", class: workView === id ? "on" : "", data: { view: id }, aria: { pressed: String(workView === id) }, on: { click: () => area.setView(id) } }, label);
+    b.append(mk("lanes", "Lanes"), mk("orbit", "Orbit"));
+    return b;
+  };
+  const toggleSlot = h("div", { class: "view-toggle-slot" });
   let lensId: LensId | null = null;
   let lensView: View | null = null;
   /** A lens offered only in some cases (the Improve lens, in an improve case) is on the shelf and opens only there. */
@@ -99,8 +122,10 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
     toggleDock: () => toggleDock(),
     current: () => lensId,
     offered: (l) => offered(l),
+    orbit: () => workView === "orbit",
+    legend: () => orbit?.toggleLegend(),
   });
-  const toggleDock = (): void => { dock = dock === "bottom" ? "right" : "bottom"; ui.prefs.set("dock", dock); layout(); shelf.update(); };
+  const toggleDock = (): void => { if (workView === "orbit") return; dock = dock === "bottom" ? "right" : "bottom"; ui.prefs.set("dock", dock); layout(); shelf.update(); };
   const bannerText = h("span", { class: "banner-text" });
   const bannerStep = (dir: 1 | -1) => (): void => { if (store.at !== null) stepReplay(dir); };
   const banner = h("div", { class: "replay-banner", role: "status", tabindex: 0, data: { area: "replay" } },
@@ -112,12 +137,30 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
   const forYou = makeQuestionsPanel(ui, open, () => lensId);
   const stage = h("div", { class: "stage-col" }, brief.el, forYou.el, lanes.el);
   const lensBox = h("div", { class: "lens-dock", tabindex: 0, data: { area: "lens" }, hidden: true });
-  const el = h("div", { class: "workarea", data: { screen: "case" }, tabindex: -1 }, incoming.el, stage, lensBox, shelf.el);
+  const lensWords = h("p", { class: "lens-words", hidden: true });
+  const orbitSlot = h("div", { class: "orbit-slot", hidden: true });
+  const el = h("div", { class: "workarea", data: { screen: "case" }, tabindex: -1 }, incoming.el, stage, orbitSlot, lensWords, lensBox, shelf.el);
+  /** The lanes view's own switch, drawn above the brief; the Orbit view draws its own in its header. */
+  stage.insertBefore(toggleSlot, stage.firstChild);
 
   const layout = (): void => {
-    el.classList.toggle("dock-right", dock === "right");
-    el.classList.toggle("dock-bottom", dock === "bottom");
+    const orb = workView === "orbit";
+    const side = orb ? "bottom" : dock;
+    el.classList.toggle("dock-right", side === "right");
+    el.classList.toggle("dock-bottom", side === "bottom");
     el.classList.toggle("has-lens", lensId !== null);
+    el.classList.toggle("orbit-on", orb);
+    orbitSlot.hidden = !orb;
+    const words = orb && lensId !== null && ui.prefs.get<boolean>("explain", true, (v): v is boolean => typeof v === "boolean") ? LENS_WORDS[lensId] : undefined;
+    lensWords.hidden = words === undefined;
+    if (words !== undefined) lensWords.textContent = words;
+  };
+  const ensureOrbit = (): Orbit => {
+    if (orbit === null) {
+      orbit = makeOrbit(ui, open, toggleBtn);
+      orbitSlot.appendChild(orbit.el);
+    }
+    return orbit;
   };
 
   // ---------- rendering ----------
@@ -128,10 +171,15 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
   const paint = (): void => {
     const state = store.shown;
     const follow = pendingFocus !== null && store.live.seq > pendingFocus.seq ? pendingFocus : null;   // read before the parts repaint: they may move the focus themselves
-    brief.update();
-    forYou.update();
-    incoming.update();
-    lanes.update();
+    if (workView === "orbit") ensureOrbit().update();
+    else {
+      brief.update();
+      forYou.update();
+      incoming.update();
+      lanes.update();
+      clear(toggleSlot);
+      toggleSlot.append(toggleBtn());
+    }
     shelf.update();
     lensView?.update();
     for (const id of state.discarded) pool.forget(id);
@@ -227,8 +275,21 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
       if (lensId !== "narrative") area.openLens("narrative");
       (lensView as (View & { cite?(card: string, section?: string): void }) | null)?.cite?.(card, section);
     },
+    focusCard(card) {
+      if (workView === "orbit") { ensureOrbit().select(card); return; }
+      area.open(card); area.select(card);
+    },
+    view: () => workView,
+    setView(next) {
+      if (next === workView) return;
+      workView = next;
+      ui.prefs.set("workview", next);
+      render();
+      if (next === "orbit") orbit?.focus();
+    },
     pivot(card, values) {
       if (store.at !== null) return;                       // nothing is asked of a source while replaying
+      if (workView === "orbit") { ensureOrbit().pivot(card, values); return; }
       area.open(card);
       pool.pivot(card, store.shown, values);
       byData("card", card)?.querySelector<HTMLElement>(".pivot-panel select")?.focus();
@@ -332,10 +393,14 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
     replay_next: () => stepReplay(1), replay_prev: () => stepReplay(-1),
     ...targetKeys, ...lensKeys,
   };
-  area.actions = () => ({ ...keys });
+  // the Orbit keys are always handled (the keys table needs a handler for each); with the Lanes view showing they do nothing
+  const orbitKeys: Record<string, () => void> = {};
+  for (const name of ORBIT_ACTIONS) orbitKeys[name] = () => { if (workView === "orbit") orbit?.actions()[name]?.(); };
+  area.actions = () => ({ ...keys, ...orbitKeys });
   area.escape = () => {
     if (store.at !== null) { store.goTo(null); return true; }
     if (area.closeLens()) return true;
+    if (workView === "orbit") return orbit?.escape() ?? false;
     if (opened.size > 0) { for (const id of [...opened]) area.close(id); return true; }
     return false;
   };
