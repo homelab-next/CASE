@@ -82,6 +82,12 @@ test("no key is bound twice in one area", () => {
   }
 });
 
+test("no Orbit key takes a key a lens or an anywhere binding has, so the lens letters and ? / Escape work in the Orbit as everywhere", () => {
+  const shared = new Set(keymap().filter((b) => b.area === "lenses" || b.area === "anywhere").flatMap((b) => b.keys));
+  const clash = keymap().filter((b) => b.area === "orbit").flatMap((b) => b.keys).filter((k) => shared.has(k));
+  expect(clash).toEqual([]);
+});
+
 test("keyOf names keys as the map does", () => {
   const ev = (key: string, shiftKey = false) => ({ key, shiftKey }) as KeyboardEvent;
   expect([keyOf(ev("j")), keyOf(ev("J")), keyOf(ev("H", true)), keyOf(ev(" ")), keyOf(ev("?", true)), keyOf(ev("Tab", true)), keyOf(ev("Enter", true)), keyOf(ev("F2")), keyOf(ev("3"))])
