@@ -1,6 +1,5 @@
 import type { CaseState } from "../../core/state";
 import type { Observable } from "../../core/types";
-import { knownValues } from "../derive";
 import { clear } from "../dom";
 import type { CaseHandlers, CaseScreen, LensId, Open } from "../app";
 import { dropCommand, enableDrag } from "../drag";
@@ -11,6 +10,7 @@ import { changedBy } from "../replay";
 import type { Ui, View } from "../ui";
 import { makeBrief } from "./brief";
 import { makeCardPool } from "./card";
+import { makeCardCommands } from "./cardcommands";
 import type { CardEnv } from "./card";
 import { makeIncoming } from "./incoming";
 import { makeLanes } from "./lanes";
@@ -71,36 +71,16 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
   const seen = new Set<string>();
   let selection: string | null = null;
   let where: string = "incoming";
-  let knownCache: { cards: unknown; lanes: unknown; meta: unknown; values: Set<string>; version: number } | null = null;
-  const known = (): { values: Set<string>; version: number } => {
-    const s = store.shown;
-    if (knownCache !== null && knownCache.cards === s.cards && knownCache.lanes === s.lanes && knownCache.meta === s.meta) return knownCache;
-    const values = knownValues(s);
-    const same = knownCache !== null && knownCache.values.size === values.size && [...values].every((v) => knownCache!.values.has(v));
-    knownCache = { cards: s.cards, lanes: s.lanes, meta: s.meta, values: same ? knownCache!.values : values, version: (knownCache?.version ?? 0) + (same ? 0 : 1) };
-    return knownCache;
-  };
-
   // ---------- commands, with the words each one answers in ----------
-  const undo = (target: number): { label: string; act(): void } => ({ label: "Undo", act: () => { void ui.send("undo", { target }, "that action can no longer be undone", store.id); } });
-  const laneTitle = (s: CaseState, id: string | null): string => s.lanes.find((l) => l.id === id)?.title ?? "Kept";
-  const done = (message: string, r: { seq: number } | null): void => { if (r !== null) ui.toast(message, undo(r.seq)); };
+  const commands = makeCardCommands(ui, store);
+  const { done } = commands;
   const env: CardEnv = {
     ui, store, nav: open.nav,
     isOpen: (id) => opened.has(id),
     isNew: (id) => !seen.has(id),
     toggle: (id) => { if (opened.has(id)) area.close(id); else area.open(id); },
-    known,
-    readonly: () => store.at !== null,
-    keep: (card) => { const to = laneTitle(store.live, store.live.target); void ui.send("keep", { card }).then((r) => done(`Kept in ${to}`, r)); },
-    move: (card, lane) => {
-      const to = store.live.lanes.find((l) => l.id === lane);
-      if (to === undefined) return;
-      void ui.send("move", { card, lane, index: to.cards.length }).then((r) => done(`Moved to ${to.title}`, r));
-    },
-    discard: (card) => { void ui.send("discard", { card }).then((r) => done("Discarded", r)); },
-    sendBack: (card) => { void ui.send("send_back", { card }).then((r) => done("Back in Incoming", r)); },
-    pin: (card, pinned) => { void ui.send("pin", { card, pinned }); },
+    known: commands.known, readonly: commands.readonly,
+    keep: commands.keep, move: commands.move, discard: commands.discard, sendBack: commands.sendBack, pin: commands.pin,
   };
   const pool = makeCardPool(env);
 
