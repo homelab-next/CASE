@@ -1,2 +1,20 @@
 CASE (research-workbench)
 Licensed under the Apache License, Version 2.0
+
+MITRE ATT&CK(R)
+reference/attack/enterprise-attack.json holds a trimmed copy of the Enterprise ATT&CK data, release 20.1, from
+https://github.com/mitre-attack/attack-stix-data (tag v20.1, enterprise-attack/enterprise-attack.json, sha256
+539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5). It is reproduced under MITRE's ATT&CK Terms of Use
+(https://attack.mitre.org/resources/legal-and-branding/terms-of-use/), whose licence is kept in reference/attack/LICENSE.txt:
+
+  The MITRE Corporation (MITRE) hereby grants you a non-exclusive, royalty-free license to use ATT&CK(R) for research,
+  development, and commercial purposes. Any copy you make for such purposes is authorized provided that you reproduce
+  MITRE's copyright designation and this license in any such copy.
+
+  "(C) 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation."
+
+  MITRE does not claim ATT&CK enumerates all possibilities for the types of actions and behaviors documented as part of
+  its adversary model and framework of techniques. ALL DOCUMENTS AND THE INFORMATION CONTAINED THEREIN ARE PROVIDED ON AN
+  "AS IS" BASIS. See reference/attack/LICENSE.txt for the full disclaimer.
+
+tools/gen-attack.ts rebuilds the file from a newer release; that is a reviewed commit and is never automatic.
