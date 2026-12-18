@@ -9,6 +9,7 @@ import type { PivotPanel } from "../panels/pivot";
 import { makeVerify } from "../panels/verify";
 import { cardStatus, cellText } from "../derive";
 import { clear } from "../dom";
+import { tagProposalKey, techniqueBlock } from "./techniques";
 import type { Nav } from "../app";
 import type { CaseStore } from "../store";
 import { shortLocal, timeEl } from "../time";
@@ -182,7 +183,7 @@ export function makeCardView(env: CardEnv, id: string): CardView {
       const q = c.query !== null && Object.hasOwn(state.queries, c.query) ? state.queries[c.query] : undefined;
       const known = env.known();
       const typed = c.column_types.some((t) => t !== null);
-      const sig: unknown[] = [c, open, c.place === "incoming" && env.isNew(id), q, open ? state.lanes : null, typed ? known.version : 0, env.readonly(), env.canChange?.() ?? true];
+      const sig: unknown[] = [c, open, c.place === "incoming" && env.isNew(id), q, open ? state.lanes : null, typed ? known.version : 0, env.readonly(), env.canChange?.() ?? true, tagProposalKey(state, id)];
       if (last !== null && sig.every((x, i) => x === last![i])) return;
       last = sig; current = c;
       clear(el);
@@ -191,6 +192,8 @@ export function makeCardView(env: CardEnv, id: string): CardView {
         h("div", { class: "card-head" }, h("span", { class: "title" }, c.title), h("span", { class: "tags" }, tags(c))),
         h("p", { class: "body" }, c.body),
       );
+      const techniques = techniqueBlock(ui, c, state, { readonly: env.readonly(), change: env.canChange?.() ?? true, open });
+      if (techniques !== null) el.append(techniques);
       if (c.rows.length > 0) el.appendChild(table(c, open, known.values));
       if (open) {
         el.appendChild(h("p", { class: "rowcount muted" }, `${c.rows.length} of ${c.row_count} rows`));

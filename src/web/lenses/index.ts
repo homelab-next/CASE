@@ -1,3 +1,4 @@
+import { makeAttack } from "./attack";
 import { makeAgent } from "./agent";
 import { makeDiscarded } from "./discarded";
 import { makeGraph } from "./graph";
@@ -33,5 +34,6 @@ export const LENSES: LensDef[] = [
   { id: "pipeline", key: "q", title: "Pipeline", make: (ui, open, arg) => makePipeline(ui, open, arg) },
   // An improve case's lens, offered only in a case made by an improve request
   { id: "improve", key: "i", title: "Improve", make: (ui, open, arg) => makeImprove(ui, open, arg), offered: (s) => s.improve.request !== null },
+  { id: "attack", key: "y", title: "ATT&CK", make: (ui, open, arg) => makeAttack(ui, open, arg) },
   { id: "replay", key: "e", title: "Replay", make: (ui, open, arg) => makeReplay(ui, open, arg) },
 ];

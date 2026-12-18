@@ -207,7 +207,7 @@ test("custody: replay ends in the same state as live, and matches at every entry
 
 test("no agent accepted, kept, moved, discarded or published anything, and none set a budget", () => {
   const banned = new Set<string>([
-    "plan.accepted", "plan.denied", "plan.replan_requested", "gate.passed", "card.kept", "card.moved", "card.discarded", "card.restored", "card.sent_back", "card.pinned",
+    "plan.accepted", "plan.denied", "plan.replan_requested", "gate.passed", "card.kept", "card.moved", "card.discarded", "card.restored", "card.sent_back", "card.pinned", "card.tagged", "card.untagged",
     "lane.created", "lane.renamed", "lane.removed", "lane.target_set", "product.published", "publish.rejected", "budget.set", "run.started", "run.finished", "run.resumed",
     "stage.model_set", "stage.pack_limit_set", "feedback.recorded",
   ]);

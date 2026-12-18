@@ -75,6 +75,8 @@ const TABLE: Record<EntryType, [string | ((p: Loose) => string), Say]> = {
   "card.restored": ["card restored", (p) => str(p.card)],
   "card.sent_back": ["card sent back to Incoming", (p) => str(p.card)],
   "card.pinned": ["card pin changed", (p) => join(str(p.card), p.pinned === true ? "pinned" : "unpinned")],
+  "card.tagged": ["card tagged", (p) => join(str(p.card), str(p.technique), p.attack_version === undefined ? "" : `ATT&CK ${str(p.attack_version)}`)],
+  "card.untagged": ["card tag removed", (p) => join(str(p.card), str(p.technique), str(p.reason))],
   "lane.created": ["lane added", (p) => join(str(p.lane), str(p.title))],
   "lane.renamed": ["lane renamed", (p) => join(str(p.lane), str(p.title))],
   "lane.removed": ["lane removed", (p) => str(p.lane)],

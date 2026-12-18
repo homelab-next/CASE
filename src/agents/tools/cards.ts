@@ -8,7 +8,10 @@ import { revalidateCard } from "../../modules/revalidate";
 import { previewCell } from "../../modules/runner";
 import type { ToolContext, ToolDef, ToolResult } from "./index";
 import { extractedView } from "../context";
-import { idArg, json, params, scrub, scrubCoverage, str, ToolError, VIEW_ROWS } from "./kit";
+import { MAX_OPEN_TAG_PROPOSALS_PER_CARD } from "../../core/attack";
+import { Refused } from "../../core/refused";
+import { proposeTag } from "../../core/tags";
+import { idArg, json, MAX_WHY, params, scrub, scrubCoverage, str, ToolError, VIEW_ROWS } from "./kit";
 
 export { scrubCoverage };
 
@@ -99,9 +102,29 @@ async function verifyCard(ctx: ToolContext, args: Record<string, Json>): Promise
   };
 }
 
+/** The rule an agent works to when it suggests a technique: stated here once, in the words the model reads. */
+const TECHNIQUE_RULE = "Suggest an ATT&CK Enterprise technique for a card only when the card's own evidence shows the behaviour (say what in one line); never for a card that merely mentions a tool or topic. At most "
+  + `${MAX_OPEN_TAG_PROPOSALS_PER_CARD} suggestions stay open on one card. Nothing is written to the card: a person accepts or rejects each.`;
+
+async function proposeTechnique(ctx: ToolContext, args: Record<string, Json>): Promise<ToolResult> {
+  const id = str(args.card), technique = str(args.technique);
+  const c = Object.hasOwn(ctx.session.state.cards, id) ? ctx.session.state.cards[id]! : null;
+  if (c === null) throw new ToolError(`unknown card: ${id}`);
+  let proposal: string;
+  try { proposal = proposeTag(ctx.session, ctx.actor, { card: id, technique, why: scrub(ctx.deps.registry, str(args.why)) }); } catch (e) {
+    if (e instanceof Refused) throw new ToolError(e.message);
+    throw e;
+  }
+  return { ok: true, summary: `proposed ${technique} for ${id}`, view: json({ proposal, card: id, technique }), marking: c.marking };
+}
+
 const card = idArg;
 export const CARD_TOOLS: ToolDef[] = [
   { name: "list_cards", description: "List the cards in the case (not discarded ones), optionally for one sub-goal.", parameters: params({ subgoal: idArg }), call: listCards },
   { name: "read_card", description: "Read one card: its rows, coverage, quality notes and the exact query behind it.", parameters: params({ card }, ["card"]), call: readCard },
+  {
+    name: "propose_technique", description: `Suggest that a card is evidence of an ATT&CK technique (an id such as T1078 or T1078.004). ${TECHNIQUE_RULE}`,
+    parameters: params({ card, technique: { type: "string", minLength: 5, maxLength: 9 }, why: { type: "string", minLength: 1, maxLength: MAX_WHY } }, ["card", "technique", "why"]), call: proposeTechnique,
+  },
   { name: "verify_card", description: "Re-run the query behind a card and say whether the result matches.", parameters: params({ card }, ["card"]), call: verifyCard },
 ];
