@@ -756,6 +756,8 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .orbit-svg .incoming-guide { fill: none; stroke: var(--line); stroke-width: 14; stroke-linecap: round; opacity: .35; }
 .orbit-svg .guide-label { fill: var(--muted); font-size: 11px; letter-spacing: .1em; }
 .orbit-svg .arc { fill: none; stroke: var(--line); stroke-width: 6; stroke-linecap: round; }
+.orbit-svg .arc { cursor: pointer; }
+.orbit-svg .arc:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .orbit-svg .arc.mark-done, .orbit-svg .arc.mark-complete { stroke: var(--green); }
 .orbit-svg .arc.mark-running, .orbit-svg .arc.current { stroke: var(--accent); }
 .orbit-svg .arc.mark-partial, .orbit-svg .arc.mark-attention { stroke: var(--amber); }

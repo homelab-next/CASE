@@ -308,7 +308,11 @@ export function makeOrbit(ui: Ui, open: Open, viewToggle: () => HTMLElement): Or
       s("circle", { class: "ring-guide", cx: 600, cy: 540, r: RINGS.lanes }),
       s("path", { class: "incoming-guide", data: { drop: "incoming", zone: "incoming" }, points: Array.from({ length: 17 }, (_, i) => { const a = ((112.5 + (i * 135) / 16) * Math.PI) / 180; return [600 + RINGS.incoming * Math.cos(a), 540 + RINGS.incoming * Math.sin(a)] as [number, number]; }) }),
       s("text", { class: "guide-label", x: 600 - RINGS.incoming - 70, y: 540 - RINGS.incoming * 0.95, anchor: "middle" }, "INCOMING"));
-    const ring = s("g", { class: "run-ring" }, layout.arcs.map((a) => s("path", { class: `arc mark-${a.mark.replace(/ /g, "-")}${a.current ? " current" : ""}`, points: a.points, name: `${a.title}: ${a.mark}` })),
+    const ring = s("g", { class: "run-ring" }, layout.arcs.map((a) => s("path", {
+      class: `arc mark-${a.mark.replace(/ /g, "-")}${a.current ? " current" : ""}`, points: a.points, role: "button", tabindex: 0, name: `${a.title}: ${a.mark}`, data: { stage: a.id },
+      // a stage opens its row in the Pipeline lens, the way the brief's stage buttons do: reading only, no run, pause or retry from here
+      on: { click: () => nav.openLens("pipeline", a.id), keydown: (e) => { if ((e as KeyboardEvent).key !== "Enter") return; e.preventDefault(); e.stopPropagation(); nav.openLens("pipeline", a.id); } },
+    })),
       layout.hubLabel === null ? null : layout.hubLabel.lines.map((line, i) => s("text", { class: `hub-label${i === 0 ? " marking" : ""}`, x: layout.hubLabel!.box.x + layout.hubLabel!.box.w / 2, y: layout.hubLabel!.box.y + 12 + i * 15, anchor: "middle" }, line)));
     const edges = s("g", { class: "edges" }, layout.edges.flatMap((e) => {
       const a = byKey.get(e.from), b = byKey.get(e.to);

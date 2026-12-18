@@ -327,3 +327,36 @@ test("while replaying, the orbit shows the case as it was and changes nothing", 
   expect(p!.s.entries("CASE-1").length).toBe(written);
   p!.store()!.goTo(null);
 });
+
+test("a stage arc is focusable and named, and a click or Enter on it opens that stage in the lens drawer and writes nothing to the ledger", async () => {
+  await orbit();
+  const arcs = p!.all(".run-ring path.arc");
+  expect(arcs.length).toBeGreaterThan(1);
+  for (const a of arcs) { expect(a.getAttribute("tabindex")).toBe("0"); expect(a.getAttribute("role")).toBe("button"); expect((a.getAttribute("aria-label") ?? "").length).toBeGreaterThan(0); }
+  const entries = (): number => p!.s.app.hub.read("CASE-1").entries(0).length;
+  const before = entries();
+  const sent: string[] = [];
+  const posted: string[] = [];
+  const real = p!.ui.api.command.bind(p!.ui.api);
+  p!.ui.api.command = (id, name, args) => { sent.push(name); return real(id, name, args); };
+  const realAct = p!.ui.act.bind(p!.ui);
+  p!.ui.act = (name, args) => { posted.push(name); return realAct(name, args); };
+  const stageId = arcs[1]!.getAttribute("data-stage")!;
+  click(arcs[1]!);
+  await settled();
+  expect(p!.root.querySelector(".lens-dock .lens-pipeline")).not.toBeNull();
+  expect(p!.root.querySelector(`.lens-dock [data-stage="${stageId}"]`)).not.toBeNull();
+  // Enter on another arc, from the keyboard
+  p!.actions().lens_worklog!();
+  await settled();
+  expect(p!.root.querySelector(".lens-dock .lens-pipeline")).toBeNull();
+  const second = p!.all(".run-ring path.arc")[0]!;
+  second.focus();
+  second.dispatchEvent(new p!.win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }) as unknown as Event);
+  await settled();
+  expect(p!.root.querySelector(".lens-dock .lens-pipeline")).not.toBeNull();
+  expect(p!.root.querySelector(`.lens-dock [data-stage="${second.getAttribute("data-stage")}"]`)).not.toBeNull();
+  expect(sent).toEqual([]);
+  expect(posted).toEqual([]);
+  expect(entries()).toBe(before);
+});
