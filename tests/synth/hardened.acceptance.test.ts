@@ -63,7 +63,8 @@ test("pins: a small hardened org build's root and lake digest (the phase-2c hard
   // the 42 NICE role skill files left the sample (their text is LOADOUT's now), and the built root copies the sample; no lake digest moved
   // a README.md joined sample/context/personas (the source of those files is LOADOUT), and the built root copies the sample; no lake digest moved
   // READMEs joined sample/context/skills, procedures and standards (their text is LOADOUT's, as the personas'), and the built root copies the sample; no lake digest moved
-  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "f9b4e69df10d9fe05c8f1f2c1ec5aa83dcf73489b9947f70822df0817f7b517a", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
+  // lane sets joined sample/context/lanesets and the unknown-device loop names one, and the built root copies the sample; no lake digest moved
+  expect({ root: hashDir(join(built.dir, "root")), digest: built.setup.digest }).toEqual({ root: "eb28863dd3663af5ad882883ae8731f3eb4ae7fbb69a53788547f188b9d4af99", digest: "344e75190ba9819fc529963b034d74e469bd591aa18c3cac0f8dbf4cb54846c0" });
 });
 
 test("synth tasks, then answer on a published task case, on a hardened org setup", async () => {

@@ -48,7 +48,8 @@ test("an org setup's built root and lake are byte-identical (the root since the 
   // the 42 NICE role skill files left the sample (their text is LOADOUT's now), and the built root copies the sample: 7f848496... -> 7d148694...; no lake digest moved
   // a README.md joined sample/context/personas (the source of those files is LOADOUT), and the built root copies the sample; no lake digest moved
   // READMEs joined sample/context/skills, procedures and standards (their text is LOADOUT's, as the personas'), and the built root copies the sample; no lake digest moved
-  expect(hashDir(join(org.dir, "root"))).toBe("49eb55526120342635cecdd5c2e707bae9fd8fbfa10063cce51709f90b0ba806");
+  // lane sets joined sample/context/lanesets and the unknown-device loop names one, and the built root copies the sample; no lake digest moved
+  expect(hashDir(join(org.dir, "root"))).toBe("f88b0e44e1982019eca2c1e0725526c117e25d973264d9a62f030e700d10b9c7");
   expect(org.setup.digest).toBe("5afdf0a827c2617bb04ac6a71a426b498292770ff527b0118c751c6dd12a7825");
   expect(Object.keys(org.setup.params)).not.toContain("insider");
 });
