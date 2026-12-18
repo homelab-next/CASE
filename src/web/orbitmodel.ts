@@ -88,7 +88,7 @@ export function modelOf(state: CaseState, incomingView: IncomingView): OrbitMode
   const links = graphOf(state).edges.flatMap((e) => e.via.map((v) => ({ card: v.card, from: e.from })));
   const seenLink = new Set<string>();
   const proposals = Object.values(state.proposals).filter((p) => p.status === "open").sort((a, b) => a.seq - b.seq)
-    .map((p): ProposalModel => ({ id: p.id, title: p.title, kind: p.kind, by: p.by, why: p.kind === "costly_query" ? p.why : `Proposed text for the ${p.section} section` }));
+    .map((p): ProposalModel => ({ id: p.id, title: p.title, kind: p.kind, by: p.by, why: p.kind === "costly_query" ? p.why : p.kind === "technique_tag" ? p.why : `Proposed text for the ${p.section} section` }));
   return {
     id: state.meta?.id ?? "", title: state.meta?.title ?? "", marking: state.meta?.marking ?? "", asked: state.meta?.asked ?? "",
     stages: state.run.stages.map((s) => ({ id: s.id, title: s.title, mark: stageMark(state, s) })), current: state.run.current, runStatus: state.run.status,

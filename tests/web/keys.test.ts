@@ -33,7 +33,7 @@ const EXPECTED = [
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `orbit:${n}:orbit_target_${n}`),
   "orbit:Tab:orbit_next_lane", "orbit:Shift+Tab:orbit_prev_lane", "orbit:Shift+P:orbit_pin_open", "orbit:Shift+V:orbit_pivot", "orbit:Shift+H:orbit_hunt", "orbit:Shift+B:orbit_belongs", "orbit:Shift+N:orbit_note",
   "orbit:Shift+R:orbit_run", "orbit:f:orbit_focus", "orbit:Shift+F:orbit_whole", "orbit:l:orbit_legend", "orbit:+:orbit_add", "orbit:[:orbit_list", "orbit:]:orbit_detail",
-  ...[["a", "agent"], ["s", "steps"], ["r", "narrative"], ["t", "timeline"], ["g", "graph"], ["w", "worklog"], ["m", "memory"], ["d", "discarded"], ["b", "jobs"], ["q", "pipeline"], ["i", "improve"], ["e", "replay"]].map(([k, id]) => `lenses:${k}:lens_${id}`),
+  ...[["a", "agent"], ["s", "steps"], ["r", "narrative"], ["t", "timeline"], ["g", "graph"], ["w", "worklog"], ["m", "memory"], ["d", "discarded"], ["b", "jobs"], ["q", "pipeline"], ["i", "improve"], ["y", "attack"], ["e", "replay"]].map(([k, id]) => `lenses:${k}:lens_${id}`),
   "lenses:v:dock_side", "replay:j,ArrowDown:replay_next", "replay:k,ArrowUp:replay_prev",
 ];
 
@@ -86,6 +86,12 @@ test("no Orbit key takes a key a lens or an anywhere binding has, so the lens le
   const shared = new Set(keymap().filter((b) => b.area === "lenses" || b.area === "anywhere").flatMap((b) => b.keys));
   const clash = keymap().filter((b) => b.area === "orbit").flatMap((b) => b.keys).filter((k) => shared.has(k));
   expect(clash).toEqual([]);
+});
+
+test("the ATT&CK lens key (y) shadows nothing: no other binding in any area, and no card or Orbit key, uses it", () => {
+  const lens = keymap().find((b) => b.action === "lens_attack")!;
+  expect(lens.keys).toEqual(["y"]);
+  expect(keymap().filter((b) => b.action !== "lens_attack" && b.keys.some((k) => lens.keys.includes(k) || k.toLowerCase() === "y" || k === "Shift+Y")).map((b) => `${b.area}:${b.action}`)).toEqual([]);
 });
 
 test("keyOf names keys as the map does", () => {
