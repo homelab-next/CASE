@@ -1,4 +1,5 @@
 import type { Json } from "../core/canonical";
+import { acceptTagProposal } from "../core/tags";
 import { Refused } from "../core/refused";
 import type { Schema } from "../core/schema";
 import { latestDraft, proposalMarking } from "../core/state";
@@ -19,6 +20,7 @@ defineCommand("accept_proposal", {
     const id = text(a, "proposal");
     const p = Object.hasOwn(session.state.proposals, id) ? session.state.proposals[id]! : null;
     if (p === null) throw new Refused(`unknown proposal: ${id}`);
+    if (p.kind === "technique_tag") { acceptTagProposal(session, actor, id); return; }
     if (p.kind !== "narrative") throw new Refused(`proposal ${id} is not a narrative one`);
     if (p.status !== "open") throw new Refused(`proposal ${id} is ${p.status}, not open`);
     if (p.section === "key_findings") throw new Refused("key findings are edited as findings, not as text");

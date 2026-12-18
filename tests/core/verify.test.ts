@@ -1054,6 +1054,13 @@ test("verifyGates: improve-probe passing a probe child's plan gate is ok; any ot
   }
 });
 
+test("verifyGates: a tag a person wrote is fine, one an agent or the system wrote is reported (a tag is a person's claim)", () => {
+  ledger.append({ type: "card.tagged", actor: human, payload: { card: "c1", technique: "T1078", attack_version: "20.1", by: "alex" } } as never);
+  expect(verifyGates(dir).problems).toEqual([]);
+  const at = ledger.append({ type: "card.tagged", actor: { kind: "system", id: "engine" }, payload: { card: "c1", technique: "T1059", attack_version: "20.1", by: "engine" } } as never).seq;
+  expect(verifyGates(dir).problems).toEqual([{ seq: at, status: "code_passed_gate", detail: "card c1 was tagged T1059 by system engine" }]);
+});
+
 test("verifyGates: improve-probe going on past a question to the person is ok only in a probe child held on that question; anywhere else, and any other actor but a person, is code_passed_gate", () => {
   const asker = { kind: "agent", id: "analyst", stage: "frame", profile: "investigation", model: "m", effort: null, where: "machine" } as const;
   const held = (c: CaseSession): void => {

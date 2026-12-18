@@ -29,9 +29,14 @@ export interface CardState extends Card {
   created_seq: number;
   created_ts: string;
   validated: null | { outcome: "matches" | "differs" | "could_not_run"; detail: string; seq: number; ts: string };
+  /** The ATT&CK techniques a person says this card is evidence of, in the order tagged. Absent until the first tag, so a case that never tagged folds as it always did. */
+  techniques?: TagState[];
 }
+/** One technique tag on a card: the id, the ATT&CK release it was read against (it keeps it when the data is updated), who made the claim, and the entry that wrote it. */
+export interface TagState { technique: string; attack_version: string; by: string; seq: number; ts: string; proposal?: string }
 export interface LaneState { id: string; title: string; subgoal: string | null; cards: string[] }
-export interface UndoItem { seq: number; card: string; place: Place; lane: string | null; index: number | null }
+/** `tag`: set when the action was a tag change (not a move): what it did and the tag it concerned, so an undo can reverse it. */
+export interface UndoItem { seq: number; card: string; place: Place; lane: string | null; index: number | null; tag?: { op: "tagged" | "untagged"; technique: string; attack_version: string; by: string } }
 
 export interface StageState extends StageDef {
   status: "idle" | "running" | "passed" | "failed" | "waiting" | "declined" | "blocked";

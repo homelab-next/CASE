@@ -1,3 +1,4 @@
+import { tagCard, untagCard } from "../core/tags";
 import { reconcileStanding } from "../pipeline/standing";
 import type { Json } from "../core/canonical";
 import { Refused } from "../core/refused";
@@ -306,6 +307,8 @@ triage("discard", card, ({ session, actor }, a) => { discardCard(session, actor,
 triage("restore", card, ({ session, actor }, a) => { restoreCard(session, actor, text(a, "card")); });
 triage("send_back", card, ({ session, actor }, a) => { sendBackCard(session, actor, text(a, "card")); });
 triage("pin", obj({ card: str, pinned: { type: "boolean" } }), ({ session, actor }, a) => { pinCard(session, actor, text(a, "card"), a.pinned as boolean); });
+triage("tag", obj({ card: str, technique: str }), ({ session, actor }, a) => { tagCard(session, actor, { card: text(a, "card"), technique: text(a, "technique") }); });
+triage("untag", obj({ card: str, technique: str, reason: str }, ["card", "technique"]), ({ session, actor }, a) => { untagCard(session, actor, { card: text(a, "card"), technique: text(a, "technique"), reason: a.reason === undefined ? "" : text(a, "reason") }); });
 triage("add_lane", obj({ title: str }), ({ session, actor }, a) => { addLane(session, actor, text(a, "title")); });
 triage("rename_lane", obj({ lane: str, title: str }), ({ session, actor }, a) => { renameLane(session, actor, text(a, "lane"), text(a, "title")); });
 triage("remove_lane", obj({ lane: str }), ({ session, actor }, a) => { removeLane(session, actor, text(a, "lane")); });

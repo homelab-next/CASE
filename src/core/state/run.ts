@@ -32,6 +32,7 @@ const isProposal = (x: unknown): x is Proposal => {
       && isObj(x.bound) && isTimeWindow(x.window) && (x.estimate === null || isCost(x.estimate)) && isStr(x.why);
   }
   if (x.kind === "narrative") return isOneOf(x.section, SECTIONS) && isStr(x.text) && isStrList(x.cites);
+  if (x.kind === "technique_tag") return isStr(x.card) && isStr(x.technique) && isStr(x.attack_version) && isStr(x.why);
   return false;
 };
 
