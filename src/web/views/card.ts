@@ -27,6 +27,8 @@ export interface CardEnv {
   /** Known values, and a number that changes when the set does. */
   known(): { values: Set<string>; version: number };
   readonly(): boolean;
+  /** False for a person who may not change the case: the card then draws no Keep, Move, Back to Incoming, Discard or Pin. Absent: every card does. */
+  canChange?(): boolean;
   keep(card: string): void; discard(card: string): void; sendBack(card: string): void; pin(card: string, pinned: boolean): void; move(card: string, lane: string): void;
 }
 export interface CardView { el: HTMLElement; update(state: CaseState): void; /** Opens the Pivot panel inside the card, starting from `values`. */ pivot(values: Observable[]): void }
@@ -148,19 +150,20 @@ export function makeCardView(env: CardEnv, id: string): CardView {
     const button = (action: string, label: string, onClick: (() => void) | null): HTMLElement =>
       h("button", { type: "button", class: "action", data: { action }, disabled: ro || onClick === null, on: onClick === null ? undefined : { click: onClick } }, label);
     const said = isPersonCard(c);
+    const change = env.canChange?.() ?? true;
     const row: HTMLElement[] = [];
     if (!said) row.push(button("pivot", "Pivot…", () => env.nav.pivot(c.id, typedValues(c))));
     if (!said) row.push(button("verify", "Verify", () => { void ui.send("verify_card", { card: c.id }); }));
     row.push(button("cite", "Cite", () => env.nav.cite(c.id)));
-    if (c.place === "incoming") row.push(button("keep", "Keep", () => env.keep(c.id)));
-    if (c.place === "lane") {
+    if (c.place === "incoming" && change) row.push(button("keep", "Keep", () => env.keep(c.id)));
+    if (c.place === "lane" && change) {
       const others = state.lanes.filter((l) => l.id !== c.lane);
       row.push(h("select", { name: "Move", disabled: ro || others.length === 0, on: { change: (e) => { const v = (e.target as HTMLSelectElement).value; if (v !== "") env.move(c.id, v); } } },
         h("option", { value: "" }, "Move…"), others.map((l) => h("option", { value: l.id }, l.title))));
       row.push(button("send_back", "Back to Incoming", () => env.sendBack(c.id)));
     }
-    if (c.place !== "discarded") row.push(button("discard", "Discard", () => env.discard(c.id)));
-    row.push(button("pin", c.pinned ? "Unpin" : "Pin", () => env.pin(c.id, !c.pinned)));
+    if (c.place !== "discarded" && change) row.push(button("discard", "Discard", () => env.discard(c.id)));
+    if (change) row.push(button("pin", c.pinned ? "Unpin" : "Pin", () => env.pin(c.id, !c.pinned)));
     return h("div", { class: "actions", role: "toolbar", name: "Card actions" }, row);
   };
 
@@ -179,7 +182,7 @@ export function makeCardView(env: CardEnv, id: string): CardView {
       const q = c.query !== null && Object.hasOwn(state.queries, c.query) ? state.queries[c.query] : undefined;
       const known = env.known();
       const typed = c.column_types.some((t) => t !== null);
-      const sig: unknown[] = [c, open, c.place === "incoming" && env.isNew(id), q, open ? state.lanes : null, typed ? known.version : 0, env.readonly()];
+      const sig: unknown[] = [c, open, c.place === "incoming" && env.isNew(id), q, open ? state.lanes : null, typed ? known.version : 0, env.readonly(), env.canChange?.() ?? true];
       if (last !== null && sig.every((x, i) => x === last![i])) return;
       last = sig; current = c;
       clear(el);

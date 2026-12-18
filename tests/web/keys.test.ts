@@ -23,12 +23,16 @@ afterEach(async () => {
 });
 
 const EXPECTED = [
-  "anywhere:?:help", "anywhere:/:command_bar", "anywhere:Escape:up", "anywhere:Shift+Enter:next_thing",
+  "anywhere:?:help", "anywhere:/:command_bar", "anywhere:Escape:up", "anywhere:Shift+Enter:next_thing", "anywhere:Shift+O:toggle_view",
   "incoming:j,ArrowDown:next_card", "incoming:k,ArrowUp:prev_card", "incoming:Space,ArrowRight:keep", "incoming:x,ArrowLeft,Backspace:discard", "incoming:p:pin", "incoming:o:keep_open",
   "incoming:Enter:open_card", "incoming:u:undo", "incoming:c:cite",
   "columns:Tab,l,]:next_column", "columns:Shift+Tab,h,[:prev_column", "columns:0:focus_incoming",
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `columns:${n}:target_${n}`),
   "lanes:j,ArrowDown:next_card", "lanes:k,ArrowUp:prev_card", "lanes:Shift+H:card_left", "lanes:Shift+L:card_right", "lanes:F2:rename_lane", "lanes:Enter:open_card", "lanes:x,Backspace:discard", "lanes:u:undo", "lanes:c:cite",
+  "orbit:j,ArrowDown:orbit_next", "orbit:k,ArrowUp:orbit_prev", "orbit:Space,ArrowRight:orbit_keep", "orbit:x,ArrowLeft,Backspace:orbit_discard", "orbit:p:orbit_pin", "orbit:Enter:orbit_open", "orbit:u:orbit_undo", "orbit:c:orbit_cite",
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `orbit:${n}:orbit_target_${n}`),
+  "orbit:Tab:orbit_next_lane", "orbit:Shift+Tab:orbit_prev_lane", "orbit:Shift+P:orbit_pin_open", "orbit:Shift+V:orbit_pivot", "orbit:Shift+H:orbit_hunt", "orbit:Shift+B:orbit_belongs", "orbit:Shift+N:orbit_note",
+  "orbit:Shift+R:orbit_run", "orbit:f:orbit_focus", "orbit:Shift+F:orbit_whole", "orbit:l:orbit_legend", "orbit:+:orbit_add", "orbit:[:orbit_list", "orbit:]:orbit_detail",
   ...[["a", "agent"], ["s", "steps"], ["r", "narrative"], ["t", "timeline"], ["g", "graph"], ["w", "worklog"], ["m", "memory"], ["d", "discarded"], ["b", "jobs"], ["q", "pipeline"], ["i", "improve"], ["e", "replay"]].map(([k, id]) => `lenses:${k}:lens_${id}`),
   "lenses:v:dock_side", "replay:j,ArrowDown:replay_next", "replay:k,ArrowUp:replay_prev",
 ];
@@ -78,6 +82,12 @@ test("no key is bound twice in one area", () => {
   }
 });
 
+test("no Orbit key takes a key a lens or an anywhere binding has, so the lens letters and ? / Escape work in the Orbit as everywhere", () => {
+  const shared = new Set(keymap().filter((b) => b.area === "lenses" || b.area === "anywhere").flatMap((b) => b.keys));
+  const clash = keymap().filter((b) => b.area === "orbit").flatMap((b) => b.keys).filter((k) => shared.has(k));
+  expect(clash).toEqual([]);
+});
+
 test("keyOf names keys as the map does", () => {
   const ev = (key: string, shiftKey = false) => ({ key, shiftKey }) as KeyboardEvent;
   expect([keyOf(ev("j")), keyOf(ev("J")), keyOf(ev("H", true)), keyOf(ev(" ")), keyOf(ev("?", true)), keyOf(ev("Tab", true)), keyOf(ev("Enter", true)), keyOf(ev("F2")), keyOf(ev("3"))])
@@ -119,7 +129,7 @@ test("the ? card lists every binding, grouped by area, and nothing else", async 
   q.press("?");
   const rows = q.all("[role=dialog] tr").map((r) => r.textContent);
   expect(rows.length).toBe(keymap().length);
-  expect(q.all("[role=dialog] h3").map((e) => e.textContent)).toEqual(["Anywhere", "Incoming", "Columns", "Lanes", "Lenses", "Replay"]);
+  expect(q.all("[role=dialog] h3").map((e) => e.textContent)).toEqual(["Anywhere", "Incoming", "Columns", "Lanes", "Orbit", "Lenses", "Replay"]);
   expect(q.q("[role=dialog]").getAttribute("aria-modal")).toBe("true");
   expect(q.q("[role=dialog]").getAttribute("aria-label")).toBe("Keys");
   expect(q.q("[role=dialog] tr kbd").tagName.toLowerCase()).toBe("kbd");
@@ -484,4 +494,36 @@ test("the ? card says the bar's answer and overrule words", async () => {
     "unload in a case packs it into the case store and takes it off the list",
     "load CASE-3 loads that case's file from the case store and opens it",
   ]);
+});
+
+test("Shift+O is bound once, in anywhere, and shadows no key of any other area", () => {
+  const holders = keymap().filter((b) => b.keys.includes("Shift+O"));
+  expect(holders.map((b) => `${b.area}:${b.action}`)).toEqual(["anywhere:toggle_view"]);
+  expect(keymap().find((b) => b.area === "incoming" && b.keys.includes("o"))?.action).toBe("keep_open");
+});
+
+test("Shift+O switches Lanes and Orbit both ways, saves the choice, keeps the selected card, and the toggle button names the key", async () => {
+  const q = await open();
+  const card = first(q).dataset.card!;
+  first(q).focus();
+  expect(q.ui.prefs.get("workview", "lanes")).toBe("lanes");
+  q.press("O", { shift: true }); await q.settle();
+  expect(q.q(".workarea").classList.contains("orbit-on")).toBe(true);
+  expect(q.ui.prefs.get("workview", "lanes")).toBe("orbit");
+  expect(q.root.querySelector("g.node.sel")?.getAttribute("data-key")).toBe(card);
+  expect(q.q(".orbit .view-toggle button").getAttribute("title")).toContain("Shift+O");
+  q.press("O", { shift: true }); await q.settle();
+  expect(q.q(".workarea").classList.contains("orbit-on")).toBe(false);
+  expect(q.ui.prefs.get("workview", "lanes")).toBe("lanes");
+  expect(q.store() !== null && focused(q).dataset.card).toBe(card);
+  expect(q.q(".view-toggle button").getAttribute("title")).toContain("Shift+O");
+  expect(st(q).skipped).toEqual([]);
+});
+
+test("Shift+O does nothing while typing in a field", async () => {
+  const q = await open();
+  const box = q.q("[aria-label=Command]"); box.focus();
+  q.press("O", { shift: true }); await q.settle();
+  expect(q.q(".workarea").classList.contains("orbit-on")).toBe(false);
+  expect(q.ui.prefs.get("workview", "lanes")).toBe("lanes");
 });
