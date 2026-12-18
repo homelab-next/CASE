@@ -3,7 +3,7 @@ import type { Observable } from "../../core/types";
 import type { Open } from "../app";
 import { briefButtons, runButton } from "../derive";
 import { clear } from "../dom";
-import { EXPLAIN, LEGEND } from "../explain";
+import { EXPLAIN, LEGEND, SET_WORDS } from "../explain";
 import { FLIP_MS } from "../motion";
 import { CAPS, HOME_BOX, RINGS, WHOLE, camCentre, camFit, camPan, camZoom, layoutOrbit } from "../orbitlayout";
 import type { Cam, OrbitLayout, OrbitNode } from "../orbitlayout";
@@ -231,6 +231,7 @@ export function makeOrbit(ui: Ui, open: Open, viewToggle: () => HTMLElement): Or
     const w = EXPLAIN[n.kind];
     clear(tip);
     tip.append(h("span", { class: "strong" }, n.name), h("div", null, n.state));
+    if (n.kind === "lane" && n.slot) tip.append(h("div", { class: "muted" }, SET_WORDS.slotSays));
     if (w.key !== null) tip.append(h("div", { class: "muted" }, "Key: ", h("kbd", null, w.key)));
     const r = stageBox.getBoundingClientRect();
     tip.style.setProperty("left", `${Math.max(0, Math.min(r.width - 250, e.clientX - r.left + 14))}px`);
@@ -279,7 +280,7 @@ export function makeOrbit(ui: Ui, open: Open, viewToggle: () => HTMLElement): Or
 
   const tone = (n: OrbitNode): string => `tone-${n.tone}`;
   const drawNode = (n: OrbitNode): SVGElement => {
-    const classes = ["node", `kind-${n.kind}`, tone(n), n.dashed ? "dashed" : "", sel === n.key ? "sel" : "", hover === n.key ? "hov" : "", n.target ? "target" : "", cursor === n.key ? "cur" : "",
+    const classes = ["node", `kind-${n.kind}`, tone(n), n.dashed ? "dashed" : "", n.slot ? "slot" : "", sel === n.key ? "sel" : "", hover === n.key ? "hov" : "", n.target ? "target" : "", cursor === n.key ? "cur" : "",
       pinned.has(n.key) ? "pinned" : "", (n.kind === "lane" && openLanes.has(n.key)) || openCards.has(n.key) ? "open" : ""].filter((x) => x !== "").join(" ");
     const data: Record<string, string> = { key: n.key, kind: n.kind };
     if (n.kind === "incoming" || n.kind === "card") data.card = n.key;

@@ -3,17 +3,18 @@
 // (a lane's angle by its index and the lane count, a card's by its order in its lane, an incoming card's by its rank), so opening something moves only what
 // belongs to it. Labels are placed last, each in the first free spot around its node, and a label that has none is dropped (its node keeps a tooltip).
 import type { NodeKind } from "./explain";
+import { SET_WORDS } from "./explain";
 import type { CardModel, HypModel, LaneModel, OrbitModel } from "./orbitmodel";
 import type { StageMark } from "./derive";
 import { plural } from "./words";
 
 export const HUB = { x: 600, y: 540 } as const;
 /** Radii of the rings, in the world's units. */
-export const RINGS = { stages: 66, lanes: 240, cards: [325, 377] as const, values: 460, incoming: 262, incomingValues: 480, proposals: 150 } as const;
+export const RINGS = { stages: 66, lanes: 240, cards: [325, 377] as const, values: 460, incoming: 262, incomingValues: 480, proposals: 150, leftOut: 188 } as const;
 /** The caps: more than these is "+N", never a crowd that cannot be read. The lane cap is the nine keys that set a keep target. */
-export const CAPS = { incoming: 10, lanes: 9, laneCards: 12, values: 8, proposals: 6 } as const;
+export const CAPS = { incoming: 10, lanes: 9, laneCards: 12, values: 8, proposals: 6, leftOut: 6 } as const;
 /** The node radii. */
-export const RADII = { hub: 44, lane: 22, newlane: 16, card: 9, incoming: 12, value: 8, prop: 14, more: 14 } as const;
+export const RADII = { hub: 44, lane: 22, newlane: 16, card: 9, incoming: 12, value: 8, prop: 14, more: 14, slot: 13, leftOut: 9 } as const;
 /** The view the page opens on: the hub, the lane ring and the incoming arc. */
 export const HOME_BOX = { x: 90, y: 120, w: 1020, h: 840 } as const;
 
@@ -45,6 +46,8 @@ export interface OrbitNode {
   lane: string | null; card: string | null;
   /** Drawn dashed: proposed, incoming or new to the case. */
   dashed: boolean; target: boolean;
+  /** A lane that came from a lane set and holds no card and no hypothesis yet: drawn small and dimmed until it is opened or a card is kept into it. */
+  slot: boolean;
   /** For "more" nodes, how many are left out. */
   more: number;
   label: PlacedLabel | null;
@@ -125,8 +128,8 @@ export function layoutOrbit(model: OrbitModel, view: OrbitView): OrbitLayout {
   const nodes: OrbitNode[] = [];
   const edges: OrbitEdge[] = [];
   const byKey = new Map<string, OrbitNode>();
-  const add = (n: Omit<OrbitNode, "label" | "more" | "target" | "dashed" | "lane" | "card" | "angle" | "parent"> & Partial<Pick<OrbitNode, "more" | "target" | "dashed" | "lane" | "card" | "angle" | "parent">>): OrbitNode => {
-    const node: OrbitNode = { more: 0, target: false, dashed: false, lane: null, card: null, angle: null, parent: null, label: null, ...n, x: round(n.x), y: round(n.y) };
+  const add = (n: Omit<OrbitNode, "label" | "slot" | "more" | "target" | "dashed" | "lane" | "card" | "angle" | "parent"> & Partial<Pick<OrbitNode, "slot" | "more" | "target" | "dashed" | "lane" | "card" | "angle" | "parent">>): OrbitNode => {
+    const node: OrbitNode = { slot: false, more: 0, target: false, dashed: false, lane: null, card: null, angle: null, parent: null, label: null, ...n, x: round(n.x), y: round(n.y) };
     nodes.push(node); byKey.set(node.key, node);
     return node;
   };
@@ -148,7 +151,7 @@ export function layoutOrbit(model: OrbitModel, view: OrbitView): OrbitLayout {
   const stage = model.stages.find((s) => s.id === model.current) ?? null;
   const hubLines = [model.marking, clip(model.title, 34), stage === null ? "no run yet" : `Run: ${stage.title} · ${stage.mark}`];
   // the hub's own label is placed with the rest, last, around the ring of stages (a frame that is no obstacle itself)
-  const frame: OrbitNode = { key: "hub-label", kind: "hub", x: HUB.x, y: HUB.y, r: RINGS.stages + 6, angle: null, parent: null, tone: "case", text: "", lane: null, card: null, dashed: false, target: false, more: 0, label: null, name: "", state: "" };
+  const frame: OrbitNode = { key: "hub-label", kind: "hub", x: HUB.x, y: HUB.y, r: RINGS.stages + 6, angle: null, parent: null, tone: "case", text: "", lane: null, card: null, dashed: false, target: false, slot: false, more: 0, label: null, name: "", state: "" };
 
   // ---------- the lanes on the ring ----------
   const ringLanes = model.lanes.slice(0, CAPS.lanes);
@@ -163,7 +166,15 @@ export function layoutOrbit(model: OrbitModel, view: OrbitView): OrbitLayout {
     const result = resultOf(l.hyps);
     const tone = laneTone(l);
     const state = `${plural(l.cards.length, "kept card", "kept cards")}${l.hyps.length === 0 ? "" : ` · ${RESULT_WORDS[result]}`}${l.target ? " · keep target" : ""}`;
-    const lane = add({ key: l.id, kind: "lane", x: p.x, y: p.y, r: RADII.lane, angle: a, parent: "hub", tone, text: tag, lane: l.id, target: l.target, name, state });
+    // a set lane with no card and no hypothesis is a small dimmed slot; open it, or keep a card into it, and it is drawn in full
+    const slot = l.set !== null && l.cards.length === 0 && l.hyps.length === 0 && !view.openLanes.has(l.id);
+    if (slot) {
+      const small = add({ key: l.id, kind: "lane", x: p.x, y: p.y, r: RADII.slot, angle: a, parent: "hub", tone: "muted", dashed: true, slot: true, text: tag, lane: l.id, target: l.target, name: `${name} · ${SET_WORDS.mark(l.set!)}`, state: `empty${l.target ? " · keep target" : ""}` });
+      edges.push({ key: `hub>${l.id}`, from: "hub", to: l.id, link: false, dashed: true });
+      want(small, [name], ["above", "below", side(small), side(small) === "right" ? "left" : "right"]);
+      return;
+    }
+    const lane = add({ key: l.id, kind: "lane", x: p.x, y: p.y, r: RADII.lane, angle: a, parent: "hub", tone, text: tag, lane: l.id, target: l.target, name: l.set === null ? name : `${name} · ${SET_WORDS.mark(l.set)}`, state });
     edges.push({ key: `hub>${l.id}`, from: "hub", to: l.id, link: false, dashed: false });
     want(lane, [name, `${l.cards.length} kept${l.hyps.length === 0 ? "" : ` · ${RESULT_WORDS[result]}`}${l.target ? " · target" : ""}`], ["above", "below", side(lane), side(lane) === "right" ? "left" : "right"], { subFrom: 1 });
     if (!view.openLanes.has(l.id)) return;
@@ -201,6 +212,16 @@ export function layoutOrbit(model: OrbitModel, view: OrbitView): OrbitLayout {
     const nl = add({ key: "newlane", kind: "newlane", x: p.x, y: p.y, r: RADII.newlane, angle: a, parent: "hub", tone: "muted", dashed: true, text: "+", name: "New lane", state: "name it in the panel" });
     want(nl, ["New lane"], [side(nl), "below", "above"]);
   }
+
+  // ---------- the set lanes the plan left out: dimmed slots on an inner arc, for the life of the case ----------
+  const out = model.leftOut.slice(0, CAPS.leftOut);
+  out.forEach((x, i) => {
+    const a = (i - (out.length - 1) / 2) * 16;
+    const p = polar(RINGS.leftOut, a);
+    const node = add({ key: x.key, kind: "leftout", x: p.x, y: p.y, r: RADII.leftOut, angle: a, parent: "hub", tone: "muted", dashed: true, slot: true, text: clip(x.title, 2), name: `${clip(x.title, 22)} · left out of the ${x.set} set`, state: clip(x.why, 90) });
+    edges.push({ key: `hub>${x.key}`, from: "hub", to: x.key, link: false, dashed: true });
+    want(node, [clip(x.title, 18)], [side(node), "above", "below"]);
+  });
 
   // ---------- values of an open card: on a ring beyond, in the card's own direction ----------
   function fanValues(c: CardModel, card: OrbitNode, angle: number, radius: number, step: number): void {
@@ -257,7 +278,7 @@ export function layoutOrbit(model: OrbitModel, view: OrbitView): OrbitLayout {
 
   // ---------- labels last, in this order ----------
   wants.push({ node: frame, lines: hubLines, mono: false, subFrom: 1, order: ["below", "above"] });
-  const rank = (w: Want): number => ({ lane: 0, newlane: 1, morelanes: 1, prop: 2, incoming: 3, more: 3, card: 4, value: 5, hub: 7, morecards: 6 } as Record<NodeKind, number>)[w.node.kind];
+  const rank = (w: Want): number => ({ lane: 0, newlane: 1, morelanes: 1, prop: 2, incoming: 3, more: 3, card: 4, value: 5, hub: 7, morecards: 6, leftout: 2 } as Record<NodeKind, number>)[w.node.kind];
   wants.sort((a, b) => rank(a) - rank(b));
   const dropped = placeLabels(nodes, wants, []).filter((k) => k !== "hub-label");
   const hubLabel = frame.label;

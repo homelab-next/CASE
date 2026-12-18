@@ -20,6 +20,8 @@ import { subgoalCapProblem } from "../core/planned";
 import type { ProfileSpec } from "./manifests";
 import { ClockBehindError } from "../core/ledger";
 import { planTerms } from "../core/plan-terms";
+import { planSetOf, planSetProblem } from "../core/laneset";
+import type { LaneSet } from "../core/laneset";
 import { planHypothesesProblem } from "../core/hypotheses";
 import type { NeedsAllow } from "../core/hypotheses";
 import { latestSignOffs, sameSigner, signerId } from "../core/org";
@@ -41,7 +43,9 @@ import type { PivotManifest } from "../modules/manifests";
  */
 export interface PlanOutput {
   goal: string;
-  subgoals: { title: string; question: string; have: { type: string; value: string }[]; want?: string; route: string[]; playbook?: string; tests?: string[] }[];
+  subgoals: { title: string; question: string; have: { type: string; value: string }[]; want?: string; route: string[]; playbook?: string; tests?: string[]; from_set?: string }[];
+  /** Lane sets: each set lane the planner leaves out, with one line why. */
+  left_out?: { lane: string; why: string }[];
   /** CTI flow, task 2: what the planner states it is testing, and the skills and personas it needs; each checked by src/core/hypotheses.ts. */
   hypotheses?: Plan["hypotheses"];
   needs?: Plan["needs"];
@@ -118,11 +122,15 @@ export function buildPlan(
   frame: { window: TimeWindow; limits: SeekLimits }, research: { where: Where } | null,
   /** The persona and skill ids the loop's flow allows a plan's `needs` to name (none given: none allowed). */
   allow?: NeedsAllow,
+  /** The lane set the loop names; none: the answer names neither from_set nor left_out. */
+  set?: LaneSet,
 ): Plan | { errors: string[] } {
   const shape = shapeProblem(output);
   if (shape !== null) return { errors: [shape] };
   const flowShape = planHypothesesProblem(output, allow);
   if (flowShape !== null) return { errors: [flowShape] };
+  const setShape = planSetProblem(output, set ?? null);
+  if (setShape !== null) return { errors: [setShape] };
   const errors: string[] = [];
   const subgoals: Plan["subgoals"] = [];
   const steps: PlanStep[] = [];
@@ -140,7 +148,7 @@ export function buildPlan(
         continue;
       }
       steps.push(built);
-      subgoals.push({ id: built.subgoal, title: sg.title, question: sg.question, steps: [built.id], ...(sg.tests === undefined ? {} : { tests: [...sg.tests] }) });
+      subgoals.push({ id: built.subgoal, title: sg.title, question: sg.question, steps: [built.id], ...(sg.tests === undefined ? {} : { tests: [...sg.tests] }), ...(sg.from_set === undefined ? {} : { from_set: sg.from_set }) });
       continue;
     }
     const types = [...new Set(sg.have.map((h) => h.type))];
@@ -169,13 +177,14 @@ export function buildPlan(
       ids.push(stepId);
       steps.push(hopStep(stepId, goalId, hop, n === 0 ? sg.have.find((h) => h.type === hop.from)!.value : "", deps, frame.window, research));
     });
-    subgoals.push({ id: goalId, title: sg.title, question: sg.question, steps: ids, ...(sg.tests === undefined ? {} : { tests: [...sg.tests] }) });
+    subgoals.push({ id: goalId, title: sg.title, question: sg.question, steps: ids, ...(sg.tests === undefined ? {} : { tests: [...sg.tests] }), ...(sg.from_set === undefined ? {} : { from_set: sg.from_set }) });
   }
   if (errors.length > 0) return { errors };
   // written only when stated: a plan without them has the keys, and the hash, it always had
   return {
     id, goal: output.goal, window: { ...frame.window }, subgoals, steps,
     ...(output.hypotheses === undefined ? {} : { hypotheses: output.hypotheses.map((h) => ({ id: h.id, statement: h.statement, assumptions: [...h.assumptions], would_confirm: h.would_confirm, would_refute: h.would_refute })) }),
+    ...(set === undefined ? {} : { laneset: planSetOf(output, set) }),
     ...(output.needs === undefined ? {} : { needs: { ...(output.needs.skills === undefined ? {} : { skills: [...output.needs.skills] }), ...(output.needs.personas === undefined ? {} : { personas: [...output.needs.personas] }) } }),
   };
 }

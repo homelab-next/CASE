@@ -180,3 +180,10 @@ export function briefButtons(state: CaseState): { run: ReturnType<typeof runButt
   const same = next0 !== null && (next0.label === rb.label || ("command" in next0 && rb.command !== null && next0.command === rb.command));
   return { run: rb, next: next0 === null || same ? null : next0 };
 }
+
+/** The mark a lane carries when it came from the loop's lane set ("from Phishing set"), read from the plan its sub-goal is in; null for a lane that did not. */
+export function setMarkOf(state: CaseState, subgoal: string | null): string | null {
+  const plan = state.plan.current;
+  if (plan === null || subgoal === null || plan.laneset === undefined) return null;
+  return plan.subgoals.find((g) => g.id === subgoal)?.from_set === undefined ? null : plan.laneset.title;
+}

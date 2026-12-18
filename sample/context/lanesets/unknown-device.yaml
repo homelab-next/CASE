@@ -1,0 +1,19 @@
+kind: laneset
+id: unknown-device
+title: Unknown device
+version: 1
+about: >-
+  Starting lanes for a device nobody on the team recognises.
+lanes:
+  - id: identify
+    title: Identify
+    goal: What the device is, from its address, its hardware address and the name it announced.
+  - id: owner
+    title: Owner
+    goal: Which person or team the device belongs to, if anyone.
+  - id: activity
+    title: Activity
+    goal: Where the device connected, how often and when.
+  - id: risk
+    title: Risk
+    goal: Whether anything known marks the device or what it talks to as bad.

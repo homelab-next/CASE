@@ -778,6 +778,8 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 .orbit-svg .node.tone-partial .body, .orbit-svg .node.tone-new .body { stroke: var(--amber); }
 .orbit-svg .node.tone-agent .body { stroke: var(--violet); }
 .orbit-svg .node.tone-muted .body { stroke: var(--line); }
+.orbit-svg .node.slot { opacity: 0.6; }
+.orbit-svg .node.slot.sel, .orbit-svg .node.slot.hov { opacity: 1; }
 .orbit-svg .node.target .body { stroke-width: 4; }
 .orbit-svg .node.open .body { fill: var(--panel); }
 .orbit-svg .node .pin { fill: var(--amber); }

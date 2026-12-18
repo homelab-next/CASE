@@ -2,7 +2,7 @@
 // These sentences are a first draft, taken from the mockup; the maintainer reads and rewrites them here, and nothing else changes.
 
 /** Every kind of thing the Orbit view draws or selects. */
-export const NODE_KINDS = ["hub", "lane", "newlane", "card", "incoming", "value", "prop", "question", "more", "morelanes", "morecards"] as const;
+export const NODE_KINDS = ["hub", "lane", "newlane", "card", "incoming", "value", "prop", "question", "more", "morelanes", "morecards", "leftout"] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
 
 export interface Words {
@@ -26,7 +26,16 @@ export const EXPLAIN: Record<NodeKind, Words> = {
   more: { name: "More incoming cards", says: "There are more incoming cards than fit on the arc. The list on the left shows every one of them, and Enter here opens the Incoming list.", key: "Enter" },
   morelanes: { name: "More lanes", says: "There are more lanes than fit on the ring. The list on the left shows every one of them.", key: "Enter" },
   morecards: { name: "More cards in this lane", says: "The lane holds more cards than the orbit draws. Open it as a list in the panel.", key: "Enter" },
+  leftout: { name: "A set lane left out", says: "The loop's lane set offered this lane and the plan left it out; the reason is in the panel. It stays here, dimmed and small, so the gap reads as a gap. Add it as a lane if the case needs it after all.", key: null },
 };
+
+/** The words of the lane-set marks. The mark is plain text in a lane's header and in the Orbit panel; the dimmed slot is a set lane that has no card and no hypothesis yet. */
+export const SET_WORDS = {
+  mark: (title: string): string => `from ${title} set`,
+  markSays: "This lane came from the lane set the loop starts a case with. The set is where the plan starts: you can rename or remove the lane like any other.",
+  slotSays: "A small dimmed slot: a lane from the loop's lane set that holds no card and no hypothesis yet. Open it, or keep a card into it, and it is drawn in full.",
+  gate: { fromSet: "From the set", added: "Added by the agent", leftOut: "Left out of the set" },
+} as const;
 
 /** One line under a lens's title when Explain is on. A lens with no entry says nothing. */
 export const LENS_WORDS: Record<string, string> = {

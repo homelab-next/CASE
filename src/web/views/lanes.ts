@@ -1,5 +1,7 @@
 import type { CaseState, LaneState } from "../../core/state";
 import { clear, syncList } from "../dom";
+import { setMarkOf } from "../derive";
+import { SET_WORDS } from "../explain";
 import type { CaseStore } from "../store";
 import type { Ui, View } from "../ui";
 
@@ -36,7 +38,8 @@ export function makeLanes(ui: Ui, store: CaseStore, card: (id: string, state: Ca
     function paint(state: CaseState, l: LaneState): void {
       const question = l.subgoal === null ? undefined : state.plan.current?.subgoals.find((g) => g.id === l.subgoal)?.question;
       const ro = readonly();
-      const sig = [l.title, l.cards.length, question, editing, ro];
+      const from = setMarkOf(state, l.subgoal);
+      const sig = [l.title, l.cards.length, question, editing, ro, from];
       if (shown !== null && sig.every((x, i) => x === shown![i])) return;
       shown = sig;
       clear(head);
@@ -64,6 +67,7 @@ export function makeLanes(ui: Ui, store: CaseStore, card: (id: string, state: Ca
           on: { click: () => void ui.act("set_target", { lane: l.id }), dblclick: () => edit() },
         }, l.title));
       }
+      if (from !== null) head.appendChild(h("span", { class: "set-mark muted", data: { mark: "set" }, title: SET_WORDS.markSays }, SET_WORDS.mark(from)));
       head.appendChild(h("span", { class: "count muted" }, `${l.cards.length}`));
       if (l.cards.length === 0) head.appendChild(h("button", { type: "button", class: "remove", name: `Remove lane ${l.title}`, title: "Remove this empty lane", disabled: ro, on: { click: () => void ui.act("remove_lane", { lane: l.id }) } }, "×"));
     }

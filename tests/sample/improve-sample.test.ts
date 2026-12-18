@@ -26,7 +26,8 @@ const REPO_SAMPLE = join(import.meta.dir, "..", "..", "sample");
 const SAMPLE_LEGACY_HASH = "19f7829f3f9c97faf5c149c0eddc4b047471ca3b2119f168abe2cbef93761329";
 const SAMPLE_INVESTIGATION_HASH = "ec2e79367acfc215dbbc23642eb0039c9d2f67971ab12618618fd04f68b35c1c";
 const SAMPLE_TRIAGE_HASH = "a355a2cb8ccf568944042d0db18e5bd8e775bbdd196a8ab9c4f62519b3b642b2";
-const SAMPLE_UNKNOWN_DEVICE_HASH = "bb36a4611091e5d236ba41e1c0075e8c0eef49a9f2074ecd76c42b4ba983f709";
+// the unknown-device loop names the unknown-device lane set (lane sets), so its hash is its own; the other loops are as they were
+const SAMPLE_UNKNOWN_DEVICE_HASH = "2ac94734a47c523ac3800e1f3a0275cd04f6b677201c657a05820b014d475a4b";
 
 /** What this task adds to the sample root. */
 const NEW_FILES = [

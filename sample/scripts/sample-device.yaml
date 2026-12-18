@@ -37,10 +37,14 @@ turns:
          "subgoals": [
            {"title": "Who is behind the traffic", "question": "Which account is behind the connections to 198.51.100.77?",
             "have": [{"type": "address", "value": "198.51.100.77"}], "want": "account",
-            "route": ["address_to_asset", "asset_to_accounts"]},
+            "route": ["address_to_asset", "asset_to_accounts"], "from_set": "owner"},
            {"title": "Is the address known to be bad", "question": "Is 198.51.100.77 known to be bad?",
             "have": [{"type": "address", "value": "198.51.100.77"}], "want": "verdict",
-            "route": ["address_to_verdict"]}
+            "route": ["address_to_verdict"], "from_set": "risk"}
+         ],
+         "left_out": [
+           {"lane": "identify", "why": "The address is already named in the question; the asset list answers it inside the owner lane."},
+           {"lane": "activity", "why": "The traffic is what the question is about, so the owner and risk lanes already cover it."}
          ]}
 
   # sub-goal 1: a dead end, a re-route, a partial result, then the account

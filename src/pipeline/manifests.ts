@@ -1,4 +1,5 @@
 import type { Json } from "../core/canonical";
+import type { LaneSet } from "../core/laneset";
 import { canonical } from "../core/canonical";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { RegisterDecl, RegisterName } from "../core/registerguards";
@@ -120,7 +121,9 @@ export interface Pipeline { id: string; hash: string; stages: StageManifest[];
   /** The registers this loop's runs read: each run binds a snapshot of their active entries at its start, and a case reads a register only through it. */
   register_reads?: RegisterName[];
   /** The loop's flow (CTI flow, task 1): its caps and every edge it can take with the group it counts against; absent for a loop that declares none, which keeps the constants. */
-  flow?: FlowRuntime }
+  flow?: FlowRuntime;
+  /** The lane set the loop names (src/core/laneset.ts); absent for a loop that names none. */
+  laneset?: LaneSet }
 
 /** The pre-loops formula, kept verbatim. */
 export const legacyHash = (stages: readonly { id: string; hash: string }[]): string => sha256Hex(canonical(stages.map((s): Json => [s.id, s.hash])));

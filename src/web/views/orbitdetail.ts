@@ -3,7 +3,7 @@ import type { Marking, Observable } from "../../core/types";
 import { markingChip } from "../chips";
 import { clear } from "../dom";
 import type { Open } from "../app";
-import { EXPLAIN } from "../explain";
+import { EXPLAIN, SET_WORDS } from "../explain";
 import type { NodeKind } from "../explain";
 import { keymap } from "../keys";
 import { RESULT_WORDS, resultOf } from "../orbitlayout";
@@ -95,8 +95,9 @@ export function makeOrbitDetail(ui: Ui, open: Open, host: DetailHost): { el: HTM
     const box = nameBox;
     const rename = (): void => { const t = box.value.trim(); if (t !== "" && t !== l.title) void ui.act("rename_lane", { lane: l.id, title: t }); };
     return [
-      explainBox(kind),
+      explainBox(kind, l.set === null ? undefined : SET_WORDS.markSays),
       h("h2", null, title),
+      l.set === null ? null : h("p", { class: "set-mark muted", data: { mark: "set" } }, SET_WORDS.mark(l.set)),
       h("div", null, l.target ? pill("keep target", "blue") : null, host.isPinned(l.id) ? pill("pinned open", "amber") : null, pill(plural(l.cards.length, "kept card", "kept cards"))),
       ...l.hyps.flatMap((x) => [
         h("h3", null, `${x.id} · Hypothesis`), h("p", null, x.statement),
@@ -114,6 +115,12 @@ export function makeOrbitDetail(ui: Ui, open: Open, host: DetailHost): { el: HTM
       ) : null,
       ok ? h("div", { class: "orbit-form" }, box, h("button", { type: "button", data: { "orbit-action": "rename-lane" }, on: { click: rename } }, "Rename")) : null,
     ];
+  };
+  const leftOutPanel = (m: OrbitModel, key: string): (HTMLElement | null)[] => {
+    const x = m.leftOut.find((y) => y.key === key)!;
+    return [explainBox("leftout"), h("h2", null, x.title), h("p", { class: "set-mark muted", data: { mark: "set" } }, `${SET_WORDS.mark(x.set)} · left out of this case`),
+      h("h3", null, "Why it was left out"), h("p", null, x.why),
+      host.canAct() ? h("div", { class: "orbit-acts" }, act("add-left-out", "Add it as a lane", "", () => { void ui.act("add_lane", { title: x.title }); })) : h("p", { class: "muted" }, "Return to live to change the case.")];
   };
   const newLanePanel = (): (HTMLElement | null)[] => {
     let box = nameBoxes.get("newlane");
@@ -219,6 +226,7 @@ export function makeOrbitDetail(ui: Ui, open: Open, host: DetailHost): { el: HTM
       } else if (kind === "hub") body = hubPanel(model);
       else if (kind === "lane") { const l = model.lanes.find((x) => x.id === key)!; body = lanePanel(model, l, l.hyps.length === 0 ? l.title : `${l.hyps.map((x) => x.id).join("+")} · ${l.title}`, "lane"); }
       else if (kind === "newlane") body = newLanePanel();
+      else if (kind === "leftout") body = leftOutPanel(model, key);
       else if (kind === "card" || kind === "incoming") body = cardPanel(model, model.cards.get(key)!, state, kind, null);
       else if (kind === "value") { const v = valueOf(model, key)!; body = cardPanel(model, v.card, state, "value", v.value); }
       else if (kind === "prop") body = proposalPanel(model, key);

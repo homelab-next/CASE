@@ -1,0 +1,19 @@
+kind: laneset
+id: forensic-exam
+title: Forensic exam
+version: 1
+about: >-
+  Starting lanes for the examination of a device or image, in the order the work is done.
+lanes:
+  - id: acquire
+    title: Acquire
+    goal: How the image or copy was taken, from what, and by whom.
+  - id: preserve
+    title: Preserve
+    goal: How the original and the copy are kept unchanged, with their hashes and who held them.
+  - id: examine
+    title: Examine
+    goal: What the examination found, each finding with where in the image it came from.
+  - id: report
+    title: Report
+    goal: What can be said from the findings, and what cannot.

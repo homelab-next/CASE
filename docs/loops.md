@@ -63,3 +63,11 @@ The sample has a scripted builder conversation, `sample/scripts/sample-builder.y
 bun test tests/sample/builder-acceptance.test.ts
 bun test tests/web/browser-builder.test.ts
 ```
+
+## Lane sets
+
+A loop may name a lane set with `laneset: <id>` beside `case_type`. The set is a `kind: laneset` file (1 to 9 lanes, each with an `id`, a short `title` and a one-sentence `goal`) and a component of the loop: it is in the loop's lock and hash, so a change to the set's file changes the version of every loop that names it. Cases already started keep the version they began with. A loop without `laneset` is as it always was.
+
+The set is where a plan starts, not a fixed list. The Plan stage is given the set and proposes one sub-goal per set lane that applies (each marked `from_set: <lane id>`), adds sub-goals the case needs beyond it, and lists every set lane it leaves out in `left_out` with one line why. A plan may leave every set lane out. At the plan gate the page shows which sub-goals came from the set, which the agent added and which set lanes were left out. Accepting writes the same `lane.created` entries as before; no entry type is new. A set lane with no card and no hypothesis is a small dimmed slot in Orbit, and a left-out set lane stays a dimmed slot for the life of the case (`LEFT_OUT_STAYS` in `src/core/laneset.ts`). Only the loop applies a set (`SET_APPLIED_BY` in the same file).
+
+The sample ships four sets in `sample/context/lanesets/`: `phishing`, `unknown-device` (named by the `unknown-device` loop), `insider` and `forensic-exam`.

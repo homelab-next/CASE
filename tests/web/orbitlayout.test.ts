@@ -20,13 +20,13 @@ function model(opts: { lanes?: number; perLane?: number; incoming?: number; stag
   for (let i = 1; i <= (opts.lanes ?? 6); i++) {
     const ids: string[] = [];
     for (let j = 1; j <= (opts.perLane ?? 12); j++) { const id = `c${i}x${j}`; ids.push(id); cards.set(id, card(id, { lane: `l${i}` })); }
-    lanes.push({ id: `l${i}`, title: `Lane ${i}`, target: i === 1, cards: ids, hyps: i <= 6 ? [hyp(i)] : [] });
+    lanes.push({ id: `l${i}`, title: `Lane ${i}`, target: i === 1, cards: ids, hyps: i <= 6 ? [hyp(i)] : [], set: null });
   }
   const incoming: string[] = [];
   for (let j = 1; j <= (opts.incoming ?? 4); j++) { const id = `i${j}`; incoming.push(id); cards.set(id, card(id, { place: "incoming" })); }
   const stages = Array.from({ length: opts.stages ?? 9 }, (_, i) => ({ id: `s${i}`, title: `Stage ${i}`, mark: (i < 2 ? "passed" : i === 2 ? "running" : "idle") as "passed" | "running" | "idle" }));
   return {
-    id: "CASE-1", title: "Unusual sign-ins", marking: "TLP:AMBER", asked: "Is someone trying to get in?", stages, current: "s2", runStatus: "running", target: "l1", lanes, incoming, discarded: 0, cards,
+    id: "CASE-1", title: "Unusual sign-ins", marking: "TLP:AMBER", asked: "Is someone trying to get in?", stages, current: "s2", runStatus: "running", target: "l1", lanes, leftOut: [], incoming, discarded: 0, cards,
     proposals: [], questions: [], links: [], holders: new Map(),
   };
 }
@@ -184,4 +184,42 @@ test("the camera: fit shows the whole box, centred; zoom keeps the point under t
   expect(camZoom(z, at, 0.0001).k).toBe(ZOOM.min);
   expect(camPan(WHOLE, 10, -5)).toEqual({ k: 1, tx: 10, ty: -5 });
   expect(camCentre(300, 200, 2)).toEqual({ k: 2, tx: HOME_BOX.x + HOME_BOX.w / 2 - 600, ty: HOME_BOX.y + HOME_BOX.h / 2 - 400 });
+});
+
+// ---------- lane sets: an empty set lane is a dimmed slot; a left-out set lane is a slot of its own ----------
+const withSet = (m: OrbitModel, ids: string[]): OrbitModel => ({ ...m, lanes: m.lanes.map((l) => (ids.includes(l.id) ? { ...l, set: "Phishing", cards: [], hyps: [] } : l)) });
+
+test("a set lane with no card and no hypothesis is drawn as a small dimmed slot; a lane that did not come from a set is not", () => {
+  const m = withSet(model({ lanes: 4, perLane: 0 }), ["l1", "l2"]);
+  const l = layoutOrbit(m, view());
+  expect(at(l, "l1")).toMatchObject({ slot: true, r: RADII.slot, tone: "muted", dashed: true });
+  expect(RADII.slot).toBeLessThan(RADII.lane);
+  expect(at(l, "l1").name).toContain("from Phishing set");
+  // l3 and l4 carry hypotheses and no set: drawn in full
+  expect(at(l, "l3")).toMatchObject({ slot: false, r: RADII.lane });
+});
+
+test("keeping a card into a set lane, or opening it, draws it in full", () => {
+  const empty = withSet(model({ lanes: 3, perLane: 0 }), ["l1"]);
+  expect(at(layoutOrbit(empty, view()), "l1").slot).toBe(true);
+  expect(at(layoutOrbit(empty, view({ openLanes: new Set(["l1"]) })), "l1")).toMatchObject({ slot: false, r: RADII.lane });
+  const kept = { ...empty, cards: new Map(empty.cards).set("k1", card("k1", { lane: "l1" })), lanes: empty.lanes.map((x) => (x.id === "l1" ? { ...x, cards: ["k1"] } : x)) };
+  expect(at(layoutOrbit(kept, view()), "l1")).toMatchObject({ slot: false, r: RADII.lane });
+  // a set lane with a hypothesis is not empty either
+  const hyped = { ...empty, lanes: empty.lanes.map((x) => (x.id === "l1" ? { ...x, hyps: [hyp(1)] } : x)) };
+  expect(at(layoutOrbit(hyped, view()), "l1").slot).toBe(false);
+});
+
+test("a left-out set lane is a dimmed slot of its own, not a lane, and the labels still do not overlap", () => {
+  const m: OrbitModel = { ...withSet(model({ lanes: 4, perLane: 3 }), ["l1"]), leftOut: [
+    { key: "leftout:payload", lane: "payload", title: "Payload", why: "No attachment came with the message.", set: "Phishing" },
+    { key: "leftout:impact", lane: "impact", title: "Impact", why: "Nothing was clicked.", set: "Phishing" },
+  ] };
+  const l = layoutOrbit(m, view({ openLanes: new Set(["l2"]) }));
+  expect(l.nodes.filter((n) => n.kind === "leftout").map((n) => n.key)).toEqual(["leftout:payload", "leftout:impact"]);
+  expect(l.nodes.filter((n) => n.kind === "lane")).toHaveLength(4);
+  expect(at(l, "leftout:payload")).toMatchObject({ slot: true, tone: "muted", dashed: true });
+  const boxes = labels(l);
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(hit(boxes[i]!, boxes[j]!)).toBe(false);
+  expect(l.dropped).toEqual([]);
 });

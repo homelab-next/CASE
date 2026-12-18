@@ -1,0 +1,19 @@
+kind: laneset
+id: insider
+title: Insider
+version: 1
+about: >-
+  Starting lanes for a concern about a person with legitimate access.
+lanes:
+  - id: access
+    title: Access
+    goal: What the person could reach, and what they actually opened.
+  - id: activity
+    title: Activity
+    goal: What they did with that access, and how it differs from their usual pattern.
+  - id: data-movement
+    title: Data movement
+    goal: What left the systems they use, by what route and in what amount.
+  - id: intent-context
+    title: Intent and context
+    goal: Anything in the circumstances that explains the activity, for or against.

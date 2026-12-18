@@ -49,7 +49,8 @@ test("a stack setup's and a generic setup's built roots and lakes are byte-ident
   // the 42 NICE role skill files left the sample (their text is LOADOUT's now), and the built root copies the sample; no lake digest moved
   // a README.md joined sample/context/personas (the source of those files is LOADOUT), and the built root copies the sample; no lake digest moved
   // READMEs joined sample/context/skills, procedures and standards (their text is LOADOUT's, as the personas'), and the built root copies the sample; no lake digest moved
-  expect(hashDir(join(stack.dir, "root"))).toBe("e78159c06efa2602fcadbccefa180abbc3a69d1cb565849d31030d024a6eb960");
+  // lane sets joined sample/context/lanesets and the unknown-device loop names one, and the built root copies the sample; no lake digest moved
+  expect(hashDir(join(stack.dir, "root"))).toBe("6c6345d8350f10011d4a37e686a91f9c790c3a6fbb3d5e0e5c5e327eeac48b2f");
   expect(stack.setup.digest).toBe("67534651272c46b011b46b477236adcb402b9be66a7f3850ceef7f059da7c082");
   // moved by the building-loops skill text (flow block), 0.30.0
   // moved by the building-loops skill text (loose-ends), 0.31.0
@@ -58,7 +59,8 @@ test("a stack setup's and a generic setup's built roots and lakes are byte-ident
   // moved by the building-loops skill text (validate), 0.33.0
   // a README.md joined sample/context/personas, and the built root copies the sample; no lake digest moved
   // READMEs joined sample/context/skills, procedures and standards, and the built root copies the sample; no lake digest moved
-  expect(hashDir(join(generic.dir, "root"))).toBe("653f9e4d8c1c26e40ea3c419eb8eaea78e85f64bdafe3da6739840b306c77eb0");
+  // lane sets joined sample/context/lanesets and the unknown-device loop names one, and the built root copies the sample; no lake digest moved
+  expect(hashDir(join(generic.dir, "root"))).toBe("6066b77cdc26ec729af3adf7ceb65ae628c364e041c45533b59f672b22a20294");
   expect(generic.setup.digest).toBe("ed5ba20f7baf2b5e87d3ca6b32419addf090976547fa0a21293a948e5744d851");
 });
 

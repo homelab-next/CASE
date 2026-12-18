@@ -21,7 +21,7 @@ const DEFAULT_ACTOR: Actor = { kind: "system", id: "registry" };
  */
 export const WORKBENCH_TRUSTED_ONLY: readonly string[] = [
   "model", "script", "check", "stage", "profile", "rules", "persona", "procedure", "skill", "gate", "playbook", "inventory", "reference", "objective", "framework", "standard", "schema",
-  "loop", "case-types", "lesson-seeds", "org", "controls", "baseline", "exercise-registry",
+  "loop", "case-types", "lesson-seeds", "org", "controls", "baseline", "exercise-registry", "laneset",
 ];
 
 /**
