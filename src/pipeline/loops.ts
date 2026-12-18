@@ -20,6 +20,8 @@ import { triggerProblem } from "../core/trigger";
 import type { TriggerDecl } from "../core/trigger";
 import type { HandoffDecl } from "../core/handoff";
 import { CASE_TYPE_ID } from "../core/state/memory";
+import { laneSetOf, LANESET_ID } from "../core/laneset";
+import type { LaneSet } from "../core/laneset";
 import { loadProfile } from "../agents/context";
 import type { Profile } from "../agents/context";
 import { REGISTER_LIMITS, REGISTERS, registerDeclShapeProblem, registersProblem } from "../core/registerguards";
@@ -46,6 +48,8 @@ export interface LoopManifest {
   uses: { playbooks: string[]; pivots: string[]; sources: string[] };
   /** The case type a case made on this loop takes when the person names none; null when the loop names none. */
   case_type: string | null;
+  /** The lane set this loop's cases start from (the id of a `laneset` file); written only when the manifest has the key, so a loop without one is as it was. */
+  laneset?: string;
   /** Whether this loop's cases are the triage queue's, and the pivot its plan must run; written only when the manifest has the key (see isQueueLoop, planFirstOf). */
   queue?: boolean;
   plan_runs_first?: string;
@@ -163,6 +167,8 @@ const LOOP_SCHEMA: Schema = {
     components: { type: "object", additionalProperties: { type: "object" } },
     uses: { type: "object", additionalProperties: false, properties: { playbooks: strList, pivots: strList, sources: strList } },
     case_type: { type: "string", pattern: CASE_TYPE_ID.source },
+    // a lane set: a component of the loop, so it is in the loop's lock and hash
+    laneset: { type: "string", pattern: LANESET_ID.source },
     // this loop's cases are the rows of the triage queue; and the pivot a plan of it must run
     queue: { type: "boolean" },
     plan_runs_first: { type: "string", minLength: 1 },
@@ -215,7 +221,7 @@ export function parseLoop(m: LoadedManifest, flow?: FlowCtx): LoopManifest | str
   const b = m.body as unknown as {
     id: string; title: string; about?: string; version: number; profile: string; entry: string; stages: (string | Record<string, Json>)[];
     inputs?: Record<string, { type: LoopInput["type"]; required?: boolean }>; outputs?: Record<string, LoopOutput>; components?: Record<string, Record<string, Json>>;
-    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; queue?: boolean; plan_runs_first?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[]; compartments?: Compartment[]; scope?: "required"; flow?: unknown;
+    uses?: { playbooks?: string[]; pivots?: string[]; sources?: string[] }; case_type?: string; laneset?: string; queue?: boolean; plan_runs_first?: string; handoffs?: unknown[]; triggers?: unknown[]; deadlines?: unknown[]; registers?: unknown[]; register_reads?: RegisterName[]; compartments?: Compartment[]; scope?: "required"; flow?: unknown;
   };
   if (b.compartments !== undefined) { const why = compartmentsProblem(b.compartments); if (why !== null) return `the loop's ${why}`; }
   const ids: string[] = [];
@@ -299,6 +305,7 @@ export function parseLoop(m: LoadedManifest, flow?: FlowCtx): LoopManifest | str
     id: b.id, title: b.title, about: b.about ?? "", version: b.version, hash: m.hash, path: m.root === "" ? null : rootRelative(m.root, m.path), root: m.root === "" ? null : m.root,
     implicit: false, profile: b.profile, entry: b.entry, stages: b.stages, inputs, outputs: { ...(b.outputs ?? {}) }, components,
     uses: { playbooks: [...(b.uses?.playbooks ?? [])], pivots: [...(b.uses?.pivots ?? [])], sources: [...(b.uses?.sources ?? [])] }, case_type: b.case_type ?? null,
+    ...(b.laneset === undefined ? {} : { laneset: b.laneset }),
     ...(b.queue === undefined ? {} : { queue: b.queue }),
     ...(b.plan_runs_first === undefined ? {} : { plan_runs_first: b.plan_runs_first }),
     ...(handoffs.length === 0 ? {} : { handoffs }),
@@ -679,6 +686,8 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     }
     const named = new Map<string, Set<string>>([["*", new Set([`profile:${man.profile}`])]]);
     const want: [string, string, string][] = profileComponents(profile).map(([k, i]) => ["*", k, i]);
+    // a lane set is a component of the loop, for every stage: it is in the lock and the hash
+    if (man.laneset !== undefined) want.push(["*", "laneset", man.laneset]);
     for (const st of stages) {
       if (st.runs === "agent" && !Object.hasOwn(profile.stages, st.id)) problems.push(`stage "${st.id}" runs an agent, and profile "${profile.id}" has no entry for it`);
       // fail closed: a check a trusted root declares that cannot load is never left out of a checks stage; the loop is not usable until it is repaired
@@ -716,6 +725,13 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
       const bad = r.manifest.kind === "controls" ? controlsProblem(r.manifest.body, seats) : r.manifest.kind === "baseline" ? baselineProblem(r.manifest.body) : r.manifest.kind === "exercise-registry" ? registryProblem(r.manifest.body) : null;
       if (bad !== null) problems.push(`${r.item.kind} "${r.item.id}": ${bad}`);
     }
+    let laneset: LaneSet | undefined;
+    for (const r of resolved) {
+      if (r.manifest.kind !== "laneset") continue;
+      const made = laneSetOf(r.manifest.body);
+      if (typeof made === "string") problems.push(`laneset "${r.item.id}": ${made}`);
+      else laneset = made;
+    }
     if (problems.length > 0) return problems;
 
     // the bytes of everything the lock names are in the content store
@@ -746,7 +762,7 @@ export function loadLoops(registry: Registry, ctx: ResolveContext, caps: LoopCap
     };
     ctx.content.put(canonical(lock as unknown as Json));
     return {
-      manifest: man, pipeline: { id: man.id, hash: lock.hash, legacy_hash: legacy, stages, ...(man.registers === undefined ? {} : { registers: man.registers }), ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }), ...(flowLock === undefined ? {} : { flow: runtimeFlow(flowLock.caps, flowLock.edges, flowLock) }) }, profile, components: ItemComponents.of(resolved), lock,
+      manifest: man, pipeline: { id: man.id, hash: lock.hash, legacy_hash: legacy, stages, ...(laneset === undefined ? {} : { laneset }), ...(man.registers === undefined ? {} : { registers: man.registers }), ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }), ...(flowLock === undefined ? {} : { flow: runtimeFlow(flowLock.caps, flowLock.edges, flowLock) }) }, profile, components: ItemComponents.of(resolved), lock,
     };
   };
 
@@ -842,10 +858,13 @@ function fromLock(ctx: ResolveContext, lock: LoopLock, over?: BlobStore): Resolv
       entries.push({ manifest: m, item: { ...item } });
     }
     if (profile === null) return `the lock of loop "${lock.loop}" names no profile`;
+    const setItem = entries.find((e) => e.item.kind === "laneset");
+    const set = setItem === undefined ? undefined : laneSetOf(setItem.manifest.body);
+    if (typeof set === "string") return `the lock of loop "${lock.loop}": ${set}`;
     const hash = hashOfLock(lock, stages);
     if (hash !== lock.hash) return `the lock of loop "${lock.loop}" does not hash to ${lock.hash.slice(0, 12)}`;
     const flowEdgesOf = man.flow === undefined ? undefined : flowEdges(stages, man.flow);
-    return { manifest: man, pipeline: { id: lock.loop, hash, legacy_hash: lock.legacy_hash, stages, ...(man.registers === undefined ? {} : { registers: man.registers }), ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }), ...(flowEdgesOf === undefined ? {} : { flow: runtimeFlow(man.flow!.caps, flowEdgesOf, man.flow!) }) }, profile, components: ItemComponents.of(entries), lock };
+    return { manifest: man, pipeline: { id: lock.loop, hash, legacy_hash: lock.legacy_hash, stages, ...(set === undefined ? {} : { laneset: set }), ...(man.registers === undefined ? {} : { registers: man.registers }), ...(man.register_reads === undefined ? {} : { register_reads: man.register_reads }), ...(flowEdgesOf === undefined ? {} : { flow: runtimeFlow(man.flow!.caps, flowEdgesOf, man.flow!) }) }, profile, components: ItemComponents.of(entries), lock };
   } catch (err) {
     if (err instanceof Missing) return err.message;
     return `the lock of loop "${lock.loop}" cannot be rebuilt: ${err instanceof Error ? err.message : String(err)}`;

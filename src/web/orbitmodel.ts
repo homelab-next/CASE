@@ -6,9 +6,13 @@ import { graphOf } from "../core/state/graph";
 import { valueKey } from "../core/state/observed";
 import type { Observable } from "../core/types";
 import type { NodeKind } from "./explain";
-import { cardStatus, cellText, knownValues, orderIncoming, stageMark } from "./derive";
+import { LEFT_OUT_STAYS } from "../core/wire";
+import { cardStatus, cellText, setMarkOf, knownValues, orderIncoming, stageMark } from "./derive";
 import type { CardStatus, IncomingView, StageMark } from "./derive";
 import { shownQuestions } from "./views/questions";
+
+/** The key of a left-out set lane's slot. */
+export const LEFT_OUT_PREFIX = "leftout:";
 
 /** The most distinct typed values the orbit fans out of one card. */
 export const VALUES_MAX = 8;
@@ -20,7 +24,10 @@ export interface CardModel {
   values: ValueModel[]; moreValues: number;
 }
 export interface HypModel { id: string; statement: string; supports: string; refutes: string; result: "supported" | "refuted" | "open" | null }
-export interface LaneModel { id: string; title: string; target: boolean; cards: string[]; hyps: HypModel[] }
+/** `set`: the title of the lane set the lane came from (its mark reads "from <set> set"); null for a lane that did not come from one. */
+export interface LaneModel { id: string; title: string; target: boolean; cards: string[]; hyps: HypModel[]; set: string | null }
+/** A set lane the plan left out: shown as a dimmed slot for the life of the case (LEFT_OUT_STAYS). Not a lane: it has no id in the ledger until a person adds one. */
+export interface LeftOutModel { key: string; lane: string; title: string; why: string; set: string }
 export interface StageModel { id: string; title: string; mark: StageMark }
 export interface ProposalModel { id: string; title: string; kind: ProposalState["kind"]; by: string; why: string }
 export interface OrbitModel {
@@ -28,6 +35,7 @@ export interface OrbitModel {
   stages: StageModel[]; current: string | null; runStatus: CaseState["run"]["status"];
   target: string | null;
   lanes: LaneModel[];
+  leftOut: LeftOutModel[];
   /** Incoming in the order the person's sort gives (orderIncoming, flattened). */
   incoming: string[];
   discarded: number;
@@ -84,7 +92,9 @@ export function modelOf(state: CaseState, incomingView: IncomingView): OrbitMode
     for (const v of values) { const l = holders.get(v.key); if (l === undefined) holders.set(v.key, [c.id]); else l.push(c.id); }
   }
   const incoming = orderIncoming(state, incomingView).flatMap((g) => g.cards).filter((id) => cards.has(id));
-  const lanes: LaneModel[] = state.lanes.map((l) => ({ id: l.id, title: l.title, target: state.target === l.id, cards: l.cards.filter((id) => cards.has(id)), hyps: hypsOf(state, l.subgoal) }));
+  const lanes: LaneModel[] = state.lanes.map((l) => ({ id: l.id, title: l.title, target: state.target === l.id, cards: l.cards.filter((id) => cards.has(id)), hyps: hypsOf(state, l.subgoal), set: setMarkOf(state, l.subgoal) }));
+  const set = state.plan.current?.laneset;
+  const leftOut: LeftOutModel[] = !LEFT_OUT_STAYS || set === undefined ? [] : set.left_out.map((x) => ({ key: `${LEFT_OUT_PREFIX}${x.lane}`, lane: x.lane, title: x.title, why: x.why, set: set.title }));
   const links = graphOf(state).edges.flatMap((e) => e.via.map((v) => ({ card: v.card, from: e.from })));
   const seenLink = new Set<string>();
   const proposals = Object.values(state.proposals).filter((p) => p.status === "open").sort((a, b) => a.seq - b.seq)
@@ -92,7 +102,7 @@ export function modelOf(state: CaseState, incomingView: IncomingView): OrbitMode
   return {
     id: state.meta?.id ?? "", title: state.meta?.title ?? "", marking: state.meta?.marking ?? "", asked: state.meta?.asked ?? "",
     stages: state.run.stages.map((s) => ({ id: s.id, title: s.title, mark: stageMark(state, s) })), current: state.run.current, runStatus: state.run.status,
-    target: state.target, lanes, incoming, discarded: state.discarded.length, cards, proposals,
+    target: state.target, lanes, leftOut, incoming, discarded: state.discarded.length, cards, proposals,
     questions: shownQuestions(state).filter((q) => q.answer === null),
     links: links.filter((l) => { const k = `${l.card}>${l.from}`; if (seenLink.has(k)) return false; seenLink.add(k); return true; }),
     holders,
@@ -103,6 +113,7 @@ export function modelOf(state: CaseState, incomingView: IncomingView): OrbitMode
 export function kindOf(m: OrbitModel, key: string): NodeKind | null {
   if (key === "hub") return "hub";
   if (key === "newlane") return "newlane";
+  if (m.leftOut.some((x) => x.key === key)) return "leftout";
   if (key === "more:lanes") return "morelanes";
   if (key === "more:incoming") return "more";
   if (key.startsWith("more:lane:")) return m.lanes.some((l) => l.id === key.slice("more:lane:".length)) ? "morecards" : null;

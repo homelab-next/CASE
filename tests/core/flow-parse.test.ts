@@ -137,7 +137,8 @@ test("a manifest with no flow is exactly what it was: the same fields, no flow k
       improve: "60686fd3530f5d5e7aa44d1b5810e5c3ae30686bb8239f8591683f0e88d381dc",
       investigation: "ec2e79367acfc215dbbc23642eb0039c9d2f67971ab12618618fd04f68b35c1c",
       triage: "a355a2cb8ccf568944042d0db18e5bd8e775bbdd196a8ab9c4f62519b3b642b2",
-      "unknown-device": "bb36a4611091e5d236ba41e1c0075e8c0eef49a9f2074ecd76c42b4ba983f709",
+      // names the unknown-device lane set: its hash changed when the set was wired in; every other loop is as it was
+      "unknown-device": "2ac94734a47c523ac3800e1f3a0275cd04f6b677201c657a05820b014d475a4b",
     };
     const got = Object.fromEntries(loops.list().map((l) => [l.id, l.loop?.pipeline.hash ?? `problem: ${l.problems.join("; ")}`]));
     expect(got).toEqual(RECORDED);

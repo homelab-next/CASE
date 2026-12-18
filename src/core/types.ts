@@ -108,7 +108,8 @@ export interface PlanStep {
   via?: { in: string[]; out: string[]; evidence: Grade; cost_class: CostClass; gate: GateReason[] };
 }
 /** `tests` (CTI flow, task 2): the ids of the plan's hypotheses this sub-goal bears on; written only when the planner stated some. */
-export interface SubGoal { id: string; title: string; question: string; steps: string[]; tests?: string[] }
+/** `from_set` (lane sets, src/core/laneset.ts): the id of the loop's lane-set lane this sub-goal is; written only when the planner stated it. */
+export interface SubGoal { id: string; title: string; question: string; steps: string[]; tests?: string[]; from_set?: string }
 /** What the explorer recorded of a plan a person assembled: the catalogue basis it was built on, its starts and goals, and PATH's summary. */
 export interface PlanExplorerNote {
   format: "path-plan"; version: 1; path_version: string; basis: string;
@@ -120,6 +121,8 @@ export interface Plan {
   /** CTI flow, task 2 (src/core/hypotheses.ts): what the planner states it is testing (H1..H6) and the skills and personas it needs from the loop's allow-lists; each written only when stated, so a plan without them hashes as before. */
   hypotheses?: { id: string; statement: string; assumptions: string[]; would_confirm: string; would_refute: string }[];
   needs?: { skills?: string[]; personas?: string[] };
+  /** The lane set the plan started from and the set lanes it left out, each with its reason (src/core/laneset.ts); written only for a loop that names a set, so a plan without one hashes as before. */
+  laneset?: { id: string; title: string; left_out: { lane: string; title: string; why: string }[] };
   /** Set only on a plan a person assembled in the explorer; absent on every agent-built plan. */
   explorer?: PlanExplorerNote;
 }

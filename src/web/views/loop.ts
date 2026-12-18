@@ -6,6 +6,7 @@ import { refusalLine } from "../refusal";
 import type { Screen, Shell } from "../app";
 import { builderPanel } from "../panels/builder";
 import { hashChip, problemList, versionLine } from "./loops";
+import { SET_CHANGE_NOTE } from "../../core/wire";
 
 /** Where Task 13 puts its Edit and Copy buttons: a function the loop view calls with the loaded LoopView and gets elements back; null until Task 13 sets it. */
 export let editButton: ((shell: Shell, loop: LoopView) => HTMLElement[]) | null = null;
@@ -188,6 +189,7 @@ export function loopView(shell: Shell, id: string): Screen {
         h("p", { class: "facts" }, versionLine(h, l), " · ", h("span", { class: "caps" }, `depth cap ${l.caps.max_depth} · children cap ${l.caps.max_children}`),
           " · ", h("span", { class: "root" }, l.implicit ? "implicit loop" : `from ${l.root}${l.trusted ? "" : " (not trusted)"}`)),
         l.case_type === null ? null : h("p", { class: "case-type-line" }, `Case type: ${(ui.ref.case_types ?? []).find((t) => t.id === l.case_type)?.title ?? l.case_type}`),
+        l.laneset === undefined ? null : h("p", { class: "laneset-line" }, `Lane set: ${l.laneset}. `, h("span", { class: "muted" }, SET_CHANGE_NOTE)),
         h("p", { class: "about" }, l.about)),
       actions,
       l.usable ? null : problemList(h, l.problems),

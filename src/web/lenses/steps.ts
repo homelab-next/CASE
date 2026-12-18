@@ -14,6 +14,7 @@ import { openExplorer } from "../panels/explorer";
 import type { ExplorerPanel } from "../panels/explorer";
 import { seatsPanel } from "../panels/seats";
 import { budgetOf } from "../words";
+import { SET_WORDS } from "../explain";
 
 const PLAN_WORDS = { none: "no plan", proposed: "proposed", accepted: "accepted", denied: "denied", replanning: "re-planning" } as const;
 const STEP_WORDS = { pending: "waiting to run", running: "running", answered: "answered", empty: "empty", partial: "partial", blocked: "blocked", failed: "failed" } as const;
@@ -216,11 +217,17 @@ export function makeSteps(ui: Ui, open: Open, arg: string | null = null): View {
     const goals = plan.subgoals.map((g) => {
       const answered = subgoalAnswered(s, g);
       return h("section", { class: "subgoal", data: { subgoal: g.id } },
-        h("h3", null, g.title), h("p", { class: "question" }, g.question),
+        h("h3", null, g.title), plan.laneset === undefined ? null : h("p", { class: "set-origin muted", data: { origin: g.from_set === undefined ? "added" : "set" } }, g.from_set === undefined ? SET_WORDS.gate.added : `${SET_WORDS.gate.fromSet}: ${plan.laneset.title} · ${g.from_set}`),
+        h("p", { class: "question" }, g.question),
         h("span", { class: `goal-state tag ${answered ? "tag-done" : "tag-attention"}` }, answered ? "answered" : "open"),
         h("div", { class: "steps" }, g.steps.flatMap((id) => { const x = steps.find((y) => y.id === id); return x === undefined ? [] : [stepRow(s, x, gate)]; })));
     });
     const out: Child[] = [head, goals];
+    // the lane set the plan started from: which set lanes it left out, and why (each is a dimmed slot in Orbit afterwards)
+    if (plan.laneset !== undefined && plan.laneset.left_out.length > 0) {
+      out.push(h("section", { class: "set-left-out", data: { section: "left-out" } }, h("h3", null, `${SET_WORDS.gate.leftOut}: ${plan.laneset.title}`),
+        plan.laneset.left_out.map((x) => h("p", { class: "set-left", data: { lane: x.lane } }, h("span", { class: "strong" }, x.title), ` ${x.why}`))));
+    }
     // a playbook whose lookups the plan runs only in part, as single pivots: what the playbook would also have fetched
     const gaps = playbookGaps(plan, s.plan.status === "accepted" ? s.plan.accepted_steps : null, ui.ref.playbooks, ui.ref.pivots);
     if (gaps.length > 0) {

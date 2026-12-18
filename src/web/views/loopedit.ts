@@ -10,6 +10,7 @@ import { refusalLine } from "../refusal";
 import type { Screen, Shell } from "../app";
 import { setEditButton } from "./loop";
 import { hashChip, problemList, short, versionLine } from "./loops";
+import { SET_CHANGE_NOTE } from "../../core/wire";
 
 /**
  * Building a loop: Copy on a loop's screen, and the edit screen, which is forms over the server's draft and nothing drawn as a graph.
@@ -18,7 +19,7 @@ import { hashChip, problemList, short, versionLine } from "./loops";
  */
 
 type Body = Record<string, Json>;
-interface Draft { id: string; title: string; about: string; profile: string; entry: string; stages: Body[]; inputs: Json; outputs: Json; components: Record<string, Record<string, Json>>; uses: Json }
+interface Draft { laneset?: string; id: string; title: string; about: string; profile: string; entry: string; stages: Body[]; inputs: Json; outputs: Json; components: Record<string, Record<string, Json>>; uses: Json }
 
 /** A copy's id: lower-case letters, digits and "-". */
 const COPY_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -505,6 +506,7 @@ export function loopEditView(shell: Shell, id: string): Screen {
       h("div", { class: "loop-form" },
         h("div", { class: "row" }, h("label", null, "Title ", title)),
         h("div", { class: "row" }, h("label", null, "About ", about)),
+        d.laneset === undefined ? null : h("p", { class: "laneset-line", data: { field: "laneset" } }, `Lane set: ${d.laneset}. `, h("span", { class: "muted" }, SET_CHANGE_NOTE)),
         h("h2", null, "Stages"), stageList, addRow,
         sharedTable === null ? null : h("section", { class: "every-stage" }, h("h2", null, "Components of every stage"), sharedTable),
         generalAt,

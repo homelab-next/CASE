@@ -1,0 +1,19 @@
+kind: laneset
+id: phishing
+title: Phishing
+version: 1
+about: >-
+  Starting lanes for a reported phishing email.
+lanes:
+  - id: delivery
+    title: Delivery
+    goal: How the message arrived, who else got it, and whether it was blocked anywhere.
+  - id: interaction
+    title: Interaction
+    goal: Who opened, clicked or replied, and when.
+  - id: payload
+    title: Payload
+    goal: What the link or attachment does.
+  - id: impact
+    title: Impact
+    goal: Accounts or hosts touched after the click.
