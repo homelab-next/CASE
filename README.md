@@ -88,6 +88,7 @@ CASE reads other modules of the family through the commands its configuration na
 - [docs/custody-and-cases.md](docs/custody-and-cases.md): custody, `verify`, and loading and unloading cases.
 - [docs/loops.md](docs/loops.md), [docs/flow.md](docs/flow.md), [docs/cti-flow.md](docs/cti-flow.md): loops and their limits.
 - [docs/video/case-in-the-hub.mp4](docs/video/case-in-the-hub.mp4) (video, 4 min 14 s): CASE in the hub, pulling in loops and phases.
+- [docs/explorer/intel-cycle.html](docs/explorer/intel-cycle.html): Intel cycle explorer: an interactive map of where each repo sits in the intel cycle and the loops that spin off it. Download the file and open it in a browser; GitHub shows it as source.
 - [docs/memory.md](docs/memory.md), [docs/improve.md](docs/improve.md), [docs/known-answers.md](docs/known-answers.md): memory and the improve loop.
 - [docs/seats.md](docs/seats.md), [docs/handoffs.md](docs/handoffs.md), [docs/triggers.md](docs/triggers.md), [docs/registers.md](docs/registers.md), [docs/compartments.md](docs/compartments.md): seats, signed gates, handoffs, triggers, registers.
 - [docs/synthetic-company.md](docs/synthetic-company.md), [docs/triage.md](docs/triage.md), [docs/org-data.md](docs/org-data.md), [docs/insider-legal.md](docs/insider-legal.md), [docs/evidence.md](docs/evidence.md), [docs/effects.md](docs/effects.md): the synthetic company and its layers.
