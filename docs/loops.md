@@ -1,5 +1,7 @@
 # Loops
 
+A narrated video, [CASE in the hub](video/case-in-the-hub.mp4) (4 min 14 s): CASE in the hub, pulling in loops and phases.
+
 A **loop** is the order of work a case follows: its stages, their gates, the context each stage is given, the checks that run on a draft, and which stage runs another loop. It is a manifest (`kind: loop`) in a module root's `loops/` folder, like any other. A case is made for one loop, and its run binds the loop's version when it starts: a `loop.bound` entry names the loop, its version and its pipeline hash, and the lock (every stage, persona, rules, skill, schema and check it resolved to, each with its hash) is a blob of the case. A loop edited while a case runs on it does not change that run; the case's next run binds the new version. A case made before loops existed goes on as it did, held to the hash it recorded.
 
 The sample has five loops:
