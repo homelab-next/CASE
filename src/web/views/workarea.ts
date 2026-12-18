@@ -107,7 +107,7 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
   let orbit: Orbit | null = null;
   const toggleBtn = (): HTMLElement => {
     const b = h("div", { class: "view-toggle", role: "group", name: "View of the case" });
-    const mk = (id: WorkView, label: string): HTMLElement => h("button", { type: "button", class: workView === id ? "on" : "", data: { view: id }, aria: { pressed: String(workView === id) }, on: { click: () => area.setView(id) } }, label);
+    const mk = (id: WorkView, label: string): HTMLElement => h("button", { type: "button", class: workView === id ? "on" : "", data: { view: id }, aria: { pressed: String(workView === id) }, title: "Switch Lanes / Orbit (Shift+O)", on: { click: () => area.setView(id) } }, label);
     b.append(mk("lanes", "Lanes"), mk("orbit", "Orbit"));
     return b;
   };
@@ -287,10 +287,14 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
     view: () => workView,
     setView(next) {
       if (next === workView) return;
+      // the selected card goes with the person from one view to the other
+      const here = workView === "orbit" ? orbit?.selected() ?? null : selection;
+      const card = here !== null && store.shown.cards[here] !== undefined ? here : null;
       workView = next;
       ui.prefs.set("workview", next);
       render();
-      if (next === "orbit") orbit?.focus();
+      if (next === "orbit") { if (card !== null) ensureOrbit().select(card); orbit?.focus(); }
+      else if (card !== null) area.select(card);
     },
     pivot(card, values) {
       if (store.at !== null) return;                       // nothing is asked of a source while replaying
@@ -395,6 +399,7 @@ export function makeWorkArea(ui: Ui, open: Open): WorkArea {
     card_left: sideways(-1), card_right: sideways(1),
     rename_lane: () => { const c = column(); if (c !== "incoming") lanes.rename(c); },
     dock_side: () => toggleDock(),
+    toggle_view: () => area.setView(workView === "orbit" ? "lanes" : "orbit"),
     replay_next: () => stepReplay(1), replay_prev: () => stepReplay(-1),
     ...targetKeys, ...lensKeys,
   };

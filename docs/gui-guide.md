@@ -137,7 +137,7 @@ Your statements:
 
 | Where | Keys |
 |---|---|
-| Anywhere | ? help card · / command bar · Esc closes, then steps up a level |
+| Anywhere | ? help card · / command bar · Esc closes, then steps up a level · Shift+O switches between Lanes and Orbit |
 | Incoming | J/K or ↓/↑ move · Space or → keep into target lane · X / ← / Backspace discard · P pin · O keep open · Enter open · U undo |
 | Columns | Tab / Shift+Tab next / previous column · H/L or [/] the same · 0 Incoming · 1–9 set keep target |
 | Lanes | J/K move · Shift+H / Shift+L move the card one lane left / right (left of the first lane is Incoming) · F2 rename |
@@ -152,7 +152,7 @@ Command bar words for the person: `state <what you know>` adds a statement (how 
 
 ### 5.2a The Orbit view
 
-A second view of the same case, chosen with the Lanes | Orbit switch (Lanes is the default; the choice is remembered). Nothing is added to the record by it: every action is a command the Lanes view already sends, so Undo, the audit trail and replay work the same.
+A second view of the same case, chosen with the Lanes | Orbit switch, or Shift+O from anywhere but a text field (Lanes is the default; the choice is remembered; the selected card stays selected). Nothing is added to the record by it: every action is a command the Lanes view already sends, so Undo, the audit trail and replay work the same.
 
 - **The picture:** the case in the centre, its run as a ring of short arcs around it, the lanes (each with its hypothesis, when it has one) on a ring, Incoming on an arc to the upper left, and agent proposals as dashed nodes. Solid means kept or known; dashed means not kept yet, proposed, or new to the case. A lane opens to show its cards; an open card shows its values; a line joins a card to what a pivot grew it from. A "Legend" button (L) lists the shapes and colours.
 - **The list on the left** names the same things as text: Needs you, Incoming, Hypotheses (with their cards), and the Discarded count. It and the picture share one selection and one hover. **The panel on the right** shows the selected thing in full; a card is drawn by the same card view as in the Lanes view.

@@ -23,7 +23,7 @@ afterEach(async () => {
 });
 
 const EXPECTED = [
-  "anywhere:?:help", "anywhere:/:command_bar", "anywhere:Escape:up", "anywhere:Shift+Enter:next_thing",
+  "anywhere:?:help", "anywhere:/:command_bar", "anywhere:Escape:up", "anywhere:Shift+Enter:next_thing", "anywhere:Shift+O:toggle_view",
   "incoming:j,ArrowDown:next_card", "incoming:k,ArrowUp:prev_card", "incoming:Space,ArrowRight:keep", "incoming:x,ArrowLeft,Backspace:discard", "incoming:p:pin", "incoming:o:keep_open",
   "incoming:Enter:open_card", "incoming:u:undo", "incoming:c:cite",
   "columns:Tab,l,]:next_column", "columns:Shift+Tab,h,[:prev_column", "columns:0:focus_incoming",
@@ -494,4 +494,36 @@ test("the ? card says the bar's answer and overrule words", async () => {
     "unload in a case packs it into the case store and takes it off the list",
     "load CASE-3 loads that case's file from the case store and opens it",
   ]);
+});
+
+test("Shift+O is bound once, in anywhere, and shadows no key of any other area", () => {
+  const holders = keymap().filter((b) => b.keys.includes("Shift+O"));
+  expect(holders.map((b) => `${b.area}:${b.action}`)).toEqual(["anywhere:toggle_view"]);
+  expect(keymap().find((b) => b.area === "incoming" && b.keys.includes("o"))?.action).toBe("keep_open");
+});
+
+test("Shift+O switches Lanes and Orbit both ways, saves the choice, keeps the selected card, and the toggle button names the key", async () => {
+  const q = await open();
+  const card = first(q).dataset.card!;
+  first(q).focus();
+  expect(q.ui.prefs.get("workview", "lanes")).toBe("lanes");
+  q.press("O", { shift: true }); await q.settle();
+  expect(q.q(".workarea").classList.contains("orbit-on")).toBe(true);
+  expect(q.ui.prefs.get("workview", "lanes")).toBe("orbit");
+  expect(q.root.querySelector("g.node.sel")?.getAttribute("data-key")).toBe(card);
+  expect(q.q(".orbit .view-toggle button").getAttribute("title")).toContain("Shift+O");
+  q.press("O", { shift: true }); await q.settle();
+  expect(q.q(".workarea").classList.contains("orbit-on")).toBe(false);
+  expect(q.ui.prefs.get("workview", "lanes")).toBe("lanes");
+  expect(q.store() !== null && focused(q).dataset.card).toBe(card);
+  expect(q.q(".view-toggle button").getAttribute("title")).toContain("Shift+O");
+  expect(st(q).skipped).toEqual([]);
+});
+
+test("Shift+O does nothing while typing in a field", async () => {
+  const q = await open();
+  const box = q.q("[aria-label=Command]"); box.focus();
+  q.press("O", { shift: true }); await q.settle();
+  expect(q.q(".workarea").classList.contains("orbit-on")).toBe(false);
+  expect(q.ui.prefs.get("workview", "lanes")).toBe("lanes");
 });

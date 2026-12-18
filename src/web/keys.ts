@@ -10,6 +10,7 @@ const BEFORE_LENSES: readonly KeyBinding[] = [
   b("anywhere", ["/"], "command_bar", "Command bar"),
   b("anywhere", ["Escape"], "up", "Close, then step up a level"),
   b("anywhere", ["Shift+Enter"], "next_thing", "Do what the run waits on"),
+  b("anywhere", ["Shift+O"], "toggle_view", "Switch Lanes / Orbit"),
   b("incoming", ["j", "ArrowDown"], "next_card", "Next card"),
   b("incoming", ["k", "ArrowUp"], "prev_card", "Previous card"),
   b("incoming", ["Space", "ArrowRight"], "keep", "Keep into the target lane"),
@@ -113,9 +114,9 @@ export function bindingFor(area: Area, key: string): KeyBinding | null {
 }
 
 /** Keys that still work when a button or link has focus (the page's own, not a card's). */
-const FROM_CONTROLS = new Set(["?", "/", "Escape"]);
+const FROM_CONTROLS = new Set(["?", "/", "Escape", "Shift+O"]);
 
-/** Finds the binding for the key in the focused area and calls its action. Returns whether one ran; the caller prevents the default when it did. A field keeps every key; a button or link keeps all but `?`, `/` and Escape. */
+/** Finds the binding for the key in the focused area and calls its action. Returns whether one ran; the caller prevents the default when it did. A field keeps every key; a button or link keeps all but `?`, `/`, Escape and Shift+O. */
 export function dispatchKey(event: KeyboardEvent, actions: Readonly<Record<string, () => void>>): boolean {
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   const target = event.target as Element | null;
