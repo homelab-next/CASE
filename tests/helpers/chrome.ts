@@ -41,6 +41,8 @@ export interface Tab {
   /** Input.insertText into the focused element. */
   type(text: string): Promise<void>;
   reducedMotion(on: boolean): Promise<void>;
+  /** The size of the screen the page sees, in CSS pixels (1400 by 1000 until it is called). */
+  viewport(width: number, height: number): Promise<void>;
   /** Uncaught exceptions, console errors and security-policy violations so far. */
   problems(): string[];
   /** Every URL the page asked for. */
@@ -203,6 +205,7 @@ export async function launch(path: string): Promise<Browser> {
         await wire.send("Input.dispatchKeyEvent", { type: "keyUp", ...base, text: undefined });
       },
       async type(text) { await wire.send("Input.insertText", { text }); },
+      async viewport(width, height) { await wire.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); },
       async reducedMotion(on) { await wire.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: on ? "reduce" : "no-preference" }] }); },
       problems: () => [...problems],
       requests: () => [...requests],

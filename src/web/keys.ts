@@ -1,7 +1,7 @@
 import { LENSES } from "./lenses";
 
 /** The keyboard map: the one table both the key handler and the "?" card are made from. */
-export type Area = "anywhere" | "incoming" | "columns" | "lanes" | "lenses" | "replay";
+export type Area = "anywhere" | "incoming" | "columns" | "lanes" | "orbit" | "lenses" | "replay";
 export interface KeyBinding { area: Area; keys: readonly string[]; action: string; label: string }
 
 const b = (area: Area, keys: readonly string[], action: string, label: string): KeyBinding => ({ area, keys, action, label });
@@ -10,6 +10,7 @@ const BEFORE_LENSES: readonly KeyBinding[] = [
   b("anywhere", ["/"], "command_bar", "Command bar"),
   b("anywhere", ["Escape"], "up", "Close, then step up a level"),
   b("anywhere", ["Shift+Enter"], "next_thing", "Do what the run waits on"),
+  b("anywhere", ["Shift+O"], "toggle_view", "Switch Lanes / Orbit"),
   b("incoming", ["j", "ArrowDown"], "next_card", "Next card"),
   b("incoming", ["k", "ArrowUp"], "prev_card", "Previous card"),
   b("incoming", ["Space", "ArrowRight"], "keep", "Keep into the target lane"),
@@ -32,6 +33,30 @@ const BEFORE_LENSES: readonly KeyBinding[] = [
   b("lanes", ["x", "Backspace"], "discard", "Discard"),
   b("lanes", ["u"], "undo", "Undo"),
   b("lanes", ["c"], "cite", "Cite"),
+  // The Orbit view (src/web/views/orbit.ts): plain letters mean what they mean above; its own actions use Shift. Its area is judged on its own, so Shift+H and Shift+L of the lanes are free here.
+  b("orbit", ["j", "ArrowDown"], "orbit_next", "Next incoming card"),
+  b("orbit", ["k", "ArrowUp"], "orbit_prev", "Previous incoming card"),
+  b("orbit", ["Space", "ArrowRight"], "orbit_keep", "Keep into the target lane"),
+  b("orbit", ["x", "ArrowLeft", "Backspace"], "orbit_discard", "Discard"),
+  b("orbit", ["p"], "orbit_pin", "Pin (a card in Incoming, in the case)"),
+  b("orbit", ["Enter"], "orbit_open", "Open or close the selection"),
+  b("orbit", ["u"], "orbit_undo", "Undo"),
+  b("orbit", ["c"], "orbit_cite", "Cite"),
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => b("orbit", [`${n}`], `orbit_target_${n}`, "Set keep target")),
+  b("orbit", ["Tab"], "orbit_next_lane", "Next lane"),
+  b("orbit", ["Shift+Tab"], "orbit_prev_lane", "Previous lane"),
+  b("orbit", ["Shift+P"], "orbit_pin_open", "Keep a lane or card open in this view"),
+  b("orbit", ["Shift+V"], "orbit_pivot", "Pivot from the selection"),
+  b("orbit", ["Shift+H"], "orbit_hunt", "Hunt this"),
+  b("orbit", ["Shift+B"], "orbit_belongs", "Does it belong?"),
+  b("orbit", ["Shift+N"], "orbit_note", "Note"),
+  b("orbit", ["Shift+R"], "orbit_run", "Run or pause"),
+  b("orbit", ["f"], "orbit_focus", "Focus on the selection"),
+  b("orbit", ["Shift+F"], "orbit_whole", "Show the whole case"),
+  b("orbit", ["l"], "orbit_legend", "Legend"),
+  b("orbit", ["+"], "orbit_add", "Add what you know"),
+  b("orbit", ["["], "orbit_list", "Hide or show the list"),
+  b("orbit", ["]"], "orbit_detail", "Hide or show the panel"),
 ];
 const AFTER_LENSES: readonly KeyBinding[] = [
   b("lenses", ["v"], "dock_side", "Dock side"),
@@ -70,6 +95,7 @@ export function areaOf(target: Element | null): Area | null {
   switch (node?.getAttribute("data-area")) {
     case "incoming": return "incoming";
     case "lanes": return "lanes";
+    case "orbit": return "orbit";
     case "lens": return "lenses";
     case "replay": return "replay";
     default: return "anywhere";
@@ -88,9 +114,9 @@ export function bindingFor(area: Area, key: string): KeyBinding | null {
 }
 
 /** Keys that still work when a button or link has focus (the page's own, not a card's). */
-const FROM_CONTROLS = new Set(["?", "/", "Escape"]);
+const FROM_CONTROLS = new Set(["?", "/", "Escape", "Shift+O"]);
 
-/** Finds the binding for the key in the focused area and calls its action. Returns whether one ran; the caller prevents the default when it did. A field keeps every key; a button or link keeps all but `?`, `/` and Escape. */
+/** Finds the binding for the key in the focused area and calls its action. Returns whether one ran; the caller prevents the default when it did. A field keeps every key; a button or link keeps all but `?`, `/`, Escape and Shift+O. */
 export function dispatchKey(event: KeyboardEvent, actions: Readonly<Record<string, () => void>>): boolean {
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   const target = event.target as Element | null;

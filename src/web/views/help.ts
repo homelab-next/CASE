@@ -3,7 +3,7 @@ import { keymap } from "../keys";
 import type { Area } from "../keys";
 import type { Ui } from "../ui";
 
-const SECTIONS: readonly [Area, string][] = [["anywhere", "Anywhere"], ["incoming", "Incoming"], ["columns", "Columns"], ["lanes", "Lanes"], ["lenses", "Lenses"], ["replay", "Replay"]];
+const SECTIONS: readonly [Area, string][] = [["anywhere", "Anywhere"], ["incoming", "Incoming"], ["columns", "Columns"], ["lanes", "Lanes"], ["orbit", "Orbit"], ["lenses", "Lenses"], ["replay", "Replay"]];
 const SHOWN: Record<string, string> = { ArrowDown: "↓", ArrowUp: "↑", ArrowLeft: "←", ArrowRight: "→" };
 
 /** The "?" card, drawn from KEYMAP alone. It takes focus when it opens and gives it back when it closes. */

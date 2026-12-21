@@ -137,17 +137,30 @@ Your statements:
 
 | Where | Keys |
 |---|---|
-| Anywhere | ? help card · / command bar · Esc closes, then steps up a level |
+| Anywhere | ? help card · / command bar · Esc closes, then steps up a level · Shift+O switches between Lanes and Orbit |
 | Incoming | J/K or ↓/↑ move · Space or → keep into target lane · X / ← / Backspace discard · P pin · O keep open · Enter open · U undo |
 | Columns | Tab / Shift+Tab next / previous column · H/L or [/] the same · 0 Incoming · 1–9 set keep target |
 | Lanes | J/K move · Shift+H / Shift+L move the card one lane left / right (left of the first lane is Incoming) · F2 rename |
 | Lenses | A agent · I ticket · S steps · T timeline · G graph · N notes · R narrative · W worklog · D discarded · B jobs · V dock side |
+| Orbit | J/K walk Incoming · Space or → keep · X / ← / Backspace discard · P pin in Incoming · Shift+P pin open in the view · Enter open or close · 1–9 keep target · Tab / Shift+Tab next / previous lane · U undo · C cite · Shift+V pivot · Shift+B does it belong · Shift+H hunt this · Shift+N note · F focus · Shift+F whole case · L legend · + add what you know · [ list · ] details |
 | Notes | M note on the current card · C cite it · Cmd/Ctrl+Enter save |
 | Files | F toggle the file tree |
 
 A "?" card lists all of this, grouped by area.
 
 Command bar words for the person: `state <what you know>` adds a statement (how you know: "did not say how"); `answer ask-1 <text>` answers a question the same way; `overrule f1` opens the Narrative lens on that finding's Overrule form, where the values are chosen. None of them passes a gate.
+
+### 5.2a The Orbit view
+
+A second view of the same case, chosen with the Lanes | Orbit switch, or Shift+O from anywhere but a text field (Lanes is the default; the choice is remembered; the selected card stays selected). Nothing is added to the record by it: every action is a command the Lanes view already sends, so Undo, the audit trail and replay work the same.
+
+- **The picture:** the case in the centre, its run as a ring of short arcs around it, the lanes (each with its hypothesis, when it has one) on a ring, Incoming on an arc to the upper left, and agent proposals as dashed nodes. Solid means kept or known; dashed means not kept yet, proposed, or new to the case. A lane opens to show its cards; an open card shows its values; a line joins a card to what a pivot grew it from. A "Legend" button (L) lists the shapes and colours.
+- **The list on the left** names the same things as text: Needs you, Incoming, Hypotheses (with their cards), and the Discarded count. It and the picture share one selection and one hover. **The panel on the right** shows the selected thing in full; a card is drawn by the same card view as in the Lanes view.
+- **Open and pinned:** a click selects and opens; opening another lane closes the first unless it is pinned open (Shift+P). Escape closes everything not pinned. What is open is remembered per case and per person, in the browser, never in the record. P is the case's own pin and works in Incoming only.
+- **Arrivals:** while the pointer is on the Incoming arc, new cards wait behind an "N new" chip so nothing moves under the hand; cards that leave still leave.
+- **Explain** (on by default, remembered) adds a sentence to each node's tooltip and panel, and one line above each lens opened under the picture. The words are in one table, `src/web/explain.ts`.
+- **Limits:** at most 12 cards of a lane, 10 of Incoming, 9 lanes, 8 values of a card and 6 proposals are drawn; the rest are counted ("+N"), listed in the panel and reachable from the list. At this size the lens dock is always at the bottom.
+- **Not here yet:** a lane's result is only read (from the latest draft); there is no command to set it. An agent cannot yet propose a lane or a card, and "Hunt this" opens the HUNT module without carrying the value.
 
 ### 5.3 Lenses
 
