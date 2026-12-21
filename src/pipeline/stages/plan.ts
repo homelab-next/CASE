@@ -10,6 +10,8 @@ import { planFirstOf } from "../loops";
 import { subgoalCapProblem } from "../../core/planned";
 import { HYP_ASSUMPTIONS_MAX, HYP_IDS, HYP_MAX, HYP_TEXT_MAX, planHypothesesProblem } from "../../core/hypotheses";
 import type { NeedsAllow } from "../../core/hypotheses";
+import { planSetProblem, planSetSchema, setBrief } from "../../core/laneset";
+import type { LaneSet } from "../../core/laneset";
 import { gapsPart, gleanPart } from "../glean";
 import { looseEndsPart } from "../looseends";
 import { unmetPart } from "../unmet";
@@ -29,14 +31,17 @@ export function researchWhere(env: Pick<StageEnv, "session" | "deps">): { where:
  * What the planner's answer may name: the registry's observable types, the playbooks it may plan (loaded, no costly lookup and, when `limits`
  * is given, no unconfirmed source those limits rule out) and the pivots.
  */
-export interface PlanChoices { types: string[]; playbooks: string[]; pivots: string[]; personas?: string[]; skills?: string[] }
+export interface PlanChoices { types: string[]; playbooks: string[]; pivots: string[]; personas?: string[]; skills?: string[];
+  /** The lane set the loop names: the answer may then say which sub-goal is which set lane and which set lanes it leaves out. */
+  laneset?: LaneSet }
 /** `needs`: the persona and skill ids the loop's flow allows the planner to name (CTI flow, task 2); given, the choices carry them (empty: none to name), left out, a plan's `needs` is refused. */
-export function planChoices(registry: Registry, limits: { allow_unconfirmed: boolean } = { allow_unconfirmed: true }, needs?: NeedsAllow): PlanChoices {
+export function planChoices(registry: Registry, limits: { allow_unconfirmed: boolean } = { allow_unconfirmed: true }, needs?: NeedsAllow, laneset?: LaneSet): PlanChoices {
   return {
     types: registry.types().map((t) => t.id),
     playbooks: registry.playbooks().filter((p) => registry.whyNotPlannable(p, limits) === null).map((p) => p.id),
     pivots: registry.pivots().map((p) => p.id),
     ...(needs === undefined ? {} : { personas: [...(needs.personas ?? [])], skills: [...(needs.skills ?? [])] }),
+    ...(laneset === undefined ? {} : { laneset }),
   };
 }
 
@@ -87,6 +92,12 @@ export function planSchema(schema: Schema, c: PlanChoices): Schema {
       };
     }
   }
+  // a loop with a lane set (the choices carry it) lets the answer say which sub-goal is which set lane and which set lanes it leaves out: added here, in code, as above
+  if (c.laneset !== undefined) {
+    const parts = planSetSchema(c.laneset);
+    Object.assign(props, parts.subgoal);
+    Object.assign(top, parts.top);
+  }
   const required = item.required?.filter((r) => r !== "want" && Object.hasOwn(props, r));
   const narrowed: Schema = { ...item, properties: props, ...(required === undefined ? {} : { required }) };
   return { ...schema, properties: { ...top, subgoals: { ...goals, items: narrowed } } };
@@ -127,6 +138,8 @@ export function planExplain(c: PlanChoices): (answer: Json) => string[] {
     // the hypotheses, tests and needs: the one shared rule (src/core/hypotheses.ts), said as buildPlan and verify say it
     const flow = planHypothesesProblem(answer as { subgoals: unknown[] }, allow);
     if (flow !== null) out.push(flow);
+    const set = planSetProblem(answer as { subgoals: unknown[] }, c.laneset ?? null);
+    if (set !== null) out.push(set);
     return out;
   };
 }
@@ -198,17 +211,23 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
     glean === null ? "" : `The part titled "What the new values open up" lists values the workbench extracted that are new since the plan was last accepted or not yet looked up (at most 20, the most useful first), with the pivots from each type and the open sub-goals each bears on. Choose which, if any, to follow: a sub-goal may start from one of them.`,
   ].filter((x) => x !== "").join("\n");
 
+  // the loop's lane set (src/core/laneset.ts): given to the planner as a part and in the task, and held to by buildPlan
+  const set = deps.pipeline.laneset;
+  if (set !== undefined) {
+    extras.push(packPart({ kind: "laneset", id: `laneset-${set.id}`, title: `The ${set.title} lane set`, text: setBrief(set), fixed: false, entries, written_by: [], floor: null }));
+    task += `\nThe part titled "The ${set.title} lane set" lists this case style's starting lanes: follow its rule for from_set and left_out.`;
+  }
   let errors: string[] = [];
   // the loop's flow names the persona and skill ids a plan's `needs` may carry; a loop with none has no hypotheses, tests or needs
   const flow = deps.pipeline.flow;
   const allow: NeedsAllow | undefined = flow === undefined ? undefined : { personas: flow.personas ?? [], skills: flow.skills ?? [] };
   for (let attempt = 0; attempt < 2; attempt++) {
     // the answer names only what exists, read now: the registry may have been reloaded since the run began
-    const choices = planChoices(deps.registry, frame.limits, allow);
+    const choices = planChoices(deps.registry, frame.limits, allow, set);
     const end = await stageAgent(env, { actor_id: actorId, task, extras, narrow: (s) => planSchema(s, choices), explain: planExplain(choices) });
     if (end.kind !== "output") return end;
     const out = end.output as unknown as PlanOutput;
-    let built = buildPlan("", out, deps, frame, research, allow);
+    let built = buildPlan("", out, deps, frame, research, allow, set);
     if (!("errors" in built) && ruleApplies(env)) {
       const loop = session.state.loop.bound?.loop ?? session.state.loop.id ?? "";
       const problem = loopPlanProblem(planFirstOf(deps.loops?.current(loop)?.manifest ?? { id: loop }), built, deps.registry);
@@ -221,7 +240,7 @@ export async function planRunner(env: StageEnv): Promise<StageEnd> {
       session.commit((s, ids) => {
         // a person stopped the run while the planner was answering: nothing is proposed
         if (s.run.id !== state.run.id || s.run.status === "finished") return [];
-        const plan = buildPlan(ids.next("plan"), out, deps, frame, research, allow);
+        const plan = buildPlan(ids.next("plan"), out, deps, frame, research, allow, set);
         if ("errors" in plan) throw new Error(`the plan could not be built: ${plan.errors.join("; ")}`);
         const actor = lastAgentActor(session, actorId);
         return [{ type: "plan.proposed", actor, run: s.run.id, stage: stage.id, payload: { plan } }];

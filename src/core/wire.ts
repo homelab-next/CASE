@@ -83,7 +83,9 @@ export interface LoopStageView {
 /** A loop as the Loops page lists it. `root` is the folder name of the root it comes from; `problems` say why it is not usable. */
 export interface LoopSummaryView { id: string; title: string; about: string; version: number | null; hash: string | null; stages: string[]; usable: boolean; problems: string[]; implicit: boolean; trusted: boolean; root: string;
   /** The case type a new case of this loop takes when it names none; null when the loop has none. */
-  case_type: string | null }
+  case_type: string | null;
+  /** The lane set the loop names (a `laneset` file's id); absent when it names none. */
+  laneset?: string }
 export interface LoopView extends LoopSummaryView {
   entry: string | null; profile: string | null; inputs: Record<string, { type: string; required: boolean }>; outputs: Record<string, { from: string }>; stage_views: LoopStageView[];
   caps: { max_depth: number; max_children: number };
@@ -253,3 +255,4 @@ export interface AwaitingView {
 }
 /** `held` only when the current run has a publication whose handoffs and triggers are held. */
 export interface LinksView { links: LinkRecord[]; awaiting: AwaitingView | null; problems: string[]; held?: string[] }
+export { LEFT_OUT_STAYS, SET_CHANGE_NOTE } from "./laneset";

@@ -43,6 +43,8 @@ export interface LoopDraft {
   id: string; title: string; about: string; profile: string; entry: string; stages: Record<string, Json>[]; inputs: Json; outputs: Json; components: Json; uses: Json;
   /** The case type a case made on the loop takes when the person names none; absent or null: none. */
   case_type?: string | null;
+  /** The lane set the loop names (a `laneset` file's id); absent or null: none. */
+  laneset?: string | null;
 }
 
 /** The first line of a loop file the workbench writes. */
@@ -422,7 +424,7 @@ export function copyOf(loop: ResolvedLoop, id: string, title: string): LoopDraft
   const clone = (x: unknown): Json => JSON.parse(JSON.stringify(x)) as Json;
   return {
     id, title, about: m.about, profile: m.profile, entry: loop.pipeline.stages[0]!.id, stages,
-    inputs: clone(m.inputs), outputs: clone(m.outputs), components: clone(m.components), uses: clone(m.uses), case_type: m.case_type,
+    inputs: clone(m.inputs), outputs: clone(m.outputs), components: clone(m.components), uses: clone(m.uses), case_type: m.case_type, ...(m.laneset === undefined ? {} : { laneset: m.laneset }),
   };
 }
 
@@ -462,6 +464,8 @@ export function loopText(draft: LoopDraft, version: number, current: ResolvedLoo
     inputs: draft.inputs, outputs: draft.outputs, components: draft.components, uses: draft.uses,
     // the key is written only when there is a case type, so a loop saved before memory is written as it was
     ...(typeof draft.case_type === "string" ? { case_type: draft.case_type } : {}),
+    // likewise: written only when the loop names a lane set, so a loop without one is written as it was
+    ...(typeof draft.laneset === "string" ? { laneset: draft.laneset } : {}),
   })}`;
 }
 

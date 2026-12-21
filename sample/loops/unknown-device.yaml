@@ -6,6 +6,7 @@ about: >-
   a person has accepted for the type, Research and Assemble the case's own notebook, and Feedback proposes lessons for later cases.
 version: 1
 case_type: unknown-device
+laneset: unknown-device
 profile: unknown-device
 entry: frame
 # Every stage is written here, so the investigation loop's stage manifests (and its hashes) are not changed.

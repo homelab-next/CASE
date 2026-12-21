@@ -57,7 +57,7 @@ const BUILT_IN = {
 /** The tools whose queries go through runQuery, and so through the guard. */
 const QUERY_TOOLS: readonly string[] = ["run_query", "run_pivot", "run_step", "verify_card"];
 /** The order the Context list gives its kinds. */
-const CONTEXT_ORDER = ["persona", "rules", "goal", "procedure", "skill", "reference", "gate", "schema", "framework", "standard"];
+const CONTEXT_ORDER = ["persona", "rules", "goal", "procedure", "skill", "reference", "gate", "schema", "framework", "standard", "laneset"];
 const MIDDLEWARE_KINDS: readonly string[] = ["check", CHECK_SCRIPT];
 
 /** The folder name of the root a loop comes from. */
@@ -91,7 +91,7 @@ function summaryOf(d: LoopRouteDeps, x: ReturnType<LoopCatalog["list"]>[number])
   return {
     id: x.id, title: d.shown(man?.title ?? x.id), about: d.shown(man?.about ?? ""), version: man?.version ?? null, hash: x.loop?.pipeline.hash ?? null, stages,
     usable: x.loop !== null, problems: x.problems.filter((p) => p !== IMPLICIT_NOTE).map(d.shown), implicit: man?.implicit === true,
-    trusted: trustedOf(man, d.config), root, case_type: man?.case_type ?? null,
+    trusted: trustedOf(man, d.config), root, case_type: man?.case_type ?? null, ...(man?.laneset === undefined ? {} : { laneset: man.laneset }),
   };
 }
 
@@ -103,7 +103,7 @@ const returnText = (r: NonNullable<StageManifest["subloop"]>["returns"][string])
 function stageView(d: LoopRouteDeps, loop: ResolvedLoop, stage: StageManifest): LoopStageView {
   const items = loop.lock.items;
   const own = items.filter((i) => i.stage === stage.id && i.kind !== "stage");
-  const shared = items.filter((i) => i.stage === "*" && ["rules", "framework", "standard"].includes(i.kind));
+  const shared = items.filter((i) => i.stage === "*" && ["rules", "framework", "standard", "laneset"].includes(i.kind));
   const context: ItemView[] = [...own.filter((i) => !MIDDLEWARE_KINDS.includes(i.kind)), ...shared].map((i) => item(d, i));
   const entry = stage.runs === "loop" || !Object.hasOwn(loop.profile.stages, stage.id) ? null : loop.profile.stages[stage.id]!;
   if (entry !== null) {
@@ -191,7 +191,7 @@ const loopFileOf = (raw: string): string | Response => {
 // ---------- the drafts a person sends ----------
 
 const DRAFT_STRINGS = ["id", "title", "about", "profile", "entry"] as const;
-const DRAFT_FIELDS = [...DRAFT_STRINGS, "stages", "inputs", "outputs", "components", "uses", "case_type"];
+const DRAFT_FIELDS = [...DRAFT_STRINGS, "stages", "inputs", "outputs", "components", "uses", "case_type", "laneset"];
 /** A draft from a body, or why it is not one. */
 function draftFrom(x: unknown, id: string): LoopDraft | string {
   if (!isPlainObject(x)) return "the draft must be a JSON object";
@@ -201,11 +201,13 @@ function draftFrom(x: unknown, id: string): LoopDraft | string {
   if (!Array.isArray(x.stages) || !x.stages.every((s) => isPlainObject(s))) return "the draft's stages must be a list of stages";
   if (x.id !== id) return `the draft is of loop "${String(x.id).slice(0, 64)}", not "${id}"`;
   if (x.case_type !== undefined && x.case_type !== null && typeof x.case_type !== "string") return "the draft's case_type must be text or null";
+  if (x.laneset !== undefined && x.laneset !== null && typeof x.laneset !== "string") return "the draft's laneset must be text or null";
   const at = (k: string): Json => (Object.hasOwn(x, k) ? (x[k] as Json) : {});
   return {
     id: x.id as string, title: x.title as string, about: x.about as string, profile: x.profile as string, entry: x.entry as string,
     stages: x.stages as Record<string, Json>[], inputs: at("inputs"), outputs: at("outputs"), components: at("components"), uses: at("uses"),
     case_type: typeof x.case_type === "string" ? x.case_type : null,
+    ...(typeof x.laneset === "string" ? { laneset: x.laneset } : {}),
   };
 }
 
