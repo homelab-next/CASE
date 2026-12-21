@@ -5,7 +5,7 @@ const ZERO = "0".repeat(64);
 
 type Extra = Partial<Pick<Entry, "actor" | "cause" | "run" | "stage" | "job" | "ts">>;
 
-const PERSONS: ReadonlySet<EntryType> = new Set<EntryType>(["plan.accepted", "proposal.accepted", "gate.passed", "product.published", "card.kept"]);
+const PERSONS: ReadonlySet<EntryType> = new Set<EntryType>(["plan.accepted", "proposal.accepted", "gate.passed", "product.published", "card.kept", "card.tagged", "card.untagged"]);
 
 export class EntryBuilder {
   readonly entries: Entry[] = [];

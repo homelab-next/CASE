@@ -3,6 +3,7 @@ import type { Json } from "../../src/core/canonical";
 import { liveNotes } from "../../src/core/state";
 import { BUILDER_TOOL_NAMES, STAGE_TOOL_NAMES, TOOL_NAMES, TOOLS } from "../../src/agents/tools";
 import { DEFAULT_MAX_NOTES, dropMemory } from "../../src/pipeline/notes";
+import { card as makeCard } from "../helpers/entries";
 import { fixture, person } from "../helpers/tools-fixture";
 import type { Fixture } from "../helpers/tools-fixture";
 
@@ -60,8 +61,8 @@ test("a stage manifest may list note_memory; a stage that does not list it may n
   expect(TOOLS.note_memory.description).toBe("Write a short note into this case's notebook for the stages and runs that come after you: a fact learned, a decision made, or a pointer to a card. A note is not evidence; cite cards, not notes.");
 });
 
-test("STAGE_TOOL_NAMES has twenty-five names and note_memory is the last", () => {
-  expect(STAGE_TOOL_NAMES.length).toBe(25);
+test("STAGE_TOOL_NAMES has twenty-six names and note_memory is the last", () => {
+  expect(STAGE_TOOL_NAMES.length).toBe(26);
   expect(STAGE_TOOL_NAMES.at(-1)).toBe("note_memory");
   expect([...TOOL_NAMES]).toEqual([...STAGE_TOOL_NAMES, ...BUILDER_TOOL_NAMES]);
 });
@@ -73,4 +74,28 @@ test("an agent's note holding a secret value the workbench holds is written reda
   expect(r.ok).toBe(true);
   expect(JSON.stringify(f.s.entries())).not.toContain(value);
   expect(liveNotes(f.s.state).map((x) => x.text)).toEqual(["the key is [redacted secret]"]);
+});
+
+// ---------- propose_technique (ATT&CK tag proposals) ----------
+const withCard = (): void => { f.s.commit((_s, ids) => [{ type: "card.created", actor: { kind: "system", id: "test" }, payload: { card: makeCard(ids.next("card")) } }]); };
+const tech = (card: string, technique: string, why = "the rows show a valid-account sign-in") => f.call("propose_technique", { card, technique, why }, ["propose_technique"]);
+
+test("propose_technique raises a technique_tag proposal and writes nothing to the card", async () => {
+  withCard();
+  const id = Object.keys(f.s.state.cards)[0]!;
+  const r = await tech(id, "T1078");
+  expect(r).toMatchObject({ ok: true, view: { card: id, technique: "T1078" } });
+  expect(f.s.entries().at(-1)).toMatchObject({ type: "proposal.created", actor: { kind: "agent" }, payload: { proposal: { kind: "technique_tag", card: id, technique: "T1078" } } });
+  expect(f.s.state.cards[id]!.techniques).toBeUndefined();
+});
+
+test("propose_technique refuses a fourth open proposal on a card, an unknown id, and a stage that does not list it; its words say to propose only on evidence", async () => {
+  withCard();
+  const id = Object.keys(f.s.state.cards)[0]!;
+  for (const t of ["T1078", "T1059", "T1021"]) expect((await tech(id, t)).ok).toBe(true);
+  expect(await tech(id, "T1566")).toMatchObject({ ok: false });
+  expect((await tech(id, "T1566")).summary).toContain("already has 3 tag proposals open");
+  expect((await tech(id, "T9999")).summary).toContain("is not in ATT&CK");
+  expect(await f.call("propose_technique", { card: id, technique: "T1566", why: "x" }, ["list_cards"])).toMatchObject({ ok: false, summary: "this stage may not use propose_technique" });
+  expect(TOOLS.propose_technique.description).toContain("only when the card's own evidence shows the behaviour");
 });

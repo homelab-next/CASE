@@ -1730,12 +1730,14 @@ export function verifyGates(caseDir: string): GateReport {
     if (!isObj(p)) continue;
     const said = r.type === "gate.passed" ? `the ${String(p.gate)} gate was passed` : r.type === "plan.accepted" ? "the plan was accepted"
       : r.type === "proposal.accepted" && p.budget !== null ? `a budget was accepted with proposal ${String(p.proposal)}`
-        : r.type === "product.published" ? "the product was published" : r.type === "card.kept" ? `card ${String(p.card)} was kept` : null;
+        : r.type === "product.published" ? "the product was published" : r.type === "card.kept" ? `card ${String(p.card)} was kept`
+          : r.type === "card.tagged" || r.type === "card.untagged" ? `card ${String(p.card)} was ${r.type === "card.tagged" ? "tagged" : "untagged"} ${String(p.technique)}` : null;
     if (said === null) continue;
     const a = actors.get(r.seq);
     if (isObj(a) && a.kind === "human") continue;
     // a persona's pass is a person's only when the seats check finds it completes a quorum; what its publication writes with it, only beside such a pass
     if (isObj(a) && a.kind === "persona") {
+      if (r.type === "card.tagged" || r.type === "card.untagged") continue;
       if (r.type === "gate.passed" && personaPasses.has(r.seq)) continue;
       if ((r.type === "product.published" || r.type === "card.kept") && personaPasses.size > 0) continue;
     }

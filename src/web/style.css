@@ -821,3 +821,17 @@ details.lesson ul.history { color: var(--muted); font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .orbit-svg *, .orbit * { transition: none !important; animation: none !important; } }
 .orbit .strong { font-weight: 600; }
 .stage:has(.workarea.orbit-on) { min-height: 0; }
+.techniques { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0; }
+.chip.technique.struck { text-decoration: line-through; }
+.chip.technique .chip-x { border: 0; background: transparent; cursor: pointer; padding: 0 2px; }
+.tech-search { flex-basis: 100%; }
+.tech-results { list-style: none; margin: 2px 0 0; padding: 0; max-height: 10em; overflow: auto; }
+.lens-attack .attack-matrix { display: flex; gap: 6px; overflow-x: auto; align-items: flex-start; }
+.lens-attack .attack-col { flex: 1 1 130px; min-width: 110px; border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+.lens-attack .attack-col.thin { flex: 0 0 auto; min-width: 0; opacity: 0.6; }
+.lens-attack .attack-col h3 { font-size: 12px; margin: 0 0 4px; }
+.lens-attack .attack-cell { display: block; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; margin: 2px 0; background: transparent; font-size: 12px; cursor: pointer; }
+.lens-attack .attack-cell.proposed { border-style: dashed; }
+.lens-attack .attack-cell.struck .tname { text-decoration: line-through; }
+.lens-attack .attack-cell.picked { outline: 2px solid var(--accent); }
+.lens-attack .tcount { float: right; }

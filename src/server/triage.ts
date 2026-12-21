@@ -138,6 +138,6 @@ export function undo(session: CaseSession, actor: Actor, target?: number): void 
       : state.undoable.find((u) => u.seq === target);
     if (item === undefined) throw new TriageRefused("nothing to undo");
     if (!mine(item.seq)) throw new TriageRefused("that action can no longer be undone");
-    return [{ type: "undo", actor, payload: { target: item.seq, card: item.card, place: item.place, lane: item.lane, index: item.index } }];
+    return [{ type: "undo", actor, payload: { target: item.seq, card: item.card, place: item.place, lane: item.lane, index: item.index, ...(item.tag === undefined ? {} : { tag: item.tag }) } }];
   });
 }

@@ -50,6 +50,7 @@ export const LENS_WORDS: Record<string, string> = {
   jobs: "Lookups the case ran or is running, with what each cost.",
   pipeline: "The run's stages, and what each one read and wrote.",
   improve: "The loop being improved: its candidates, the probes and the choice.",
+  attack: "Techniques with evidence in this case, set out by ATT&CK tactic. A solid cell is a technique a person tagged on cards; a dashed one is only suggested. It is not an attack path.",
   replay: "Step back through the case entry by entry; nothing here changes the case.",
 };
 
@@ -66,3 +67,12 @@ export const LEGEND: readonly { swatch: string; says: string }[] = [
   { swatch: "lg-pin", says: "Pinned open in this view: it stays open and in place" },
   { swatch: "lg-link", says: "A line from a card to what it grew out of: the card or value a pivot ran on" },
 ];
+
+/** What the ATT&CK tags and the ATT&CK lens mean, in words: the lens's legend and the tooltip on a card's chips. */
+export const TECH_WORDS = {
+  chips: "A technique chip is a person's claim that this card is evidence of that ATT&CK technique. Dashed means an agent suggested it and nobody has decided.",
+  solid: "Solid: a person tagged cards with this technique. The number is how many cards.",
+  dashed: "Dashed: only suggested, by an agent. Nothing is on a card until a person accepts it. The number is how many suggestions.",
+  empty: "A thin column is a tactic with no tagged evidence in this case. It is a gap in what has been looked at, not a finding that it did not happen.",
+  scope: "Techniques with evidence in this case. This is not an attack path: it does not say what happened in what order, or that nothing else did.",
+} as const;

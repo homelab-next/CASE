@@ -341,7 +341,7 @@ test("folding 5000 entries over 500 cards takes under one second", () => {
 // ---------- robustness ----------
 const HANDLED = [
   "case.created", "case.phase_changed", "card.created", "card.kept", "card.moved", "card.discarded", "card.restored",
-  "card.sent_back", "card.pinned", "lane.created", "lane.renamed", "lane.removed", "lane.target_set", "undo",
+  "card.sent_back", "card.pinned", "card.tagged", "card.untagged", "lane.created", "lane.renamed", "lane.removed", "lane.target_set", "undo",
 ] as const;
 
 function raw(type: string, payload: unknown): Entry {

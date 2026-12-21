@@ -89,6 +89,8 @@ export function authorityVeto(entry: Pick<Entry, "type" | "actor" | "payload">):
     case "gate.passed": return kind === "persona" || probe ? null : "only a person passes a gate";
     case "product.published": return kind === "persona" ? null : "only a person publishes a product";
     case "card.kept": return kind === "persona" ? null : "only a person keeps a card";
+    // an agent proposes a technique and a person accepts it: the tag itself is never an agent's entry
+    case "card.tagged": case "card.untagged": return kind === "persona" ? null : "only a person tags a card";
     default: return null;
   }
 }

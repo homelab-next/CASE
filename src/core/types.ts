@@ -247,7 +247,9 @@ export type Proposal =
   }
   | { id: string; kind: "narrative"; title: string; by: string; section: Section; text: string; cites: string[];
     /** The marking of text the workbench itself brought here (a sub-loop's returned section): no model request of this case wrote it. */
-    marking?: Marking };
+    marking?: Marking }
+  /** An agent's suggestion that a card is evidence of an ATT&CK technique; nothing is on the card until a person accepts it. */
+  | { id: string; kind: "technique_tag"; title: string; by: string; card: string; technique: string; attack_version: string; why: string };
 
 // ---------- entries ----------
 export interface Payloads {
@@ -347,11 +349,18 @@ export interface Payloads {
   "card.restored": { card: string };
   "card.sent_back": { card: string };
   "card.pinned": { card: string; pinned: boolean };
+  /**
+   * A person's claim that a card is evidence of an ATT&CK technique (src/core/attack.ts). `attack_version` is the release the id was read against and
+   * stays with the tag; `by` is who made the claim (a person's id, or the agent whose proposal the person accepted); `proposal`, the proposal accepted, if any.
+   */
+  "card.tagged": { card: string; technique: string; attack_version: string; by: string; proposal?: string };
+  "card.untagged": { card: string; technique: string; reason: string };
   "lane.created": { lane: string; title: string; subgoal: string | null };
   "lane.renamed": { lane: string; title: string };
   "lane.removed": { lane: string };
   "lane.target_set": { lane: string };
-  "undo": { target: number; card: string; place: Place; lane: string | null; index: number | null };
+  /** `tag`, for the undo of a tag change: the card stays where it is and the tag goes back as it was. */
+  "undo": { target: number; card: string; place: Place; lane: string | null; index: number | null; tag?: { op: "tagged" | "untagged"; technique: string; attack_version: string; by: string } };
   // proposals
   "proposal.created": { proposal: Proposal };
   "proposal.accepted": { proposal: string; budget: number | null };
@@ -782,7 +791,7 @@ export const ENTRY_TYPES = listOf<EntryType>({
   "playbook.started": true, "playbook.step": true, "playbook.finished": true, "model.request": true, "model.response": true,
   "model.declined": true, "model.blocked": true, "tool.called": true, "tool.returned": true, "tool.skipped": true, "card.created": true,
   "card.kept": true, "card.moved": true, "card.discarded": true, "card.restored": true, "card.sent_back": true,
-  "card.pinned": true, "lane.created": true, "lane.renamed": true, "lane.removed": true, "lane.target_set": true,
+  "card.pinned": true, "card.tagged": true, "card.untagged": true, "lane.created": true, "lane.renamed": true, "lane.removed": true, "lane.target_set": true,
   "undo": true, "proposal.created": true, "proposal.accepted": true, "proposal.rejected": true, "proposal.repriced": true,
   "assessment.made": true, "research.requested": true, "draft.revised": true, "check.run": true,
   "evaluation.made": true, "challenge.raised": true, "challenge.answered": true, "review.conflict": true, "review.ruled": true,

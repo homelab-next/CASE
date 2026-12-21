@@ -185,6 +185,12 @@ A second view of the same case, chosen with the Lanes | Orbit switch, or Shift+O
 - **Discarded:** everything discarded, restorable.
 - **Jobs:** every background job with status, source and duration.
 
+### 5.3a ATT&CK techniques on cards, and the ATT&CK lens
+
+A person can tag a card as evidence of an ATT&CK Enterprise technique: open the card, search by id or name, click the match. The tag is recorded (`card.tagged`, with the ATT&CK release it was read against; `card.untagged` takes it off, with a reason) and Undo reverses it. A card may carry several techniques. A revoked or deprecated id is refused for a new tag and drawn struck through on an old one. An agent may only suggest a tag (at most three open on one card, and only when the card's own evidence shows the behaviour); the suggestion is a dashed chip with Accept and Reject, and nothing is on the card until a person accepts. Tags are never moved to a newer release silently: a suggestion made against another release is rejected and made again.
+
+The ATT&CK lens (key `y`) shows the techniques this case has evidence for, as columns of ATT&CK tactics from the data in `reference/attack/` (one pinned release, no request at run time; `tools/gen-attack.ts` rebuilds it from a release you download, as a reviewed commit). A solid cell is tagged by a person; a dashed one is only suggested. It is read-only and is not an attack path.
+
 ### 5.4 Pivot and Combine panels (inside a card)
 
 - **Pivot:** pick the answer you want (a goal type); the panel shows the cheapest routes to it, each hop with source, cost class, whether it needs a time window, and what an empty result means. Window (case-anchored, N days, custom, all time) and limits (max cost, unconfirmed sources) are adjustable. Running a route reroutes around roadblocks and shows the trail.

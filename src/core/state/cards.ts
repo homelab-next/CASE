@@ -1,8 +1,8 @@
 import { PLACES } from "../types";
 import type { Entry, Place } from "../types";
-import { isBool, isNum, isOneOf, isStr, isStrOrNull, malformed, recordSkip } from "./guards";
+import { isBool, isNum, isObj, isOneOf, isStr, isStrOrNull, malformed, recordSkip } from "./guards";
 import { cardFields, isCard } from "./shapes";
-import type { CardState, CaseState, LaneState, UndoItem } from "./types";
+import type { CardState, CaseState, LaneState, TagState, UndoItem } from "./types";
 
 const UNDO_LIMIT = 50;
 const idx = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) ? x : null);
@@ -61,6 +61,23 @@ function undoable(s: CaseState, seq: number, id: string, change: (s: CaseState) 
   return { ...moved, undoable: [...s.undoable, item].slice(-UNDO_LIMIT) };
 }
 
+/** The tag change `change` makes, remembered so an undo can reverse it; the card must be somewhere a card can be. */
+function tagUndoable(s: CaseState, seq: number, id: string, tag: NonNullable<UndoItem["tag"]>, change: (s: CaseState) => CaseState): CaseState {
+  const loc = cardLocation(s, id);
+  if (!loc) return s;
+  const next = change(s);
+  if (next === s) return s;
+  const item: UndoItem = { seq, card: id, place: loc.place, lane: loc.lane, index: loc.index, tag };
+  return { ...next, undoable: [...next.undoable, item].slice(-UNDO_LIMIT) };
+}
+const withTechniques = (s: CaseState, id: string, techniques: TagState[]): CaseState => {
+  const c = cardOf(s, id)!;
+  const { techniques: _old, ...rest } = c;
+  return { ...s, cards: { ...s.cards, [id]: techniques.length === 0 ? rest : { ...rest, techniques } } };
+};
+const isTagOp = (x: unknown): x is NonNullable<UndoItem["tag"]> =>
+  isObj(x) && (x.op === "tagged" || x.op === "untagged") && isStr(x.technique) && isStr(x.attack_version) && isStr(x.by);
+
 const hasLane = (s: CaseState, lane: unknown) => isStr(lane) && s.lanes.some((l) => l.id === lane);
 
 /** Cards, lanes and undo. A payload of the wrong shape is recorded in `skipped`; one naming a missing card or lane changes nothing. */
@@ -117,6 +134,22 @@ export function applyCards(s: CaseState, entry: Entry): CaseState {
       if (!c) return s;
       return { ...s, cards: { ...s.cards, [card]: { ...c, pinned } } };
     }
+    case "card.tagged": {
+      const { card, technique, attack_version, by } = entry.payload;
+      const proposal = entry.payload.proposal;
+      if (!isStr(card) || !isStr(technique) || !isStr(attack_version) || !isStr(by) || !(proposal === undefined || isStr(proposal))) return malformed(s, entry);
+      const c = cardOf(s, card);
+      if (!c || (c.techniques ?? []).some((t) => t.technique === technique)) return s;
+      const tag: TagState = { technique, attack_version, by, seq: entry.seq, ts: entry.ts, ...(proposal === undefined ? {} : { proposal }) };
+      return tagUndoable(s, entry.seq, card, { op: "tagged", technique, attack_version, by }, (x) => withTechniques(x, card, [...(c.techniques ?? []), tag]));
+    }
+    case "card.untagged": {
+      const { card, technique, reason } = entry.payload;
+      if (!isStr(card) || !isStr(technique) || !isStr(reason)) return malformed(s, entry);
+      const had = cardOf(s, card)?.techniques?.find((t) => t.technique === technique);
+      if (had === undefined) return s;
+      return tagUndoable(s, entry.seq, card, { op: "untagged", technique, attack_version: had.attack_version, by: had.by }, (x) => withTechniques(x, card, cardOf(x, card)!.techniques!.filter((t) => t.technique !== technique)));
+    }
     case "lane.created": {
       const { lane, title, subgoal } = entry.payload;
       if (!isStr(lane) || !isStr(title) || !isStrOrNull(subgoal)) return malformed(s, entry);
@@ -156,6 +189,16 @@ export function applyCards(s: CaseState, entry: Entry): CaseState {
       const { target, card, place, lane } = entry.payload;
       if (!isNum(target) || !isStr(card) || !isOneOf(place, PLACES) || !isStrOrNull(lane)) return malformed(s, entry);
       if (!cardOf(s, card)) return s;
+      const tag = entry.payload.tag;
+      if (tag !== undefined) {
+        // the undo of a tag change: the card stays where it is, and the tag goes back as it was
+        if (!isTagOp(tag)) return malformed(s, entry);
+        const had = cardOf(s, card)!.techniques ?? [];
+        const back = tag.op === "tagged" ? had.filter((t) => t.technique !== tag.technique)
+          : had.some((t) => t.technique === tag.technique) ? had : [...had, { technique: tag.technique, attack_version: tag.attack_version, by: tag.by, seq: entry.seq, ts: entry.ts }];
+        const done = withTechniques(s, card, back);
+        return { ...done, undoable: done.undoable.filter((u) => u.seq !== target) };
+      }
       const moved = relocate(s, card, { place, lane, index: idx(entry.payload.index) });
       return { ...moved, undoable: moved.undoable.filter((u) => u.seq !== target) };
     }
